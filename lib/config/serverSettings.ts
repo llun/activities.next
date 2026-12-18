@@ -100,6 +100,12 @@ export interface ResolvedServerSettings {
     explore: boolean
     messages: boolean
   }
+  // What robots.txt asks of crawlers. Off (the default) asks the AI-training
+  // crawlers Mastodon blocks to stay away from every page; search engines keep
+  // their access either way.
+  crawlers: {
+    allowAi: boolean
+  }
 }
 
 // The default values, mirroring today's env defaults and hardcoded constants.
@@ -149,6 +155,9 @@ export const DEFAULT_SERVER_SETTINGS: ResolvedServerSettings = {
     fitness: true,
     explore: true,
     messages: true
+  },
+  crawlers: {
+    allowAi: false
   }
 }
 
@@ -373,6 +382,17 @@ export const SERVER_SETTING_FIELDS: ServerSettingField[] = [
     get: (s) => s.features.messages,
     set: (s, v) => {
       s.features.messages = v
+    }
+  }),
+  // No env var, like the features: it is meant to be flipped from the admin UI.
+  field<boolean>({
+    key: 'crawlers.allowAi',
+    group: 'instance',
+    schema: z.boolean(),
+    readEnv: () => undefined,
+    get: (s) => s.crawlers.allowAi,
+    set: (s, v) => {
+      s.crawlers.allowAi = v
     }
   }),
 

@@ -54,7 +54,8 @@ const baseSettings: ResolvedServerSettings = {
     placeLookups: true
   },
   federation: { mode: 'open', allowActorDomains: [] },
-  features: { fitness: true, explore: true, messages: true }
+  features: { fitness: true, explore: true, messages: true },
+  crawlers: { allowAi: false }
 }
 
 const renderForm = (
@@ -105,8 +106,8 @@ describe('InstanceSettingsForm', () => {
       renderForm()
       fireEvent.click(screen.getByLabelText('Fitness'))
 
-      const saveButtons = screen.getAllByRole('button', { name: 'Save' })
-      fireEvent.click(saveButtons[saveButtons.length - 1])
+      const section = screen.getByRole('region', { name: 'Optional features' })
+      fireEvent.click(within(section).getByRole('button', { name: 'Save' }))
 
       await waitFor(() =>
         expect(mockUpdate).toHaveBeenCalledWith({
@@ -114,6 +115,32 @@ describe('InstanceSettingsForm', () => {
           'features.explore': true,
           'features.messages': true
         })
+      )
+    })
+  })
+
+  describe('crawlers and robots.txt', () => {
+    it('keeps AI crawlers out by default', () => {
+      renderForm()
+      expect(
+        screen.getByLabelText('Let AI crawlers read this server')
+      ).not.toBeChecked()
+      expect(
+        screen.getByText(/Off asks 21 AI-training crawlers/)
+      ).toBeInTheDocument()
+    })
+
+    it('saves only the crawler key when AI crawlers are let in', async () => {
+      renderForm()
+      fireEvent.click(screen.getByLabelText('Let AI crawlers read this server'))
+
+      const section = screen.getByRole('region', {
+        name: 'Crawlers and robots.txt'
+      })
+      fireEvent.click(within(section).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith({ 'crawlers.allowAi': true })
       )
     })
   })

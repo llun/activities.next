@@ -52,7 +52,8 @@ const baseSettings: ResolvedServerSettings = {
     placeLookups: true
   },
   federation: { mode: 'open', allowActorDomains: [] },
-  features: { fitness: true, explore: true, messages: true }
+  features: { fitness: true, explore: true, messages: true },
+  crawlers: { allowAi: false }
 }
 
 const renderForm = (locks: ServerSettingLocks = {}) =>

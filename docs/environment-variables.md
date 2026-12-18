@@ -98,6 +98,13 @@ Which settings can be set from the admin UI:
   out and marked "off for this server" — its pages and API keep working, and
   re-enabling it restores each account's layout. A served domain can turn a
   feature off for its own visitors, never on.
+- AI crawlers, on **Admin → Server settings → Crawlers and robots.txt**, no
+  environment variable: `crawlers.allowAi`, off by default. Off, `robots.txt`
+  asks the 21 AI-training crawlers Mastodon 5.0 blocks (GPTBot, ClaudeBot,
+  CCBot, Google-Extended, Applebot-Extended, Meta-ExternalAgent, Bytespider
+  and others, listed in `lib/services/robots/aiCrawlers.ts`) to stay off every
+  page; on, they get the same rules as any other crawler. Search engines keep
+  their access either way. It is a request: robots.txt blocks nothing.
 - Environment-only, because they feed the Edge-runtime CSP and storage
   infrastructure; shown read-only in the admin UI:
   `ACTIVITIES_ALLOW_MEDIA_DOMAINS` (Federation tab), the resolved storage
