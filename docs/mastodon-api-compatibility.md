@@ -1311,7 +1311,9 @@ allowlist mode without it). A searcher with a linked Bluesky account (see
 forms resolve to the native Bluesky account instead.
 
 Settings → Other networks (`/settings/networks`) lets each profile share its
-public posts on Bluesky. Turning sharing on unblocks and follows
+public posts on Bluesky; a profile with a Bluesky account of its own (linked
+or hosted) does not see this section unless sharing is already on or being
+set up, so it can still be turned off. Turning sharing on unblocks and follows
 `@bsky.brid.gy@bsky.brid.gy`; turning it off asks for confirmation, then blocks
 the bot and removes follows in both directions, asking Bridgy Fed to remove
 the Bluesky copy and its followers. Enabling requires a profile picture, a

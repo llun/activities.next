@@ -321,6 +321,9 @@ const RECORD_SCHEMAS: Record<string, z.ZodType> = {
     pinnedPost: strongRef.optional(),
     createdAt: datetime.optional()
   }),
+  'app.bsky.actor.contentVisibilityDeclaration': z.looseObject({
+    hideFromAlgorithmicRecommendations: z.boolean()
+  }),
   'chat.bsky.actor.declaration': z.looseObject({ allowIncoming: z.string() })
 }
 
@@ -340,6 +343,7 @@ const RECORD_KEY_TYPES: Record<string, string> = {
   'app.bsky.graph.listblock': 'tid',
   'app.bsky.graph.starterpack': 'tid',
   'app.bsky.actor.profile': 'literal:self',
+  'app.bsky.actor.contentVisibilityDeclaration': 'literal:self',
   'chat.bsky.actor.declaration': 'literal:self'
 }
 

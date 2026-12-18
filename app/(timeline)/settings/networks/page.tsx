@@ -48,12 +48,20 @@ const Page = async ({
       ? listHostedAppPasswords({ database, actor })
       : { appPasswords: [] }
   ])
+  // A profile with its own Bluesky account has no use for Bridgy Fed; the
+  // form stays while sharing is on or being set up, so it can be turned off.
+  const showBridgyFed =
+    accountState.account === null || sharingState.status !== 'Off'
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Other networks"
-        description="Use a Bluesky account of your own here, or let Bridgy Fed copy this profile’s public posts to Bluesky."
+        description={
+          showBridgyFed
+            ? 'Use a Bluesky account of your own here, or let Bridgy Fed copy this profile’s public posts to Bluesky.'
+            : 'Use a Bluesky account of your own here.'
+        }
       />
       <Section
         title="Your Bluesky account"
@@ -92,12 +100,14 @@ const Page = async ({
           />
         </Section>
       ) : null}
-      <Section
-        title="Share through Bridgy Fed"
-        description="A separate service, not your own Bluesky account: Bridgy Fed copies this profile’s public posts to a bridged account that people on Bluesky can follow."
-      >
-        <BlueskySharingForm key={actor.id} initialState={sharingState} />
-      </Section>
+      {showBridgyFed ? (
+        <Section
+          title="Share through Bridgy Fed"
+          description="A separate service, not your own Bluesky account: Bridgy Fed copies this profile’s public posts to a bridged account that people on Bluesky can follow."
+        >
+          <BlueskySharingForm key={actor.id} initialState={sharingState} />
+        </Section>
+      ) : null}
     </div>
   )
 }

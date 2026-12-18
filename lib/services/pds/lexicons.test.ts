@@ -449,6 +449,16 @@ describe('validatePdsRecord', () => {
         record: { $type: 'app.bsky.actor.profile', displayName: 'App' }
       })
     ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
+    expect(() =>
+      validatePdsRecord({
+        collection: 'app.bsky.actor.contentVisibilityDeclaration',
+        rkey: '3kpostabcde2f',
+        record: {
+          $type: 'app.bsky.actor.contentVisibilityDeclaration',
+          hideFromAlgorithmicRecommendations: true
+        }
+      })
+    ).toThrow(expect.objectContaining({ code: 'InvalidRequest' }))
     // A collection our lexicons do not know is not key-checked.
     expect(
       validatePdsRecord({
