@@ -17,6 +17,7 @@ import { getBaseURL, getConfig } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { FETCH_REMOTE_STATUS_JOB_NAME } from '@/lib/jobs/names'
+import { blueskyPostUriFromId } from '@/lib/services/bluesky/records'
 import {
   loadBlueskyThreadForStatus,
   restoreBlueskyPost
@@ -320,6 +321,17 @@ const Page: FC<Props> = async ({ params }) => {
   ) {
     // The cached read above is still the miss.
     resolvedStatus = await resolveStatusFromPathAgain(pathParams)
+  }
+  // A Bluesky post not stored here (never, or pruned) is read signed-in only:
+  // a signed-out visitor goes to it on bsky.app, as for a stored one.
+  if (
+    resolvedStatus &&
+    !resolvedStatus.status &&
+    !currentActor &&
+    resolvedStatus.fullStatusId &&
+    blueskyPostUriFromId(resolvedStatus.fullStatusId)
+  ) {
+    redirect(resolvedStatus.fullStatusId)
   }
   if (!resolvedStatus) return notFound()
 

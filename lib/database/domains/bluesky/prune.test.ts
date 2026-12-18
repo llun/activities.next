@@ -294,6 +294,7 @@ describe('pruning old Bluesky posts', () => {
 
     expect(await exists(unused)).toBe(false)
   })
+
   it('keeps a post pinned, reacted to, muted or quoted here', async () => {
     const pinned = await post(aliceDid)
     await db
@@ -434,12 +435,16 @@ describe('pruning old Bluesky posts', () => {
   })
 
   it('starts over from the oldest once a pass reaches the end', async () => {
-    const small = { pageSize: 1, maxPages: 10_000 }
-    await pruneOldBlueskyPosts(database, now, small)
-    // Older than every post the pass went past.
-    const unused = await post(aliceDid, { storedAt: old - 365 * DAY })
+    // Long before every other test's posts, so only these are candidates.
+    const base = now - 2000 * DAY
+    const sweepAt = base + BLUESKY_POST_RETENTION_MS + 10 * DAY
+    await localReply(await post(aliceDid, { at: base + 2 * DAY }))
+    const small = { pageSize: 1, maxPages: 5 }
+    await pruneOldBlueskyPosts(database, sweepAt, small)
+    // Older than the kept post the pass ended on.
+    const unused = await post(aliceDid, { at: base })
 
-    await pruneOldBlueskyPosts(database, now, small)
+    await pruneOldBlueskyPosts(database, sweepAt, small)
 
     expect(await exists(unused)).toBe(false)
   })

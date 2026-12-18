@@ -74,10 +74,15 @@ describe('runActorDeletionSweepSteps', () => {
     expect(logger.error).not.toHaveBeenCalled()
   })
 
-  it('prunes old unused Bluesky posts on every pass', async () => {
+  it('prunes old unused Bluesky posts on every pass, last', async () => {
     await runActorDeletionSweepSteps(database)
 
     expect(pruneOldBlueskyPosts).toHaveBeenCalledWith(database)
+    expect(
+      vi.mocked(pruneOldBlueskyPosts).mock.invocationCallOrder[0]
+    ).toBeGreaterThan(
+      vi.mocked(purgeExpiredQueueJobs).mock.invocationCallOrder[0]
+    )
   })
 
   it('runs the queue retention on every pass', async () => {

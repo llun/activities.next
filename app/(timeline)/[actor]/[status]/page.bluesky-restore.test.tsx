@@ -8,6 +8,7 @@ import {
 } from '@/lib/services/bluesky/appview'
 import { blueskyPostId } from '@/lib/services/bluesky/records'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { runInReactCacheScope } from '@/lib/testing/reactCacheScope'
 import type { Actor } from '@/lib/types/domain/actor'
 
 import { PagedStatusThread } from './PagedStatusThread'
@@ -65,23 +66,11 @@ vi.mock('@/lib/services/bluesky/appview', () => ({
   getPublicPosts: vi.fn()
 }))
 
-// React's cache() memoizes only on the server build; here it keeps answers
-// per arguments for the test, as a request does in production.
+// React's cache() memoizes only on the server build, inside a request scope.
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
-  return {
-    ...actual,
-    cache: <A extends unknown[], R>(fn: (...args: A) => R) => {
-      const answers = new Map<string, R>()
-      return (...args: A) => {
-        const key = JSON.stringify(
-          args.map((arg) => (typeof arg === 'object' ? 'object' : arg))
-        )
-        if (!answers.has(key)) answers.set(key, fn(...args))
-        return answers.get(key) as R
-      }
-    }
-  }
+  const { serverCache } = await import('@/lib/testing/reactCacheScope')
+  return { ...actual, cache: serverCache }
 })
 
 vi.mock('@/lib/services/queue', () => ({
@@ -170,16 +159,37 @@ describe('Status page restoring a pruned Bluesky post', () => {
     vi.mocked(getPublicPosts).mockResolvedValueOnce([pruned])
     vi.mocked(getPublicPostThread).mockResolvedValueOnce({})
 
-    const element = await Page({
-      params: Promise.resolve({
-        actor: '@pruned.bsky.social@bsky.app',
-        status: encodeURIComponent(prunedId)
+    const element = await runInReactCacheScope(async () =>
+      Page({
+        params: Promise.resolve({
+          actor: '@pruned.bsky.social@bsky.app',
+          status: encodeURIComponent(prunedId)
+        })
       })
-    })
+    )
     renderToStaticMarkup(element)
 
     expect(getPublicPosts).toHaveBeenCalledWith([pruned.uri])
     const threadProps = vi.mocked(PagedStatusThread).mock.calls[0][0]
     expect(threadProps.status.id).toBe(prunedId)
+  })
+
+  it('sends a signed-out visitor of a post that is not stored here to it on bsky.app', async () => {
+    const prunedId = blueskyPostId(did('pruned'), 'sx2')
+    mockGetServerAuthSession.mockResolvedValueOnce(null)
+
+    await expect(
+      runInReactCacheScope(async () =>
+        Page({
+          params: Promise.resolve({
+            actor: '@pruned.bsky.social@bsky.app',
+            status: encodeURIComponent(prunedId)
+          })
+        })
+      )
+    ).rejects.toThrow(`NEXT_REDIRECT:${prunedId}`)
+    expect(getPublicPosts).not.toHaveBeenCalledWith([
+      `at://${did('pruned')}/app.bsky.feed.post/sx2`
+    ])
   })
 })

@@ -356,17 +356,21 @@ export const deleteUnreferencedBlueskyPosts = async (
 ): Promise<number> => {
   if (statusIds.length === 0) return 0
   return inTransaction(db, async (trx) => {
-    const still = await selectInChunks(trx, [...new Set(statusIds)], (chunk) =>
-      unreferencedBlueskyPosts(trx, before)
-        .where('bluesky_records.statusId', 'in', chunk)
-        .execute()
-    )
+    // The thread rule and open reports first, and the direct-use check last,
+    // right before the delete, so a like or save committed meanwhile is seen.
     const reported = await readOpenlyReportedStatusIds(trx)
-    const ids = await filterBlueskyPostsOutsideOwnThreads(trx, {
-      statusIds: still
-        .map((row) => row.statusId)
-        .filter((statusId) => !reported.has(statusId))
+    const outside = await filterBlueskyPostsOutsideOwnThreads(trx, {
+      statusIds: [...new Set(statusIds)].filter(
+        (statusId) => !reported.has(statusId)
+      )
     })
+    const ids = (
+      await selectInChunks(trx, outside, (chunk) =>
+        unreferencedBlueskyPosts(trx, before)
+          .where('bluesky_records.statusId', 'in', chunk)
+          .execute()
+      )
+    ).map((row) => row.statusId)
     if (ids.length === 0) return 0
     const deleted = await deleteStatusesWithoutReplies(trx, {
       statusIds: ids

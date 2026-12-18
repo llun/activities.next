@@ -330,7 +330,14 @@ export const runActorDeletionSweepSteps = async (
       })
     }
   }
-  await purgeExpiredQueueJobs(database)
+  try {
+    await purgeExpiredQueueJobs(database)
+  } catch (error) {
+    logger.error({
+      message: 'Queue retention sweep failed',
+      err: toLoggableError(error)
+    })
+  }
   // Last: one pass can walk many threads, and the steps above should not
   // wait on it.
   try {

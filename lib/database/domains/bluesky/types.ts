@@ -347,8 +347,9 @@ export interface BlueskyDatabase {
     statusIds: string[]
   }): Promise<string[]>
   /**
-   * Deletes those of `statusIds` that are still unreferenced and older than
-   * `before`, with their records. Returns how many were deleted.
+   * Deletes those of `statusIds` that are still unused and older than
+   * `before`, with their records, checking every rule again (the thread rule
+   * and open reports included). Returns how many were deleted.
    */
   deleteUnreferencedBlueskyPosts(params: {
     statusIds: string[]
