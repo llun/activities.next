@@ -2158,7 +2158,7 @@ domain)` index and the ledger arm of `isUsernameExists` fold casing at every
   existing target is allowed even after that target moves.
 - **Posting and editing from a moved account gets 422 `This account has moved`.**
   The check covers `POST /api/v1/statuses` (polls, replies and scheduled posts
-  included), reblogs, the edit `PUT /api/v1/statuses/:id`,
+  included), reblogs, the edit `PUT /api/v1/statuses/:id`, and
   `PUT /api/v1/statuses/:id/interaction_policy` (it rewrites the note and
   re-federates it). `DELETE` on the migration route clears the pointer and lifts the
   posting restriction; a due scheduled status is held while the account is

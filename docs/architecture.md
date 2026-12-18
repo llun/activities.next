@@ -1319,9 +1319,9 @@ post just after a later save committed; the prune therefore also keeps any
 superseded render an attachment of the photo still shows. For an edited
 photo, the file a post shows is never taken from the client as sent:
 `resolveOwnedAttachments` accepts the live file or, on an edit, the file that
-post already shows for the photo. Anything else (a stale composer, a status
-written by the removed outbox route, a refresh that lost a race with a later save) falls back to the file
-the post already shows for the photo, so a refresh racing a later "Gallery
+post already shows for the photo. Anything else (a stale composer, a refresh
+that lost a race with a later save) falls back to the file the post already
+shows for the photo, so a refresh racing a later "Gallery
 only" save or revert leaves the post as it was rather than writing that save's
 file into it. Only a photo new to the post (a new attachment, or a new post)
 takes the live file.
