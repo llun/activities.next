@@ -12,6 +12,7 @@ import type {
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { countableActivity } from '@/lib/database/kysely/countableActivity'
 import { forShare, timestampValue } from '@/lib/database/kysely/dialect'
+import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 import type {
   DatedTrainingThresholds,
   HeartRateHistogram,
@@ -336,7 +337,24 @@ export const getFitnessThresholdHistoryEntries = (
   { actorId }: { actorId: string }
 ): Promise<TrainingThresholdsEntry[]> => selectHistoryEntries(db, actorId)
 
-export const savePastFitnessThresholds = (
+export const savePastFitnessThresholds = async (
+  db: Db,
+  params: SavePastFitnessThresholdsParams
+): Promise<SavePastFitnessThresholdsResult> => {
+  try {
+    return await savePastFitnessThresholdsOnce(db, params)
+  } catch (error) {
+    // Two saves for the same instant at once (a double submit) both pass the
+    // check below; the unique index stops the second, which is the same
+    // answer the check gives.
+    if (isUniqueConstraintError(error)) {
+      return { ok: false, error: 'date_taken' }
+    }
+    throw error
+  }
+}
+
+const savePastFitnessThresholdsOnce = (
   db: Db,
   {
     actorId,
@@ -353,6 +371,11 @@ export const savePastFitnessThresholds = (
     let entries = await selectHistoryEntries(trx, actorId)
     if (entries.length === 0) {
       if (id) return { ok: false, error: 'not_found' }
+      // The settings will be the entry in use, from now: a value from now on
+      // is refused before anything is written.
+      if (effectiveFrom >= now) {
+        return { ok: false, error: 'not_before_current' }
+      }
       // No history yet: the settings apply everywhere. They are recorded from
       // now first, so they stay the entry in use and the past value goes
       // before them.

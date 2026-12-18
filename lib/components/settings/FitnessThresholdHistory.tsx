@@ -47,8 +47,11 @@ interface DraftValues {
   restingHeartRate: string
 }
 
-/** `null` while closed; `id` is the entry being edited, none when adding. */
-type Editing = { id?: string } | null
+/**
+ * `null` while closed; `id` is the entry being edited (none when adding) and
+ * `effectiveFrom` its own instant, kept when the date is left as it was.
+ */
+type Editing = { id?: string; effectiveFrom?: number } | null
 
 const EMPTY_DRAFT: DraftValues = {
   date: '',
@@ -123,6 +126,9 @@ export const FitnessThresholdHistory: FC<Props> = ({
   const [confirmingRemove, setConfirmingRemove] = useState(false)
   const firstFieldRef = useRef<HTMLInputElement>(null)
   const addButtonRef = useRef<HTMLButtonElement>(null)
+  // Set when the form closes: focus goes back to "Add a past value" once it is
+  // enabled again, after the render that closes the form.
+  const returnFocusRef = useRef(false)
 
   const reload = async () => {
     try {
@@ -145,7 +151,12 @@ export const FitnessThresholdHistory: FC<Props> = ({
   }, [refreshKey])
 
   useEffect(() => {
-    if (editing) firstFieldRef.current?.focus()
+    if (editing) {
+      firstFieldRef.current?.focus()
+    } else if (returnFocusRef.current) {
+      returnFocusRef.current = false
+      addButtonRef.current?.focus()
+    }
   }, [editing])
 
   const newestFirst = [...entries].sort(
@@ -153,7 +164,13 @@ export const FitnessThresholdHistory: FC<Props> = ({
   )
   const inUse = newestFirst[0]
 
-  const effectiveFrom = fromDateInputValue(draft.date)
+  // A zones save is dated at the moment it saved, not at midnight: an edit
+  // that leaves the day alone keeps that instant.
+  const effectiveFrom =
+    editing?.effectiveFrom !== undefined &&
+    draft.date === toDateInputValue(editing.effectiveFrom)
+      ? editing.effectiveFrom
+      : fromDateInputValue(draft.date)
   const functionalThresholdPower = parseValue(
     draft.functionalThresholdPower,
     FUNCTIONAL_THRESHOLD_POWER_RANGE
@@ -166,9 +183,8 @@ export const FitnessThresholdHistory: FC<Props> = ({
   const invalidReason =
     effectiveFrom === undefined
       ? 'Pick a date'
-      : inUse &&
-          editing?.id !== inUse.id &&
-          effectiveFrom >= inUse.effectiveFrom
+      : (inUse && effectiveFrom >= inUse.effectiveFrom) ||
+          (!inUse && effectiveFrom >= Date.now())
         ? 'A past value must start before the values in use now'
         : functionalThresholdPower === undefined
           ? `FTP must be ${FUNCTIONAL_THRESHOLD_POWER_RANGE.min}–${FUNCTIONAL_THRESHOLD_POWER_RANGE.max} W`
@@ -194,14 +210,14 @@ export const FitnessThresholdHistory: FC<Props> = ({
 
   const openEdit = (entry: TrainingThresholdsEntry) => {
     setDraft(toDraft(entry))
-    setEditing({ id: entry.id })
+    setEditing({ id: entry.id, effectiveFrom: entry.effectiveFrom })
     setError(null)
   }
 
   const close = () => {
     setEditing(null)
     setError(null)
-    addButtonRef.current?.focus()
+    returnFocusRef.current = true
   }
 
   const setField = (field: keyof DraftValues) => (value: string) => {
@@ -265,8 +281,11 @@ export const FitnessThresholdHistory: FC<Props> = ({
     />
   )
 
+  // The oldest entry also scores every activity before its own date (the
+  // training load takes the earliest entry for those), so it reads as
+  // covering everything up to the next one.
   const appliesLabel = (entry: TrainingThresholdsEntry, index: number) => {
-    if (entry.effectiveFrom === 0) {
+    if (index === newestFirst.length - 1) {
       const next = newestFirst[index - 1]
       return next ? (
         <>
@@ -282,6 +301,29 @@ export const FitnessThresholdHistory: FC<Props> = ({
       </>
     )
   }
+
+  const rowAction = (entry: TrainingThresholdsEntry, index: number) =>
+    index === 0 ? (
+      <Badge tone="primary">In use now</Badge>
+    ) : (
+      <span className="text-muted-foreground text-sm">
+        {entry.source === 'manual' ? 'Added by hand · ' : null}
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto p-0"
+          onClick={() => openEdit(entry)}
+          disabled={Boolean(editing)}
+        >
+          Edit
+          <span className="sr-only"> {appliesLabel(entry, index)}</span>
+        </Button>
+      </span>
+    )
+
+  const editingOldest =
+    editing?.id !== undefined &&
+    newestFirst[newestFirst.length - 1]?.id === editing.id
 
   return (
     <Section
@@ -404,11 +446,14 @@ export const FitnessThresholdHistory: FC<Props> = ({
       {newestFirst.length === 0 ? (
         <Frame>
           <p className="text-muted-foreground px-4 py-3 text-sm">
-            No dated values yet. Your next zones save starts the history.
+            No dated values yet. Saving changed zones starts the history.
           </p>
         </Frame>
       ) : (
-        <TableFrame aria-label="Zones history" tableClassName="min-w-[560px]">
+        <TableFrame
+          aria-label="Zones history"
+          tableClassName="sm:min-w-[560px]"
+        >
           <thead>
             <tr className={TABLE_HEAD_ROW_CLASS}>
               <th scope="col" className={`${TABLE_CELL_CLASS} font-medium`}>
@@ -423,7 +468,10 @@ export const FitnessThresholdHistory: FC<Props> = ({
               <th scope="col" className={`${TABLE_CELL_CLASS} font-medium`}>
                 Resting HR
               </th>
-              <th scope="col" className={`${TABLE_CELL_CLASS} font-medium`}>
+              <th
+                scope="col"
+                className={`${TABLE_CELL_CLASS} hidden font-medium sm:table-cell`}
+              >
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
@@ -433,6 +481,9 @@ export const FitnessThresholdHistory: FC<Props> = ({
               <tr key={entry.id}>
                 <td className={TABLE_FIGURE_CELL_CLASS}>
                   {appliesLabel(entry, index)}
+                  <div data-phone-action className="mt-1 font-sans sm:hidden">
+                    {rowAction(entry, index)}
+                  </div>
                 </td>
                 <td className={TABLE_FIGURE_CELL_CLASS}>
                   {figure(entry.functionalThresholdPower, 'W')}
@@ -444,28 +495,9 @@ export const FitnessThresholdHistory: FC<Props> = ({
                   {figure(entry.restingHeartRate, 'bpm')}
                 </td>
                 <td
-                  className={`${TABLE_CELL_CLASS} text-right whitespace-nowrap`}
+                  className={`${TABLE_CELL_CLASS} hidden text-right whitespace-nowrap sm:table-cell`}
                 >
-                  {index === 0 ? (
-                    <Badge tone="primary">In use now</Badge>
-                  ) : (
-                    <span className="text-muted-foreground text-sm">
-                      {entry.source === 'manual' ? 'Added by hand · ' : null}
-                      <Button
-                        type="button"
-                        variant="link"
-                        className="h-auto p-0"
-                        onClick={() => openEdit(entry)}
-                        disabled={Boolean(editing)}
-                      >
-                        Edit
-                        <span className="sr-only">
-                          {' '}
-                          {appliesLabel(entry, index)}
-                        </span>
-                      </Button>
-                    </span>
-                  )}
+                  {rowAction(entry, index)}
                 </td>
               </tr>
             ))}
@@ -475,11 +507,16 @@ export const FitnessThresholdHistory: FC<Props> = ({
       <ConfirmDialog
         open={confirmingRemove}
         title="Remove this value?"
-        description="Activities on those days are scored with the value before it instead."
+        description={
+          editingOldest
+            ? 'Activities up to the next date are scored with the next value instead.'
+            : 'Activities from its date are scored with the value before it instead.'
+        }
         confirmLabel="Remove"
         destructive
         onCancel={() => setConfirmingRemove(false)}
         onConfirm={handleRemove}
+        returnFocusRef={addButtonRef}
       />
     </Section>
   )

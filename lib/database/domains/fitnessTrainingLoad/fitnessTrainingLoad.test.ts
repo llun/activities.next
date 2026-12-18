@@ -454,6 +454,22 @@ describe('FitnessTrainingLoadDatabase', () => {
         })
       })
 
+      it('refuses a first value from now on and writes nothing', async () => {
+        const actorId = await createActor(database)
+        expect(
+          await database.savePastFitnessThresholds({
+            actorId,
+            effectiveFrom: 9000,
+            ...values,
+            current: values,
+            now: 9000
+          })
+        ).toEqual({ ok: false, error: 'not_before_current' })
+        expect(
+          await database.getFitnessThresholdHistoryEntries({ actorId })
+        ).toEqual([])
+      })
+
       it('edits and removes a past entry but never the one in use', async () => {
         const actorId = await createActor(database)
         await database.recordFitnessThresholds({

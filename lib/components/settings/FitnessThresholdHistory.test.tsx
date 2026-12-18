@@ -61,7 +61,13 @@ const rows = () =>
     .map((row) =>
       within(row)
         .getAllByRole('cell')
-        .map((cell) => cell.textContent?.replace(/\s+/g, ' ').trim())
+        .map((cell) => {
+          // The phone copy of the row's action, under the date, is left out:
+          // the last column holds it from the small breakpoint up.
+          const copy = cell.cloneNode(true) as HTMLElement
+          copy.querySelector('[data-phone-action]')?.remove()
+          return copy.textContent?.replace(/\s+/g, ' ').trim()
+        })
     )
 
 describe('FitnessThresholdHistory', () => {
@@ -172,6 +178,117 @@ describe('FitnessThresholdHistory', () => {
 
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('hand'))
     await waitFor(() => expect(rows()).toHaveLength(2))
+  })
+
+  it('keeps a zones save’s own instant when an edit leaves the day alone', async () => {
+    const saved: TrainingThresholdsEntry = {
+      id: 'saved',
+      effectiveFrom: new Date(2026, 5, 3, 9, 30).getTime(),
+      functionalThresholdPower: 240,
+      maxHeartRate: 188,
+      restingHeartRate: null,
+      source: 'settings'
+    }
+    mockSave.mockResolvedValue({ ...saved, source: 'manual' })
+    mockGet.mockResolvedValue([EPOCH, saved, NOW])
+    render(<FitnessThresholdHistory initialEntries={[EPOCH, saved, NOW]} />)
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0])
+    expect(screen.getByLabelText('Applies from')).toHaveValue('2026-06-03')
+    fireEvent.change(screen.getByLabelText('Functional threshold power (W)'), {
+      target: { value: '245' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save value' }))
+
+    await waitFor(() => expect(mockSave).toHaveBeenCalled())
+    expect(mockSave).toHaveBeenCalledWith(
+      {
+        effectiveFrom: saved.effectiveFrom,
+        functionalThresholdPower: 245,
+        maxHeartRate: 188,
+        restingHeartRate: null
+      },
+      'saved'
+    )
+
+    // A new day is the start of that day.
+    mockSave.mockClear()
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0])
+    fireEvent.change(screen.getByLabelText('Applies from'), {
+      target: { value: '2026-06-04' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save value' }))
+    await waitFor(() =>
+      expect(mockSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          effectiveFrom: new Date(2026, 5, 4).getTime()
+        }),
+        'saved'
+      )
+    )
+  })
+
+  it('sends an empty date as before every dated value', async () => {
+    mockSave.mockResolvedValue({ ...HAND, id: 'added', effectiveFrom: 0 })
+    mockGet.mockResolvedValue([HAND, NOW])
+    render(<FitnessThresholdHistory initialEntries={[HAND, NOW]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a past value' }))
+    fireEvent.change(screen.getByLabelText('Max heart rate (bpm)'), {
+      target: { value: '190' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save value' }))
+
+    await waitFor(() =>
+      expect(mockSave).toHaveBeenCalledWith(
+        {
+          effectiveFrom: 0,
+          functionalThresholdPower: null,
+          maxHeartRate: 190,
+          restingHeartRate: null
+        },
+        undefined
+      )
+    )
+  })
+
+  it('labels the oldest row as covering everything before the next date', () => {
+    render(<FitnessThresholdHistory initialEntries={[HAND, NOW]} />)
+    const [inUse, oldest] = rows()
+    expect(inUse[0]).toMatch(/^From /)
+    expect(oldest[0]).toMatch(/^Before .*2026$/)
+  })
+
+  it('will not add a value from today on with no history yet', () => {
+    render(<FitnessThresholdHistory initialEntries={[]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a past value' }))
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    const pad = (value: number) => value.toString().padStart(2, '0')
+    fireEvent.change(screen.getByLabelText('Applies from'), {
+      target: {
+        value: `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`
+      }
+    })
+    fireEvent.change(screen.getByLabelText('Functional threshold power (W)'), {
+      target: { value: '235' }
+    })
+
+    expect(screen.getByRole('button', { name: 'Save value' })).toBeDisabled()
+  })
+
+  it('returns focus to "Add a past value" when the form closes', async () => {
+    render(<FitnessThresholdHistory initialEntries={[EPOCH, NOW]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a past value' }))
+    expect(screen.getByLabelText('Applies from')).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Add a past value' })
+      ).toHaveFocus()
+    )
   })
 
   it('reads the list again when the zones form saves', async () => {
