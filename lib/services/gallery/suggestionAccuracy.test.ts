@@ -1,12 +1,12 @@
 import {
   SUGGESTION_MISSES_LIMIT,
   type SuggestionOutcomeInput,
-  buildSuggestionAccuracyReport,
   canCompareSpecies,
   classifySuggestionOutcome,
   compareSpecies,
   getBroaderSaveRank,
   isSameSpecies,
+  summarizeSuggestionOutcomes,
   toConfidencePercent
 } from '@/lib/services/gallery/suggestionAccuracy'
 import type {
@@ -15,6 +15,18 @@ import type {
 } from '@/lib/types/database/gallery'
 
 type Candidate = MediaSubjectSuggestions['candidates'][number]
+
+// The loader's classify-then-summarize, over rows already in hand.
+const buildSuggestionAccuracyReport = (
+  rows: SuggestionOutcomeInput[],
+  thresholdPercent: number
+) =>
+  summarizeSuggestionOutcomes(
+    rows.flatMap(
+      (row) => classifySuggestionOutcome(row, thresholdPercent) ?? []
+    ),
+    thresholdPercent
+  )
 
 const candidate = (
   name: string,
@@ -597,7 +609,7 @@ describe('classifySuggestionOutcome', () => {
   })
 })
 
-describe('buildSuggestionAccuracyReport', () => {
+describe('summarizeSuggestionOutcomes', () => {
   it('adds up the figures and leaves no-suggestion photos out of the shares', () => {
     const report = buildSuggestionAccuracyReport(
       [

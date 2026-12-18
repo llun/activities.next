@@ -24,7 +24,7 @@ const REPORT: SuggestionAccuracyReport = {
   groups: [
     { category: 'bird', photos: 31, topRight: 22, top3Right: 28 },
     { category: 'mammal', photos: 8, topRight: 5, top3Right: 7 },
-    { category: 'plant', photos: 4, topRight: 4, top3Right: 2 }
+    { category: 'plant', photos: 4, topRight: 2, top3Right: 4 }
   ],
   misses: [
     {
@@ -82,12 +82,12 @@ describe('GallerySuggestionsView', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Counts photos where a suggestion was made and you saved a subject.'
+        'Counts photos you asked for suggestions on and saved a subject. The percentages leave out photos with no suggestion.'
       )
     ).toBeInTheDocument()
   })
 
-  it('shows the four tiles, the shares over photos with a suggestion', () => {
+  it('shows the four tiles, the shares over the scored photos', () => {
     const { container } = render(<GallerySuggestionsView data={REPORT} />)
 
     const value = (label: string) =>
@@ -132,7 +132,7 @@ describe('GallerySuggestionsView', () => {
     ).toEqual([
       ['Birds', '31', '71%', '90%'],
       ['Mammals', '8', '63%', '88%'],
-      ['Plants', '4', '100%', '50%']
+      ['Plants', '4', '50%', '100%']
     ])
   })
 

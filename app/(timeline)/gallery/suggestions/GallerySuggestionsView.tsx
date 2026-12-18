@@ -235,7 +235,8 @@ export const GallerySuggestionsView: FC<Props> = ({ data }) => (
         ) : null}
 
         <p className="text-muted-foreground text-sm">
-          Counts photos where a suggestion was made and you saved a subject.
+          Counts photos you asked for suggestions on and saved a subject. The
+          percentages leave out photos with no suggestion.
           {data.uncomparable > 0
             ? ` ${uncomparableText(data.uncomparable)}`
             : null}

@@ -425,16 +425,3 @@ export const summarizeSuggestionOutcomes = (
     misses: misses.slice(0, SUGGESTION_MISSES_LIMIT)
   }
 }
-
-/** The report for rows already read, in one call. */
-export const buildSuggestionAccuracyReport = (
-  rows: Iterable<SuggestionOutcomeInput>,
-  thresholdPercent: number
-): SuggestionAccuracyReport => {
-  const outcomes: SuggestionOutcome[] = []
-  for (const row of rows) {
-    const outcome = classifySuggestionOutcome(row, thresholdPercent)
-    if (outcome) outcomes.push(outcome)
-  }
-  return summarizeSuggestionOutcomes(outcomes, thresholdPercent)
-}
