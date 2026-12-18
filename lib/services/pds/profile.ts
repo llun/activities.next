@@ -25,7 +25,7 @@ import { withPdsRepoLock } from './lock'
 import { getMovedToHost } from './moved'
 import { enqueueHostedBlueskyProfileSync } from './profileQueue'
 import { getPdsRecordValue, isPdsDomainEnabled } from './reads'
-import { deletePdsRecord, putPdsRecord, putPdsRecordLocked } from './repo'
+import { deletePdsRecordLocked, putPdsRecordLocked } from './repo'
 
 // The `app.bsky.actor.profile` record of a hosted account, kept in step with
 // the actor's own profile: the display name, the bio as plain text with a link
@@ -210,7 +210,8 @@ const resolveProfileImage = async (
  */
 export const syncHostedBlueskyProfile = async (
   database: Database,
-  actorId: string
+  actorId: string,
+  { discoveryOptedIn = false }: { discoveryOptedIn?: boolean } = {}
 ): Promise<void> => {
   const actor = await database.getActorFromId({ id: actorId })
   if (!actor) return
@@ -291,19 +292,26 @@ export const syncHostedBlueskyProfile = async (
       swapRecord: stored?.cid ?? null
     })
   })
-  await syncHostedBlueskyVisibility(database, actorId, repo.did)
+  await syncHostedBlueskyVisibility(
+    database,
+    actorId,
+    repo.did,
+    discoveryOptedIn
+  )
 }
 
-// The opt-out record in step with the actor's `discoverable` as read now:
-// written while it is false, deleted otherwise. An unchanged record commits
+// The opt-out record, decided on the actor as read under the repo lock: put
+// while `discoverable` is false, and deleted only by the job of the save that
+// turned discovery back on (`discoveryOptedIn`). Any other sync leaves a
+// missing or Bluesky-written record alone, so a later bio edit never removes
+// an opt-out the person set in a Bluesky app. An unchanged record commits
 // nothing, and deleting a missing one is a no-op.
 const syncHostedBlueskyVisibility = async (
   database: Database,
   actorId: string,
-  did: string
+  did: string,
+  discoveryOptedIn: boolean
 ) => {
-  const latest = await database.getActorFromId({ id: actorId })
-  if (!latest) return
   const repo = await database.getPdsRepo({ actorId })
   if (!repo || repo.status === 'deleted' || repo.did !== did) return
   if (getMovedToHost(repo)) return
@@ -314,17 +322,21 @@ const syncHostedBlueskyVisibility = async (
     collection: HOSTED_VISIBILITY_COLLECTION,
     rkey: HOSTED_VISIBILITY_RKEY
   }
-  if (latest.discoverable === false) {
-    await putPdsRecord(database, {
-      ...target,
-      record: {
-        $type: HOSTED_VISIBILITY_COLLECTION,
-        hideFromAlgorithmicRecommendations: true
-      }
-    })
-  } else {
-    await deletePdsRecord(database, target)
-  }
+  await withPdsRepoLock(database, did, async () => {
+    const latest = await database.getActorFromId({ id: actorId })
+    if (!latest) return
+    if (latest.discoverable === false) {
+      await putPdsRecordLocked(database, {
+        ...target,
+        record: {
+          $type: HOSTED_VISIBILITY_COLLECTION,
+          hideFromAlgorithmicRecommendations: true
+        }
+      })
+    } else if (discoveryOptedIn) {
+      await deletePdsRecordLocked(database, target)
+    }
+  })
 }
 
 /**

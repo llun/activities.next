@@ -7,12 +7,17 @@ import { deleteServerSetting } from '@/lib/database/testing/fixtures'
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
 import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
 import { uploadImageFixture } from '@/lib/services/medias/uploadImage.fixture'
+import { enqueueHostedBlueskyProfileSync } from '@/lib/services/pds/profileQueue'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 
 import { PATCH } from './route'
+
+vi.mock('@/lib/services/pds/profileQueue', () => ({
+  enqueueHostedBlueskyProfileSync: vi.fn().mockResolvedValue(undefined)
+}))
 
 vi.mock('@/lib/services/actors/actorUpdate', () => ({
   publishActorUpdate: vi.fn().mockResolvedValue(undefined)
@@ -197,6 +202,35 @@ describe('PATCH /api/v1/accounts/update_credentials', () => {
 
     expect(response.status).toBe(200)
     expect(publishActorUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('queues the hosted Bluesky opt-out sync when discovery crosses off and back on, and not otherwise', async () => {
+    await database.updateActor({ actorId: ACTOR1_ID, discoverable: true })
+    vi.mocked(enqueueHostedBlueskyProfileSync).mockClear()
+    const patch = async (value: string) => {
+      const form = new FormData()
+      form.set('discoverable', value)
+      const response = await PATCH(createRequest(form), {
+        params: Promise.resolve({})
+      })
+      expect(response.status).toBe(200)
+    }
+
+    await patch('false')
+    expect(enqueueHostedBlueskyProfileSync).toHaveBeenLastCalledWith({
+      actorId: ACTOR1_ID,
+      discoveryOptedIn: false
+    })
+
+    await patch('false')
+    expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledTimes(1)
+
+    await patch('true')
+    expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledTimes(2)
+    expect(enqueueHostedBlueskyProfileSync).toHaveBeenLastCalledWith({
+      actorId: ACTOR1_ID,
+      discoveryOptedIn: true
+    })
   })
 
   it('decides the Update from the row read under the save lock, not an earlier read', async () => {

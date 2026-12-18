@@ -151,6 +151,39 @@ describe('/settings/networks', () => {
       expect(
         screen.queryByRole('switch', { name: 'Share my posts on Bluesky' })
       ).not.toBeInTheDocument()
+      expect(
+        screen.getByText('Use a Bluesky account of your own here.')
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/let Bridgy Fed copy/)).not.toBeInTheDocument()
+    })
+
+    it('leaves out Bridgy Fed sharing for an account hosted here too', async () => {
+      const linked = await getBlueskyAccountState(
+        database as never,
+        actor as never
+      )
+      vi.mocked(getBlueskyAccountState).mockResolvedValue({
+        ...linked,
+        account: linked.account && { ...linked.account, authType: 'hosted' }
+      })
+      render(await Page())
+      expect(
+        screen.queryByRole('heading', { name: 'Share through Bridgy Fed' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('still shows Bridgy Fed sharing while it is being set up', async () => {
+      vi.mocked(getBlueskySharingState).mockResolvedValue({
+        status: 'Setting up',
+        handle: 'alice.personal.example.ap.brid.gy',
+        requirements: [],
+        federationAllowed: true
+      })
+      render(await Page())
+      expect(
+        screen.getByRole('heading', { name: 'Share through Bridgy Fed' })
+      ).toBeInTheDocument()
+      expect(screen.getByText(/let Bridgy Fed copy/)).toBeInTheDocument()
     })
 
     it('still shows Bridgy Fed sharing while it is on, to turn it off', async () => {

@@ -180,12 +180,18 @@ export const POST = traceApiRoute(
       (!before || hasFederatedProfileChange(before, updatedActor))
     ) {
       await publishActorUpdate({ actorId: currentActor.id })
-    } else if (
+    }
+    // Its own job, so it carries whether discovery was turned back on: only
+    // then may the sync delete the Bluesky opt-out record.
+    if (
       updatedActor &&
       before &&
       hasDiscoveryOptOutChange(before, updatedActor)
     ) {
-      await enqueueHostedBlueskyProfileSync({ actorId: currentActor.id })
+      await enqueueHostedBlueskyProfileSync({
+        actorId: currentActor.id,
+        discoveryOptedIn: updatedActor.discoverable !== false
+      })
     }
     // Links are checked only for an actor that was saved.
     if (updatedActor && profileFields.status === 'ok') {
