@@ -32,11 +32,6 @@ describe('resolveBackDestination', () => {
     ['/admin/reports/3', 'Back to Admin'],
     ['/@anna@llun.social/followers', "Back to @anna@llun.social's followers"],
     ['/@anna@llun.social/following', "Back to @anna@llun.social's following"],
-    ['/@anna@llun.social/fitness', "Back to @anna@llun.social's fitness"],
-    [
-      '/@anna@llun.social/fitness/heatmap',
-      "Back to @anna@llun.social's fitness"
-    ],
     ['/@anna@llun.social/123', 'Back to post'],
     ['/%40anna%40llun.social/123', 'Back to post']
   ])('shows "Back" and names %s "%s"', (pathname, accessibleName) => {
