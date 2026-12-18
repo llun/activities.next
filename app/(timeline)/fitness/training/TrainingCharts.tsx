@@ -103,7 +103,8 @@ const monthStarts = (days: ReadonlyArray<{ date: string }>) =>
       : []
   )
 
-const formatSigned = (value: number) => {
+/** A whole number with its sign: `+6`, `0`, `-23`. */
+export const formatSigned = (value: number) => {
   const rounded = Math.round(value)
   return rounded > 0 ? `+${rounded}` : `${rounded}`
 }

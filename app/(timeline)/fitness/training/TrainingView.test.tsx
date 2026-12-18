@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { getFitnessTraining } from '@/lib/client'
 import type { FitnessTrainingSummary } from '@/lib/fitness/trainingSummary'
 
-import { TrainingView, formatHoursMinutes } from './TrainingView'
+import { TrainingView } from './TrainingView'
 
 vi.mock('@/lib/client', () => ({
   getFitnessTraining: vi.fn()
@@ -50,13 +50,15 @@ describe('TrainingView', () => {
 
     expect((await screen.findAllByText('Productive'))[0]).toBeInTheDocument()
     expect(mockGet).toHaveBeenCalledWith('6m', 'Europe/Ljubljana')
-    expect(screen.getByText('25')).toBeInTheDocument()
-    expect(screen.getByText('46')).toBeInTheDocument()
-    expect(screen.getByText('-20')).toBeInTheDocument()
-    expect(screen.getByText('load · 6h 20m')).toBeInTheDocument()
+    const cell = (label: string) =>
+      screen.getByText(label, { selector: 'dt, span, p, div' }).closest('div')
+    expect(cell('Fitness')).toHaveTextContent('25')
+    expect(cell('Fatigue')).toHaveTextContent('46')
+    expect(cell('Form')).toHaveTextContent('-20 Productive')
+    expect(cell('This week')).toHaveTextContent('412 load · 6h 20m')
     expect(
       screen.getByText(
-        /3 activities in this range have no power or heart rate, so they add no load\./
+        /3 activities in this range add no load: no power or heart rate, or no zones yet for their sport\./
       )
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Zones' })).toHaveAttribute(
@@ -80,6 +82,10 @@ describe('TrainingView', () => {
     fireEvent.click(screen.getByRole('radio', { name: '1 year' }))
     await waitFor(() =>
       expect(mockGet).toHaveBeenLastCalledWith('1y', 'Europe/Ljubljana')
+    )
+    fireEvent.click(screen.getByRole('radio', { name: '90 days' }))
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenLastCalledWith('90d', 'Europe/Ljubljana')
     )
   })
 
@@ -112,7 +118,7 @@ describe('TrainingView', () => {
     expect(await screen.findByText('No training load yet')).toBeInTheDocument()
     expect(
       screen.getByText(
-        /1 activity in this range has no power or heart rate, so it adds no load\./
+        /1 activity in this range adds no load: no power or heart rate, or no zones yet for its sport\./
       )
     ).toBeInTheDocument()
   })
@@ -125,16 +131,5 @@ describe('TrainingView', () => {
     expect(await screen.findByText('Server is down')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }))
     expect((await screen.findAllByText('Productive'))[0]).toBeInTheDocument()
-  })
-})
-
-describe('formatHoursMinutes', () => {
-  it.each([
-    [0, '0m'],
-    [45 * 60, '45m'],
-    [6 * 3600 + 20 * 60, '6h 20m'],
-    [3600, '1h 0m']
-  ])('formats %i seconds as %s', (seconds, text) => {
-    expect(formatHoursMinutes(seconds)).toBe(text)
   })
 })

@@ -190,6 +190,43 @@ describe('getFitnessTrainingSummary', () => {
     expect(summary.thisWeek.seconds).toBe(5400 + 1800 + 600)
   })
 
+  it('keeps each activity on its local day and week, and counts no-load activities in the range only', async () => {
+    // Monday 7 December, 00:30 in Ljubljana: still Sunday in UTC.
+    const now = instantAtLocalWallTime('2026-12-07', '00:30', ZONE)
+    const database = makeDatabase({
+      loads: [rideLoad('late', '2026-12-07', '00:15')],
+      activities: [
+        activity('late', '2026-12-07', 'cycling', 3600, '00:15'),
+        // The range starts on Tuesday 8 September. Its first week is a whole
+        // Monday week, so the run counts in its hours, but it is before the
+        // range, so the no-load note does not count it.
+        activity('before', '2026-09-07', 'running', 1800)
+      ]
+    })
+
+    const summary = await getFitnessTrainingSummary(database, {
+      actorId: 'actor',
+      range: '90d',
+      timeZone: ZONE,
+      now
+    })
+
+    expect(summary.to).toBe('2026-12-07')
+    expect(summary.from).toBe('2026-09-08')
+    expect(summary.days[summary.days.length - 1]).toMatchObject({
+      date: '2026-12-07'
+    })
+    expect(summary.days[summary.days.length - 1].load).toBeGreaterThan(0)
+    expect(summary.weeks[summary.weeks.length - 1]).toEqual({
+      weekStart: '2026-12-07',
+      seconds: { ride: 3600 }
+    })
+    expect(summary.thisWeek.seconds).toBe(3600)
+    expect(summary.weeks[0].weekStart).toBe('2026-09-07')
+    expect(summary.weeks[0].seconds).toEqual({ run: 1800 })
+    expect(summary.activitiesWithoutLoad).toBe(0)
+  })
+
   it('says when nothing can be scored', async () => {
     const database = makeDatabase({
       settings: null,

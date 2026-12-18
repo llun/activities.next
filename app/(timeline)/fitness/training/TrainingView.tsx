@@ -15,6 +15,7 @@ import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import { Button } from '@/lib/components/ui/button'
+import { formatDuration } from '@/lib/fitness/calendar/format'
 import {
   type FitnessTrainingRange,
   type FitnessTrainingSummary,
@@ -25,7 +26,8 @@ import { cn } from '@/lib/utils'
 import {
   FORM_BAND_LABEL,
   FitnessFatigueChart,
-  WeeklyVolumeChart
+  WeeklyVolumeChart,
+  formatSigned
 } from './TrainingCharts'
 
 const RANGE_ITEMS: Array<{ value: FitnessTrainingRange; label: string }> = [
@@ -40,18 +42,7 @@ const RANGE_LABEL: Record<FitnessTrainingRange, string> = {
   '1y': '1 year'
 }
 
-/** `6h 20m`, `45m`, `0m`. */
-export const formatHoursMinutes = (seconds: number) => {
-  const minutes = Math.round(seconds / 60)
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return hours > 0 ? `${hours}h ${rest}m` : `${rest}m`
-}
-
-const formatSigned = (value: number) => {
-  const rounded = Math.round(value)
-  return rounded > 0 ? `+${rounded}` : `${rounded}`
-}
+const SUMMARY_LABELS = ['Fitness', 'Fatigue', 'Form', 'This week']
 
 export const TrainingSkeleton: FC = () => (
   <div className="space-y-6">
@@ -59,14 +50,11 @@ export const TrainingSkeleton: FC = () => (
       Loading your training
     </p>
     <div aria-hidden="true" className="space-y-6">
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border sm:grid-cols-4">
-        {Array.from({ length: 4 }, (_, cell) => (
-          <div key={cell} className="space-y-2 px-4 py-3">
-            <SkeletonBar className="h-6 w-12" />
-            <SkeletonBar className="h-3 w-16" />
-          </div>
+      <StatStrip columns={4}>
+        {SUMMARY_LABELS.map((label) => (
+          <StatCell key={label} label={label} value={null} loading />
         ))}
-      </div>
+      </StatStrip>
       <div className="space-y-3">
         <SkeletonBar className="h-5 w-40" />
         <SkeletonBar className="h-80 w-full rounded-lg" />
@@ -116,7 +104,7 @@ const TrainingSummaryView: FC<{ summary: FitnessTrainingSummary }> = ({
             <>
               {Math.round(thisWeek.load)}{' '}
               <span className="text-muted-foreground text-sm font-normal">
-                load · {formatHoursMinutes(thisWeek.seconds)}
+                load · {formatDuration(thisWeek.seconds)}
               </span>
             </>
           }
@@ -139,7 +127,7 @@ const TrainingSummaryView: FC<{ summary: FitnessTrainingSummary }> = ({
 const LoadNote: FC<{ count: number }> = ({ count }) => (
   <p className="text-muted-foreground text-sm">
     {count > 0
-      ? `${count} ${count === 1 ? 'activity' : 'activities'} in this range ${count === 1 ? 'has' : 'have'} no power or heart rate, so ${count === 1 ? 'it adds' : 'they add'} no load. `
+      ? `${count} ${count === 1 ? 'activity' : 'activities'} in this range ${count === 1 ? 'adds' : 'add'} no load: no power or heart rate, or no zones yet for ${count === 1 ? 'its' : 'their'} sport. `
       : null}
     Loads use the FTP and heart rates that applied on each day (
     <Link href="/fitness/zones" className="text-primary-text underline">
