@@ -306,6 +306,58 @@ describe('Fitness general settings: training zones', () => {
     ])
   })
 
+  it('saves other settings when putting the history right fails', async () => {
+    await post(ZONES)
+    vi.spyOn(database, 'recordFitnessThresholds').mockRejectedValueOnce(
+      new Error('history write failed')
+    )
+    try {
+      const response = await post({ generateRouteDescription: true })
+      expect(response.status).toBe(200)
+    } finally {
+      vi.restoreAllMocks()
+    }
+    expect(
+      await database.getFitnessSettings({
+        actorId: ACTOR1_ID,
+        serviceType: 'general'
+      })
+    ).toMatchObject({ generateRouteDescription: true })
+  })
+
+  it('does not date stale zones from a save of other settings racing a zones save', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-01T10:00:00Z'))
+      await post(ZONES)
+      const stale = await database.getFitnessSettings({
+        actorId: ACTOR1_ID,
+        serviceType: 'general'
+      })
+      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
+      await post({ ...ZONES, functionalThresholdPower: 280 })
+
+      // The other save read the settings before the zones save wrote them.
+      vi.setSystemTime(new Date('2026-12-03T10:00:00Z'))
+      vi.spyOn(database, 'getFitnessSettings').mockResolvedValueOnce(stale)
+      await post({ generateRouteDescription: true })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+
+    expect(
+      await database.getFitnessThresholdHistory({ actorId: ACTOR1_ID })
+    ).toEqual([
+      { effectiveFrom: Date.parse('2026-12-01T10:00:00Z'), ...ZONES },
+      {
+        effectiveFrom: Date.parse('2026-12-02T10:00:00Z'),
+        ...ZONES,
+        functionalThresholdPower: 280
+      }
+    ])
+  })
+
   it('records nothing for a rejected zones payload', async () => {
     await post({ ...ZONES, maxHeartRate: 99 })
     expect(
