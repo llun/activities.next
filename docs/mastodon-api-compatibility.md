@@ -259,7 +259,12 @@ product or security decision, not a gap to be closed.
   `edited_at`). The v2 instance entity advertises `api_versions.mastodon: 7` so
   Mastodon 4.5 clients enable their quote UI (streaming stays unadvertised —
   `configuration.urls.streaming` is empty, so no streaming capability is
-  claimed). Quote cards render only for **stored** statuses: a live
+  claimed). It stays at 7 even though it carries the newer fields apps read
+  (`configuration.accounts.max_display_name_length`, `max_note_length`,
+  `max_profile_fields`, `profile_field_name_limit`, `profile_field_value_limit`,
+  `media_attachments.description_limit` and `thumbnail.description`): version 10
+  promises the Collections API, which this server removed. Quote cards render
+  only for **stored** statuses: a live
   remote-profile view (`getActorPosts` / `fromNote`, which builds unstored
   ephemeral statuses that carry no quote edge) omits quote rendering — those
   posts show their quote once actually ingested and stored. When a user creates
@@ -1720,7 +1725,14 @@ sharing. The code is in `lib/services/bluesky/`:
   per-process global circuit breaker, answering
   `429 { "error": "Too many requests" }` with `Retry-After`. The inbound half is
   the Mastodon-compatible `/authorize_interaction` **page** (not an API
-  endpoint), which this instance advertises in its own WebFinger document.
+  endpoint), which this instance advertises in its own WebFinger document, both
+  as the OStatus `subscribe` template and as the FEP-3b86
+  `https://w3id.org/fep/3b86/Object` intent. A `uri` that is not an account is
+  tried as a post (`resolveInteractionStatus`: a stored row by permalink, else
+  the store-first action lookup, so blocked servers, non-public notes and posts
+  the viewer can't read stay refused) and the page redirects to that post's own
+  page, where reply, boost and like are. There is no `Create` intent: no page
+  composes a post from a `text` parameter.
 
 - **Remote statuses** — `/api/v1/accounts/:id/remote-statuses` exposes cached
   remote posts for an actor.

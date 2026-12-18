@@ -7,7 +7,9 @@ import { redirect } from 'next/navigation'
 
 import { resolveAccountTarget } from '@/lib/services/actors/resolveAccountTarget'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { resolveInteractionStatus } from '@/lib/services/statuses/resolveInteractionStatus'
 import { Actor } from '@/lib/types/domain/actor'
+import { Status } from '@/lib/types/domain/status'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import Page from './page'
@@ -47,6 +49,15 @@ vi.mock('@/lib/services/actors/resolveAccountTarget', async () => {
     resolveAccountTarget: vi.fn()
   }
 })
+
+vi.mock('@/lib/services/statuses/resolveInteractionStatus', () => ({
+  resolveInteractionStatus: vi.fn()
+}))
+
+vi.mock('@/lib/utils/getStatusDetailPath', () => ({
+  getStatusDetailPath: (status: { id: string }) =>
+    status.id === 'no-actor' ? null : `/@someone@remote.test/${status.id}`
+}))
 
 vi.mock('./AuthorizeInteractionCard', () => ({
   AuthorizeInteractionCard: ({
@@ -91,6 +102,7 @@ describe('authorize_interaction page', () => {
       type: 'resolved',
       actor: remoteActor
     })
+    vi.mocked(resolveInteractionStatus).mockResolvedValue(null)
   })
 
   it('renders the confirmation card for a resolved account', async () => {
@@ -146,7 +158,7 @@ describe('authorize_interaction page', () => {
     await renderPage({ uri: 'someone@remote.test' })
 
     expect(
-      screen.getByText("You can't follow accounts right now")
+      screen.getByText("You can't follow or interact right now")
     ).toBeInTheDocument()
     expect(resolveAccountTarget).not.toHaveBeenCalled()
     expect(redirect).not.toHaveBeenCalled()
@@ -169,7 +181,7 @@ describe('authorize_interaction page', () => {
     {
       description: 'renders the not found state',
       result: { type: 'not-found' as const },
-      text: 'Account not found'
+      text: 'Account or post not found'
     },
     {
       description: 'renders the forbidden state',
@@ -179,7 +191,7 @@ describe('authorize_interaction page', () => {
     {
       description: 'renders the invalid state',
       result: { type: 'invalid' as const },
-      text: "That doesn't look like an account"
+      text: "That doesn't look like an account or post"
     }
   ])('$description', async ({ result, text }) => {
     vi.mocked(resolveAccountTarget).mockResolvedValue(result)
@@ -197,7 +209,7 @@ describe('authorize_interaction page', () => {
   it('renders the empty state without resolving when uri is missing', async () => {
     await renderPage({})
 
-    expect(screen.getByText('Nothing to follow')).toBeInTheDocument()
+    expect(screen.getByText('Nothing to open')).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: 'Back to timeline' })
     ).toHaveAttribute('href', '/')
@@ -216,7 +228,62 @@ describe('authorize_interaction page', () => {
   it('rejects an over long uri without resolving it', async () => {
     await renderPage({ uri: `user@${'a'.repeat(4000)}.test` })
 
-    expect(screen.getByText('Nothing to follow')).toBeInTheDocument()
+    expect(screen.getByText('Nothing to open')).toBeInTheDocument()
     expect(resolveAccountTarget).not.toHaveBeenCalled()
+  })
+
+  describe('a link to a post (the Object intent)', () => {
+    const postUri = 'https://remote.test/users/someone/statuses/1'
+
+    it('opens the post page when the link is not an account', async () => {
+      vi.mocked(resolveAccountTarget).mockResolvedValue({ type: 'not-found' })
+      vi.mocked(resolveInteractionStatus).mockResolvedValue({
+        id: 'abc'
+      } as Status)
+
+      await renderPage({ uri: postUri })
+
+      expect(resolveInteractionStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ uri: postUri, currentActor })
+      )
+      expect(redirect).toHaveBeenCalledWith('/@someone@remote.test/abc')
+    })
+
+    it('never resolves a post for an account that resolved', async () => {
+      await renderPage({ uri: 'someone@remote.test' })
+
+      expect(resolveInteractionStatus).not.toHaveBeenCalled()
+      expect(redirect).not.toHaveBeenCalled()
+    })
+
+    it('never resolves a post from a server it does not federate with', async () => {
+      vi.mocked(resolveAccountTarget).mockResolvedValue({ type: 'forbidden' })
+
+      await renderPage({ uri: postUri })
+
+      expect(resolveInteractionStatus).not.toHaveBeenCalled()
+      expect(screen.getByText("Can't reach that server")).toBeInTheDocument()
+    })
+
+    it('shows not found when neither an account nor a readable post resolves', async () => {
+      vi.mocked(resolveAccountTarget).mockResolvedValue({ type: 'not-found' })
+
+      await renderPage({ uri: postUri })
+
+      expect(screen.getByText('Account or post not found')).toBeInTheDocument()
+      expect(redirect).not.toHaveBeenCalled()
+    })
+
+    it('shows not found when the post has no page to open', async () => {
+      vi.mocked(resolveAccountTarget).mockResolvedValue({ type: 'not-found' })
+      vi.mocked(resolveInteractionStatus).mockResolvedValue({
+        id: 'no-actor'
+      } as Status)
+
+      await renderPage({ uri: postUri })
+
+      expect(screen.getByText('Account or post not found')).toBeInTheDocument()
+      expect(redirect).not.toHaveBeenCalled()
+    })
   })
 })
