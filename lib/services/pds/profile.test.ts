@@ -146,6 +146,7 @@ describe('syncHostedBlueskyProfile', () => {
           'profile-write',
           'profile-discovery',
           'profile-app-optout',
+          'profile-app-optout-off',
           'profile-optout-off',
           'profile-keep',
           'profile-images',
@@ -284,9 +285,8 @@ describe('syncHostedBlueskyProfile', () => {
     await syncHostedBlueskyProfile(database, actor.id)
     expect(await readVisibility()).toBeNull()
     expect(
-      (await database.getActorSettings({ actorId: actor.id }))
-        ?.blueskyOptOutWrittenHere
-    ).toBe(false)
+      (await database.getActorSettings({ actorId: actor.id }))?.blueskyOptOutDid
+    ).toBe('')
   })
 
   it('removes its opt-out on the first sync after the account is turned back on', async () => {
@@ -297,6 +297,9 @@ describe('syncHostedBlueskyProfile', () => {
     await database.updatePdsRepoStatus({ did, status: 'deactivated' })
     await database.updateActor({ actorId: actor.id, discoverable: true })
     await syncHostedBlueskyProfile(database, actor.id)
+    expect(
+      (await database.getActorSettings({ actorId: actor.id }))?.blueskyOptOutDid
+    ).toBe(did)
     await database.updatePdsRepoStatus({ did, status: 'active' })
     expect(
       await getPdsRecordValue(database, {
@@ -314,6 +317,35 @@ describe('syncHostedBlueskyProfile', () => {
         rkey: HOSTED_VISIBILITY_RKEY
       })
     ).toBeNull()
+  })
+
+  it('leaves an opt-out the Bluesky app wrote as its own when discovery is turned off here, and keeps it when turned on', async () => {
+    const { actor, did } = await createHosted('profile-app-optout-off')
+    await putPdsRecord(database, {
+      did,
+      collection: HOSTED_VISIBILITY_COLLECTION,
+      rkey: HOSTED_VISIBILITY_RKEY,
+      record: {
+        $type: HOSTED_VISIBILITY_COLLECTION,
+        hideFromAlgorithmicRecommendations: true
+      }
+    })
+
+    await database.updateActor({ actorId: actor.id, discoverable: false })
+    await syncHostedBlueskyProfile(database, actor.id)
+    expect(
+      (await database.getActorSettings({ actorId: actor.id }))?.blueskyOptOutDid
+    ).toBeUndefined()
+    await database.updateActor({ actorId: actor.id, discoverable: true })
+    await syncHostedBlueskyProfile(database, actor.id)
+
+    expect(
+      await getPdsRecordValue(database, {
+        did,
+        collection: HOSTED_VISIBILITY_COLLECTION,
+        rkey: HOSTED_VISIBILITY_RKEY
+      })
+    ).not.toBeNull()
   })
 
   it('keeps an opt-out record the Bluesky app wrote while the profile here is discoverable', async () => {

@@ -299,11 +299,11 @@ export const syncHostedBlueskyProfile = async (
 
 // The opt-out record, decided on the actor as read under the repo lock: put
 // while `discoverable` is false, and deleted once it is not, but only when
-// this server wrote it (the actor's `blueskyOptOutWrittenHere` marker, set
-// before the put and cleared after the delete). A record the person wrote from
-// a Bluesky app is never removed, and a delete that could not run (the account
-// turned off, a lost job) happens on whichever sync comes next. An unchanged
-// record commits nothing.
+// this server wrote it in this repo (the actor's `blueskyOptOutDid` marker,
+// set before the put and cleared after the delete). An opt-out the person
+// already wrote from a Bluesky app is left as theirs and never removed, and a
+// delete that could not run (the account turned off, a lost job) happens on
+// whichever sync comes next. An unchanged record commits nothing.
 const syncHostedBlueskyVisibility = async (
   database: Database,
   actorId: string,
@@ -325,10 +325,12 @@ const syncHostedBlueskyVisibility = async (
     const latest = await database.getActorFromId({ id: actorId })
     if (!latest) return
     const settings = await database.getActorSettings({ actorId })
-    const writtenHere = settings?.blueskyOptOutWrittenHere === true
+    const writtenHere = settings?.blueskyOptOutDid === did
     if (latest.discoverable === false) {
       if (!writtenHere) {
-        await database.updateActor({ actorId, blueskyOptOutWrittenHere: true })
+        const existing = await getPdsRecordValue(database, target)
+        if (existing?.value.hideFromAlgorithmicRecommendations === true) return
+        await database.updateActor({ actorId, blueskyOptOutDid: did })
       }
       await putPdsRecordLocked(database, {
         ...target,
@@ -339,7 +341,7 @@ const syncHostedBlueskyVisibility = async (
       })
     } else if (writtenHere) {
       await deletePdsRecordLocked(database, target)
-      await database.updateActor({ actorId, blueskyOptOutWrittenHere: false })
+      await database.updateActor({ actorId, blueskyOptOutDid: '' })
     }
   })
 }

@@ -137,7 +137,7 @@ export type UpdateActorParams = {
   bot?: boolean
   discoverable?: boolean
   // Internal marker of the hosted Bluesky opt-out record (see ActorSettings).
-  blueskyOptOutWrittenHere?: boolean
+  blueskyOptOutDid?: string
   indexable?: boolean
   hideCollections?: boolean
   attributionDomains?: string[]

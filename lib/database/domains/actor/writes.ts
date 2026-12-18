@@ -178,7 +178,7 @@ const applyActorUpdate = async (
     tags,
     bot,
     discoverable,
-    blueskyOptOutWrittenHere,
+    blueskyOptOutDid,
     indexable,
     hideCollections,
     attributionDomains,
@@ -259,9 +259,7 @@ const applyActorUpdate = async (
     ...(resolvedTags !== undefined ? { tags: resolvedTags } : null),
     ...(bot !== undefined ? { bot } : null),
     ...(discoverable !== undefined ? { discoverable } : null),
-    ...(blueskyOptOutWrittenHere !== undefined
-      ? { blueskyOptOutWrittenHere }
-      : null),
+    ...(blueskyOptOutDid !== undefined ? { blueskyOptOutDid } : null),
     ...(indexable !== undefined ? { indexable } : null),
     ...(hideCollections !== undefined ? { hideCollections } : null),
     ...(attributionDomains !== undefined ? { attributionDomains } : null),
