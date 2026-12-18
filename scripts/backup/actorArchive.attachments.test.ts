@@ -246,8 +246,8 @@ describe('registerAttachmentUrl', () => {
   })
 
   // `attachment.url` is whatever the account owner put on the status:
-  // `POST /api/v1/accounts/outbox` takes `PostBoxAttachment.url` as a bare
-  // `z.string()` and `createAttachment` writes it verbatim. Without a guard,
+  // a status written by the removed outbox route stored a client-supplied
+  // `url` verbatim through `createAttachment`. Without a guard,
   // `--fetch-remote-attachments` turned that into an outbound request from the
   // machine running the export, with the response body written into the
   // tarball the owner receives.

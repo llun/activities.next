@@ -615,8 +615,8 @@ export const copyProfileImage = async ({
  *
  * The download runs through `safeImageFetch`, NOT the archive's own
  * `fetchPublicStorageResponse`. `attachment.url` is attacker-controlled by the
- * account owner — `POST /api/v1/accounts/outbox` takes `PostBoxAttachment.url`
- * as a bare `z.string()` and `createAttachment` writes it verbatim — so a
+ * account owner — a status written by the removed outbox route stored a
+ * client-supplied `url` verbatim through `createAttachment` — so a
  * plain `fetch` here let an owner point the exporting machine at a
  * link-local or internal address and receive the response body back inside
  * their own tarball. `fetchPublicStorageResponse` keeps its plain `fetch`

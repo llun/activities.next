@@ -20,11 +20,6 @@ export type CreateAccountParams = {
 }
 export type GetAccountFromIdParams = { id: string }
 export type GetAccountFromEmailParams = { email: string }
-export type LinkAccountWithProviderParams = {
-  accountId: string
-  provider: string
-  providerAccountId: string
-}
 export type VerifyAccountParams = {
   verificationCode: string
 }
@@ -67,11 +62,6 @@ export type AccountPasskey = {
   // Epoch milliseconds, on both backends.
   createdAt: number
   aaguid: string | null
-}
-
-export type UnlinkAccountFromProviderParams = {
-  accountId: string
-  provider: string
 }
 
 export type CreateActorForAccountParams = {
@@ -207,10 +197,6 @@ export interface AccountDatabase {
   getAccountPasskeys(
     params: GetAccountPasskeysParams
   ): Promise<AccountPasskey[]>
-
-  unlinkAccountFromProvider(
-    params: UnlinkAccountFromProviderParams
-  ): Promise<void>
 
   createActorForAccount(params: CreateActorForAccountParams): Promise<string>
   getActorsForAccount(params: GetActorsForAccountParams): Promise<Actor[]>

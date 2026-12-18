@@ -289,6 +289,11 @@ describe('better-auth rate limits', () => {
       body: { newEmail: 'other@example.com' }
     },
     {
+      method: 'POST' as const,
+      path: '/unlink-account',
+      body: { accountId: 'any-account-id' }
+    },
+    {
       method: 'GET' as const,
       path: '/token',
       body: {}

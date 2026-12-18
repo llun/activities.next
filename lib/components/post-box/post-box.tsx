@@ -557,7 +557,7 @@ export const PostBox: FC<Props> = ({
   const seededMediaShownRef = useRef(false)
   const isMountedRef = useRef(true)
   // Media details live beside the attachments, keyed by media id, rather than
-  // on PostBoxAttachment: that type is what the deprecated outbox route takes
+  // on PostBoxAttachment: that type is the composer's attachment shape
   // (the composer sends only media ids, and on edit their descriptions), and
   // the details (subject, gear, place) are already saved on the media row by
   // the dialog.

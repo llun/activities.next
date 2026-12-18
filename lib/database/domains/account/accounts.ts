@@ -11,7 +11,6 @@ import type {
   IsAccountExistsParams,
   IsUsernameExistsParams,
   SetDefaultActorParams,
-  UnlinkAccountFromProviderParams,
   UpdateAccountBirthDateParams,
   UpdateAccountImageParams,
   UpdateAccountNameParams,
@@ -301,17 +300,6 @@ export const verifyAccount = async (
     .where('id', '=', account.id)
     .execute()
   return getAccountFromId(db, { id: account.id })
-}
-
-export const unlinkAccountFromProvider = async (
-  db: Db,
-  { accountId, provider }: UnlinkAccountFromProviderParams
-): Promise<void> => {
-  await db
-    .deleteFrom('account_providers')
-    .where('accountId', '=', accountId)
-    .where('provider', '=', provider)
-    .execute()
 }
 
 export const createActorForAccount = async (

@@ -391,54 +391,6 @@ describe('sessions', () => {
   })
 })
 
-describe('unlinkAccountFromProvider', () => {
-  it('removes only that provider of that account', async () => {
-    const neighbour = await newAccount('unlink-n')
-    const target = await newAccount('unlink-t')
-    const now = new Date()
-    for (const [accountId, provider] of [
-      [target.accountId, 'github'],
-      [target.accountId, 'gitlab'],
-      [neighbour.accountId, 'github']
-    ]) {
-      await db()
-        .insertInto('account_providers')
-        .values({
-          id: crypto.randomUUID(),
-          accountId,
-          provider,
-          providerId: `${provider}-${accountId}`,
-          createdAt: now,
-          updatedAt: now
-        })
-        .execute()
-    }
-    const providersOf = async (accountId: string) =>
-      (
-        await db()
-          .selectFrom('account_providers')
-          .select('provider')
-          .where('accountId', '=', accountId)
-          .orderBy('provider')
-          .execute()
-      ).map((row) => row.provider)
-
-    await database.unlinkAccountFromProvider({
-      accountId: target.accountId,
-      provider: 'github'
-    })
-
-    expect(await providersOf(target.accountId)).toEqual([
-      'credential',
-      'gitlab'
-    ])
-    expect(await providersOf(neighbour.accountId)).toEqual([
-      'credential',
-      'github'
-    ])
-  })
-})
-
 describe('getActorsForAccount', () => {
   it('returns the account own actors with their own counters and latest status', async () => {
     const neighbour = await newAccount('actors-n')

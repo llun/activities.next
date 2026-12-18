@@ -6,10 +6,6 @@ import {
   getTestDatabaseTable
 } from '@/lib/database/testUtils'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
-import {
-  getAccountProviders,
-  linkAccountWithProvider
-} from '@/lib/database/testing/fixtures'
 import { Database } from '@/lib/database/types'
 import {
   TEST_DOMAIN,
@@ -889,77 +885,5 @@ describe('AccountDatabase', () => {
         }
       })
     })
-  })
-})
-
-describe('unlinkAccountFromProvider', () => {
-  // The suite above has no Kysely handle, so this one owns an isolated
-  // database; it runs on PostgreSQL under TEST_DATABASE_TYPE=pg.
-  const testDb = createTestDatabase({ isolated: true })
-  const { database, db } = testDb
-
-  beforeAll(async () => {
-    await testDb.prepare()
-    await database.migrate()
-  })
-
-  afterAll(async () => {
-    await testDb.destroy()
-  })
-
-  it('removes a linked provider and ignores a missing link', async () => {
-    const suffix = crypto.randomUUID().slice(0, 8)
-    const accountId = await database.createAccount({
-      email: `unlink-${suffix}@${TEST_DOMAIN}`,
-      username: `unlink-${suffix}`,
-      passwordHash: TEST_PASSWORD_HASH,
-      domain: TEST_DOMAIN,
-      privateKey: `privateKey-${suffix}`,
-      publicKey: `publicKey-${suffix}`
-    })
-    const otherAccountId = await database.createAccount({
-      email: `unlink-other-${suffix}@${TEST_DOMAIN}`,
-      username: `unlink-other-${suffix}`,
-      passwordHash: TEST_PASSWORD_HASH,
-      domain: TEST_DOMAIN,
-      privateKey: `privateKey-other-${suffix}`,
-      publicKey: `publicKey-other-${suffix}`
-    })
-    const provider = 'github'
-    const providerAccountId = `gh-${suffix}`
-
-    expect(
-      await linkAccountWithProvider(db, {
-        accountId,
-        provider,
-        providerAccountId
-      })
-    ).toBe(true)
-    // Another account on the same provider must keep its link.
-    expect(
-      await linkAccountWithProvider(db, {
-        accountId: otherAccountId,
-        provider,
-        providerAccountId: `gh-other-${suffix}`
-      })
-    ).toBe(true)
-    // createAccount also writes a `credential` link, so look for ours.
-    expect(await getAccountProviders(db, { accountId })).toContainEqual({
-      provider,
-      providerId: providerAccountId
-    })
-
-    await database.unlinkAccountFromProvider({ accountId, provider })
-    const remaining = await getAccountProviders(db, { accountId })
-    expect(remaining.map((row) => row.provider)).not.toContain(provider)
-    expect(remaining.map((row) => row.provider)).toContain('credential')
-    expect(
-      await getAccountProviders(db, { accountId: otherAccountId })
-    ).toContainEqual({ provider, providerId: `gh-other-${suffix}` })
-
-    // Unlinking a link that does not exist resolves without error (void).
-    await expect(
-      database.unlinkAccountFromProvider({ accountId, provider })
-    ).resolves.toBeUndefined()
   })
 })

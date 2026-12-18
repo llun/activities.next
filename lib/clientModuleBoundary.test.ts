@@ -13,7 +13,7 @@ import {
 // That failure is invisible to unit tests, which have no RSC boundary — it only
 // shows up at runtime.
 //
-// This bit `app/api/v1/accounts/outbox/types.ts`, whose Zod schema validated
+// This bit a status-creation route whose Zod schema validated
 // `durationInSeconds` against `SecondsToDurationText` imported from the
 // `'use client'` poll editor. On the server the table came back empty, so every
 // poll the composer could create was rejected with a 400. The durations now

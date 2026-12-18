@@ -1,10 +1,8 @@
-// The poll durations the composer offers, and the list the outbox request
-// schema validates `durationInSeconds` against.
+// The poll durations the composer offers.
 //
 // It lives here, next to `contentLimits`, rather than beside the poll editor
-// because the schema that consumes it (app/api/v1/accounts/outbox/types.ts)
-// runs on the server. It used to be exported from the `'use client'` poll
-// editor, and importing a runtime value out of a client module gives the server
+// so server code can read it too. It used to be exported from the
+// `'use client'` poll editor, and importing a runtime value out of a client module gives the server
 // a client reference rather than the object — `Object.keys(...)` came back
 // empty and every duration failed validation. Keep this module free of
 // client-only imports so both sides can read it.

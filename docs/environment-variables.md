@@ -41,7 +41,7 @@ throughout. The read failure is logged at error level.
 
 Every endpoint that creates or edits a status — `POST`/`PUT`
 `/api/v1/statuses[/:id]` (which the web composer and the inline reply box post
-through) and the deprecated `POST /api/v1/accounts/outbox` — enforces the
+through) — enforces the
 resolved `posts.maxCharacters` and `polls.*` limits, and every upload endpoint
 (`POST /api/v1/media`, `POST /api/v2/media`, `PUT`/`PATCH /api/v1/media/:id`
 thumbnails, `POST /api/v1/medias/presigned`, `PATCH
