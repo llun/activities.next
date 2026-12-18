@@ -2,6 +2,7 @@ import {
   SUGGESTION_MISSES_LIMIT,
   type SuggestionOutcomeInput,
   buildSuggestionAccuracyReport,
+  canCompareSpecies,
   classifySuggestionOutcome,
   getBroaderSaveRank,
   isSameSpecies,
@@ -100,7 +101,76 @@ describe('isSameSpecies', () => {
   it('never matches on a missing scientific name', () => {
     expect(
       isSameSpecies(
+        { taxonKey: null, scientificName: null, rank: null },
+        {
+          subjectTaxonKey: null,
+          subjectScientificName: null,
+          subjectTaxonRank: null
+        }
+      )
+    ).toBeFalse()
+  })
+
+  it('matches a saved subspecies to its species', () => {
+    expect(
+      isSameSpecies(
+        { taxonKey: '9705453', scientificName: 'Parus major', rank: 'SPECIES' },
+        {
+          subjectTaxonKey: '6100954',
+          subjectScientificName: 'Parus major major',
+          subjectTaxonRank: 'SUBSPECIES'
+        }
+      )
+    ).toBeTrue()
+    expect(
+      isSameSpecies(
+        { taxonKey: null, scientificName: 'Parus major', rank: null },
+        {
+          subjectTaxonKey: null,
+          subjectScientificName: 'Parus major major',
+          subjectTaxonRank: null
+        }
+      )
+    ).toBeTrue()
+  })
+
+  it('keeps a genus apart from a species of it', () => {
+    expect(
+      isSameSpecies(
+        { taxonKey: null, scientificName: 'Rana', rank: 'GENUS' },
+        {
+          subjectTaxonKey: null,
+          subjectScientificName: 'Rana temporaria',
+          subjectTaxonRank: null
+        }
+      )
+    ).toBeFalse()
+  })
+})
+
+describe('canCompareSpecies', () => {
+  it('needs a key on both sides or a scientific name on both sides', () => {
+    expect(
+      canCompareSpecies(
+        { taxonKey: '1', scientificName: null },
+        { subjectTaxonKey: '2', subjectScientificName: null }
+      )
+    ).toBeTrue()
+    expect(
+      canCompareSpecies(
+        { taxonKey: null, scientificName: 'Alcedo atthis' },
+        { subjectTaxonKey: null, subjectScientificName: 'Alcedo atthis' }
+      )
+    ).toBeTrue()
+    expect(
+      canCompareSpecies(
         { taxonKey: null, scientificName: null },
+        { subjectTaxonKey: '2475532', subjectScientificName: 'Alcedo atthis' }
+      )
+    ).toBeFalse()
+    expect(
+      canCompareSpecies(
+        { taxonKey: '2475532', scientificName: 'Alcedo atthis' },
         { subjectTaxonKey: null, subjectScientificName: null }
       )
     ).toBeFalse()
@@ -128,12 +198,20 @@ describe('getBroaderSaveRank', () => {
     )
   })
 
-  it('reads a one-word scientific name as a genus', () => {
+  it('reads a one-word scientific name with no rank yet as broader', () => {
     expect(
       getBroaderSaveRank(
         saved({ subjectName: 'Brown frogs', subjectScientificName: ' Rana ' })
       )
-    ).toBe('genus')
+    ).toBe('broader')
+    expect(
+      getBroaderSaveRank(
+        saved({
+          subjectName: 'Muscicapidae',
+          subjectScientificName: 'Muscicapidae'
+        })
+      )
+    ).toBe('broader')
   })
 
   it('reads a bare group pick as a group', () => {
@@ -196,6 +274,19 @@ describe('classifySuggestionOutcome', () => {
     })
   })
 
+  it('counts the right species third as right in the top 3', () => {
+    expect(
+      classifySuggestionOutcome(
+        row({ subjectSuggestions: suggestions([PIED, HERON, KINGFISHER]) }),
+        70
+      )
+    ).toMatchObject({
+      topRight: false,
+      top3Right: true,
+      miss: { reason: 'different-species' }
+    })
+  })
+
   it('does not look past the third candidate', () => {
     const outcome = classifySuggestionOutcome(
       row({
@@ -228,8 +319,65 @@ describe('classifySuggestionOutcome', () => {
       miss: {
         reason: 'broader',
         suggested: { name: 'Common frog' },
-        saved: { name: 'Brown frogs', broaderRank: 'genus' }
+        saved: { name: 'Brown frogs', broaderRank: 'broader' }
       }
+    })
+    expect(
+      classifySuggestionOutcome(
+        row({
+          subjectName: 'Brown frogs',
+          subjectScientificName: 'Rana',
+          subjectTaxonRank: 'GENUS',
+          subjectSuggestions: suggestions([PIED])
+        }),
+        70
+      )?.miss?.saved.broaderRank
+    ).toBe('genus')
+  })
+
+  it('counts a photo apart when only a common name can compare it', () => {
+    const tapped = classifySuggestionOutcome(
+      row({
+        subjectName: 'Japanese white-eye',
+        subjectScientificName: null,
+        subjectSuggestions: suggestions([
+          candidate('Japanese white-eye', null, 0.9)
+        ])
+      }),
+      70
+    )
+    expect(tapped).toMatchObject({
+      suggested: true,
+      comparable: false,
+      topRight: false,
+      top3Right: false,
+      miss: null
+    })
+    const commonNameSave = classifySuggestionOutcome(
+      row({
+        subjectName: 'Robin',
+        subjectScientificName: null,
+        subjectTaxonKey: null,
+        subjectSuggestions: suggestions([KINGFISHER])
+      }),
+      70
+    )
+    expect(commonNameSave).toMatchObject({ comparable: false, miss: null })
+  })
+
+  it('still lists a broader save when the suggestion has only a common name', () => {
+    expect(
+      classifySuggestionOutcome(
+        row({
+          subjectName: 'Bird',
+          subjectScientificName: null,
+          subjectSuggestions: suggestions([candidate('Robin', null, 0.9)])
+        }),
+        70
+      )
+    ).toMatchObject({
+      comparable: true,
+      miss: { reason: 'broader', saved: { broaderRank: 'group' } }
     })
   })
 
@@ -279,6 +427,9 @@ describe('buildSuggestionAccuracyReport', () => {
         row({ subjectSuggestions: suggestions([PIED, KINGFISHER]) }),
         row({ subjectSuggestions: suggestions([PIED]) }),
         row({ subjectSuggestions: suggestions([]) }),
+        row({
+          subjectSuggestions: suggestions([candidate('Robin', null, 0.9)])
+        }),
         row({ subjectCategory: 'landscape' }),
         row({
           subjectName: 'Red fox',
@@ -293,8 +444,9 @@ describe('buildSuggestionAccuracyReport', () => {
     )
 
     expect(report).toMatchObject({
-      checked: 6,
+      checked: 7,
       noSuggestion: 1,
+      uncomparable: 1,
       scored: 5,
       topRight: 3,
       top3Right: 4,
@@ -346,10 +498,23 @@ describe('buildSuggestionAccuracyReport', () => {
     expect(report.misses.at(-1)?.takenAt).toBe(Date.UTC(2026, 0, 4))
   })
 
+  it('orders misses taken at the same time by the newest media id', () => {
+    const takenAt = Date.UTC(2026, 0, 5)
+    const report = buildSuggestionAccuracyReport(
+      [
+        row({ id: '2', takenAt, subjectSuggestions: suggestions([PIED]) }),
+        row({ id: '10', takenAt, subjectSuggestions: suggestions([PIED]) })
+      ],
+      70
+    )
+    expect(report.misses.map((miss) => miss.mediaId)).toEqual(['10', '2'])
+  })
+
   it('is empty when nothing qualifies', () => {
     expect(buildSuggestionAccuracyReport([], 70)).toEqual({
       checked: 0,
       noSuggestion: 0,
+      uncomparable: 0,
       scored: 0,
       topRight: 0,
       top3Right: 0,

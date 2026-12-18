@@ -80,13 +80,20 @@ const suggestedText = (miss: SuggestionAccuracyMiss): string =>
     ? `${miss.suggested.name}, ${miss.suggested.confidencePercent}%`
     : miss.suggested.name
 
+// A save whose rank is not known yet shows no level: the reason column already
+// says it was broader.
 const savedText = (miss: SuggestionAccuracyMiss): string =>
-  miss.saved.broaderRank
+  miss.saved.broaderRank && miss.saved.broaderRank !== 'broader'
     ? `${miss.saved.name} (${miss.saved.broaderRank})`
     : miss.saved.name
 
 const takenText = (miss: SuggestionAccuracyMiss): string =>
-  formatGalleryDate(new Date(miss.takenAt).toISOString())
+  Number.isFinite(miss.takenAt)
+    ? formatGalleryDate(new Date(miss.takenAt).toISOString())
+    : '—'
+
+const photoCount = (count: number): string =>
+  `${numberFormat.format(count)} ${count === 1 ? 'photo' : 'photos'}`
 
 export const GallerySuggestionsView: FC<Props> = ({ data }) => (
   <div className="space-y-6">
@@ -227,6 +234,9 @@ export const GallerySuggestionsView: FC<Props> = ({ data }) => (
 
         <p className="text-muted-foreground text-sm">
           Counts photos where a suggestion was made and you saved a subject.
+          {data.uncomparable > 0
+            ? ` ${photoCount(data.uncomparable)} with only a common name, in the first suggestion or in what you saved, can't be compared and aren't in the percentages.`
+            : null}
         </p>
       </>
     )}

@@ -16,6 +16,7 @@ const render = (ui: ReactElement) =>
 const REPORT: SuggestionAccuracyReport = {
   checked: 48,
   noSuggestion: 5,
+  uncomparable: 0,
   scored: 43,
   topRight: 31,
   top3Right: 37,
@@ -53,6 +54,7 @@ const REPORT: SuggestionAccuracyReport = {
 const EMPTY: SuggestionAccuracyReport = {
   checked: 0,
   noSuggestion: 0,
+  uncomparable: 0,
   scored: 0,
   topRight: 0,
   top3Right: 0,
@@ -154,6 +156,46 @@ describe('GallerySuggestionsView', () => {
     expect(cellTexts(broader)[1]).toMatch(/^Common frog5 Apr 2026/)
     expect(cellTexts(different)[0]).toBe('18 Jan 2026')
     expect(cellTexts(different)[3]).toBe('Saved a different species')
+  })
+
+  it('shows no level for a broader save whose rank is not known, and a dash for an unreadable date', () => {
+    const [first] = REPORT.misses
+    render(
+      <GallerySuggestionsView
+        data={{
+          ...REPORT,
+          misses: [
+            {
+              ...first,
+              takenAt: Number.NaN,
+              reason: 'broader',
+              saved: { name: 'Muscicapidae', broaderRank: 'broader' }
+            }
+          ]
+        }}
+      />
+    )
+
+    const [row] = screen.getAllByTestId('suggestion-miss-row')
+    expect(cellTexts(row)[0]).toBe('—')
+    expect(cellTexts(row)[2]).toBe('Muscicapidae')
+    expect(cellTexts(row)[3]).toBe('Saved a broader group')
+  })
+
+  it('says how many photos could not be compared', () => {
+    const { rerender } = render(
+      <GallerySuggestionsView data={{ ...REPORT, uncomparable: 3 }} />
+    )
+    expect(
+      screen.getByText(/3 photos with only a common name/)
+    ).toBeInTheDocument()
+
+    rerender(
+      <PageHeaderSectionProvider>
+        <GallerySuggestionsView data={REPORT} />
+      </PageHeaderSectionProvider>
+    )
+    expect(screen.queryByText(/only a common name/)).not.toBeInTheDocument()
   })
 
   it('says so when no top suggestion missed', () => {

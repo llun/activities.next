@@ -31,6 +31,7 @@ vi.mock('next/navigation', () => ({
 const REPORT = {
   checked: 0,
   noSuggestion: 0,
+  uncomparable: 0,
   scored: 0,
   topRight: 0,
   top3Right: 0,

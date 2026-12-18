@@ -119,6 +119,7 @@ describe('getGallerySuggestionAccuracy', () => {
       expect(report).toMatchObject({
         checked: 2,
         noSuggestion: 0,
+        uncomparable: 0,
         scored: 2,
         topRight: 2,
         top3Right: 2,
