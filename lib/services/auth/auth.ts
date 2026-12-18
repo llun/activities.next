@@ -85,7 +85,11 @@ const DISABLED_AUTH_PATHS = [
   // (with their account-keyed limits) are the only change flows; these core
   // ones would let a session guess the current password around those limits.
   '/change-password',
-  '/change-email'
+  '/change-email',
+  // No sign-in provider can be unlinked from the app. Left mounted, this would
+  // let any fresh session delete the account's own `credential` row (its
+  // password) whenever the account holds a second provider row.
+  '/unlink-account'
 ] as const
 
 let hasWarnedMissingAuthClientIp = false
