@@ -17,7 +17,11 @@ import { getBaseURL, getConfig } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { FETCH_REMOTE_STATUS_JOB_NAME } from '@/lib/jobs/names'
-import { loadBlueskyThreadForStatus } from '@/lib/services/bluesky/thread'
+import { blueskyPostUriFromId } from '@/lib/services/bluesky/records'
+import {
+  loadBlueskyThreadForStatus,
+  restoreBlueskyPost
+} from '@/lib/services/bluesky/thread'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
@@ -78,7 +82,11 @@ import { RemoteStatusLoading } from './RemoteStatusLoading'
 import { SignInCallout } from './SignInCallout'
 import { StatusBox } from './StatusBox'
 import { StatusLikes } from './StatusLikes'
-import { decodePathParam, resolveStatusFromPath } from './resolveStatusFromPath'
+import {
+  decodePathParam,
+  resolveStatusFromPath,
+  resolveStatusFromPathAgain
+} from './resolveStatusFromPath'
 import { statusMatchesPathActor } from './statusPathActor'
 
 interface Props {
@@ -326,12 +334,41 @@ const Page: FC<Props> = async ({ params }) => {
 
   const { actor, status: statusParam } = await params
   const currentTime = Date.now()
-  const resolvedStatus = await resolveStatusFromPath({
+  const pathParams = {
     database,
     actorParam: actor,
     statusParam,
     currentActorId: currentActor?.id
-  })
+  }
+  let resolvedStatus = await resolveStatusFromPath(pathParams)
+  // A Bluesky post pruned for age (bluesky/prune.ts) is fetched again for a
+  // viewer with a linked account.
+  if (
+    resolvedStatus &&
+    !resolvedStatus.status &&
+    currentActor &&
+    resolvedStatus.fullStatusId &&
+    isBlueskyId(resolvedStatus.fullStatusId) &&
+    (await restoreBlueskyPost(
+      database,
+      currentActor,
+      resolvedStatus.fullStatusId
+    ))
+  ) {
+    // The cached read above is still the miss.
+    resolvedStatus = await resolveStatusFromPathAgain(pathParams)
+  }
+  // A Bluesky post not stored here (never, or pruned) is read signed-in only:
+  // a signed-out visitor goes to it on bsky.app, as for a stored one.
+  if (
+    resolvedStatus &&
+    !resolvedStatus.status &&
+    !currentActor &&
+    resolvedStatus.fullStatusId &&
+    blueskyPostUriFromId(resolvedStatus.fullStatusId)
+  ) {
+    redirect(resolvedStatus.fullStatusId)
+  }
   if (!resolvedStatus) return notFound()
 
   const { fullStatusId, isStatusHash, pathActor } = resolvedStatus

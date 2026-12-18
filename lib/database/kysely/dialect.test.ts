@@ -2,6 +2,7 @@ import { sql } from 'kysely'
 
 import type { Db } from '@/lib/database/kysely'
 import {
+  epochMilliseconds,
   forShare,
   forUpdate,
   fullTextMatch,
@@ -653,6 +654,108 @@ describe('utcDay', () => {
           .executeTakeFirstOrThrow()
         expect(row.day).toBe('2025-10-04')
       }
+    })
+  })
+})
+
+describe('epochMilliseconds', () => {
+  it.each([
+    {
+      name: 'sqlite',
+      instance: sqlite,
+      sql: `select (case when typeof("likes"."createdAt") in ('integer', 'real') then cast("likes"."createdAt" as integer) else cast(round((julianday("likes"."createdAt") - 2440587.5) * 86400000) as integer) end) as "at" from "likes"`
+    },
+    {
+      name: 'postgres',
+      instance: postgres,
+      sql: `select (floor(extract(epoch from "likes"."createdAt") * 1000)::bigint) as "at" from "likes"`
+    }
+  ])('compiles ($name)', (item) => {
+    const db = item.instance
+    const compiled = db
+      .selectFrom('likes')
+      .select(epochMilliseconds(db, 'likes.createdAt').as('at'))
+      .compile()
+    expect(compiled.sql).toBe(item.sql)
+    expect(compiled.parameters).toEqual([])
+  })
+
+  describe('real database execution', () => {
+    let database: Database
+    let db: Db
+
+    beforeAll(async () => {
+      const test = getTestDatabaseWithInstance()
+      database = test.database
+      db = test.db
+      await test.prepare()
+      await database.migrate()
+    })
+
+    afterAll(async () => {
+      await database.destroy()
+    })
+
+    const readAt = async (id: string) =>
+      Number(
+        (
+          await db
+            .selectFrom('counters')
+            .select(epochMilliseconds(db, 'counters.createdAt').as('at'))
+            .where('id', '=', id)
+            .executeTakeFirstOrThrow()
+        ).at
+      )
+
+    it('reads a written timestamp back as its epoch milliseconds, and compares with one', async () => {
+      const date = new Date('2026-03-31T23:59:59.999Z')
+      await db
+        .insertInto('counters')
+        .values({
+          id: 'counter-ms',
+          value: 1,
+          createdAt: date,
+          updatedAt: date
+        })
+        .execute()
+
+      expect(await readAt('counter-ms')).toBe(date.getTime())
+      const match = await db
+        .selectFrom('counters')
+        .select('id')
+        .where('id', '=', 'counter-ms')
+        .where(epochMilliseconds(db, 'counters.createdAt'), '=', date.getTime())
+        .executeTakeFirst()
+      expect(match?.id).toBe('counter-ms')
+    })
+
+    // The CURRENT_TIMESTAMP default: TEXT on SQLite, microseconds on
+    // PostgreSQL, both read as whole UTC milliseconds.
+    it('reads the column default form', async () => {
+      await db
+        .insertInto('counters')
+        .values({
+          id: 'counter-default',
+          value: 1,
+          createdAt:
+            getDialectName(db) === 'sqlite'
+              ? sql<Date>`${'2025-10-04 23:30:00'}`
+              : sql<Date>`${'2025-10-04 23:30:00.123456+00'}::timestamptz`,
+          updatedAt: new Date()
+        })
+        .execute()
+
+      expect(await readAt('counter-default')).toBe(
+        Date.UTC(
+          2025,
+          9,
+          4,
+          23,
+          30,
+          0,
+          getDialectName(db) === 'sqlite' ? 0 : 123
+        )
+      )
     })
   })
 })
