@@ -15,6 +15,8 @@ import {
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
+import { resolveInteractionStatus } from '@/lib/services/statuses/resolveInteractionStatus'
+import { getStatusDetailPath } from '@/lib/utils/getStatusDetailPath'
 
 import { AuthorizeInteractionCard } from './AuthorizeInteractionCard'
 import { AuthorizeInteractionError } from './AuthorizeInteractionError'
@@ -46,9 +48,11 @@ const BackToTimelineLink = () => (
 )
 
 /**
- * Mastodon-compatible remote-follow landing page. Other servers send a visitor
- * here (via the `http://ostatus.org/schema/1.0/subscribe` WebFinger template,
- * or by guessing this path) with the account they want to follow in `uri`.
+ * Mastodon-compatible remote-interaction landing page. Other servers send a
+ * visitor here (via the `http://ostatus.org/schema/1.0/subscribe` or FEP-3b86
+ * Object WebFinger templates, or by guessing this path) with the account to
+ * follow, or the post to reply to, boost or like, in `uri`. An account gets
+ * the follow card; a post opens its own page here, where every action is.
  */
 const Page: FC<Props> = async ({ searchParams }) => {
   const database = getDatabase()
@@ -63,8 +67,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
         <BackToTimelineLink />
         <AuthorizeInteractionError
           logoSrc={getAuthLogoSrc()}
-          title="Nothing to follow"
-          description="This link is missing the account to follow. Open it again from the other server, or search for the account here."
+          title="Nothing to open"
+          description="This link is missing the account or post to open. Open it again from the other server, or search for it here."
         />
       </div>
     )
@@ -82,7 +86,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
         <BackToTimelineLink />
         <AuthorizeInteractionError
           logoSrc={getAuthLogoSrc()}
-          title="You can't follow accounts right now"
+          title="You can't follow or interact right now"
           description="This account is suspended, disabled, or its e-mail address is not confirmed. Contact the server administrator if you think this is a mistake."
         />
       </div>
@@ -113,6 +117,19 @@ const Page: FC<Props> = async ({ searchParams }) => {
 
   const result = await resolveAccountTarget({ database, input: uri })
 
+  // Not an account: a link may be a post (the Object intent). Opening it here
+  // gives the visitor the reply, boost and like buttons Mastodon's page has.
+  // `redirect` throws, so it must stay outside any try/catch.
+  if (result.type === 'not-found' || result.type === 'invalid') {
+    const status = await resolveInteractionStatus({
+      database,
+      currentActor,
+      uri
+    })
+    const statusPath = status ? getStatusDetailPath(status) : null
+    if (statusPath) return redirect(statusPath)
+  }
+
   const renderContent = () => {
     switch (result.type) {
       case 'resolved':
@@ -136,8 +153,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
         return (
           <AuthorizeInteractionError
             logoSrc={getAuthLogoSrc()}
-            title="Account not found"
-            description="We couldn't find that account. Only accounts can be opened from this page — a link to a single post won't work."
+            title="Account or post not found"
+            description="We couldn't find that account or post, or it isn't one you can see from here."
             uri={uri}
           />
         )
@@ -145,8 +162,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
         return (
           <AuthorizeInteractionError
             logoSrc={getAuthLogoSrc()}
-            title="That doesn't look like an account"
-            description="Expected an address like username@example.com or a link to a profile."
+            title="That doesn't look like an account or post"
+            description="Expected an address like username@example.com, or a link to a profile or a post."
             uri={uri}
           />
         )

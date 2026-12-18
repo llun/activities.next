@@ -5,6 +5,8 @@ import { buildCredentialAccount } from '@/lib/services/accounts/credentialAccoun
 import { localizeAccount } from '@/lib/services/accounts/localizeAccount'
 import { buildProfile } from '@/lib/services/accounts/profile'
 import {
+  DISPLAY_NAME_MAX_LENGTH,
+  NOTE_MAX_LENGTH,
   PROFILE_FIELD_LIMIT,
   PROFILE_FIELD_NAME_MAX_LENGTH,
   PROFILE_FIELD_VALUE_MAX_LENGTH
@@ -50,8 +52,8 @@ const FieldAttribute = z.object({
 // Scalar (non-file) update_credentials params. `fields` are normalized from
 // Mastodon's `fields_attributes` before parsing.
 const UpdateCredentialsRequest = z.object({
-  display_name: z.string().max(255).optional(),
-  note: z.string().max(500).optional(),
+  display_name: z.string().max(DISPLAY_NAME_MAX_LENGTH).optional(),
+  note: z.string().max(NOTE_MAX_LENGTH).optional(),
   locked: z.union([z.boolean(), z.string()]).optional(),
   bot: z.union([z.boolean(), z.string()]).optional(),
   discoverable: z.union([z.boolean(), z.string()]).optional(),

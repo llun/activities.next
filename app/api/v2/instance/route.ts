@@ -2,6 +2,13 @@ import { NextRequest } from 'next/server'
 
 import { buildBaseURL, getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
+import {
+  DISPLAY_NAME_MAX_LENGTH,
+  NOTE_MAX_LENGTH,
+  PROFILE_FIELD_LIMIT,
+  PROFILE_FIELD_NAME_MAX_LENGTH,
+  PROFILE_FIELD_VALUE_MAX_LENGTH
+} from '@/lib/services/accounts/profileFieldLimits'
 import { getRulesForHost } from '@/lib/services/domains/domainAudience'
 import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
@@ -16,7 +23,10 @@ import {
   getInstanceContactEmail,
   getInstanceStats
 } from '@/lib/services/mastodon/instance'
-import { ACCEPTED_FILE_TYPES } from '@/lib/services/medias/constants'
+import {
+  ACCEPTED_FILE_TYPES,
+  MAX_MEDIA_DESCRIPTION_LENGTH
+} from '@/lib/services/medias/constants'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { isTranslationEnabled } from '@/lib/services/translation'
 import { InstanceRuleData } from '@/lib/types/database/operations'
@@ -81,6 +91,7 @@ export const GET = traceApiRoute('getInstanceV2', async (req: NextRequest) => {
       },
       thumbnail: {
         url: `${baseUrl}/logo.png`,
+        description: `The ${identity.name} logo`,
         versions: {
           '@1x': `${baseUrl}/logo.png`,
           '@2x': `${baseUrl}/logo.png`
@@ -113,9 +124,16 @@ export const GET = traceApiRoute('getInstanceV2', async (req: NextRequest) => {
         vapid: {
           public_key: config.push?.vapidPublicKey ?? ''
         },
+        // The Mastodon 4.6 (API version 10) limits are served while the
+        // advertised version stays 7: version 10 promises Collections.
         accounts: {
+          max_display_name_length: DISPLAY_NAME_MAX_LENGTH,
+          max_note_length: NOTE_MAX_LENGTH,
           max_featured_tags: 10,
-          max_pinned_statuses: MAX_PINNED_STATUSES
+          max_pinned_statuses: MAX_PINNED_STATUSES,
+          max_profile_fields: PROFILE_FIELD_LIMIT,
+          profile_field_name_limit: PROFILE_FIELD_NAME_MAX_LENGTH,
+          profile_field_value_limit: PROFILE_FIELD_VALUE_MAX_LENGTH
         },
         statuses: {
           max_characters: serverSettings.posts.maxCharacters,
@@ -124,6 +142,7 @@ export const GET = traceApiRoute('getInstanceV2', async (req: NextRequest) => {
         },
         media_attachments: {
           supported_mime_types: ACCEPTED_FILE_TYPES,
+          description_limit: MAX_MEDIA_DESCRIPTION_LENGTH,
           image_size_limit: serverSettings.media.maxFileSize,
           image_matrix_limit: 33177600,
           video_size_limit: serverSettings.media.maxFileSize,
