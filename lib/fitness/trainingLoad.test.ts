@@ -74,6 +74,22 @@ describe('computeTrainingLoadInputs', () => {
     })
   })
 
+  it('keeps no power from a series of zeros, leaving heart rate to score it', () => {
+    expect(
+      computeTrainingLoadInputs({
+        power: repeat(0, 600),
+        powerSampleSeconds: 1,
+        heartRate: repeat(150, 600),
+        heartRateSampleSeconds: 1
+      })
+    ).toEqual({
+      powerSeconds: null,
+      normalizedPower: null,
+      heartRateSeconds: 600,
+      heartRateHistogram: [[150, 600]]
+    })
+  })
+
   it('has nothing without series', () => {
     expect(
       computeTrainingLoadInputs({
@@ -155,48 +171,82 @@ describe('computeTrainingLoad', () => {
     heartRateHistogram: [[169, 3600]] as Array<[number, number]>
   }
 
-  it('prefers power when there is an FTP', () => {
-    expect(
-      computeTrainingLoad(inputs, {
-        functionalThresholdPower: 250,
-        maxHeartRate: 190,
-        restingHeartRate: 50
+  const thresholds = {
+    functionalThresholdPower: 250,
+    maxHeartRate: 190,
+    restingHeartRate: 50
+  }
+
+  it('prefers power on a ride when there is an FTP', () => {
+    expect(computeTrainingLoad(inputs, thresholds, 'ride')).toEqual({
+      load: 100,
+      source: 'power',
+      intensityFactor: 1
+    })
+    expect(computeTrainingLoad(inputs, thresholds, 'gravel_ride')?.source).toBe(
+      'power'
+    )
+  })
+
+  it('scores every other sport, or an unknown one, by heart rate', () => {
+    // Running power far above a cycling FTP would score as an all-out ride.
+    for (const activityType of ['run', 'trail_run', 'walk', null]) {
+      expect(computeTrainingLoad(inputs, thresholds, activityType)).toEqual({
+        load: 100,
+        source: 'heart_rate',
+        intensityFactor: null
       })
-    ).toEqual({ load: 100, source: 'power', intensityFactor: 1 })
+    }
   })
 
   it('falls back to heart rate without an FTP', () => {
     expect(
-      computeTrainingLoad(inputs, {
-        functionalThresholdPower: null,
-        maxHeartRate: 190,
-        restingHeartRate: 50
-      })
+      computeTrainingLoad(
+        inputs,
+        {
+          functionalThresholdPower: null,
+          maxHeartRate: 190,
+          restingHeartRate: 50
+        },
+        'ride'
+      )
     ).toEqual({ load: 100, source: 'heart_rate', intensityFactor: null })
   })
 
-  it('assumes a resting heart rate when only the max is set', () => {
-    expect(
-      computeTrainingLoad(
-        { ...inputs, normalizedPower: null, powerSeconds: null },
-        {
-          functionalThresholdPower: 250,
-          maxHeartRate: 190,
-          restingHeartRate: null
-        }
-      )?.source
-    ).toBe('heart_rate')
+  it('assumes a resting heart rate of 60 when only the max is set', () => {
+    const load = computeTrainingLoad(
+      { ...inputs, normalizedPower: null, powerSeconds: null },
+      {
+        functionalThresholdPower: 250,
+        maxHeartRate: 190,
+        restingHeartRate: null
+      },
+      'ride'
+    )
+    expect(load?.source).toBe('heart_rate')
+    expect(load?.load).toBeCloseTo(
+      heartRateTrainingLoad({
+        histogram: inputs.heartRateHistogram,
+        maxHeartRate: 190,
+        restingHeartRate: 60
+      }),
+      1
+    )
   })
 
   it('has none without thresholds that fit the data', () => {
     expect(
-      computeTrainingLoad(inputs, {
-        functionalThresholdPower: null,
-        maxHeartRate: null,
-        restingHeartRate: 50
-      })
+      computeTrainingLoad(
+        inputs,
+        {
+          functionalThresholdPower: null,
+          maxHeartRate: null,
+          restingHeartRate: 50
+        },
+        'ride'
+      )
     ).toBeNull()
-    expect(computeTrainingLoad(inputs, null)).toBeNull()
+    expect(computeTrainingLoad(inputs, null, 'ride')).toBeNull()
   })
 })
 

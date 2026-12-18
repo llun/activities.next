@@ -11,7 +11,8 @@ import { countableActivity } from '@/lib/database/kysely/countableActivity'
 import { forShare, timestampValue } from '@/lib/database/kysely/dialect'
 import type {
   DatedTrainingThresholds,
-  HeartRateHistogram
+  HeartRateHistogram,
+  TrainingThresholds
 } from '@/lib/fitness/trainingLoad'
 
 const toNumberOrNull = (value: unknown): number | null => {
@@ -77,30 +78,33 @@ export const replaceFitnessFileLoad = (
       )
     }
 
-    await trx
-      .deleteFrom('fitness_file_loads')
-      .where('fitnessFileId', '=', fitnessFileId)
-      .execute()
     if (inputs.normalizedPower === null && inputs.heartRateHistogram === null) {
+      await trx
+        .deleteFrom('fitness_file_loads')
+        .where('fitnessFileId', '=', fitnessFileId)
+        .execute()
       return
     }
 
+    // An upsert, not delete-then-insert: the backfill does not take the
+    // actor's import lock, so it can race a reprocess of the same file, and two
+    // inserts after two empty deletes would collide on the primary key.
+    const values = {
+      actorId,
+      statusId,
+      activityType,
+      activityDate: new Date(activityDate),
+      powerSeconds: inputs.powerSeconds,
+      normalizedPower: inputs.normalizedPower,
+      heartRateSeconds: inputs.heartRateSeconds,
+      heartRateHistogram: inputs.heartRateHistogram
+        ? JSON.stringify(inputs.heartRateHistogram)
+        : null
+    }
     await trx
       .insertInto('fitness_file_loads')
-      .values({
-        fitnessFileId,
-        actorId,
-        statusId,
-        activityType,
-        activityDate: new Date(activityDate),
-        powerSeconds: inputs.powerSeconds,
-        normalizedPower: inputs.normalizedPower,
-        heartRateSeconds: inputs.heartRateSeconds,
-        heartRateHistogram: inputs.heartRateHistogram
-          ? JSON.stringify(inputs.heartRateHistogram)
-          : null,
-        createdAt: new Date()
-      })
+      .values({ fitnessFileId, ...values, createdAt: new Date() })
+      .onConflict((oc) => oc.column('fitnessFileId').doUpdateSet(values))
       .execute()
   })
 
@@ -207,17 +211,52 @@ export const getFitnessThresholdHistory = async (
   }))
 }
 
+const sameThresholds = (
+  row: {
+    functionalThresholdPower: unknown
+    maxHeartRate: unknown
+    restingHeartRate: unknown
+  },
+  values: TrainingThresholds
+): boolean =>
+  toNumberOrNull(row.functionalThresholdPower) ===
+    values.functionalThresholdPower &&
+  toNumberOrNull(row.maxHeartRate) === values.maxHeartRate &&
+  toNumberOrNull(row.restingHeartRate) === values.restingHeartRate
+
+const hasAnyThreshold = (values: TrainingThresholds): boolean =>
+  values.functionalThresholdPower !== null ||
+  values.maxHeartRate !== null ||
+  values.restingHeartRate !== null
+
 export const recordFitnessThresholds = (
   db: Db,
   {
     actorId,
     effectiveFrom,
-    functionalThresholdPower,
-    maxHeartRate,
-    restingHeartRate
+    previous,
+    ...thresholds
   }: RecordFitnessThresholdsParams
 ): Promise<boolean> =>
   inTransaction(db, async (trx) => {
+    const insert = (from: Date, values: TrainingThresholds) => {
+      const now = new Date()
+      const row = { ...values, updatedAt: now }
+      return trx
+        .insertInto('fitness_threshold_history')
+        .values({
+          id: crypto.randomUUID(),
+          actorId,
+          effectiveFrom: from,
+          ...row,
+          createdAt: now
+        })
+        .onConflict((oc) =>
+          oc.columns(['actorId', 'effectiveFrom']).doUpdateSet(row)
+        )
+        .execute()
+    }
+
     const inEffect = await trx
       .selectFrom('fitness_threshold_history')
       .select(['functionalThresholdPower', 'maxHeartRate', 'restingHeartRate'])
@@ -226,36 +265,32 @@ export const recordFitnessThresholds = (
       .orderBy('effectiveFrom', 'desc')
       .limit(1)
       .executeTakeFirst()
-    if (
-      inEffect &&
-      toNumberOrNull(inEffect.functionalThresholdPower) ===
-        functionalThresholdPower &&
-      toNumberOrNull(inEffect.maxHeartRate) === maxHeartRate &&
-      toNumberOrNull(inEffect.restingHeartRate) === restingHeartRate
-    ) {
-      return false
+    if (inEffect) {
+      if (sameThresholds(inEffect, thresholds)) return false
+      await insert(new Date(effectiveFrom), thresholds)
+      return true
     }
 
-    const now = new Date()
-    const values = {
-      functionalThresholdPower,
-      maxHeartRate,
-      restingHeartRate,
-      updatedAt: now
+    const anyEntry = await trx
+      .selectFrom('fitness_threshold_history')
+      .select('id')
+      .where('actorId', '=', actorId)
+      .limit(1)
+      .executeTakeFirst()
+    if (!anyEntry) {
+      // The first entry. The values being replaced have applied for as long
+      // as anyone knows, so they are kept from the epoch on: without them
+      // every activity before today would take the new values. With no history
+      // the current settings already apply everywhere, so nothing changes
+      // and nothing is written when the save keeps them.
+      if (previous && hasAnyThreshold(previous)) {
+        if (sameThresholds(previous, thresholds)) return false
+        await insert(new Date(0), previous)
+      } else if (!hasAnyThreshold(thresholds)) {
+        return false
+      }
     }
-    await trx
-      .insertInto('fitness_threshold_history')
-      .values({
-        id: crypto.randomUUID(),
-        actorId,
-        effectiveFrom: new Date(effectiveFrom),
-        ...values,
-        createdAt: now
-      })
-      .onConflict((oc) =>
-        oc.columns(['actorId', 'effectiveFrom']).doUpdateSet(values)
-      )
-      .execute()
+    await insert(new Date(effectiveFrom), thresholds)
     return true
   })
 

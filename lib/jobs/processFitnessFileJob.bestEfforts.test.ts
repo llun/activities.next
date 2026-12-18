@@ -158,5 +158,19 @@ describe('processFitnessFileJob best efforts and training load', () => {
       heartRateSeconds: 600,
       heartRateHistogram: [[145, 600]]
     })
+
+    // A reprocess of a file with no power and no heart rate drops the row.
+    mockParseFitnessFile.mockResolvedValue({
+      ...ride(600, 0),
+      powerSeries: undefined
+    })
+    await processFitnessFileJob(database, {
+      id: 'job-training-load-2',
+      name: PROCESS_FITNESS_FILE_JOB_NAME,
+      data: { actorId: actor.id, statusId, fitnessFileId }
+    })
+    expect(
+      await database.getFitnessFileLoadIds({ fitnessFileIds: [fitnessFileId] })
+    ).toEqual([])
   })
 })

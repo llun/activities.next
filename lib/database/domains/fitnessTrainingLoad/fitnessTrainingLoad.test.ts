@@ -154,6 +154,27 @@ describe('FitnessTrainingLoadDatabase', () => {
           fitnessFileIds: [fitnessFileId]
         })
       ).toEqual([])
+
+      // A reprocess that finds no power or heart rate drops the old row.
+      const other = await createActivity({ actorId, activityDate: Date.now() })
+      await database.replaceFitnessFileLoad({
+        fitnessFileId: other.fitnessFileId,
+        actorId,
+        statusId: other.statusId,
+        activityType: 'ride',
+        activityDate: Date.now(),
+        inputs: {
+          powerSeconds: null,
+          normalizedPower: null,
+          heartRateSeconds: null,
+          heartRateHistogram: null
+        }
+      })
+      expect(
+        await database.getFitnessFileLoadIds({
+          fitnessFileIds: [other.fitnessFileId]
+        })
+      ).toEqual([])
     })
 
     it('reads only countable activities in the window, oldest first', async () => {
@@ -277,6 +298,66 @@ describe('FitnessTrainingLoadDatabase', () => {
         { effectiveFrom: 1000, ...thresholds },
         { effectiveFrom: 3000, ...thresholds, functionalThresholdPower: 275 }
       ])
+    })
+
+    it('keeps the values a first dated save replaces, from the epoch on', async () => {
+      const actorId = await createActor(database)
+      const before = {
+        functionalThresholdPower: 250,
+        maxHeartRate: 186,
+        restingHeartRate: null
+      }
+      expect(
+        await database.recordFitnessThresholds({
+          actorId,
+          effectiveFrom: 5000,
+          ...before,
+          functionalThresholdPower: 270,
+          previous: before
+        })
+      ).toBe(true)
+      expect(await database.getFitnessThresholdHistory({ actorId })).toEqual([
+        { effectiveFrom: 0, ...before },
+        { effectiveFrom: 5000, ...before, functionalThresholdPower: 270 }
+      ])
+    })
+
+    it('writes nothing for a first save that keeps the values, or has none', async () => {
+      const kept = await createActor(database)
+      const values = {
+        functionalThresholdPower: 250,
+        maxHeartRate: 186,
+        restingHeartRate: 52
+      }
+      expect(
+        await database.recordFitnessThresholds({
+          actorId: kept,
+          effectiveFrom: 5000,
+          ...values,
+          previous: values
+        })
+      ).toBe(false)
+      expect(
+        await database.getFitnessThresholdHistory({ actorId: kept })
+      ).toEqual([])
+
+      const empty = await createActor(database)
+      const none = {
+        functionalThresholdPower: null,
+        maxHeartRate: null,
+        restingHeartRate: null
+      }
+      expect(
+        await database.recordFitnessThresholds({
+          actorId: empty,
+          effectiveFrom: 5000,
+          ...none,
+          previous: null
+        })
+      ).toBe(false)
+      expect(
+        await database.getFitnessThresholdHistory({ actorId: empty })
+      ).toEqual([])
     })
   })
 })

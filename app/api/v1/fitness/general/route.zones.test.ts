@@ -143,12 +143,76 @@ describe('Fitness general settings: training zones', () => {
   })
 
   it('dates every change of the zones and skips a save that changes nothing', async () => {
-    await post(ZONES)
-    await post(ZONES)
-    await post({ generateRouteDescription: true })
     // Each entry is keyed by the moment it was saved, to the millisecond.
-    await new Promise((resolve) => setTimeout(resolve, 5))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-01T10:00:00Z'))
+      await post(ZONES)
+      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
+      await post(ZONES)
+      await post({ generateRouteDescription: true })
+      vi.setSystemTime(new Date('2026-12-03T10:00:00Z'))
+      await post({ ...ZONES, functionalThresholdPower: 280 })
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(
+      await database.getFitnessThresholdHistory({ actorId: ACTOR1_ID })
+    ).toEqual([
+      { effectiveFrom: Date.parse('2026-12-01T10:00:00Z'), ...ZONES },
+      {
+        effectiveFrom: Date.parse('2026-12-03T10:00:00Z'),
+        ...ZONES,
+        functionalThresholdPower: 280
+      }
+    ])
+  })
+
+  it('records nothing for a save of other settings with no zones set', async () => {
+    await post({ generateRouteDescription: true })
+    await post({ generateRouteDescription: false })
+    expect(
+      await database.getFitnessThresholdHistory({ actorId: ACTOR1_ID })
+    ).toEqual([])
+  })
+
+  it('keeps zones set before the history existed as the first entry', async () => {
+    // Zones saved before dated history existed live only on the settings row.
+    await post({ generateRouteDescription: true })
+    await db
+      .updateTable('fitness_settings')
+      .set(ZONES)
+      .where('actorId', '=', ACTOR1_ID)
+      .where('serviceType', '=', 'general')
+      .execute()
+
     await post({ ...ZONES, functionalThresholdPower: 280 })
+
+    const history = await database.getFitnessThresholdHistory({
+      actorId: ACTOR1_ID
+    })
+    expect(history).toEqual([
+      { effectiveFrom: 0, ...ZONES },
+      {
+        effectiveFrom: expect.any(Number),
+        ...ZONES,
+        functionalThresholdPower: 280
+      }
+    ])
+  })
+
+  it('records a change the history missed on the next save of any setting', async () => {
+    await post(ZONES)
+    // The settings row moved on without a history entry (a failed write).
+    await db
+      .updateTable('fitness_settings')
+      .set({ functionalThresholdPower: 280 })
+      .where('actorId', '=', ACTOR1_ID)
+      .where('serviceType', '=', 'general')
+      .execute()
+
+    await post({ generateRouteDescription: true })
 
     const history = await database.getFitnessThresholdHistory({
       actorId: ACTOR1_ID

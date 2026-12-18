@@ -34,6 +34,12 @@ export interface RecordFitnessThresholdsParams extends TrainingThresholds {
   actorId: string
   /** When the values start to apply (epoch ms). */
   effectiveFrom: number
+  /**
+   * The values this save replaces. Kept as the first entry, from the epoch,
+   * when the actor has no history yet, so activities from before the first
+   * dated save keep the thresholds they had.
+   */
+  previous?: TrainingThresholds | null
 }
 
 export interface FitnessTrainingLoadDatabase {
@@ -57,7 +63,8 @@ export interface FitnessTrainingLoadDatabase {
   }): Promise<DatedTrainingThresholds[]>
   /**
    * Records the thresholds that apply from `effectiveFrom`, unless they equal
-   * the entry already in effect then. Returns whether a row was written.
+   * the entry already in effect then (or, with no history, the `previous`
+   * values, or nothing at all). Returns whether a row was written.
    */
   recordFitnessThresholds(
     params: RecordFitnessThresholdsParams

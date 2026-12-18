@@ -2,7 +2,7 @@
  * Training load: how hard each activity was, and the fitness, fatigue and form
  * the loads add up to over weeks.
  *
- * Pure and dependency-free like `bestEfforts.ts`. The processor stores only
+ * Pure like `bestEfforts.ts`. The processor stores only
  * what does not depend on the athlete's thresholds (normalized power, seconds
  * of power, and seconds spent at each heart rate), and a load is worked out
  * when it is read, from the thresholds in effect on the activity's date. So
@@ -10,11 +10,13 @@
  * a dated history of thresholds moves only the activities it covers.
  *
  * - Power load is TSS: `seconds × (NP / FTP)² / 36`, so one hour at FTP is 100.
- * - Heart-rate load, for an activity without power (or without an FTP), is
+ * - Heart-rate load, for an activity without power, without an FTP or not a
+ *   ride (FTP is a cycling threshold), is
  *   Banister's TRIMP scaled so that one hour at the threshold heart-rate
  *   reserve (`HEART_RATE_THRESHOLD_RESERVE`) is also 100, which puts the two on
  *   one scale for the fitness chart.
  */
+import { SPORT_KIND, isSportKey } from '@/lib/services/fitness-files/sportTypes'
 
 /** Rolling window of normalized power, in seconds. */
 export const NORMALIZED_POWER_WINDOW_SECONDS = 30
@@ -136,9 +138,16 @@ export const computeTrainingLoadInputs = ({
   heartRate: ReadonlyArray<number> | null | undefined
   heartRateSampleSeconds: number
 }): TrainingLoadInputs => {
-  const normalizedPower =
+  // A series of zeros (a dead power meter, a trainer reporting 0 W) is no
+  // power at all: scoring it would hide the heart-rate fallback behind a load
+  // of 0.
+  const rawNormalizedPower =
     power && power.length > 0
       ? computeNormalizedPower(power, powerSampleSeconds)
+      : null
+  const normalizedPower =
+    rawNormalizedPower !== null && rawNormalizedPower > 0
+      ? rawNormalizedPower
       : null
   const heartRateHistogram =
     heartRate && heartRate.length > 0
@@ -205,17 +214,29 @@ export const heartRateTrainingLoad = ({
 }
 
 /**
- * One activity's load under the given thresholds: power when there is
- * normalized power and an FTP, else heart rate when there is a histogram and a
- * max heart rate, else none.
+ * Whether power can score this activity. FTP is a cycling threshold: running
+ * power from a watch or pod sits far above it and would score a run as an
+ * all-out ride, so every other sport goes to heart rate.
+ */
+export const scoresPower = (activityType: string | null): boolean =>
+  activityType !== null &&
+  isSportKey(activityType) &&
+  SPORT_KIND[activityType] === 'bike'
+
+/**
+ * One activity's load under the given thresholds: power when it is a ride with
+ * normalized power and there is an FTP, else heart rate when there is a
+ * histogram and a max heart rate, else none.
  */
 export const computeTrainingLoad = (
   inputs: TrainingLoadInputs,
-  thresholds: TrainingThresholds | null
+  thresholds: TrainingThresholds | null,
+  activityType: string | null
 ): TrainingLoad | null => {
   if (!thresholds) return null
   const { functionalThresholdPower, maxHeartRate } = thresholds
   if (
+    scoresPower(activityType) &&
     inputs.normalizedPower !== null &&
     inputs.powerSeconds !== null &&
     functionalThresholdPower !== null &&

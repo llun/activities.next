@@ -15,7 +15,7 @@ import type { PreParsedRouteDataPayload } from '@/lib/services/fitness-files/fil
  * recording-time estimate as its best efforts, so normalized power is timed as
  * the 20-minute best is.
  */
-export const computeFitnessTrainingLoadInputs = ({
+const computeFitnessTrainingLoadInputs = ({
   payload,
   movingTimeSeconds
 }: {
