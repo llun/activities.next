@@ -4,6 +4,7 @@ import {
   buildSuggestionAccuracyReport,
   canCompareSpecies,
   classifySuggestionOutcome,
+  compareSpecies,
   getBroaderSaveRank,
   isSameSpecies,
   toConfidencePercent
@@ -148,6 +149,72 @@ describe('isSameSpecies', () => {
   })
 })
 
+describe('compareSpecies', () => {
+  const name = (scientificName: string) => ({
+    taxonKey: null,
+    scientificName,
+    rank: null
+  })
+  const save = (subjectScientificName: string) => ({
+    subjectTaxonKey: null,
+    subjectScientificName,
+    subjectTaxonRank: null
+  })
+
+  it('keeps hybrids and uncertain names whole', () => {
+    expect(
+      compareSpecies(name('Mentha x piperita'), save('Mentha x villosa'))
+    ).toBe('different')
+    expect(
+      compareSpecies(name('Mentha × piperita'), save('Mentha × piperita'))
+    ).toBe('same')
+    expect(
+      compareSpecies(name('Turdus cf. merula'), save('Turdus cf. philomelos'))
+    ).toBe('different')
+    expect(
+      compareSpecies(name('Turdus cf. merula'), save('Turdus merula'))
+    ).toBe('different')
+  })
+
+  it('leaves a bracketed subgenus out', () => {
+    expect(
+      compareSpecies(
+        name('Aedes (Stegomyia) aegypti'),
+        save('Aedes (Stegomyia) albopictus')
+      )
+    ).toBe('different')
+    expect(
+      compareSpecies(name('Aedes (Stegomyia) aegypti'), save('Aedes aegypti'))
+    ).toBe('same')
+  })
+
+  it('compares a name with its author as its species', () => {
+    expect(
+      compareSpecies(
+        name('Alcedo atthis (Linnaeus, 1758)'),
+        save('Alcedo atthis')
+      )
+    ).toBe('same')
+  })
+
+  it('cannot decide a subspecies key with no name to compare', () => {
+    expect(
+      compareSpecies(
+        {
+          taxonKey: '5231198',
+          scientificName: 'Motacilla alba',
+          rank: 'SPECIES'
+        },
+        {
+          subjectTaxonKey: '6093089',
+          subjectScientificName: null,
+          subjectTaxonRank: 'SUBSPECIES'
+        }
+      )
+    ).toBe('unknown')
+  })
+})
+
 describe('canCompareSpecies', () => {
   it('needs a key on both sides or a scientific name on both sides', () => {
     expect(
@@ -210,6 +277,19 @@ describe('getBroaderSaveRank', () => {
           subjectName: 'Muscicapidae',
           subjectScientificName: 'Muscicapidae'
         })
+      )
+    ).toBe('broader')
+  })
+
+  it('reads an open name such as "Turdus sp." as broader', () => {
+    expect(
+      getBroaderSaveRank(
+        saved({ subjectName: 'Thrushes', subjectScientificName: 'Turdus sp.' })
+      )
+    ).toBe('broader')
+    expect(
+      getBroaderSaveRank(
+        saved({ subjectName: 'Thrushes', subjectScientificName: 'Turdus spp' })
       )
     ).toBe('broader')
   })
@@ -363,6 +443,43 @@ describe('classifySuggestionOutcome', () => {
       70
     )
     expect(commonNameSave).toMatchObject({ comparable: false, miss: null })
+  })
+
+  it('counts a subspecies saved by common name apart', () => {
+    expect(
+      classifySuggestionOutcome(
+        row({
+          subjectName: 'Pied wagtail',
+          subjectScientificName: null,
+          subjectTaxonKey: '6093089',
+          subjectTaxonRank: 'SUBSPECIES',
+          subjectSuggestions: suggestions([
+            candidate('White wagtail', 'Motacilla alba', 0.9, {
+              taxonKey: '5231198'
+            })
+          ])
+        }),
+        70
+      )
+    ).toMatchObject({ comparable: false, miss: null })
+  })
+
+  it('never counts an open-name save as right', () => {
+    expect(
+      classifySuggestionOutcome(
+        row({
+          subjectName: 'Thrushes',
+          subjectScientificName: 'Turdus sp.',
+          subjectSuggestions: suggestions([
+            candidate('Thrushes', 'Turdus sp.', 0.9)
+          ])
+        }),
+        70
+      )
+    ).toMatchObject({
+      topRight: false,
+      miss: { reason: 'broader', saved: { broaderRank: 'broader' } }
+    })
   })
 
   it('still lists a broader save when the suggestion has only a common name', () => {

@@ -133,9 +133,12 @@ export const getBroaderSaveRank = (
 ): string | null => {
   const rank = saved.subjectTaxonRank?.trim().toUpperCase()
   if (rank) return SPECIES_OR_LOWER_RANKS.has(rank) ? null : rank.toLowerCase()
-  const scientificName = normalizeName(saved.subjectScientificName)
-  if (scientificName) {
-    return scientificName.split(' ').length === 1 ? 'broader' : null
+  const scientificName = toSpeciesWords(saved.subjectScientificName)
+  if (scientificName.length > 0) {
+    return scientificName.length === 1 ||
+      OPEN_NAME_MARKERS.has(scientificName[1])
+      ? 'broader'
+      : null
   }
   if (
     !normalizeKey(saved.subjectTaxonKey) &&
@@ -147,71 +150,106 @@ export const getBroaderSaveRank = (
   return null
 }
 
-// The species part of a scientific name: its first two words, so a subspecies
-// ("Parus major major") or a name with its author compares as its species.
-const speciesOf = (name: string): string =>
-  name.split(' ').slice(0, 2).join(' ')
+// "Turdus sp." names a genus, not a species.
+const OPEN_NAME_MARKERS: ReadonlySet<string> = new Set([
+  'sp.',
+  'sp',
+  'spp.',
+  'spp'
+])
 
-const isBelowSpeciesName = (name: string): boolean => name.split(' ').length > 2
+// A hybrid sign or an uncertain identification: the name is only the same
+// species when it is the same name.
+const QUALIFIER_MARKERS: ReadonlySet<string> = new Set([
+  'x',
+  '×',
+  'cf.',
+  'cf',
+  'aff.',
+  'aff'
+])
 
-/**
- * Whether a candidate and the saved subject can be compared at all: both have
- * a GBIF taxon key, or both have a scientific name. A suggestion or a save
- * with only a common name cannot be.
- */
-export const canCompareSpecies = (
-  candidate: Pick<Candidate, 'taxonKey' | 'scientificName'>,
-  saved: Pick<
-    SuggestionOutcomeInput,
-    'subjectTaxonKey' | 'subjectScientificName'
-  >
-): boolean =>
-  Boolean(
-    (normalizeKey(candidate.taxonKey) && normalizeKey(saved.subjectTaxonKey)) ||
-    (normalizeName(candidate.scientificName) &&
-      normalizeName(saved.subjectScientificName))
-  )
+const SPECIFIC_EPITHET = /^[a-z][a-z-]*$/
+
+// A scientific name's words, lower case, with a bracketed subgenus
+// ("Aedes (Stegomyia) aegypti") left out.
+const toSpeciesWords = (value: string | null | undefined): string[] => {
+  const name = normalizeName(value)
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return name ? name.split(' ') : []
+}
+
+// The species a name stands for: genus and epithet, so a subspecies ("Parus
+// major major") or a name with its author compares as its species. A name
+// with a hybrid sign, a qualifier or no plain epithet stays whole.
+const speciesOf = (words: string[]): string =>
+  words.length >= 2 &&
+  SPECIFIC_EPITHET.test(words[1]) &&
+  !words.some((word) => QUALIFIER_MARKERS.has(word))
+    ? words.slice(0, 2).join(' ')
+    : words.join(' ')
+
+const isBelowSpecies = (
+  rank: string | null | undefined,
+  words: string[]
+): boolean => {
+  const upper = rank?.trim().toUpperCase()
+  return upper
+    ? upper !== 'SPECIES' && SPECIES_OR_LOWER_RANKS.has(upper)
+    : words.length > 2 && speciesOf(words) !== words.join(' ')
+}
+
+type SpeciesCandidate = Pick<Candidate, 'taxonKey' | 'scientificName'> &
+  Partial<Pick<Candidate, 'rank'>>
+type SpeciesSave = Pick<
+  SuggestionOutcomeInput,
+  'subjectTaxonKey' | 'subjectScientificName'
+> &
+  Partial<Pick<SuggestionOutcomeInput, 'subjectTaxonRank'>>
 
 /**
  * Whether a candidate names the saved species: by GBIF taxon key when both
- * have one, else by scientific name (trimmed, case-insensitive), compared at
- * species level so a subspecies matches its species. Two different keys are
- * two species unless one side names a subspecies, which has its own key.
+ * have one, else by scientific name (case-insensitive), compared at species
+ * level so a subspecies matches its species. Two different keys are two
+ * species unless one side is below species (a subspecies has its own key);
+ * then the names decide. `'unknown'` when nothing can decide: a suggestion or
+ * save with only a common name, or a subspecies key with no name to compare.
  */
-export const isSameSpecies = (
-  candidate: Pick<Candidate, 'taxonKey' | 'scientificName'> &
-    Partial<Pick<Candidate, 'rank'>>,
-  saved: Pick<
-    SuggestionOutcomeInput,
-    'subjectTaxonKey' | 'subjectScientificName'
-  > &
-    Partial<Pick<SuggestionOutcomeInput, 'subjectTaxonRank'>>
-): boolean => {
-  const candidateName = normalizeName(candidate.scientificName)
-  const savedName = normalizeName(saved.subjectScientificName)
+export const compareSpecies = (
+  candidate: SpeciesCandidate,
+  saved: SpeciesSave
+): 'same' | 'different' | 'unknown' => {
+  const candidateWords = toSpeciesWords(candidate.scientificName)
+  const savedWords = toSpeciesWords(saved.subjectScientificName)
   const candidateKey = normalizeKey(candidate.taxonKey)
   const savedKey = normalizeKey(saved.subjectTaxonKey)
   if (candidateKey && savedKey) {
-    if (candidateKey === savedKey) return true
-    const belowSpecies = (rank: string | null | undefined, name: string) => {
-      const upper = rank?.trim().toUpperCase()
-      return upper
-        ? upper !== 'SPECIES' && SPECIES_OR_LOWER_RANKS.has(upper)
-        : isBelowSpeciesName(name)
-    }
+    if (candidateKey === savedKey) return 'same'
     if (
-      !belowSpecies(candidate.rank, candidateName) &&
-      !belowSpecies(saved.subjectTaxonRank, savedName)
+      !isBelowSpecies(candidate.rank, candidateWords) &&
+      !isBelowSpecies(saved.subjectTaxonRank, savedWords)
     ) {
-      return false
+      return 'different'
     }
   }
-  if (!candidateName || !savedName) return false
-  if (candidateName.split(' ').length < 2 || savedName.split(' ').length < 2) {
-    return candidateName === savedName
-  }
-  return speciesOf(candidateName) === speciesOf(savedName)
+  if (candidateWords.length === 0 || savedWords.length === 0) return 'unknown'
+  return speciesOf(candidateWords) === speciesOf(savedWords)
+    ? 'same'
+    : 'different'
 }
+
+export const isSameSpecies = (
+  candidate: SpeciesCandidate,
+  saved: SpeciesSave
+): boolean => compareSpecies(candidate, saved) === 'same'
+
+/** Whether anything can say if the candidate was the saved species. */
+export const canCompareSpecies = (
+  candidate: SpeciesCandidate,
+  saved: SpeciesSave
+): boolean => compareSpecies(candidate, saved) !== 'unknown'
 
 /**
  * One photo's outcome, or null when it does not count (a landscape is not a
