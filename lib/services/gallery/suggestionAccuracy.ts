@@ -133,7 +133,7 @@ export const getBroaderSaveRank = (
 ): string | null => {
   const rank = saved.subjectTaxonRank?.trim().toUpperCase()
   if (rank) return SPECIES_OR_LOWER_RANKS.has(rank) ? null : rank.toLowerCase()
-  const scientificName = toSpeciesWords(saved.subjectScientificName)
+  const scientificName = toNameWords(saved.subjectScientificName)
   if (scientificName.length > 0) {
     return isAboveSpeciesName(scientificName) ? 'broader' : null
   }
@@ -147,46 +147,70 @@ export const getBroaderSaveRank = (
   return null
 }
 
-// "Turdus sp." names a genus, not a species.
+// "Turdus sp." names a genus, not a species (compared without the dot).
 const OPEN_NAME_MARKERS: ReadonlySet<string> = new Set([
-  'sp.',
   'sp',
-  'spp.',
-  'spp'
+  'spp',
+  'spec',
+  'indet',
+  'gen'
 ])
 
-// An uncertain identification: the name is only the same species when it is
-// the same name.
-const QUALIFIER_MARKERS: ReadonlySet<string> = new Set([
-  'cf.',
-  'cf',
-  'aff.',
-  'aff'
-])
+// An uncertain identification, or a hybrid sign left between two species (a
+// cross, "Passer domesticus × montanus"): the name is only the same species
+// when it is the same name.
+const QUALIFIER_MARKERS: ReadonlySet<string> = new Set(['cf', 'aff', 'x', '×'])
+
+const HYBRID_SIGNS: ReadonlySet<string> = new Set(['x', '×'])
 
 const SPECIFIC_EPITHET = /^[a-z][a-z-]*$/
 
-// A scientific name's words, lower case, with a bracketed subgenus
-// ("Aedes (Stegomyia) aegypti") and a hybrid sign ("Mentha × piperita",
-// "Mentha x piperita", "Mentha ×piperita") left out, as GBIF's canonical
-// names leave them.
-const toSpeciesWords = (value: string | null | undefined): string[] => {
-  const name = normalizeName(value)
+// A scientific name's words as written, with a bracketed subgenus or author
+// ("Aedes (Stegomyia) aegypti") and trailing punctuation left out. A hybrid
+// sign before the genus or the epithet ("× Cupressocyparis", "Mentha x
+// piperita", "Mentha ×piperita") is left out too, as GBIF's canonical names
+// leave it; one further on (a cross) stays.
+const toNameWords = (value: string | null | undefined): string[] => {
+  const text = (value ?? '')
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/(^|\s)[x×](?=\s)/g, ' ')
-    .replace(/×/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  return name ? name.split(' ') : []
+  const words = text
+    ? text
+        .split(' ')
+        .map((word) => word.replace(/[.,;:?!]+$/, ''))
+        .filter(Boolean)
+    : []
+  if (words.length > 0 && HYBRID_SIGNS.has(words[0].toLowerCase())) {
+    words.shift()
+  }
+  if (words.length > 1 && HYBRID_SIGNS.has(words[1].toLowerCase())) {
+    words.splice(1, 1)
+  }
+  for (const index of [0, 1]) {
+    const word = words[index]
+    if (word && word.length > 1 && word.startsWith('×')) {
+      words[index] = word.slice(1)
+    }
+  }
+  return words
 }
 
+const toSpeciesWords = (value: string | null | undefined): string[] =>
+  toNameWords(value).map((word) => word.toLowerCase())
+
 // A save with no rank names more than a species when its name is one word, an
-// open name ("Turdus sp."), or a genus with its author ("Turdus L."): its
-// second word is no epithet. "Turdus cf. merula" is still a species.
-const isAboveSpeciesName = (words: string[]): boolean =>
-  words.length === 1 ||
-  OPEN_NAME_MARKERS.has(words[1]) ||
-  (!SPECIFIC_EPITHET.test(words[1]) && !QUALIFIER_MARKERS.has(words[1]))
+// open name ("Turdus sp."), or a genus with its author ("Turdus L.",
+// "Turdus Linnaeus"): an epithet is never capitalised. "Turdus cf. merula" is
+// still a species.
+const isAboveSpeciesName = (words: string[]): boolean => {
+  if (words.length < 2) return words.length === 1
+  const second = words[1]
+  const lower = second.toLowerCase()
+  if (OPEN_NAME_MARKERS.has(lower)) return true
+  if (QUALIFIER_MARKERS.has(lower)) return false
+  return /^\p{Lu}/u.test(second)
+}
 
 // The species a name stands for: genus and epithet, so a subspecies ("Parus
 // major major") or a name with its author compares as its species. A name

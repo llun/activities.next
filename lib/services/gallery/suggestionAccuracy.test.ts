@@ -170,6 +170,18 @@ describe('compareSpecies', () => {
     ).toBe('same')
   })
 
+  it('keeps a cross apart from either parent, and ignores trailing punctuation', () => {
+    expect(
+      compareSpecies(
+        name('Passer domesticus'),
+        save('Passer domesticus x montanus')
+      )
+    ).toBe('different')
+    expect(compareSpecies(name('Turdus merula.'), save('Turdus merula'))).toBe(
+      'same'
+    )
+  })
+
   it('keeps hybrids and uncertain names whole', () => {
     expect(
       compareSpecies(name('Mentha x piperita'), save('Mentha x villosa'))
@@ -321,11 +333,27 @@ describe('getBroaderSaveRank', () => {
     expect(
       getBroaderSaveRank(
         saved({
-          subjectName: 'Blackbird',
-          subjectScientificName: 'Turdus cf. merula'
+          subjectName: 'Thrushes',
+          subjectScientificName: 'Turdus Linnaeus, 1758'
         })
       )
-    ).toBeNull()
+    ).toBe('broader')
+    for (const scientificName of [
+      'Turdus cf. merula',
+      'Turdus merula.',
+      'Turdus merula?',
+      'Coccinella 7-punctata',
+      'Passer domesticus x montanus'
+    ]) {
+      expect(
+        getBroaderSaveRank(
+          saved({
+            subjectName: 'A species',
+            subjectScientificName: scientificName
+          })
+        )
+      ).toBeNull()
+    }
   })
 
   it('reads a bare group pick as a group', () => {
