@@ -371,6 +371,32 @@ export const POST = traceApiRoute(
         serviceType: 'general'
       })
 
+      // Every change of the zones is dated, so the training chart scores a
+      // past activity with the FTP and heart rates that applied then. The
+      // values this save leaves in place are recorded first, on every save
+      // (not only a zones save): if that fails the save fails and nothing
+      // changed, so a retry is complete; if the settings write below fails
+      // instead, the next save records the settings again, since the entry in
+      // effect then differs from them.
+      const current = {
+        functionalThresholdPower: existing?.functionalThresholdPower ?? null,
+        maxHeartRate: existing?.maxHeartRate ?? null,
+        restingHeartRate: existing?.restingHeartRate ?? null
+      }
+      await database.recordFitnessThresholds({
+        actorId: currentActor.id,
+        effectiveFrom: Date.now(),
+        ...(normalized.zones
+          ? {
+              functionalThresholdPower:
+                normalized.zones.functionalThresholdPower ?? null,
+              maxHeartRate: normalized.zones.maxHeartRate ?? null,
+              restingHeartRate: normalized.zones.restingHeartRate ?? null
+            }
+          : current),
+        previous: existing ? current : null
+      })
+
       const saved = existing
         ? await database.updateFitnessSettings({
             id: existing.id,
@@ -404,28 +430,6 @@ export const POST = traceApiRoute(
       if (!saved) {
         return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
       }
-
-      // Every change of the zones is dated, so the training chart scores a
-      // past activity with the FTP and heart rates that applied then. Run on
-      // every save, not only a zones save: the settings above are already
-      // committed when this runs, so if it fails (the save answers 500) the
-      // next save of any fitness setting records what the history missed,
-      // since the entry in effect still differs from the saved values.
-      await database.recordFitnessThresholds({
-        actorId: currentActor.id,
-        effectiveFrom: Date.now(),
-        functionalThresholdPower: saved.functionalThresholdPower ?? null,
-        maxHeartRate: saved.maxHeartRate ?? null,
-        restingHeartRate: saved.restingHeartRate ?? null,
-        previous: existing
-          ? {
-              functionalThresholdPower:
-                existing.functionalThresholdPower ?? null,
-              maxHeartRate: existing.maxHeartRate ?? null,
-              restingHeartRate: existing.restingHeartRate ?? null
-            }
-          : null
-      })
 
       return apiResponse({
         req,

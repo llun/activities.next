@@ -202,24 +202,108 @@ describe('Fitness general settings: training zones', () => {
     ])
   })
 
-  it('records a change the history missed on the next save of any setting', async () => {
+  it('fails the save when the history write fails, and a retry records it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-01T10:00:00Z'))
+      await post(ZONES)
+
+      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
+      vi.spyOn(database, 'recordFitnessThresholds').mockRejectedValueOnce(
+        new Error('history write failed')
+      )
+      const failed = await post({ ...ZONES, functionalThresholdPower: 280 })
+      expect(failed.status).toBe(500)
+      expect(await storedZones()).toMatchObject(ZONES)
+
+      vi.setSystemTime(new Date('2026-12-03T10:00:00Z'))
+      await post({ ...ZONES, functionalThresholdPower: 280 })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+
+    expect(
+      await database.getFitnessThresholdHistory({ actorId: ACTOR1_ID })
+    ).toEqual([
+      { effectiveFrom: Date.parse('2026-12-01T10:00:00Z'), ...ZONES },
+      {
+        effectiveFrom: Date.parse('2026-12-03T10:00:00Z'),
+        ...ZONES,
+        functionalThresholdPower: 280
+      }
+    ])
+  })
+
+  it('keeps zones set before the history existed through a failed first write', async () => {
+    // Zones saved before the history table existed: a settings row, no
+    // history.
     await post(ZONES)
-    // The settings row moved on without a history entry (a failed write).
     await db
-      .updateTable('fitness_settings')
-      .set({ functionalThresholdPower: 280 })
+      .deleteFrom('fitness_threshold_history')
       .where('actorId', '=', ACTOR1_ID)
-      .where('serviceType', '=', 'general')
       .execute()
 
-    await post({ generateRouteDescription: true })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
+      vi.spyOn(database, 'recordFitnessThresholds').mockRejectedValueOnce(
+        new Error('history write failed')
+      )
+      expect(
+        (await post({ ...ZONES, functionalThresholdPower: 280 })).status
+      ).toBe(500)
+      vi.setSystemTime(new Date('2026-12-03T10:00:00Z'))
+      await post({ ...ZONES, functionalThresholdPower: 280 })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
 
-    const history = await database.getFitnessThresholdHistory({
-      actorId: ACTOR1_ID
-    })
     expect(
-      history.map(({ effectiveFrom: _, ...thresholds }) => thresholds)
-    ).toEqual([ZONES, { ...ZONES, functionalThresholdPower: 280 }])
+      await database.getFitnessThresholdHistory({ actorId: ACTOR1_ID })
+    ).toEqual([
+      { effectiveFrom: 0, ...ZONES },
+      {
+        effectiveFrom: Date.parse('2026-12-03T10:00:00Z'),
+        ...ZONES,
+        functionalThresholdPower: 280
+      }
+    ])
+  })
+
+  it('records the settings again on the next save when the settings write fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-01T10:00:00Z'))
+      await post(ZONES)
+
+      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
+      vi.spyOn(database, 'updateFitnessSettings').mockRejectedValueOnce(
+        new Error('settings write failed')
+      )
+      expect(
+        (await post({ ...ZONES, functionalThresholdPower: 280 })).status
+      ).toBe(500)
+
+      vi.setSystemTime(new Date('2026-12-03T10:00:00Z'))
+      await post({ generateRouteDescription: true })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+
+    expect(
+      await database.getFitnessThresholdHistory({ actorId: ACTOR1_ID })
+    ).toEqual([
+      { effectiveFrom: Date.parse('2026-12-01T10:00:00Z'), ...ZONES },
+      {
+        effectiveFrom: Date.parse('2026-12-02T10:00:00Z'),
+        ...ZONES,
+        functionalThresholdPower: 280
+      },
+      { effectiveFrom: Date.parse('2026-12-03T10:00:00Z'), ...ZONES }
+    ])
   })
 
   it('records nothing for a rejected zones payload', async () => {

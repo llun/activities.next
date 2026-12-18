@@ -183,9 +183,13 @@ describe('computeTrainingLoad', () => {
       source: 'power',
       intensityFactor: 1
     })
-    expect(computeTrainingLoad(inputs, thresholds, 'gravel_ride')?.source).toBe(
-      'power'
-    )
+    // Stored types are free-form text from the source file, so a raw
+    // spelling counts as the ride it names.
+    for (const activityType of ['gravel_ride', 'Biking', 'VirtualRide']) {
+      expect(
+        computeTrainingLoad(inputs, thresholds, activityType)?.source
+      ).toBe('power')
+    }
   })
 
   it('scores every other sport, or an unknown one, by heart rate', () => {

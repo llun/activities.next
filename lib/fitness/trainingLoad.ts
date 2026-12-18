@@ -16,7 +16,7 @@
  *   reserve (`HEART_RATE_THRESHOLD_RESERVE`) is also 100, which puts the two on
  *   one scale for the fitness chart.
  */
-import { SPORT_KIND, isSportKey } from '@/lib/services/fitness-files/sportTypes'
+import { getGearKindForActivityType } from '@/lib/services/fitness-files/sportTypes'
 
 /** Rolling window of normalized power, in seconds. */
 export const NORMALIZED_POWER_WINDOW_SECONDS = 30
@@ -219,9 +219,7 @@ export const heartRateTrainingLoad = ({
  * all-out ride, so every other sport goes to heart rate.
  */
 export const scoresPower = (activityType: string | null): boolean =>
-  activityType !== null &&
-  isSportKey(activityType) &&
-  SPORT_KIND[activityType] === 'bike'
+  getGearKindForActivityType(activityType) === 'bike'
 
 /**
  * One activity's load under the given thresholds: power when it is a ride with
