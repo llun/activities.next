@@ -27,6 +27,10 @@ export interface ActorSettings {
   // outcome. Bounds how often a remote profile render re-queues the check.
   // Internal: never federated and never in the API.
   linksCheckedAt?: number
+  // Remote actors only: FEP-8fcf followers synchronization held back until
+  // `until` (epoch ms) for headers carrying `digest`, after a run that could
+  // not reconcile it. Internal: never federated and never in the API.
+  followersSyncBackoff?: { digest: string; until: number }
   // The DID of the hosted Bluesky repo that holds the
   // app.bsky.actor.contentVisibilityDeclaration opt-out this server wrote
   // (because `discoverable` is false), or '' once removed, so the hosted

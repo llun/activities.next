@@ -17,6 +17,7 @@ const mockDatabase = {
     mockGetModerationStatesForActors(...params)
 }
 const mockPublish = vi.fn()
+const mockScheduleFollowersSync = vi.fn()
 const mockDefaultActivityBody = Symbol('defaultActivityBody')
 let mockActivityBody: unknown = mockDefaultActivityBody
 let mockConsumeRequestBody = false
@@ -79,6 +80,11 @@ vi.mock('@/lib/services/guards/ActivityPubVerifyGuard', () => ({
     }
 }))
 
+vi.mock('@/lib/services/federation/followersSync/inbound', () => ({
+  scheduleFollowersSync: (...params: unknown[]) =>
+    mockScheduleFollowersSync(...params)
+}))
+
 vi.mock('@/lib/services/queue', () => ({
   getQueue: () => ({ publish: mockPublish })
 }))
@@ -131,6 +137,42 @@ describe('POST /api/inbox', () => {
 
   afterEach(() => {
     harness.cleanup()
+  })
+
+  it('hands the verified sender to the followers synchronization hook', async () => {
+    mockCanFederateWithDomain.mockResolvedValue(true)
+    const request = createRequest('https://allowed.test/users/a')
+
+    await POST(request, { params: Promise.resolve({}) })
+
+    expect(mockScheduleFollowersSync).toHaveBeenCalledWith(request, {
+      database: mockDatabase,
+      verifiedSenderActorId: 'https://allowed.test/users/a'
+    })
+  })
+
+  it('hands the signer, not the activity actor, to the hook on a forwarded delivery', async () => {
+    mockCanFederateWithDomain.mockResolvedValue(true)
+    mockVerifiedSenderActorId = 'https://forwarder.test/users/f'
+    mockForwarded = true
+    mockActivityBody = {
+      id: 'https://author.test/users/a/statuses/1/activity',
+      type: 'Create',
+      actor: 'https://author.test/users/a',
+      object: {
+        id: 'https://author.test/users/a/statuses/1',
+        type: 'Note',
+        attributedTo: 'https://author.test/users/a'
+      }
+    }
+    const request = createRequest('https://author.test/users/a')
+
+    await POST(request, { params: Promise.resolve({}) })
+
+    expect(mockScheduleFollowersSync).toHaveBeenCalledWith(request, {
+      database: mockDatabase,
+      verifiedSenderActorId: 'https://forwarder.test/users/f'
+    })
   })
 
   describe('suspended remote sender', () => {

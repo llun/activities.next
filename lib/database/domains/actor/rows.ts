@@ -162,6 +162,9 @@ export const getActor = (
     ...(settings.linksCheckedAt
       ? { linksCheckedAt: settings.linksCheckedAt }
       : null),
+    ...(settings.followersSyncBackoff
+      ? { followersSyncBackoff: settings.followersSyncBackoff }
+      : null),
     // Booleans use !== undefined so a persisted `false` survives the
     // row-to-domain round-trip (a truthy spread would drop it).
     ...(settings.readingExpandMedia !== undefined

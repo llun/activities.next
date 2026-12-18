@@ -2,6 +2,7 @@ import type { Span } from '@opentelemetry/api'
 
 import type { Database } from '@/lib/database/types'
 import { DELIVER_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
+import { getFollowersSynchronizationHeaders } from '@/lib/services/federation/followersSync/outbound'
 import { getQueue } from '@/lib/services/queue'
 import { isBlueskyHostUrl } from '@/lib/utils/blueskyHost'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -125,6 +126,25 @@ export const enqueueDeliveries = async ({
     skippedUnavailableCount
   )
 
+  // FEP-8fcf: a header per inbox host, computed once for the whole fan-out.
+  // A failure here costs the header, never the delivery.
+  let synchronizationHeaders = new Map<string, string>()
+  try {
+    synchronizationHeaders = await getFollowersSynchronizationHeaders({
+      database,
+      actorId,
+      activity,
+      inboxes: targetInboxes
+    })
+  } catch (error) {
+    logger.warn({
+      err: toLoggableError(error),
+      actorId,
+      message:
+        'enqueueDeliveries: failed to compute followers synchronization headers, delivering without them'
+    })
+  }
+
   const queue = getQueue()
 
   span?.addEvent('fanout_started', {
@@ -138,16 +158,19 @@ export const enqueueDeliveries = async ({
   const results = await runWithConcurrencyLimit(
     targetInboxes,
     MAX_CONCURRENT_DELIVERY_PUBLICATIONS,
-    (inbox) =>
-      queue.publish({
+    (inbox) => {
+      const collectionSynchronization = synchronizationHeaders.get(inbox)
+      return queue.publish({
         id: getDeliveryJobId(parentMessageId, inbox),
         name: DELIVER_ACTIVITY_JOB_NAME,
         data: {
           inbox,
           actorId,
-          activity
+          activity,
+          ...(collectionSynchronization ? { collectionSynchronization } : null)
         }
       })
+    }
   )
 
   if (queue.runsInline) {

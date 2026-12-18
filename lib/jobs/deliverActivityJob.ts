@@ -8,6 +8,10 @@ import {
   classifyDeliveryError
 } from '@/lib/services/federation/deliveryError'
 import { getDomainFromUrl } from '@/lib/services/federation/domainPolicy'
+import {
+  COLLECTION_SYNCHRONIZATION_HEADER,
+  MAX_COLLECTION_SYNCHRONIZATION_HEADER_LENGTH
+} from '@/lib/services/federation/followersSync/header'
 import { JobHandle } from '@/lib/services/queue/type'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -18,7 +22,12 @@ import { DELIVER_ACTIVITY_JOB_NAME } from './names'
 export const DeliverActivityJobData = z.object({
   inbox: z.string().url(),
   actorId: z.string(),
-  activity: z.record(z.string(), z.unknown())
+  activity: z.record(z.string(), z.unknown()),
+  // FEP-8fcf header value, computed when the fan-out was queued.
+  collectionSynchronization: z
+    .string()
+    .max(MAX_COLLECTION_SYNCHRONIZATION_HEADER_LENGTH)
+    .optional()
 })
 
 export const deliverActivityJob: JobHandle = createJobHandle(
@@ -31,7 +40,7 @@ export const deliverActivityJob: JobHandle = createJobHandle(
       return
     }
 
-    const { inbox, actorId, activity } = parsed.data
+    const { inbox, actorId, activity, collectionSynchronization } = parsed.data
     const domain = getDomainFromUrl(inbox)
     span?.setAttribute('inbox', inbox)
     span?.setAttribute('actorId', actorId)
@@ -114,7 +123,16 @@ export const deliverActivityJob: JobHandle = createJobHandle(
         // shared table (see SignedActivityPubRequestOptions.persistScheme).
         persistScheme: true,
         url: inbox,
-        body: JSON.stringify(activity)
+        body: JSON.stringify(activity),
+        // Not signed, as in Mastodon: the receiver only acts on it after a
+        // signed fetch of the partial collection.
+        ...(collectionSynchronization
+          ? {
+              extraHeaders: {
+                [COLLECTION_SYNCHRONIZATION_HEADER]: collectionSynchronization
+              }
+            }
+          : null)
       })
 
       if (statusCode !== undefined && statusCode >= 200 && statusCode < 300) {

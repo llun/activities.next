@@ -6,6 +6,7 @@ import { StatusActivity } from '@/lib/activities/statusAction'
 import { RELAY_ANNOUNCE_JOB_NAME } from '@/lib/jobs/names'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
+import { scheduleFollowersSync } from '@/lib/services/federation/followersSync/inbound'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import { ActivityPubVerifySenderGuard } from '@/lib/services/guards/ActivityPubVerifyGuard'
 import {
@@ -46,6 +47,8 @@ export const POST = traceApiRoute(
       request,
       { activityBody, database, forwarded, verifiedSenderActorId }
     ) => {
+      // FEP-8fcf: handled after the response, never failing this request.
+      scheduleFollowersSync(request, { database, verifiedSenderActorId })
       try {
         // Canonicalise the activity (and its embedded object) via JSON-LD
         // compaction before matching on `type`/`object.type`, so dialect

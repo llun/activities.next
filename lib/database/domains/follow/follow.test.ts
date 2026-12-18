@@ -167,6 +167,46 @@ describe('FollowDatabase', () => {
       })
     })
 
+    describe('getAcceptedFollowerIds', () => {
+      it('narrows to one follower host in the query when actorHost is given', async () => {
+        const targetActorId = await createLocalActor()
+        const followers = [
+          ['https://a.sync.test/users/one', FollowStatus.enum.Accepted],
+          ['https://a.sync.test/users/two', FollowStatus.enum.Accepted],
+          ['https://a.sync.test/users/pending', FollowStatus.enum.Requested],
+          ['https://b.sync.test/users/one', FollowStatus.enum.Accepted]
+        ] as const
+        for (const [actorId, status] of followers) {
+          await database.createFollow({
+            actorId,
+            targetActorId,
+            status,
+            inbox: `${actorId}/inbox`,
+            sharedInbox: `${actorId}/inbox`
+          })
+        }
+
+        expect(
+          (
+            await database.getAcceptedFollowerIds({
+              targetActorId,
+              actorHost: 'a.sync.test'
+            })
+          ).sort()
+        ).toEqual([
+          'https://a.sync.test/users/one',
+          'https://a.sync.test/users/two'
+        ])
+        expect(
+          (await database.getAcceptedFollowerIds({ targetActorId })).sort()
+        ).toEqual([
+          'https://a.sync.test/users/one',
+          'https://a.sync.test/users/two',
+          'https://b.sync.test/users/one'
+        ])
+      })
+    })
+
     describe('getFollowFromId', () => {
       it('returns follow by id', async () => {
         const pendingFollow = await database.getAcceptedOrRequestedFollow({

@@ -351,6 +351,11 @@ export interface SignedActivityPubRequestOptions {
   accept?: string
   /** The serialized request body, exactly as it is sent. */
   body?: string
+  /**
+   * Unsigned headers added to every hop on the requested host (never to a hop
+   * a redirect sends elsewhere), such as FEP-8fcf `Collection-Synchronization`.
+   */
+  extraHeaders?: Record<string, string>
   /** Optional database override; defaults to `getDatabase()`. */
   database?: Database | null
   method: 'GET' | 'POST'
@@ -435,6 +440,7 @@ export const signedActivityPubRequest = async ({
   accept = DEFAULT_ACCEPT,
   body,
   database,
+  extraHeaders,
   method,
   persistScheme = false,
   requestOptions,
@@ -500,15 +506,18 @@ export const signedActivityPubRequest = async ({
             privateKey: (actor as Actor).privateKey as string,
             url: hopUrl.toString()
           })
-          return { ...signed.headers, accept }
+          return { ...extraHeaders, ...signed.headers, accept }
         }
-        return activityPubRequestHeaders({
-          url: hopUrl.toString(),
-          method: signedMethod,
-          signingActor: actor,
-          body: hopBody,
-          accept
-        })
+        return {
+          ...extraHeaders,
+          ...activityPubRequestHeaders({
+            url: hopUrl.toString(),
+            method: signedMethod,
+            signingActor: actor,
+            body: hopBody,
+            accept
+          })
+        }
       }
     })
     crossedHosts ||=
