@@ -1,0 +1,140 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+import { getFitnessTraining } from '@/lib/client'
+import type { FitnessTrainingSummary } from '@/lib/fitness/trainingSummary'
+
+import { TrainingView, formatHoursMinutes } from './TrainingView'
+
+vi.mock('@/lib/client', () => ({
+  getFitnessTraining: vi.fn()
+}))
+
+const mockZone = vi.fn<() => string | null>(() => 'Europe/Ljubljana')
+vi.mock('@/app/(timeline)/fitness/useViewerTimeZone', () => ({
+  useViewerTimeZone: () => mockZone()
+}))
+
+const mockGet = vi.mocked(getFitnessTraining)
+
+const SUMMARY: FitnessTrainingSummary = {
+  range: '6m',
+  from: '2026-06-12',
+  to: '2026-12-10',
+  days: [
+    { date: '2026-12-09', load: 80, fitness: 24.6, fatigue: 44, form: -19.4 },
+    { date: '2026-12-10', load: 0, fitness: 25.2, fatigue: 46.1, form: -20.4 }
+  ],
+  current: { fitness: 25.2, fatigue: 46.1, form: -20.4 },
+  thisWeek: { load: 412, seconds: 6 * 3600 + 20 * 60 },
+  weeks: [
+    { weekStart: '2026-11-30', seconds: { ride: 3600 } },
+    { weekStart: '2026-12-07', seconds: { ride: 18000, run: 4800 } }
+  ],
+  activitiesWithoutLoad: 3,
+  hasThresholds: true
+}
+
+describe('TrainingView', () => {
+  beforeEach(() => {
+    mockGet.mockReset()
+    mockZone.mockReturnValue('Europe/Ljubljana')
+  })
+
+  it('shows fitness, fatigue, form with its band and this week', async () => {
+    mockGet.mockResolvedValue(SUMMARY)
+    render(<TrainingView />)
+
+    expect((await screen.findAllByText('Productive'))[0]).toBeInTheDocument()
+    expect(mockGet).toHaveBeenCalledWith('6m', 'Europe/Ljubljana')
+    expect(screen.getByText('25')).toBeInTheDocument()
+    expect(screen.getByText('46')).toBeInTheDocument()
+    expect(screen.getByText('-20')).toBeInTheDocument()
+    expect(screen.getByText('load · 6h 20m')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /3 activities in this range have no power or heart rate, so they add no load\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Zones' })).toHaveAttribute(
+      'href',
+      '/fitness/zones'
+    )
+  })
+
+  it('waits for the viewer’s zone before it loads', () => {
+    mockZone.mockReturnValue(null)
+    render(<TrainingView />)
+    expect(mockGet).not.toHaveBeenCalled()
+    expect(screen.getByText('Loading your training')).toBeInTheDocument()
+  })
+
+  it('loads another range when picked', async () => {
+    mockGet.mockResolvedValue(SUMMARY)
+    render(<TrainingView />)
+    await screen.findAllByText('Productive')
+
+    fireEvent.click(screen.getByRole('radio', { name: '1 year' }))
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenLastCalledWith('1y', 'Europe/Ljubljana')
+    )
+  })
+
+  it('points to Zones when no FTP or max heart rate is set', async () => {
+    mockGet.mockResolvedValue({
+      ...SUMMARY,
+      current: null,
+      hasThresholds: false
+    })
+    render(<TrainingView />)
+
+    expect(
+      await screen.findByText('Set your zones to see your training load')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Zones' })).toHaveAttribute(
+      'href',
+      '/fitness/zones'
+    )
+    expect(screen.queryByText(/add no load/)).not.toBeInTheDocument()
+  })
+
+  it('says there is no load yet when nothing has scored', async () => {
+    mockGet.mockResolvedValue({
+      ...SUMMARY,
+      current: null,
+      activitiesWithoutLoad: 1
+    })
+    render(<TrainingView />)
+
+    expect(await screen.findByText('No training load yet')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /1 activity in this range has no power or heart rate, so it adds no load\./
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('shows a failure with a retry', async () => {
+    mockGet.mockRejectedValueOnce(new Error('Server is down'))
+    mockGet.mockResolvedValueOnce(SUMMARY)
+    render(<TrainingView />)
+
+    expect(await screen.findByText('Server is down')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }))
+    expect((await screen.findAllByText('Productive'))[0]).toBeInTheDocument()
+  })
+})
+
+describe('formatHoursMinutes', () => {
+  it.each([
+    [0, '0m'],
+    [45 * 60, '45m'],
+    [6 * 3600 + 20 * 60, '6h 20m'],
+    [3600, '1h 0m']
+  ])('formats %i seconds as %s', (seconds, text) => {
+    expect(formatHoursMinutes(seconds)).toBe(text)
+  })
+})

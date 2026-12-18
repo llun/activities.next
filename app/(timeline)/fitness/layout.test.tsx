@@ -25,6 +25,7 @@ describe('Fitness Layout', () => {
   it.each([
     ['/fitness', 'Overview'],
     ['/fitness/records', 'Records'],
+    ['/fitness/training', 'Training'],
     ['/fitness/gear', 'Gear'],
     ['/fitness/heatmap', 'Heatmaps'],
     ['/fitness/routes', 'Routes'],
@@ -84,6 +85,7 @@ describe('Fitness Layout', () => {
     ).toEqual([
       'Overview',
       'Records',
+      'Training',
       'Gear',
       'Heatmaps',
       'Routes',
