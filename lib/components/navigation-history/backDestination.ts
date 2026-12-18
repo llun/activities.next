@@ -122,7 +122,6 @@ export const resolveBackDestination = (
     if (!second) return profileBack(first)
     if (second === 'followers') return backTo(`${first}'s followers`)
     if (second === 'following') return backTo(`${first}'s following`)
-    if (second === 'fitness') return backTo(`${first}'s fitness`)
     if (!third) return backTo('post')
   }
 

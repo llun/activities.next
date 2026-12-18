@@ -603,8 +603,8 @@ const normalizeNonGearStoredActivityType = (
  * activities, and the per-type route-heatmap cache keyed three separate rows.
  *
  * So every write path collapses the raw value to its canonical activity type
- * before storing it, and `scripts/fitness/normalizeFitnessActivityTypes.ts`
- * does the same to history imported before this rule existed.
+ * before storing it; history imported before this rule existed keeps its
+ * raw value unless swept by `normalizeFitnessActivityTypes.ts` from v1.250.44.
  *
  * Any value that does not match a known sport key, training, or rowing defaults
  * to 'other'. Missing or whitespace-only values normalize to null.

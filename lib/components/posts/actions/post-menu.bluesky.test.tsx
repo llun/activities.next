@@ -122,6 +122,7 @@ const linkedAccount = {
   sessionActive: true,
   fullAccess: false,
   lastSyncedAt: null,
+  homePaused: false,
   syncError: null,
   crosspostByDefault: true
 }
@@ -158,6 +159,7 @@ describe('PostMenu for Bluesky posts', () => {
         sessionActive: true,
         fullAccess: false,
         lastSyncedAt: null,
+        homePaused: false,
         syncError: null,
         crosspostByDefault: true
       },
@@ -218,6 +220,7 @@ describe('PostMenu for Bluesky posts', () => {
       sessionActive: true,
       fullAccess: false,
       lastSyncedAt: null,
+      homePaused: false,
       syncError: null,
       crosspostByDefault: true
     })

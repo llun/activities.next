@@ -153,7 +153,6 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   )
 }))
 
-vi.mock('@/app/Modal', () => ({ Modal: () => <div data-testid="modal" /> }))
 vi.mock('@/lib/components/layout/sidebar', () => ({
   Sidebar: ({
     fitnessUrl,

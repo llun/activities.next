@@ -742,14 +742,6 @@ const executeStatusDeletion = async ({
   await deleteByStatusIds((chunk) =>
     trx.deleteFrom('timelines').where('statusId', 'in', chunk).execute()
   )
-  // The retired collections feed: purge so deleted ids don't linger until the
-  // table is dropped (like `timelines`, it has no foreign key to cascade).
-  await deleteByStatusIds((chunk) =>
-    trx
-      .deleteFrom('collection_timeline')
-      .where('statusId', 'in', chunk)
-      .execute()
-  )
   await deleteByStatusIds((chunk) =>
     trx.deleteFrom('notifications').where('statusId', 'in', chunk).execute()
   )

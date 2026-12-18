@@ -1,6 +1,6 @@
 {
   "name": "activities.next",
-  "version": "1.250.47",
+  "version": "1.250.49",
   "license": "MIT",
   "type": "module",
   "workspaces": [
@@ -122,7 +122,6 @@
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-modal": "^3.16.3",
     "sanitize-html": "^2.18.2",
     "sharp": "^0.35.6",
     "tailwind-merge": "^3.7.3",
@@ -150,7 +149,6 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@types/react-modal": "^3.16.3",
     "@types/sanitize-html": "^2.16.2",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",

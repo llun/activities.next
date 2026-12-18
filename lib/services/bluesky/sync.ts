@@ -15,6 +15,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import {
+  type BlueskyAgent,
   BlueskyHostedAccountInactiveError,
   BlueskyRequestError,
   BlueskySessionChangedError,
@@ -36,6 +37,7 @@ import {
   storeBlueskyPostView
 } from './records'
 import {
+  type BlueskyModerationPrefs,
   isBlueskyAuthorHidden,
   isBlueskyPostHiddenForViewer,
   readBlueskyModerationPrefs
@@ -87,11 +89,14 @@ const syncErrorMessage = (error: unknown) => {
  * actor's Home. Records the outcome on the linked account and never throws for
  * a remote failure: Settings shows the error and the next sync tries again.
  * Skips the run while another one for the same actor holds its lock, on any
- * instance.
+ * instance. With `home: false` (Home unopened for a while, homeOpened.ts) the
+ * Home timeline is left alone and the rest (notifications, the account's own
+ * posts and profile) still syncs.
  */
 export const syncBlueskyHome = async (
   database: Database,
-  actor: Actor
+  actor: Actor,
+  { home = true }: { home?: boolean } = {}
 ): Promise<void> => {
   const lockKey = `bluesky-sync:${crypto.createHash('sha256').update(actor.id).digest('hex')}`
   const lock = await database.acquireImportLock({
@@ -100,7 +105,7 @@ export const syncBlueskyHome = async (
   })
   if (!lock) return
   try {
-    await runSync(database, actor)
+    await runSync(database, actor, home)
   } finally {
     await database.releaseImportLock({ lockKey, token: lock.token })
   }
@@ -155,7 +160,7 @@ const refreshOwnBlueskyProfile = async (database: Database, actor: Actor) => {
   }
 }
 
-const runSync = async (database: Database, actor: Actor) => {
+const runSync = async (database: Database, actor: Actor, home: boolean) => {
   try {
     if (!(await isBlueskyAllowed(database))) {
       await database.updateBlueskyAccountSync({
@@ -168,125 +173,8 @@ const runSync = async (database: Database, actor: Actor) => {
     // No link, or no session to use: Settings already says so.
     if (!agent) return
     const prefs = await readBlueskyModerationPrefs(agent)
-    const items: HomeItem[] = []
-    // Posts already in Home on the page where the walk stops that were
-    // edited on Bluesky: stored again, so a newer edit is picked up.
-    const editedUris = new Set<string>()
-    let cursor: string | undefined
-    pages: for (let page = 0; page < MAX_PAGES; page++) {
-      const response = await agent.get<{ feed?: unknown; cursor?: unknown }>(
-        'app.bsky.feed.getTimeline',
-        { limit: PAGE_LIMIT, cursor }
-      )
-      // A PDS may answer more than it was asked for.
-      const feed = (Array.isArray(response?.feed) ? response.feed : []).slice(
-        0,
-        PAGE_LIMIT
-      )
-      for (const [index, item] of feed.entries()) {
-        if (!isRecord(item) || !isRecord(item.post)) continue
-        const uri = optionalString(item.post.uri)
-        const at = uri ? parseAtUri(uri) : null
-        if (!uri || at?.collection !== POST_COLLECTION) continue
-        // A repost of an older post says nothing about where the last sync
-        // stopped, so only an original post ends the walk. The posts are
-        // shared rows (another user's Home, a reply's parent, a profile), so
-        // only one already in this actor's Home says this sync got there.
-        // A boost (Announce) of a post can enter Home out-of-band (a local
-        // repost or a fanned-out boost) before sync reaches older posts, so it
-        // does not stop the walk; once sync adds the original post,
-        // storeHomeItem removes any boost row of it from this actor's Home.
-        const reason = isRecord(item.reason) ? item.reason : null
-        const repost = reason?.$type === REPOST_REASON
-        if (
-          !repost &&
-          (await database.isBlueskyPostInHome({
-            actorId: actor.id,
-            statusId: blueskyPostId(at.did, at.rkey)
-          }))
-        ) {
-          for (const rest of feed.slice(index)) {
-            const edited =
-              isRecord(rest) && isRecord(rest.post) ? rest.post : null
-            const editedUri = optionalString(edited?.uri)
-            if (
-              editedUri &&
-              parseAtUri(editedUri)?.collection === POST_COLLECTION &&
-              optionalString(edited?.editedAt)
-            ) {
-              editedUris.add(editedUri)
-            }
-          }
-          break pages
-        }
-        if (
-          isBlueskyPostHiddenForViewer(item.post, prefs, agent.did) ||
-          (repost && isBlueskyAuthorHidden(reason.by))
-        )
-          continue
-        items.push({
-          uri,
-          repostedAt: repost
-            ? Date.parse(optionalString(reason?.indexedAt) ?? '') || undefined
-            : undefined
-        })
-      }
-      cursor = optionalString(response?.cursor)
-      if (!cursor || feed.length === 0) break
-    }
-
-    // A post the AppView does not return (deleted, blocked) is dropped. The
-    // parents of replies come from the AppView's own records.
-    const views = await readPublicPosts([
-      ...items.map((item) => item.uri),
-      ...editedUris
-    ])
-    const parents = await readPublicPosts(
-      [...views.values()]
-        .map(parentUri)
-        .filter((uri): uri is string => !!uri && !views.has(uri))
-    )
-
-    // One post that cannot be stored must not cost the rest of the Home.
-    // It is never in Home, so the next sync does not stop at it either.
-    const skipOnError = async (uri: string, store: () => Promise<unknown>) => {
-      try {
-        await store()
-      } catch (error) {
-        logger.warn({
-          message: 'Skipped a Bluesky post that could not be stored',
-          actorId: actor.id,
-          uri,
-          err: toLoggableError(error)
-        })
-      }
-    }
-    // Oldest first, so Home gets them in the order they were posted.
-    for (const item of items.reverse()) {
-      const post = views.get(item.uri)
-      if (!post) continue
-      const parent = parentUri(post)
-      const parentView = parent
-        ? (views.get(parent) ?? parents.get(parent))
-        : undefined
-      // The parent is stored like any other, the copy of one of this actor's
-      // own posts too: the reply points at it (storeBlueskyPostView).
-      if (parentView) {
-        await skipOnError(parentView.uri, () =>
-          storeBlueskyPostView(database, parentView)
-        )
-      }
-      await skipOnError(item.uri, () =>
-        storeHomeItem(database, actor, item, post)
-      )
-    }
-    for (const uri of editedUris) {
-      const post = views.get(uri)
-      if (post) {
-        await skipOnError(uri, () => storeBlueskyPostView(database, post))
-      }
-    }
-    const homeSyncedAt = Date.now()
+    if (home) await syncHomeTimeline(database, actor, agent, prefs)
+    const homeSyncedAt = home ? Date.now() : undefined
     let syncError: string | null = null
     try {
       await syncBlueskyNotifications(database, actor, agent, prefs)
@@ -337,5 +225,133 @@ const runSync = async (database: Database, actor: Actor) => {
       err: toLoggableError(error)
     })
     await database.updateBlueskyAccountSync({ actorId: actor.id, syncError })
+  }
+}
+
+// The Home timeline part of a run: reads the newest Home pages from the PDS,
+// stores the posts from the public AppView and adds them to the actor's Home.
+const syncHomeTimeline = async (
+  database: Database,
+  actor: Actor,
+  agent: BlueskyAgent,
+  prefs: BlueskyModerationPrefs | null
+) => {
+  const items: HomeItem[] = []
+  // Posts already in Home on the page where the walk stops that were
+  // edited on Bluesky: stored again, so a newer edit is picked up.
+  const editedUris = new Set<string>()
+  let cursor: string | undefined
+  pages: for (let page = 0; page < MAX_PAGES; page++) {
+    const response = await agent.get<{ feed?: unknown; cursor?: unknown }>(
+      'app.bsky.feed.getTimeline',
+      { limit: PAGE_LIMIT, cursor }
+    )
+    // A PDS may answer more than it was asked for.
+    const feed = (Array.isArray(response?.feed) ? response.feed : []).slice(
+      0,
+      PAGE_LIMIT
+    )
+    for (const [index, item] of feed.entries()) {
+      if (!isRecord(item) || !isRecord(item.post)) continue
+      const uri = optionalString(item.post.uri)
+      const at = uri ? parseAtUri(uri) : null
+      if (!uri || at?.collection !== POST_COLLECTION) continue
+      // A repost of an older post says nothing about where the last sync
+      // stopped, so only an original post ends the walk. The posts are
+      // shared rows (another user's Home, a reply's parent, a profile), so
+      // only one already in this actor's Home says this sync got there.
+      // A boost (Announce) of a post can enter Home out-of-band (a local
+      // repost or a fanned-out boost) before sync reaches older posts, so it
+      // does not stop the walk; once sync adds the original post,
+      // storeHomeItem removes any boost row of it from this actor's Home.
+      const reason = isRecord(item.reason) ? item.reason : null
+      const repost = reason?.$type === REPOST_REASON
+      if (
+        !repost &&
+        (await database.isBlueskyPostInHome({
+          actorId: actor.id,
+          statusId: blueskyPostId(at.did, at.rkey)
+        }))
+      ) {
+        for (const rest of feed.slice(index)) {
+          const edited =
+            isRecord(rest) && isRecord(rest.post) ? rest.post : null
+          const editedUri = optionalString(edited?.uri)
+          if (
+            editedUri &&
+            parseAtUri(editedUri)?.collection === POST_COLLECTION &&
+            optionalString(edited?.editedAt)
+          ) {
+            editedUris.add(editedUri)
+          }
+        }
+        break pages
+      }
+      if (
+        isBlueskyPostHiddenForViewer(item.post, prefs, agent.did) ||
+        (repost && isBlueskyAuthorHidden(reason.by))
+      )
+        continue
+      items.push({
+        uri,
+        repostedAt: repost
+          ? Date.parse(optionalString(reason?.indexedAt) ?? '') || undefined
+          : undefined
+      })
+    }
+    cursor = optionalString(response?.cursor)
+    if (!cursor || feed.length === 0) break
+  }
+
+  // A post the AppView does not return (deleted, blocked) is dropped. The
+  // parents of replies come from the AppView's own records.
+  const views = await readPublicPosts([
+    ...items.map((item) => item.uri),
+    ...editedUris
+  ])
+  const parents = await readPublicPosts(
+    [...views.values()]
+      .map(parentUri)
+      .filter((uri): uri is string => !!uri && !views.has(uri))
+  )
+
+  // One post that cannot be stored must not cost the rest of the Home.
+  // It is never in Home, so the next sync does not stop at it either.
+  const skipOnError = async (uri: string, store: () => Promise<unknown>) => {
+    try {
+      await store()
+    } catch (error) {
+      logger.warn({
+        message: 'Skipped a Bluesky post that could not be stored',
+        actorId: actor.id,
+        uri,
+        err: toLoggableError(error)
+      })
+    }
+  }
+  // Oldest first, so Home gets them in the order they were posted.
+  for (const item of items.reverse()) {
+    const post = views.get(item.uri)
+    if (!post) continue
+    const parent = parentUri(post)
+    const parentView = parent
+      ? (views.get(parent) ?? parents.get(parent))
+      : undefined
+    // The parent is stored like any other, the copy of one of this actor's
+    // own posts too: the reply points at it (storeBlueskyPostView).
+    if (parentView) {
+      await skipOnError(parentView.uri, () =>
+        storeBlueskyPostView(database, parentView)
+      )
+    }
+    await skipOnError(item.uri, () =>
+      storeHomeItem(database, actor, item, post)
+    )
+  }
+  for (const uri of editedUris) {
+    const post = views.get(uri)
+    if (post) {
+      await skipOnError(uri, () => storeBlueskyPostView(database, post))
+    }
   }
 }

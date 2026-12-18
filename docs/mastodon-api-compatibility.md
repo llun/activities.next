@@ -975,7 +975,7 @@ null }` files the status into one of the viewer's folders, or unfiles it with
   photos across all pages, on the owner's first page when `include_total=true`), `inAlbumTotal`
   (when `album_id` is supplied), `days` (when `include_days=true`), and reports `inGallery`,
   `posted`, `uploadedAt` and `albumCount` on each of the owner's items. Photos with no `sortAt` (inserted by a build older than the migration) are left
-  out of the date sorts until `scripts/maintenance/backfillMediaSortAt.ts` fills them.
+  out of the date sorts (see [Repairs that stay with v1.250.44](maintenance.md#repairs-that-stay-with-v125044)).
   `place=none` and `activity_id=none` are reserved values meaning "no place" and "not from an
   activity" (any media on an activity's post counts as from it, the route map included); a place literally named "none" cannot be selected by name (accepted limitation).
   `GET /api/v1/gallery/media/facets?show=<GalleryShow>` is an owner-only endpoint returning filter facet options

@@ -117,7 +117,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
                 <Link href="/fitness/files">Import activities</Link>
               </Button>
               <Button variant="outline" asChild>
-                <Link href="/fitness/strava">Connect Strava</Link>
+                <Link href="/fitness/connections/strava">Connect Strava</Link>
               </Button>
             </div>
           }

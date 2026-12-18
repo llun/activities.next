@@ -187,10 +187,6 @@ vi.mock('@/lib/components/preferences/PostModerationContext', () => ({
   )
 }))
 
-vi.mock('@/app/Modal', () => ({
-  Modal: () => <div data-testid="modal" />
-}))
-
 vi.mock('@/lib/components/session-keep-alive', () => ({
   SessionKeepAlive: () => null
 }))
@@ -1013,8 +1009,6 @@ describe('OfflineAppShell', () => {
     await waitFor(() => {
       expect(screen.getByTestId('main-timeline')).toBeInTheDocument()
     })
-
-    expect(screen.queryByTestId('modal')).not.toBeInTheDocument()
   })
 
   it('mounts PostModerationProvider from the bootstrap snapshot and defaults safely for older cached snapshots', async () => {

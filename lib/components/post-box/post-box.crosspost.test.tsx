@@ -82,6 +82,7 @@ const linkedAccount = (crosspostByDefault = true): BlueskyLinkedAccount => ({
   sessionActive: true,
   fullAccess: false,
   lastSyncedAt: null,
+  homePaused: false,
   syncError: null,
   crosspostByDefault
 })

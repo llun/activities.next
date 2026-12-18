@@ -4,7 +4,6 @@ import {
   PendingProfileNavigationProvider,
   PendingProfileOverlay
 } from '@/app/(timeline)/PendingProfileNavigation'
-import { Modal } from '@/app/Modal'
 import {
   ConnectionAnnouncer,
   ConnectionStatusBar
@@ -230,7 +229,6 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                         </div>
                         <PendingProfileOverlay variant="signed-in" />
                       </main>
-                      <Modal />
                       <SessionKeepAlive />
                       <ConnectionAnnouncer />
                     </div>

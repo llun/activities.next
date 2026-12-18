@@ -133,6 +133,7 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
       sessionActive: true,
       fullAccess: false,
       lastSyncedAt: null,
+      homePaused: false,
       syncError: null,
       crosspostByDefault: true
     })
@@ -595,6 +596,7 @@ const linkedCrosspostAccount = (crosspostByDefault = true) => ({
   sessionActive: true,
   fullAccess: false,
   lastSyncedAt: null,
+  homePaused: false,
   syncError: null,
   crosspostByDefault
 })
