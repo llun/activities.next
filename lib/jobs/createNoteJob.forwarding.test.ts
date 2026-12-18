@@ -62,7 +62,6 @@ describe('createNoteJob', () => {
   })
 
   describe('ActivityPub Outbound Inbox Forwarding', () => {
-    const originalEnv = process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
     let queueSpy: MockInstance<Queue['publish']>
 
     beforeEach(() => {
@@ -71,16 +70,9 @@ describe('createNoteJob', () => {
 
     afterEach(() => {
       queueSpy.mockRestore()
-      if (originalEnv === undefined) {
-        delete process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
-      } else {
-        process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = originalEnv
-      }
     })
 
     it('enqueues ForwardActivityJob for verified public reply to local user', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const localStatusId = `${actor1!.id}/statuses/parent-status-for-forwarding`
       await database.createNote({
         id: localStatusId,
@@ -131,8 +123,6 @@ describe('createNoteJob', () => {
     })
 
     it('splits a large forwarding fan-out across bounded job messages', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const localStatusId = `${actor1!.id}/statuses/parent-status-for-fanout`
       await database.createNote({
         id: localStatusId,
@@ -178,45 +168,59 @@ describe('createNoteJob', () => {
       expect(chunks.flat()).toEqual(manyInboxes)
     })
 
-    it('does not enqueue ForwardActivityJob when feature is disabled', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'false'
+    it.each([
+      {
+        description: 'a followers-only reply',
+        to: ['https://remote-author.test/users/author/followers'],
+        suffix: 'followers'
+      },
+      { description: 'a direct reply', to: [] as string[], suffix: 'direct' }
+    ])(
+      'never forwards $description, now that forwarding has no switch',
+      async ({ to, suffix }) => {
+        const localStatusId = `${actor1!.id}/statuses/parent-for-${suffix}`
+        await database.createNote({
+          id: localStatusId,
+          url: localStatusId,
+          actorId: actor1!.id,
+          text: 'parent note',
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: []
+        })
+        await database.createFollow({
+          actorId: `https://remote-follower.test/users/${suffix}`,
+          targetActorId: actor1!.id,
+          status: 'Accepted',
+          inbox: `https://remote-follower.test/users/${suffix}/inbox`,
+          sharedInbox: 'https://remote-follower.test/inbox'
+        })
 
-      const localStatusId = `${actor1!.id}/statuses/parent-status-disabled-forward`
-      await database.createNote({
-        id: localStatusId,
-        url: localStatusId,
-        actorId: actor1!.id,
-        text: 'parent note',
-        to: [ACTIVITY_STREAM_PUBLIC],
-        cc: []
-      })
+        const remoteAuthor = 'https://remote-author.test/users/author'
+        const replyNote = MockMastodonActivityPubNote({
+          id: `${remoteAuthor}/statuses/reply-${suffix}`,
+          from: remoteAuthor,
+          to,
+          cc: [actor1!.id],
+          inReplyTo: localStatusId,
+          content: '<p>Not a public reply</p>'
+        })
 
-      const remoteAuthor = 'https://remote-author.test/users/author2'
-      const replyNote = MockMastodonActivityPubNote({
-        id: `${remoteAuthor}/statuses/reply-disabled`,
-        from: remoteAuthor,
-        to: [ACTIVITY_STREAM_PUBLIC],
-        cc: [actor1!.id],
-        inReplyTo: localStatusId,
-        content: '<p>Public reply with feature disabled</p>'
-      })
+        await createNoteJob(database, {
+          id: `reply-${suffix}-job`,
+          name: CREATE_NOTE_JOB_NAME,
+          data: replyNote,
+          verifiedSenderActorId: remoteAuthor
+        })
 
-      await createNoteJob(database, {
-        id: 'reply-disabled-job',
-        name: CREATE_NOTE_JOB_NAME,
-        data: replyNote,
-        verifiedSenderActorId: remoteAuthor
-      })
-
-      const forwardCalls = queueSpy.mock.calls.filter(
-        ([message]: [JobMessage]) => message.name === FORWARD_ACTIVITY_JOB_NAME
-      )
-      expect(forwardCalls).toHaveLength(0)
-    })
+        const forwardCalls = queueSpy.mock.calls.filter(
+          ([message]: [JobMessage]) =>
+            message.name === FORWARD_ACTIVITY_JOB_NAME
+        )
+        expect(forwardCalls).toHaveLength(0)
+      }
+    )
 
     it('does not enqueue ForwardActivityJob for indirect/unverified delivery', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const localStatusId = `${actor1!.id}/statuses/parent-status-unverified`
       await database.createNote({
         id: localStatusId,

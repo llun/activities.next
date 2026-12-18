@@ -1392,7 +1392,6 @@ describe('updateNoteJob', () => {
   })
 
   describe('Outbound Inbox Forwarding on Update', () => {
-    const originalEnv = process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
     let queueSpy: MockInstance<Queue['publish']>
 
     beforeEach(() => {
@@ -1401,16 +1400,9 @@ describe('updateNoteJob', () => {
 
     afterEach(() => {
       queueSpy.mockRestore()
-      if (originalEnv === undefined) {
-        delete process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
-      } else {
-        process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = originalEnv
-      }
     })
 
     it('enqueues ForwardActivityJob on update of public reply to local user', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const actor1 = await database.getActorFromUsername({
         username: seedActor1.username,
         domain: seedActor1.domain
@@ -1484,8 +1476,6 @@ describe('updateNoteJob', () => {
     })
 
     it('splits a large forwarding fan-out across bounded job messages', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const actor1 = await database.getActorFromUsername({
         username: seedActor1.username,
         domain: seedActor1.domain
@@ -1613,7 +1603,6 @@ describe('updateNoteJob', () => {
       (message.data as { activity: { id: string } }).activity.id
 
     it('forwards two Update activities of the same note under different ids, even with the same updated', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
       const { remoteAuthor, initialNote } =
         await seedForwardingScenario('distinct')
       // A peer that does not bump `updated` between edits still sends each
@@ -1647,7 +1636,6 @@ describe('updateNoteJob', () => {
     })
 
     it('derives the same forwarding ids for a retry of the same Update activity', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
       const { remoteAuthor, initialNote } =
         await seedForwardingScenario('retry')
       const edit = { ...initialNote, content: '<p>Retried edit</p>' }
@@ -1682,7 +1670,6 @@ describe('updateNoteJob', () => {
     })
 
     it('skips forwarding and completes when the policy cannot be decided', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
       const { remoteAuthor, initialNote } =
         await seedForwardingScenario('policy-unavailable')
       const warn = vi.spyOn(logger, 'warn')
@@ -1723,7 +1710,6 @@ describe('updateNoteJob', () => {
     })
 
     it('still propagates any other forwarding error', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
       const { remoteAuthor, initialNote } = await seedForwardingScenario(
         'forward-other-error'
       )

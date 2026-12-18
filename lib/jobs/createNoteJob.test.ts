@@ -48,8 +48,6 @@ vi.mock('@/lib/actions/utils', async (importOriginal) => {
   }
 })
 
-const originalInboxForwarding = process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
-
 describe('createNoteJob', () => {
   const { database, prepare } = createTestDatabase()
   let actor1: Actor | null | undefined
@@ -76,11 +74,6 @@ describe('createNoteJob', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
-    if (originalInboxForwarding === undefined) {
-      delete process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
-    } else {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = originalInboxForwarding
-    }
   })
 
   it('adds note into database and returns note', async () => {
@@ -790,10 +783,6 @@ describe('createNoteJob', () => {
           }
         ]
       })
-
-    beforeEach(() => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-    })
 
     it('skips forwarding and completes when the policy cannot be decided', async () => {
       const publish = vi

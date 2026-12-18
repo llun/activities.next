@@ -325,10 +325,9 @@ Because our own notes do not store it either, `sendNoteJob` and `sendUpdateNoteJ
 
 #### Outbound Inbox Forwarding (W3C ActivityPub §7.1.2)
 
-When enabled via the `ACTIVITIES_ENABLE_INBOX_FORWARDING` environment variable (default: `false`), the instance fans out verified public replies and mentions targeting local users to those users' remote followers:
+Forwarding is always on (as in Mastodon, there is no switch; the former `ACTIVITIES_ENABLE_INBOX_FORWARDING` variable is ignored). The instance fans out verified public replies and mentions targeting local users to those users' remote followers:
 
 - **Forwarding Criteria**:
-  - `isInboxForwardingEnabled()` is `true`.
   - **Direct Delivery Only**: Inbound activity arrived via direct HTTP signature delivery from the original author (`verifiedSenderActorId === author`). Inbound forwarded deliveries and relay announces are excluded to prevent forwarding loops.
   - **Public Audience**: Note/activity includes `as:Public` or the ActivityStreams public IRI in `to` or `cc`.
   - **Target Condition**: Inbound activity is in-reply-to a status authored by a local user, or explicitly mentions a local user in `tag`, `to`, or `cc`.
