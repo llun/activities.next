@@ -1,6 +1,14 @@
 'use client'
 
-import { FC, PointerEvent, RefObject, useEffect, useRef, useState } from 'react'
+import {
+  FC,
+  KeyboardEvent,
+  PointerEvent,
+  RefObject,
+  useEffect,
+  useRef,
+  useState
+} from 'react'
 
 import { formatEffortDuration } from '@/app/(timeline)/[actor]/[status]/ActivityBestEfforts'
 import type { PowerCurvePoint } from '@/lib/fitness/bestEfforts'
@@ -53,7 +61,9 @@ const niceTop = (value: number) => Math.max(100, Math.ceil(value / 250) * 250)
  * The best average power for every stored duration, on a log time axis: the
  * picked range as a line in the brand colour and, when the range is not all
  * time, the all-time curve dashed under it. The 20-minute point, which the
- * FTP estimate reads, is marked. Pointing at the chart reads out a duration.
+ * FTP estimate reads, is marked. Pointing at the chart reads out a duration;
+ * with the keyboard, the arrow keys step through the durations (Home and End
+ * jump to the ends), and a screen reader also gets every point as a list.
  */
 export const PowerCurveChart: FC<{
   curve: PowerCurvePoint[]
@@ -111,6 +121,25 @@ export const PowerCurveChart: FC<{
     setHover(nearest)
   }
 
+  const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (curve.length === 0) return
+    const last = curve.length - 1
+    const current = hover ?? -1
+    let next: number | null = null
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      next = Math.min(last, current + 1)
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      next = current < 0 ? 0 : Math.max(0, current - 1)
+    } else if (event.key === 'Home') {
+      next = 0
+    } else if (event.key === 'End') {
+      next = last
+    }
+    if (next === null) return
+    event.preventDefault()
+    setHover(next)
+  }
+
   const label = twenty
     ? `Power curve for ${rangeLabel}: ${curve.length} durations, ${twenty.watts} W for 20 minutes.`
     : `Power curve for ${rangeLabel}: ${curve.length} durations.`
@@ -133,23 +162,31 @@ export const PowerCurveChart: FC<{
             </li>
           ) : null}
         </ul>
-        {hovered ? (
-          <p className="text-muted-foreground font-mono text-xs tabular-nums">
-            {formatCurveDuration(hovered.seconds)} · {hovered.watts} W
-            {hoveredAllTime ? ` · all time ${hoveredAllTime.watts} W` : ''}
-          </p>
-        ) : null}
+        <p
+          aria-live="polite"
+          className="text-muted-foreground font-mono text-xs tabular-nums"
+        >
+          {hovered ? (
+            <>
+              {formatCurveDuration(hovered.seconds)} · {hovered.watts} W
+              {hoveredAllTime ? ` · all time ${hoveredAllTime.watts} W` : ''}
+            </>
+          ) : null}
+        </p>
       </div>
       <div ref={containerRef} className="w-full">
         {width > 0 ? (
           <svg
             role="img"
-            aria-label={label}
+            aria-label={`${label} Use the arrow keys to read each duration.`}
+            tabIndex={0}
             width={width}
             height={HEIGHT + X_AXIS}
-            className="block touch-pan-y"
+            className="focus-visible:outline-ring block touch-pan-y rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2"
             onPointerMove={onPointerMove}
             onPointerLeave={() => setHover(null)}
+            onKeyDown={onKeyDown}
+            onBlur={() => setHover(null)}
           >
             {[0, top / 4, top / 2, (3 * top) / 4, top].map((tick) => (
               <g key={`y-${tick}`}>
@@ -189,11 +226,21 @@ export const PowerCurveChart: FC<{
                 strokeDasharray="4 3"
               />
             ) : null}
-            {curve.length > 0 ? (
+            {curve.length > 1 ? (
               <path
                 d={path(curve)}
                 className="stroke-primary fill-none"
                 strokeWidth={2}
+              />
+            ) : null}
+            {curve.length === 1 && curve[0] !== twenty ? (
+              // One duration draws no line: show it as a point.
+              <circle
+                data-testid="power-curve-single-point"
+                cx={xAt(curve[0].seconds)}
+                cy={yAt(curve[0].watts)}
+                r={3.5}
+                className="fill-primary"
               />
             ) : null}
             {twenty ? (
@@ -218,6 +265,13 @@ export const PowerCurveChart: FC<{
           <div style={{ height: HEIGHT + X_AXIS }} />
         )}
       </div>
+      <ul className="sr-only" aria-label={`Power curve points, ${rangeLabel}`}>
+        {curve.map((point) => (
+          <li key={point.seconds}>
+            {formatCurveDuration(point.seconds)}: {point.watts} W
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

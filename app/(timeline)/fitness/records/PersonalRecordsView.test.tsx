@@ -10,7 +10,11 @@ import {
   within
 } from '@testing-library/react'
 
-import { getFitnessRecords, updateFitnessGeneralSettings } from '@/lib/client'
+import {
+  getFitnessGeneralSettings,
+  getFitnessRecords,
+  updateFitnessGeneralSettings
+} from '@/lib/client'
 import type {
   FitnessRecordEntry,
   FitnessRecords,
@@ -20,9 +24,16 @@ import type {
 import { PersonalRecordsView } from './PersonalRecordsView'
 
 vi.mock('@/lib/client', () => ({
+  getFitnessGeneralSettings: vi.fn(),
   getFitnessRecords: vi.fn(),
   updateFitnessGeneralSettings: vi.fn()
 }))
+
+vi.mock('@/app/(timeline)/fitness/useViewerTimeZone', () => ({
+  useViewerTimeZone: () => 'Europe/Ljubljana'
+}))
+
+type SaveResult = Awaited<ReturnType<typeof updateFitnessGeneralSettings>>
 
 const empty = (key: number): FitnessRecordEntry => ({
   key,
@@ -70,6 +81,7 @@ const records = (
 describe('PersonalRecordsView', () => {
   beforeEach(() => {
     vi.mocked(getFitnessRecords).mockReset()
+    vi.mocked(getFitnessGeneralSettings).mockReset()
     vi.mocked(updateFitnessGeneralSettings).mockReset()
   })
 
@@ -148,7 +160,11 @@ describe('PersonalRecordsView', () => {
 
     render(<PersonalRecordsView />)
     expect(await screen.findByText('Old sprint')).toBeInTheDocument()
-    expect(getFitnessRecords).toHaveBeenLastCalledWith('all')
+    // The seasons are read in the viewer's own zone.
+    expect(getFitnessRecords).toHaveBeenLastCalledWith(
+      'all',
+      'Europe/Ljubljana'
+    )
 
     // All time, each year with activities, newest first, then 90 days.
     expect(
@@ -159,7 +175,10 @@ describe('PersonalRecordsView', () => {
     expect(
       await screen.findByText('No records in this season')
     ).toBeInTheDocument()
-    expect(getFitnessRecords).toHaveBeenLastCalledWith('2025')
+    expect(getFitnessRecords).toHaveBeenLastCalledWith(
+      '2025',
+      'Europe/Ljubljana'
+    )
     expect(screen.getByRole('radio', { name: '2025' })).toHaveAttribute(
       'aria-checked',
       'true'
@@ -233,7 +252,7 @@ describe('PersonalRecordsView', () => {
     ).toBeInTheDocument()
   })
 
-  it('saves the FTP estimate with the zones’ heart rates only when asked', async () => {
+  it('saves the FTP estimate, with the heart rates read just before saving, only when asked', async () => {
     vi.mocked(getFitnessRecords).mockResolvedValue(
       records('2026', {
         power: [
@@ -254,14 +273,21 @@ describe('PersonalRecordsView', () => {
         }
       })
     )
+    // The heart rates changed on the zones page after this season loaded.
+    vi.mocked(getFitnessGeneralSettings).mockResolvedValue({
+      privacyLocations: [],
+      functionalThresholdPower: 220,
+      maxHeartRate: 190,
+      restingHeartRate: 48
+    })
     vi.mocked(updateFitnessGeneralSettings).mockResolvedValue({
       ok: true,
       data: {
         functionalThresholdPower: 232,
-        maxHeartRate: 185,
-        restingHeartRate: 50
+        maxHeartRate: 190,
+        restingHeartRate: 48
       }
-    } as Awaited<ReturnType<typeof updateFitnessGeneralSettings>>)
+    } as SaveResult)
 
     render(<PersonalRecordsView />)
 
@@ -281,12 +307,136 @@ describe('PersonalRecordsView', () => {
     ).toBeInTheDocument()
     expect(updateFitnessGeneralSettings).toHaveBeenCalledWith({
       functionalThresholdPower: 232,
-      maxHeartRate: 185,
-      restingHeartRate: 50
+      maxHeartRate: 190,
+      restingHeartRate: 48
     })
     await waitFor(() =>
       expect(screen.getByText('Zones use 232 W today.')).toBeInTheDocument()
     )
     expect(screen.getByRole('button', { name: 'Use as my FTP' })).toBeDisabled()
+  })
+
+  const withEstimate = (watts: number, range: FitnessRecordsRange = 'all') =>
+    records(range, {
+      power: [
+        ...[5, 60, 300].map(empty),
+        held(1200, 250, 'Tempo'),
+        empty(3600)
+      ],
+      powerCurve: [
+        { seconds: 1, watts: 850 },
+        { seconds: 1200, watts: 250 }
+      ],
+      allTimePowerCurve: [
+        { seconds: 1, watts: 850 },
+        { seconds: 1200, watts: 250 }
+      ],
+      ftpEstimate: { watts, twentyMinutes: held(1200, 250, 'Tempo') }
+    })
+
+  it.each([
+    [49, false],
+    [50, true],
+    [700, true],
+    [701, false]
+  ])(
+    'offers an FTP of %i W only inside the zones form’s range (%s)',
+    async (watts, enabled) => {
+      vi.mocked(getFitnessRecords).mockResolvedValue(withEstimate(watts))
+
+      render(<PersonalRecordsView />)
+
+      const button = await screen.findByRole('button', {
+        name: 'Use as my FTP'
+      })
+      if (enabled) {
+        expect(button).toBeEnabled()
+        expect(
+          screen.queryByText('An FTP must be between 50 and 700 W.')
+        ).not.toBeInTheDocument()
+      } else {
+        expect(button).toBeDisabled()
+        expect(
+          screen.getByText('An FTP must be between 50 and 700 W.')
+        ).toBeInTheDocument()
+      }
+    }
+  )
+
+  it('shows the reason a save was refused', async () => {
+    vi.mocked(getFitnessRecords).mockResolvedValue(withEstimate(240))
+    vi.mocked(getFitnessGeneralSettings).mockResolvedValue({
+      privacyLocations: []
+    })
+    vi.mocked(updateFitnessGeneralSettings).mockResolvedValue({
+      ok: false,
+      data: { error: 'Nope' }
+    } as SaveResult)
+
+    render(<PersonalRecordsView />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Use as my FTP' })
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nope')
+    expect(screen.getByRole('button', { name: 'Use as my FTP' })).toBeEnabled()
+  })
+
+  it('says the save failed when it throws, and when the zones cannot be read', async () => {
+    vi.mocked(getFitnessRecords).mockResolvedValue(withEstimate(240))
+    vi.mocked(getFitnessGeneralSettings)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ privacyLocations: [] })
+    vi.mocked(updateFitnessGeneralSettings).mockRejectedValueOnce(
+      new Error('offline')
+    )
+
+    render(<PersonalRecordsView />)
+    const button = await screen.findByRole('button', { name: 'Use as my FTP' })
+
+    fireEvent.click(button)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to save your FTP.'
+    )
+    // Nothing was saved with heart rates it could not read.
+    expect(updateFitnessGeneralSettings).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use as my FTP' }))
+    await waitFor(() =>
+      expect(updateFitnessGeneralSettings).toHaveBeenCalledTimes(1)
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to save your FTP.'
+    )
+  })
+
+  it('holds “Use as my FTP” while another season loads', async () => {
+    let finish: (value: FitnessRecords) => void = () => {}
+    vi.mocked(getFitnessRecords)
+      .mockResolvedValueOnce(withEstimate(240))
+      .mockImplementationOnce(
+        () =>
+          new Promise<FitnessRecords>((resolve) => {
+            finish = resolve
+          })
+      )
+
+    render(<PersonalRecordsView />)
+    expect(
+      await screen.findByRole('button', { name: 'Use as my FTP' })
+    ).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('radio', { name: '2025' }))
+    expect(screen.getByRole('button', { name: 'Use as my FTP' })).toBeDisabled()
+
+    finish(withEstimate(200, '2025'))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Use as my FTP' })
+      ).toBeEnabled()
+    )
+    expect(
+      screen.getByText(/95% of your best 20 minutes in 2025/)
+    ).toBeInTheDocument()
   })
 })

@@ -3,6 +3,7 @@ import type {
   FitnessBestEffortKind,
   FitnessPersonalRecord,
   FitnessPowerCurveRow,
+  GetFitnessActivityTotalsParams,
   GetFitnessBestEffortsParams,
   GetFitnessPersonalRecordsParams,
   ReplaceFitnessBestEffortsParams,
@@ -237,16 +238,16 @@ export const getFitnessPowerCurve = async (
 }
 
 /**
- * Every countable activity on the actor's own posts over a range, with its
- * distance and climbing: what the longest ride, the most climbing and the
- * list of years are read from. The range is on the activity's start time,
- * else its upload time, as the best efforts are dated. One narrow row per
- * activity; the sport is matched by the caller, since `activityType` is
- * free text.
+ * Every countable activity on the actor's own posts, with its distance and
+ * climbing: what the longest ride, the most climbing and the list of years are
+ * read from. Each is dated by its start time, else its upload time, as the
+ * best efforts are. One narrow row of numbers per activity, so a long history
+ * stays cheap; the sport and the range are matched by the caller, since
+ * `activityType` is free text and the years are the viewer's own.
  */
 export const getFitnessActivityTotals = async (
   db: Db,
-  { actorId, since, until }: GetFitnessPersonalRecordsParams
+  { actorId }: GetFitnessActivityTotalsParams
 ): Promise<FitnessActivityTotals[]> => {
   const rows = await db
     .selectFrom('fitness_files')
@@ -258,9 +259,7 @@ export const getFitnessActivityTotals = async (
       'fitness_files.activityStartTime',
       'fitness_files.createdAt',
       'fitness_files.totalDistanceMeters',
-      'fitness_files.elevationGainMeters',
-      'fitness_files.description',
-      'fitness_files.fileName'
+      'fitness_files.elevationGainMeters'
     ])
     .where('fitness_files.actorId', '=', actorId)
     .where('statuses.actorId', '=', actorId)
@@ -268,15 +267,12 @@ export const getFitnessActivityTotals = async (
     .execute()
   return rows.flatMap((row) => {
     if (!row.statusId) return []
-    const activityDate = Number(row.activityStartTime ?? row.createdAt)
-    if (typeof since === 'number' && activityDate < since) return []
-    if (typeof until === 'number' && activityDate >= until) return []
     return [
       {
         fitnessFileId: row.id,
         statusId: row.statusId,
         activityType: row.activityType ?? null,
-        activityDate,
+        activityDate: Number(row.activityStartTime ?? row.createdAt),
         totalDistanceMeters:
           row.totalDistanceMeters === null
             ? null
@@ -284,9 +280,7 @@ export const getFitnessActivityTotals = async (
         elevationGainMeters:
           row.elevationGainMeters === null
             ? null
-            : Number(row.elevationGainMeters),
-        description: row.description ?? null,
-        fileName: String(row.fileName)
+            : Number(row.elevationGainMeters)
       }
     ]
   })

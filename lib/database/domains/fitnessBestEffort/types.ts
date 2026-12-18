@@ -63,8 +63,10 @@ export interface FitnessActivityTotals {
   activityDate: number
   totalDistanceMeters: number | null
   elevationGainMeters: number | null
-  description: string | null
-  fileName: string
+}
+
+export interface GetFitnessActivityTotalsParams {
+  actorId: string
 }
 
 export interface FitnessBestEffortDatabase {
@@ -81,6 +83,6 @@ export interface FitnessBestEffortDatabase {
     params: GetFitnessPersonalRecordsParams
   ): Promise<FitnessPowerCurveRow[]>
   getFitnessActivityTotals(
-    params: GetFitnessPersonalRecordsParams
+    params: GetFitnessActivityTotalsParams
   ): Promise<FitnessActivityTotals[]>
 }

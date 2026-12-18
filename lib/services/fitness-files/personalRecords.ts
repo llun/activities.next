@@ -13,6 +13,12 @@ import {
   RUN_EFFORT_DISTANCES,
   isFitnessRecordsYear
 } from '@/lib/fitness/bestEfforts'
+import {
+  dateKeyParts,
+  localDateKeyAt,
+  startOfLocalDay,
+  toDateKey
+} from '@/lib/fitness/calendar/localDay'
 import { getActivityTitle } from '@/lib/services/fitness-files/activityTitle'
 import { getGearKindForActivityType } from '@/lib/services/fitness-files/sportTypes'
 import { StatusType } from '@/lib/types/domain/status'
@@ -21,45 +27,65 @@ import { getStatusDetailPath } from '@/lib/utils/getStatusDetailPath'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/** The year an instant falls in, in the zone. */
+const localYearAt = (ms: number, timeZone: string) =>
+  dateKeyParts(localDateKeyAt(ms, timeZone)).year
+
+/** The first instant of 1 January of a year, in the zone. */
+const startOfLocalYear = (year: number, timeZone: string) =>
+  startOfLocalDay(toDateKey(year, 1, 1), timeZone)
+
 /**
- * Where a range starts: nothing for all time, 1 January (UTC) of the current
- * year, or 90 days back from now. A calendar year starts on its 1 January.
+ * Where a range starts: nothing for all time, 1 January of the current year,
+ * or 90 days back from now. A calendar year starts on its 1 January. Years
+ * are the viewer's own, in `timeZone` (UTC when none is given).
  */
 export const getRecordsRangeStart = (
   range: FitnessRecordsRange,
-  now: number
+  now: number,
+  timeZone = 'UTC'
 ): number | null => {
-  if (range === 'year') return Date.UTC(new Date(now).getUTCFullYear(), 0, 1)
+  if (range === 'year') {
+    return startOfLocalYear(localYearAt(now, timeZone), timeZone)
+  }
   if (range === '90d') return now - 90 * DAY_MS
-  if (isFitnessRecordsYear(range)) return Date.UTC(Number(range), 0, 1)
+  if (isFitnessRecordsYear(range)) {
+    return startOfLocalYear(Number(range), timeZone)
+  }
   return null
 }
 
 /** Where a range ends: the next 1 January for a calendar year, else open. */
 export const getRecordsRangeEnd = (
-  range: FitnessRecordsRange
+  range: FitnessRecordsRange,
+  timeZone = 'UTC'
 ): number | null =>
-  isFitnessRecordsYear(range) ? Date.UTC(Number(range) + 1, 0, 1) : null
+  isFitnessRecordsYear(range)
+    ? startOfLocalYear(Number(range) + 1, timeZone)
+    : null
 
 const isRide = (activity: { activityType: string | null }) =>
   getGearKindForActivityType(activity.activityType) === 'bike'
 
-/** The calendar years (UTC) of these activities, newest first. */
-export const activityYears = (activities: FitnessActivityTotals[]) =>
+/** The calendar years of these activities in the zone, newest first. */
+export const activityYears = (
+  activities: Pick<FitnessActivityTotals, 'activityDate'>[],
+  timeZone = 'UTC'
+) =>
   [
     ...new Set(
-      activities.map((activity) =>
-        new Date(activity.activityDate).getUTCFullYear()
-      )
+      activities.map((activity) => localYearAt(activity.activityDate, timeZone))
     )
   ].sort((a, b) => b - a)
+
+type BestRide = { activity: FitnessActivityTotals; value: number }
 
 /** The ride with the highest value, the earlier one on a tie. */
 const bestRide = (
   activities: FitnessActivityTotals[],
   value: (activity: FitnessActivityTotals) => number | null
 ) => {
-  let best: { activity: FitnessActivityTotals; value: number } | null = null
+  let best: BestRide | null = null
   for (const activity of activities) {
     if (!isRide(activity)) continue
     const current = value(activity)
@@ -98,15 +124,23 @@ export const getFitnessRecords = async (
     | 'getFitnessActivityTotals'
     | 'getFitnessSettings'
     | 'getStatusesByIds'
+    | 'getFitnessFile'
   >,
   {
     actorId,
     range,
-    now = Date.now()
-  }: { actorId: string; range: FitnessRecordsRange; now?: number }
+    now = Date.now(),
+    timeZone = 'UTC'
+  }: {
+    actorId: string
+    range: FitnessRecordsRange
+    now?: number
+    /** The viewer's zone, which the calendar years are read in. */
+    timeZone?: string
+  }
 ): Promise<FitnessRecords> => {
-  const since = getRecordsRangeStart(range, now)
-  const until = getRecordsRangeEnd(range)
+  const since = getRecordsRangeStart(range, now, timeZone)
+  const until = getRecordsRangeEnd(range, timeZone)
   const [records, powerCurve, allTimePowerCurve, allActivities, settings] =
     await Promise.all([
       database.getFitnessPersonalRecords({ actorId, since, until }),
@@ -141,14 +175,28 @@ export const getFitnessRecords = async (
   ]
   // The owner reads their own posts whatever their visibility, as the
   // calendar day details do.
-  const statuses =
+  // The totals carry only numbers; the two winners' own names (for their
+  // titles) are read one file each.
+  const winners = [
+    ...new Set(
+      [longest, climbing].flatMap((best) =>
+        best ? [best.activity.fitnessFileId] : []
+      )
+    )
+  ]
+  const [statuses, winnerFiles] = await Promise.all([
     statusIds.length > 0
-      ? await database.getStatusesByIds({
+      ? database.getStatusesByIds({
           statusIds,
           currentActorId: actorId,
           withReplies: false
         })
-      : []
+      : [],
+    Promise.all(winners.map((id) => database.getFitnessFile({ id })))
+  ])
+  const winnerFilesById = new Map(
+    winnerFiles.flatMap((file) => (file ? [[file.id, file] as const] : []))
+  )
   const statusesById = new Map<string, Status>(
     statuses.map((status) => [status.id, status])
   )
@@ -191,16 +239,24 @@ export const getFitnessRecords = async (
         records.find((item) => item.kind === kind && item.key === key)
       )
     )
-  const fromActivity = (
-    best: { activity: FitnessActivityTotals; value: number } | null
-  ) => toEntry(0, best ? { ...best.activity, value: best.value } : null)
+  const fromActivity = (best: BestRide | null) => {
+    if (!best) return toEntry(0, null)
+    const file = winnerFilesById.get(best.activity.fitnessFileId)
+    return toEntry(0, {
+      statusId: best.activity.statusId,
+      activityDate: best.activity.activityDate,
+      description: file?.description ?? null,
+      fileName: file?.fileName ?? '',
+      value: best.value
+    })
+  }
 
   const power = toEntries('power', BEST_EFFORT_DURATIONS)
   const twentyMinutes = power.find((entry) => entry.key === 1200)
 
   return {
     range,
-    years: activityYears(allActivities),
+    years: activityYears(allActivities, timeZone),
     power,
     distance: toEntries('distance', RUN_EFFORT_DISTANCES),
     rideLongest: fromActivity(longest),

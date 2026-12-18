@@ -85,6 +85,28 @@ describe('getRecordsRangeStart', () => {
     expect(getRecordsRangeEnd('all')).toBeNull()
     expect(getRecordsRangeEnd('90d')).toBeNull()
   })
+
+  it('reads the years in the viewer’s zone', () => {
+    // 1 January 2026 begins at 11:00 UTC on 31 December in Auckland (NZDT,
+    // UTC+13) and at 05:00 UTC in Chicago (CST, UTC-6).
+    expect(getRecordsRangeStart('2026', now, 'Pacific/Auckland')).toBe(
+      Date.UTC(2025, 11, 31, 11)
+    )
+    expect(getRecordsRangeEnd('2025', 'Pacific/Auckland')).toBe(
+      Date.UTC(2025, 11, 31, 11)
+    )
+    expect(getRecordsRangeStart('2026', now, 'America/Chicago')).toBe(
+      Date.UTC(2026, 0, 1, 6)
+    )
+    // 31 December 2026, 20:00 UTC is already 2027 in Auckland.
+    expect(
+      getRecordsRangeStart(
+        'year',
+        Date.UTC(2026, 11, 31, 20),
+        'Pacific/Auckland'
+      )
+    ).toBe(Date.UTC(2026, 11, 31, 11))
+  })
 })
 
 const totals = (
@@ -96,8 +118,6 @@ const totals = (
   activityDate: Date.UTC(2026, 5, 1),
   totalDistanceMeters: 50_000,
   elevationGainMeters: 400,
-  description: null,
-  fileName: 'ride.fit',
   ...overrides
 })
 
@@ -107,7 +127,8 @@ describe('getFitnessRecords', () => {
     getFitnessPowerCurve: vi.fn(),
     getFitnessActivityTotals: vi.fn(),
     getFitnessSettings: vi.fn(),
-    getStatusesByIds: vi.fn()
+    getStatusesByIds: vi.fn(),
+    getFitnessFile: vi.fn()
   }
 
   beforeEach(() => {
@@ -115,6 +136,7 @@ describe('getFitnessRecords', () => {
     database.getFitnessPowerCurve.mockResolvedValue([])
     database.getFitnessActivityTotals.mockResolvedValue([])
     database.getFitnessSettings.mockResolvedValue(null)
+    database.getFitnessFile.mockResolvedValue(null)
   })
 
   it('lists every key with its activity, and nulls where nothing holds one', async () => {
@@ -270,6 +292,63 @@ describe('getFitnessRecords', () => {
     expect(records.rideClimbing.value).toBe(1500)
     expect(records.years).toEqual([2026, 2024])
     expect(records.ftpEstimate).toBeNull()
+    // Only the two winners' names are read, one file each.
+    expect(database.getFitnessFile.mock.calls).toEqual([
+      [{ id: 'ride-a' }],
+      [{ id: 'ride-b' }]
+    ])
+  })
+
+  it('titles a ride best from its file when the post has no text', async () => {
+    database.getFitnessPersonalRecords.mockResolvedValue([])
+    database.getFitnessActivityTotals.mockResolvedValue([
+      totals({ fitnessFileId: 'ride-a', totalDistanceMeters: 80_000 })
+    ])
+    database.getStatusesByIds.mockResolvedValue([note({ text: '' })])
+    database.getFitnessFile.mockResolvedValue({
+      id: 'ride-a',
+      fileName: 'ride.fit',
+      description: 'Lake loop'
+    })
+
+    const records = await getFitnessRecords(database, {
+      actorId: ACTOR1_ID,
+      range: 'all'
+    })
+
+    expect(records.rideLongest.activity?.title).toBe('Lake loop')
+    expect(records.rideClimbing.activity?.title).toBe('Lake loop')
+    expect(database.getFitnessFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('bounds the seasons and lists the years in the viewer’s zone', async () => {
+    database.getFitnessPersonalRecords.mockResolvedValue([])
+    database.getStatusesByIds.mockResolvedValue([note()])
+    // 31 December 2025, 12:00 UTC is 1 January 2026 in Auckland.
+    const newYearRide = Date.UTC(2025, 11, 31, 12)
+    database.getFitnessActivityTotals.mockResolvedValue([
+      totals({ fitnessFileId: 'ride-a', activityDate: newYearRide })
+    ])
+
+    const auckland = await getFitnessRecords(database, {
+      actorId: ACTOR1_ID,
+      range: '2026',
+      timeZone: 'Pacific/Auckland'
+    })
+    expect(auckland.years).toEqual([2026])
+    expect(auckland.rideLongest.value).toBe(50_000)
+    expect(database.getFitnessPowerCurve).toHaveBeenCalledWith({
+      actorId: ACTOR1_ID,
+      since: Date.UTC(2025, 11, 31, 11),
+      until: Date.UTC(2026, 11, 31, 11)
+    })
+
+    const utc = await getFitnessRecords(database, {
+      actorId: ACTOR1_ID,
+      range: '2026'
+    })
+    expect(utc.years).toEqual([2025])
+    expect(utc.rideLongest.value).toBeNull()
   })
 })
 

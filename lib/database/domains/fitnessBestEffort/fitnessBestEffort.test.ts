@@ -349,6 +349,32 @@ describe('FitnessBestEffortDatabase', () => {
       ])
     })
 
+    it('leaves an effort dated exactly at the end of the range out of the curve', async () => {
+      const actorId = await createActor(database)
+      const until = Date.UTC(2026, 0, 1)
+      await createActivity({
+        actorId,
+        activityDate: until - 1000,
+        efforts: [power(1, 700)]
+      })
+      await createActivity({
+        actorId,
+        activityDate: until,
+        efforts: [power(1, 900)]
+      })
+
+      expect(
+        await database.getFitnessPowerCurve({
+          actorId,
+          since: Date.UTC(2025, 0, 1),
+          until
+        })
+      ).toEqual([{ seconds: 1, watts: 700 }])
+      expect(
+        await database.getFitnessPowerCurve({ actorId, since: until })
+      ).toEqual([{ seconds: 1, watts: 900 }])
+    })
+
     it('reads the fastest ride per distance, and a range’s end', async () => {
       const actorId = await createActor(database)
       const ride = (key: number, value: number): FitnessBestEffortValue => ({
@@ -415,12 +441,6 @@ describe('FitnessBestEffortDatabase', () => {
           elevationGainMeters: 2140
         })
       ])
-      expect(
-        await database.getFitnessActivityTotals({
-          actorId,
-          until: Date.UTC(2026, 0, 1)
-        })
-      ).toEqual([])
     })
   })
 })

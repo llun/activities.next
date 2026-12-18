@@ -5,9 +5,15 @@ import { FC, useEffect, useState } from 'react'
 
 import { formatEffortDuration } from '@/app/(timeline)/[actor]/[status]/ActivityBestEfforts'
 import { fitnessActivityLinkPreloadProps } from '@/app/(timeline)/[actor]/[status]/fitnessStatusDetailChunk'
-import { getFitnessRecords, updateFitnessGeneralSettings } from '@/lib/client'
+import { useViewerTimeZone } from '@/app/(timeline)/fitness/useViewerTimeZone'
+import {
+  getFitnessGeneralSettings,
+  getFitnessRecords,
+  updateFitnessGeneralSettings
+} from '@/lib/client'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
+import { Frame } from '@/lib/components/surface/Frame'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
@@ -37,13 +43,7 @@ const rangeItems = (years: number[]) => [
 ]
 
 const rangeLabel = (range: FitnessRecordsRange) =>
-  range === 'all'
-    ? 'All time'
-    : range === '90d'
-      ? 'Last 90 days'
-      : range === 'year'
-        ? 'This year'
-        : range
+  range === 'all' ? 'All time' : range === '90d' ? 'Last 90 days' : range
 
 /** "your best 20 minutes in 2026", worded for the range. */
 const twentyMinutesPhrase = (range: FitnessRecordsRange) =>
@@ -51,9 +51,7 @@ const twentyMinutesPhrase = (range: FitnessRecordsRange) =>
     ? 'your best 20 minutes'
     : range === '90d'
       ? 'your best 20 minutes in the last 90 days'
-      : range === 'year'
-        ? 'your best 20 minutes this year'
-        : `your best 20 minutes in ${range}`
+      : `your best 20 minutes in ${range}`
 
 /** The FTP range the zones form accepts. */
 const FTP_MIN = 50
@@ -78,15 +76,18 @@ const formatSpeed = (meters: number, seconds: number) =>
 /**
  * The FTP estimate under the power curve, with "Use as my FTP": nothing
  * changes until it is pressed, and pressing saves it through the zones form's
- * own save (keeping the heart rates), which dates the change like any zones
- * save.
+ * own save, which dates the change like any zones save. The heart rates it
+ * keeps are read again just before the save, so a change made on the zones
+ * page in another tab is not undone. It waits while a season loads.
  */
 const FtpEstimateFooter: FC<{
   estimate: FtpEstimate
   range: FitnessRecordsRange
   zones: FitnessRecords['zones']
+  /** A season is loading: the estimate shown may be about to change. */
+  busy?: boolean
   onSaved: (zones: FitnessRecords['zones']) => void
-}> = ({ estimate, range, zones, onSaved }) => {
+}> = ({ estimate, range, zones, busy = false, onSaved }) => {
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -104,10 +105,11 @@ const FtpEstimateFooter: FC<{
     setStatus(null)
     setError(null)
     try {
+      const latest = await getFitnessGeneralSettings()
       const { ok, data } = await updateFitnessGeneralSettings({
         functionalThresholdPower: estimate.watts,
-        maxHeartRate: zones.maxHeartRate,
-        restingHeartRate: zones.restingHeartRate
+        maxHeartRate: latest.maxHeartRate ?? null,
+        restingHeartRate: latest.restingHeartRate ?? null
       })
       if (!ok) {
         setError(data?.error || 'Failed to save your FTP.')
@@ -128,7 +130,7 @@ const FtpEstimateFooter: FC<{
 
   const twenty = estimate.twentyMinutes
   return (
-    <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 space-y-0.5">
         <p>
           <span className="font-mono font-semibold tabular-nums">
@@ -169,7 +171,7 @@ const FtpEstimateFooter: FC<{
         type="button"
         variant="outline"
         className="shrink-0 self-start sm:self-center"
-        disabled={saving || disabledReason !== null}
+        disabled={saving || busy || disabledReason !== null}
         onClick={save}
       >
         {saving ? 'Saving…' : 'Use as my FTP'}
@@ -263,6 +265,7 @@ export const RecordsSkeleton: FC = () => (
  * duration, ride bests and fastest runs.
  */
 export const PersonalRecordsView: FC = () => {
+  const timeZone = useViewerTimeZone()
   const [range, setRange] = useState<FitnessRecordsRange>('all')
   const [records, setRecords] = useState<FitnessRecords | null>(null)
   const [years, setYears] = useState<number[]>([])
@@ -271,9 +274,11 @@ export const PersonalRecordsView: FC = () => {
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
+    // The seasons are the viewer's own calendar years, so wait for the zone.
+    if (!timeZone) return
     let cancelled = false
     setIsLoading(true)
-    getFitnessRecords(range)
+    getFitnessRecords(range, timeZone)
       .then((loaded) => {
         if (cancelled) return
         setRecords(loaded)
@@ -296,7 +301,7 @@ export const PersonalRecordsView: FC = () => {
     return () => {
       cancelled = true
     }
-  }, [range, reloadToken])
+  }, [range, timeZone, reloadToken])
 
   const isEmpty =
     records !== null &&
@@ -354,7 +359,24 @@ export const PersonalRecordsView: FC = () => {
                   title="Power curve"
                   meta="best average power for every duration"
                 >
-                  <div className="rounded-lg border">
+                  <Frame
+                    footer={
+                      records.ftpEstimate ? (
+                        <FtpEstimateFooter
+                          key={`${records.range}-${records.ftpEstimate.watts}`}
+                          estimate={records.ftpEstimate}
+                          range={records.range}
+                          zones={records.zones}
+                          busy={isLoading}
+                          onSaved={(zones) =>
+                            setRecords((previous) =>
+                              previous ? { ...previous, zones } : previous
+                            )
+                          }
+                        />
+                      ) : null
+                    }
+                  >
                     <div className="p-4">
                       <PowerCurveChart
                         curve={records.powerCurve}
@@ -366,20 +388,7 @@ export const PersonalRecordsView: FC = () => {
                         rangeLabel={rangeLabel(records.range)}
                       />
                     </div>
-                    {records.ftpEstimate ? (
-                      <FtpEstimateFooter
-                        key={`${records.range}-${records.ftpEstimate.watts}`}
-                        estimate={records.ftpEstimate}
-                        range={records.range}
-                        zones={records.zones}
-                        onSaved={(zones) =>
-                          setRecords((previous) =>
-                            previous ? { ...previous, zones } : previous
-                          )
-                        }
-                      />
-                    ) : null}
-                  </div>
+                  </Frame>
                 </Section>
               ) : null}
               <Section title="Best power">

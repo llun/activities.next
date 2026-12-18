@@ -27,6 +27,7 @@ type MockDatabase = Pick<
   | 'getFitnessActivityTotals'
   | 'getFitnessSettings'
   | 'getStatusesByIds'
+  | 'getFitnessFile'
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
@@ -48,6 +49,7 @@ describe('GET /api/v1/fitness/records', () => {
     getFitnessActivityTotals: vi.fn(),
     getFitnessSettings: vi.fn(),
     getStatusesByIds: vi.fn(),
+    getFitnessFile: vi.fn(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
     getActorFromId: vi.fn()
@@ -161,7 +163,30 @@ describe('GET /api/v1/fitness/records', () => {
       })
       expect((await response.json()).range).toBe('2025')
     })
+
+    it('reads a calendar year in the viewer’s zone', async () => {
+      const response = await get('?range=2025&time_zone=Pacific%2FAuckland')
+
+      expect(response.status).toBe(200)
+      // NZDT is UTC+13: 1 January begins at 11:00 UTC the day before.
+      expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledWith({
+        actorId: ACTOR1_ID,
+        since: Date.UTC(2024, 11, 31, 11),
+        until: Date.UTC(2025, 11, 31, 11)
+      })
+    })
   })
+
+  it.each(['+01:00', 'Not/AZone', 'local'])(
+    'refuses the zone %s',
+    async (zone) => {
+      const response = await get(
+        `?range=2025&time_zone=${encodeURIComponent(zone)}`
+      )
+      expect(response.status).toBe(400)
+      expect(mockDb.getFitnessPersonalRecords).not.toHaveBeenCalled()
+    }
+  )
 
   it('ignores any actor named in the query and reads the session actor', async () => {
     const other = encodeURIComponent('https://llun.test/users/other')
