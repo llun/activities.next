@@ -13,8 +13,6 @@ import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
 import { urlToId } from '@/lib/utils/urlToId'
 
-import { POST as postOutbox } from './accounts/outbox/route'
-import { POST as postRepost } from './accounts/repost/route'
 import { GET as getVerifyCredentials } from './accounts/verify_credentials/route'
 import { GET as getProfile } from './profile/route'
 import { PUT as putPolicy } from './statuses/[id]/interaction_policy/route'
@@ -172,21 +170,7 @@ describe('a moved account cannot post', () => {
     expect(await statusTexts()).not.toContain('moved wrong actor')
   })
 
-  it('refuses the deprecated outbox route', async () => {
-    await markMoved()
-    await expectMoved(
-      await postOutbox(
-        post('/api/v1/accounts/outbox', {
-          type: 'note',
-          message: 'moved outbox note'
-        }),
-        context
-      )
-    )
-    expect(await statusTexts()).not.toContain('moved outbox note')
-  })
-
-  it('refuses a reblog and the deprecated repost route', async () => {
+  it('refuses a reblog', async () => {
     await markMoved()
     const target = (await database.getActorStatuses({ actorId: ACTOR2_ID }))[0]
     const reblog = await postReblog(
@@ -194,12 +178,6 @@ describe('a moved account cannot post', () => {
       { params: Promise.resolve({ id: target.id }) }
     )
     await expectMoved(reblog)
-    await expectMoved(
-      await postRepost(
-        post('/api/v1/accounts/repost', { statusId: target.id }),
-        context
-      )
-    )
     expect(
       await database.getActorAnnounceStatus({
         statusId: target.id,

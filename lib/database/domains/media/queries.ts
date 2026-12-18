@@ -411,7 +411,8 @@ export const getMediaWithAttachedStatusIds = async (
 
   // Only an attachment written by the media's OWNER counts as evidence the
   // owner published it. `attachments.mediaId` is a bare pointer any actor can
-  // write (the outbox takes attachment objects from the client), so without
+  // write (the removed outbox route took attachment objects from the client,
+  // and its statuses remain), so without
   // this an attacker's public post pointing at someone else's media id would
   // unlock that media's private details. Ownership is account-wide, matching
   // the upload and attach routes: another actor of the owner's account

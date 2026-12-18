@@ -81,8 +81,8 @@ export const updateNoteFromUserInput = async ({
 
     // Re-read the placeholder and focal point from the owner's own media rows
     // rather than carrying whatever the request body held: the attachment row
-    // snapshots them, `POST /api/v1/accounts/outbox` accepts client-supplied
-    // attachment objects, and a `media_attributes` focus edit lands on the
+    // snapshots them, a status written by the removed outbox route may hold
+    // client-supplied attachment objects, and a `media_attributes` focus edit lands on the
     // media row moments before this — so the media row is both the trusted and
     // the freshest source. Resolved for every attachment, kept and new alike,
     // because `updateNote` rewrites both. The one exception is an attachment

@@ -223,8 +223,8 @@ describe('Announce action', () => {
     })
 
     it('refuses a status the booster cannot read at all', async () => {
-      // The deprecated repost route hands userAnnounce a raw id with no read
-      // check of its own, so this gate is the only one on that path.
+      // userAnnounce is handed a raw id, so its own read check is the
+      // gate here.
       const note = await createNote(actor2, 'unreadable', [actor2.followersUrl])
 
       const result = await userAnnounce({

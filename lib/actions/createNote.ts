@@ -1187,8 +1187,8 @@ export const createNoteFromUserInput = async ({
         })
 
         // The file, placeholder and focal point are read back from the owner's
-        // own media rows: a stale composer or an outbox client can send an
-        // earlier render of an edited photo, which a later save may prune.
+        // own media rows, so an attachment never points at a render a later
+        // save of an edited photo may prune.
         const ownedAttachments = await resolveOwnedAttachments({
           database,
           currentActor,
@@ -1201,10 +1201,11 @@ export const createNoteFromUserInput = async ({
           addStatusToTimelines(database, createdStatus),
           ...ownedAttachments.map(({ attachment, metadata }, index) => {
             // Link the attachment to a media row only when that row belongs
-            // to the author's account. The outbox takes attachment ids from
-            // the client, and `attachments.mediaId` is read as proof the
-            // media's owner published it (the public details endpoint relies
-            // on it), so an id that did not resolve to an owned row is written
+            // to the author's account. Today's callers pass ids already
+            // resolved to the actor's own media rows, but
+            // `attachments.mediaId` is read as proof the media's owner
+            // published it (the public details endpoint relies on it), so an
+            // id that did not resolve to an owned row is still written
             // without a link.
             const ownedMetadata = metadata ?? undefined
             return database.createAttachment({

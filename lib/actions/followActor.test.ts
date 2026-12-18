@@ -2,6 +2,7 @@ import { followActor } from '@/lib/actions/followActor'
 import { recordActorIfNeeded } from '@/lib/actions/utils'
 import { follow } from '@/lib/activities'
 import type { Database } from '@/lib/database/types'
+import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import type { Actor } from '@/lib/types/domain/actor'
 
 vi.mock('@/lib/activities', () => ({ follow: vi.fn() }))
@@ -68,6 +69,17 @@ describe('followActor', () => {
         requestedActorId: blueskyId
       })
     ).toEqual({ type: 'forbidden' })
+    expect(database.createFollow).not.toHaveBeenCalled()
+    expect(follow).not.toHaveBeenCalled()
+  })
+
+  it('refuses an account on a domain the federation policy blocks', async () => {
+    vi.mocked(canFederateWithDomain).mockResolvedValueOnce(false)
+
+    expect(await run()).toEqual({ type: 'forbidden' })
+    expect(canFederateWithDomain).toHaveBeenCalledWith(database, targetActorId)
+    expect(database.getAcceptedOrRequestedFollow).not.toHaveBeenCalled()
+    expect(recordActorIfNeeded).not.toHaveBeenCalled()
     expect(database.createFollow).not.toHaveBeenCalled()
     expect(follow).not.toHaveBeenCalled()
   })

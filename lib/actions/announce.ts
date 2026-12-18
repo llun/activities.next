@@ -106,8 +106,8 @@ export const createLocalAnnounce = async ({
 // audience; the booster's OWN followers-only post may be boosted, but only back
 // to the same followers (Mastodon's ReblogService pins a hidden status's
 // reblog to the original's visibility); direct/limited posts — and anyone
-// else's followers-only post — never. Without this the deprecated repost route
-// boosted any status id it was handed, and a follower could publicly boost a
+// else's followers-only post — never. Without this a boost of any status id
+// handed in could pick any audience, and a follower could publicly boost a
 // followers-only post, which every public surface then unwrapped and rendered.
 const getBoostVisibility = async ({
   database,
