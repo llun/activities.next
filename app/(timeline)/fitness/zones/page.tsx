@@ -2,7 +2,7 @@ import { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
 import { PageHeader } from '@/lib/components/page-header'
-import { FitnessTrainingZonesSettings } from '@/lib/components/settings/FitnessTrainingZonesSettings'
+import { FitnessZonesView } from '@/lib/components/settings/FitnessZonesView'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getTrainingZoneSettings } from '@/lib/services/fitness-files/trainingZoneSettings'
@@ -26,7 +26,10 @@ const Page = async () => {
     return redirect('/auth/signin')
   }
 
-  const initialZones = await getTrainingZoneSettings(database, actor.id)
+  const [initialZones, initialHistory] = await Promise.all([
+    getTrainingZoneSettings(database, actor.id),
+    database.getFitnessThresholdHistoryEntries({ actorId: actor.id })
+  ])
 
   return (
     <div className="space-y-6">
@@ -34,7 +37,10 @@ const Page = async () => {
         title="Zones"
         description="Set your heart-rate and power zones from your own numbers."
       />
-      <FitnessTrainingZonesSettings initialZones={initialZones} />
+      <FitnessZonesView
+        initialZones={initialZones}
+        initialHistory={initialHistory}
+      />
     </div>
   )
 }

@@ -914,6 +914,7 @@ export interface FitnessThresholdHistory {
   id: string
   maxHeartRate: Nullable<number>
   restingHeartRate: Nullable<number>
+  source: Nullable<string>
   updatedAt: WithDefault<Timestamp>
 }
 

@@ -1,9 +1,12 @@
 import crypto from 'crypto'
 
 import type {
+  DeleteFitnessThresholdsResult,
   GetFitnessFileLoadsParams,
   RecordFitnessThresholdsParams,
   ReplaceFitnessFileLoadParams,
+  SavePastFitnessThresholdsParams,
+  SavePastFitnessThresholdsResult,
   StoredFitnessFileLoad
 } from '@/lib/database/domains/fitnessTrainingLoad/types'
 import { type Db, inTransaction } from '@/lib/database/kysely'
@@ -12,7 +15,8 @@ import { forShare, timestampValue } from '@/lib/database/kysely/dialect'
 import type {
   DatedTrainingThresholds,
   HeartRateHistogram,
-  TrainingThresholds
+  TrainingThresholds,
+  TrainingThresholdsEntry
 } from '@/lib/fitness/trainingLoad'
 
 const toNumberOrNull = (value: unknown): number | null => {
@@ -297,10 +301,155 @@ export const recordFitnessThresholds = (
     return true
   })
 
+/** Marks an entry the athlete added or edited in Zones → History. */
+const MANUAL_SOURCE = 'manual'
+
+const selectHistoryEntries = async (
+  db: Db,
+  actorId: string
+): Promise<TrainingThresholdsEntry[]> => {
+  const rows = await db
+    .selectFrom('fitness_threshold_history')
+    .select([
+      'id',
+      'effectiveFrom',
+      'functionalThresholdPower',
+      'maxHeartRate',
+      'restingHeartRate',
+      'source'
+    ])
+    .where('actorId', '=', actorId)
+    .orderBy('effectiveFrom', 'asc')
+    .execute()
+  return rows.map((row) => ({
+    id: row.id,
+    effectiveFrom: Number(row.effectiveFrom),
+    functionalThresholdPower: toNumberOrNull(row.functionalThresholdPower),
+    maxHeartRate: toNumberOrNull(row.maxHeartRate),
+    restingHeartRate: toNumberOrNull(row.restingHeartRate),
+    source: row.source === MANUAL_SOURCE ? 'manual' : 'settings'
+  }))
+}
+
+export const getFitnessThresholdHistoryEntries = (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<TrainingThresholdsEntry[]> => selectHistoryEntries(db, actorId)
+
+export const savePastFitnessThresholds = (
+  db: Db,
+  {
+    actorId,
+    id,
+    effectiveFrom,
+    current,
+    now,
+    functionalThresholdPower,
+    maxHeartRate,
+    restingHeartRate
+  }: SavePastFitnessThresholdsParams
+): Promise<SavePastFitnessThresholdsResult> =>
+  inTransaction(db, async (trx) => {
+    let entries = await selectHistoryEntries(trx, actorId)
+    if (entries.length === 0) {
+      if (id) return { ok: false, error: 'not_found' }
+      // No history yet: the settings apply everywhere. They are recorded from
+      // now first, so they stay the entry in use and the past value goes
+      // before them.
+      const createdAt = new Date()
+      await trx
+        .insertInto('fitness_threshold_history')
+        .values({
+          id: crypto.randomUUID(),
+          actorId,
+          effectiveFrom: new Date(now),
+          functionalThresholdPower: current?.functionalThresholdPower ?? null,
+          maxHeartRate: current?.maxHeartRate ?? null,
+          restingHeartRate: current?.restingHeartRate ?? null,
+          createdAt,
+          updatedAt: createdAt
+        })
+        .execute()
+      entries = await selectHistoryEntries(trx, actorId)
+    }
+
+    const inUse = entries[entries.length - 1]
+    if (id) {
+      const existing = entries.find((entry) => entry.id === id)
+      if (!existing) return { ok: false, error: 'not_found' }
+      if (existing.id === inUse.id) return { ok: false, error: 'in_use' }
+    }
+    if (effectiveFrom >= inUse.effectiveFrom) {
+      return { ok: false, error: 'not_before_current' }
+    }
+    if (
+      entries.some(
+        (entry) => entry.id !== id && entry.effectiveFrom === effectiveFrom
+      )
+    ) {
+      return { ok: false, error: 'date_taken' }
+    }
+
+    const updatedAt = new Date()
+    const values = {
+      effectiveFrom: new Date(effectiveFrom),
+      functionalThresholdPower,
+      maxHeartRate,
+      restingHeartRate,
+      source: MANUAL_SOURCE,
+      updatedAt
+    }
+    const entryId = id ?? crypto.randomUUID()
+    if (id) {
+      await trx
+        .updateTable('fitness_threshold_history')
+        .set(values)
+        .where('id', '=', id)
+        .where('actorId', '=', actorId)
+        .execute()
+    } else {
+      await trx
+        .insertInto('fitness_threshold_history')
+        .values({ id: entryId, actorId, ...values, createdAt: updatedAt })
+        .execute()
+    }
+    return {
+      ok: true,
+      entry: {
+        id: entryId,
+        effectiveFrom,
+        functionalThresholdPower,
+        maxHeartRate,
+        restingHeartRate,
+        source: 'manual'
+      }
+    }
+  })
+
+export const deleteFitnessThresholds = (
+  db: Db,
+  { actorId, id }: { actorId: string; id: string }
+): Promise<DeleteFitnessThresholdsResult> =>
+  inTransaction(db, async (trx) => {
+    const entries = await selectHistoryEntries(trx, actorId)
+    const index = entries.findIndex((entry) => entry.id === id)
+    if (index === -1) return { ok: false, error: 'not_found' }
+    if (index === entries.length - 1) return { ok: false, error: 'in_use' }
+    await trx
+      .deleteFrom('fitness_threshold_history')
+      .where('id', '=', id)
+      .where('actorId', '=', actorId)
+      .execute()
+    return { ok: true }
+  })
+
 export const fitnessTrainingLoadQueries = {
   replaceFitnessFileLoad,
   getFitnessFileLoadIds,
   getFitnessFileLoads,
   getFitnessThresholdHistory,
-  recordFitnessThresholds
+  recordFitnessThresholds,
+  getFitnessThresholdHistoryEntries,
+  savePastFitnessThresholds,
+  deleteFitnessThresholds
 }

@@ -23,6 +23,8 @@ import {
 
 interface Props {
   initialZones: TrainingZoneSettings | null
+  /** Called after a save, which also dates the values in the History list. */
+  onSaved?: () => void
 }
 
 interface FieldValues {
@@ -67,7 +69,10 @@ const ZonePreview: FC<{
  * live preview of the zones they give. Saved together to the general fitness
  * settings; an empty field clears its value.
  */
-export const FitnessTrainingZonesSettings: FC<Props> = ({ initialZones }) => {
+export const FitnessTrainingZonesSettings: FC<Props> = ({
+  initialZones,
+  onSaved
+}) => {
   const [values, setValues] = useState(() => toFieldValues(initialZones))
   // What the server holds now, for Reset and for knowing what is unsaved.
   const [savedValues, setSavedValues] = useState(values)
@@ -151,6 +156,7 @@ export const FitnessTrainingZonesSettings: FC<Props> = ({ initialZones }) => {
       setValues(next)
       setSavedValues(next)
       setSaved(true)
+      onSaved?.()
     } catch {
       setError('Failed to save training zones.')
     } finally {
