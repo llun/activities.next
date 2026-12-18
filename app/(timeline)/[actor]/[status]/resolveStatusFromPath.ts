@@ -152,137 +152,133 @@ export const getActorFromUsernameCached = cache(
   ) => database.getActorFromUsername({ username, domain })
 )
 
-const resolveStatusFromPathCached = cache(
-  async (
-    database: ResolveStatusFromPathParams['database'],
-    actorParam: string,
-    statusParam: string,
-    currentActorId?: string
-  ): Promise<ResolveStatusFromPathResult | null> => {
-    const decodedStatusParam = decodePathParam(statusParam)
+const resolveStatusFromPathOnce = async (
+  database: ResolveStatusFromPathParams['database'],
+  actorParam: string,
+  statusParam: string,
+  currentActorId?: string
+): Promise<ResolveStatusFromPathResult | null> => {
+  const decodedStatusParam = decodePathParam(statusParam)
 
-    const pathActor = parseActorPathParam(actorParam)
-    if (!pathActor) {
-      return null
-    }
+  const pathActor = parseActorPathParam(actorParam)
+  if (!pathActor) {
+    return null
+  }
 
-    // Domains are case-insensitive, but the actor lookup compares them
-    // case-sensitively. Ask with the folded domain first, as [actor]/layout.tsx
-    // does, so the exact-username row wins over a case-variant handle; then the
-    // path's own spelling, so a legacy row stored with a mixed-case domain
-    // keeps resolving.
-    const { username } = pathActor
-    const domain = pathActor.domain.toLowerCase()
-    const actorFromPath =
-      (await getActorFromUsernameCached(database, username, domain)) ??
-      (pathActor.domain === domain
-        ? null
-        : await getActorFromUsernameCached(
-            database,
-            username,
-            pathActor.domain
-          ))
-    // A local path must never resolve a stored status, so a remote row claiming
-    // a local handle cannot resolve under it. That holds even when the lookup
-    // found a row: a REMOTE actors row whose domain equals a served domain is
-    // not a local actor, and only a row with a private key is.
-    const isLocalPath = await isLocalDomain(null, domain)
-    const actorIdFromPath =
-      isLocalPath && !actorFromPath?.privateKey ? undefined : actorFromPath?.id
-    const isStatusHash = /^[a-f0-9]{64}$/i.test(decodedStatusParam)
+  // Domains are case-insensitive, but the actor lookup compares them
+  // case-sensitively. Ask with the folded domain first, as [actor]/layout.tsx
+  // does, so the exact-username row wins over a case-variant handle; then the
+  // path's own spelling, so a legacy row stored with a mixed-case domain
+  // keeps resolving.
+  const { username } = pathActor
+  const domain = pathActor.domain.toLowerCase()
+  const actorFromPath =
+    (await getActorFromUsernameCached(database, username, domain)) ??
+    (pathActor.domain === domain
+      ? null
+      : await getActorFromUsernameCached(database, username, pathActor.domain))
+  // A local path must never resolve a stored status, so a remote row claiming
+  // a local handle cannot resolve under it. That holds even when the lookup
+  // found a row: a REMOTE actors row whose domain equals a served domain is
+  // not a local actor, and only a row with a private key is.
+  const isLocalPath = await isLocalDomain(null, domain)
+  const actorIdFromPath =
+    isLocalPath && !actorFromPath?.privateKey ? undefined : actorFromPath?.id
+  const isStatusHash = /^[a-f0-9]{64}$/i.test(decodedStatusParam)
 
-    const protocol = domain.startsWith('localhost') ? 'http' : 'https'
-    const isFullStatusUrl = /^https?:\/\//.test(decodedStatusParam)
-    const fullStatusId = isStatusHash
-      ? ''
-      : isFullStatusUrl
-        ? decodedStatusParam
-        : `${actorFromPath?.id ?? `${protocol}://${domain}/users/${username}`}/statuses/${decodedStatusParam}`
+  const protocol = domain.startsWith('localhost') ? 'http' : 'https'
+  const isFullStatusUrl = /^https?:\/\//.test(decodedStatusParam)
+  const fullStatusId = isStatusHash
+    ? ''
+    : isFullStatusUrl
+      ? decodedStatusParam
+      : `${actorFromPath?.id ?? `${protocol}://${domain}/users/${username}`}/statuses/${decodedStatusParam}`
 
-    let status: Status | null = null
-    // A stored candidate the path-actor check refused. page.tsx live-fetches
-    // `fullStatusId` when nothing resolved, so returning it after a refusal
-    // would fetch and render a status under an actor that does not own it.
-    let rejectedCandidate = false
-    const resolveCandidate = (candidate: Status | null | undefined) => {
-      if (!candidate) return null
-      const resolved = getStatusForPathActor(
-        candidate,
-        actorIdFromPath,
-        pathActor,
-        isLocalPath
-      )
-      if (!resolved) rejectedCandidate = true
-      return resolved
-    }
+  let status: Status | null = null
+  // A stored candidate the path-actor check refused. page.tsx live-fetches
+  // `fullStatusId` when nothing resolved, so returning it after a refusal
+  // would fetch and render a status under an actor that does not own it.
+  let rejectedCandidate = false
+  const resolveCandidate = (candidate: Status | null | undefined) => {
+    if (!candidate) return null
+    const resolved = getStatusForPathActor(
+      candidate,
+      actorIdFromPath,
+      pathActor,
+      isLocalPath
+    )
+    if (!resolved) rejectedCandidate = true
+    return resolved
+  }
 
-    // publicId paths come first: the lookup is a single unique-index hit and it
-    // is the only branch that resolves a BACKFILLED status, whose URI tail is not
-    // its publicId. (A status created after the flip has the publicId as its URI
-    // tail, so the fullStatusId synthesis below would find it too.) The lookup is
-    // not actor-scoped, so validate the path actor exactly as the unscoped hash
-    // fallback does — a publicId under the wrong actor must not resolve.
-    if (isPublicId(decodedStatusParam)) {
-      const statusFromPublicId = await database.getStatusFromPublicId({
-        publicId: decodedStatusParam,
+  // publicId paths come first: the lookup is a single unique-index hit and it
+  // is the only branch that resolves a BACKFILLED status, whose URI tail is not
+  // its publicId. (A status created after the flip has the publicId as its URI
+  // tail, so the fullStatusId synthesis below would find it too.) The lookup is
+  // not actor-scoped, so validate the path actor exactly as the unscoped hash
+  // fallback does — a publicId under the wrong actor must not resolve.
+  if (isPublicId(decodedStatusParam)) {
+    const statusFromPublicId = await database.getStatusFromPublicId({
+      publicId: decodedStatusParam,
+      currentActorId
+    })
+
+    status = resolveCandidate(statusFromPublicId)
+  }
+
+  if (isStatusHash) {
+    // A hash names a status by its url, not by the path actor, so the lookup
+    // is only safe when the path actor is known: without an actor id the
+    // query would run unscoped and return any status with that hash.
+    if (actorIdFromPath) {
+      status = await database.getStatusFromUrlHash({
+        urlHash: decodedStatusParam,
+        actorId: actorIdFromPath,
         currentActorId
       })
 
-      status = resolveCandidate(statusFromPublicId)
-    }
-
-    if (isStatusHash) {
-      // A hash names a status by its url, not by the path actor, so the lookup
-      // is only safe when the path actor is known: without an actor id the
-      // query would run unscoped and return any status with that hash.
-      if (actorIdFromPath) {
-        status = await database.getStatusFromUrlHash({
+      if (!status) {
+        const unscopedStatus = await database.getStatusFromUrlHash({
           urlHash: decodedStatusParam,
-          actorId: actorIdFromPath,
           currentActorId
         })
 
-        if (!status) {
-          const unscopedStatus = await database.getStatusFromUrlHash({
-            urlHash: decodedStatusParam,
-            currentActorId
-          })
-
-          status = resolveCandidate(unscopedStatus)
-        }
+        status = resolveCandidate(unscopedStatus)
       }
     }
-
-    if (!status && !isStatusHash) {
-      const candidate = await database.getStatus({
-        statusId: fullStatusId,
-        withReplies: false,
-        currentActorId
-      })
-      status = resolveCandidate(candidate)
-    }
-
-    if (!status && !isStatusHash && !isFullStatusUrl) {
-      const candidate = await database.getStatus({
-        statusId: decodedStatusParam,
-        currentActorId,
-        withReplies: false
-      })
-      status = resolveCandidate(candidate)
-    }
-
-    return {
-      status,
-      statusId: status?.id ?? '',
-      // A local path never live-fetches, and a refused candidate must not be
-      // fetched back under the path actor: both 404 instead.
-      fullStatusId:
-        isLocalPath || (!status && rejectedCandidate) ? '' : fullStatusId,
-      isStatusHash,
-      pathActor
-    }
   }
-)
+
+  if (!status && !isStatusHash) {
+    const candidate = await database.getStatus({
+      statusId: fullStatusId,
+      withReplies: false,
+      currentActorId
+    })
+    status = resolveCandidate(candidate)
+  }
+
+  if (!status && !isStatusHash && !isFullStatusUrl) {
+    const candidate = await database.getStatus({
+      statusId: decodedStatusParam,
+      currentActorId,
+      withReplies: false
+    })
+    status = resolveCandidate(candidate)
+  }
+
+  return {
+    status,
+    statusId: status?.id ?? '',
+    // A local path never live-fetches, and a refused candidate must not be
+    // fetched back under the path actor: both 404 instead.
+    fullStatusId:
+      isLocalPath || (!status && rejectedCandidate) ? '' : fullStatusId,
+    isStatusHash,
+    pathActor
+  }
+}
+
+const resolveStatusFromPathCached = cache(resolveStatusFromPathOnce)
 
 // Returns null only when the actor route cannot be parsed. Lookup misses are
 // returned as { status: null } so callers can still queue remote fetches.
@@ -293,3 +289,14 @@ export const resolveStatusFromPath = ({
   currentActorId
 }: ResolveStatusFromPathParams): Promise<ResolveStatusFromPathResult | null> =>
   resolveStatusFromPathCached(database, actorParam, statusParam, currentActorId)
+
+// resolveStatusFromPath read again, past the request's cache: for after the
+// page stored the status (a pruned Bluesky post fetched back), when the cached
+// answer is still the miss.
+export const resolveStatusFromPathAgain = ({
+  database,
+  actorParam,
+  statusParam,
+  currentActorId
+}: ResolveStatusFromPathParams): Promise<ResolveStatusFromPathResult | null> =>
+  resolveStatusFromPathOnce(database, actorParam, statusParam, currentActorId)

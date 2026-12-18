@@ -136,8 +136,9 @@ export const sweepScheduledActorDeletions = async (
  * One pass of every periodic clean-up the actor deletion sweep runs: due
  * scheduled deletions, expired idempotency keys, queued Bluesky replies that
  * have not moved, signature schemes and account
- * archives, stuck archive exports and imports, the PDS retention prunes, and
- * queue jobs past the queue retention.
+ * archives, stuck archive exports and imports, the PDS retention prunes,
+ * queue jobs past the queue retention, and old Bluesky posts nothing here
+ * uses.
  * Each step is logged and skipped on its own failure, so one failing step
  * never stops the rest. Run by `startActorDeletionSweep` on a timer, or by the
  * maintenance sweep job when an outside scheduler drives it.
@@ -178,14 +179,6 @@ export const runActorDeletionSweepSteps = async (
   } catch (error) {
     logger.error({
       message: 'Bluesky reply write sweep failed',
-      err: toLoggableError(error)
-    })
-  }
-  try {
-    await pruneOldBlueskyPosts(database)
-  } catch (error) {
-    logger.error({
-      message: 'Old Bluesky post prune failed',
       err: toLoggableError(error)
     })
   }
@@ -338,6 +331,16 @@ export const runActorDeletionSweepSteps = async (
     }
   }
   await purgeExpiredQueueJobs(database)
+  // Last: one pass can walk many threads, and the steps above should not
+  // wait on it.
+  try {
+    await pruneOldBlueskyPosts(database)
+  } catch (error) {
+    logger.error({
+      message: 'Old Bluesky post prune failed',
+      err: toLoggableError(error)
+    })
+  }
 }
 
 /**

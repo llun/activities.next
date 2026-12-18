@@ -554,6 +554,45 @@ describe('loadBlueskyThread', () => {
       expect(await database.getStatus({ statusId })).toBeFalsy()
     })
 
+    it('reads nothing once the viewer has spent their thread budget', async () => {
+      const statusId = blueskyPostId(did('dora'), 'pruned3')
+      vi.mocked(getPublicPosts).mockResolvedValue([postView('dora', 'pruned3')])
+      const digest = (await import('node:crypto'))
+        .createHash('sha256')
+        .update(linkedViewer.id)
+        .digest('hex')
+      for (
+        let read = 0;
+        read < BLUESKY_THREAD_VIEWER_RATE_LIMIT.limit;
+        read++
+      ) {
+        await database.consumeRateLimit({
+          key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-thread-viewer:${digest}`,
+          keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+          ...BLUESKY_THREAD_VIEWER_RATE_LIMIT
+        })
+      }
+
+      expect(await restoreBlueskyPost(database, linkedViewer, statusId)).toBe(
+        false
+      )
+      expect(getPublicPosts).not.toHaveBeenCalled()
+    })
+
+    it('does not read a post Bluesky did not return again within the claim window', async () => {
+      const statusId = blueskyPostId(did('dora'), 'pruned4')
+      vi.mocked(getPublicPosts).mockResolvedValue([])
+
+      expect(await restoreBlueskyPost(database, linkedViewer, statusId)).toBe(
+        false
+      )
+      expect(await restoreBlueskyPost(database, linkedViewer, statusId)).toBe(
+        false
+      )
+
+      expect(getPublicPosts).toHaveBeenCalledTimes(1)
+    })
+
     it('does nothing for an id that is not a Bluesky post', async () => {
       expect(
         await restoreBlueskyPost(

@@ -90,6 +90,7 @@ describe('runActorDeletionSweepSteps', () => {
     vi.mocked(sweepStuckAccountImports).mockRejectedValue(new Error('boom'))
     vi.mocked(sweepBlueskyReplyWrites).mockRejectedValue(new Error('down'))
     vi.mocked(sweepBlueskyPostEdits).mockRejectedValue(new Error('gone'))
+    vi.mocked(pruneOldBlueskyPosts).mockRejectedValue(new Error('slow'))
 
     await runActorDeletionSweepSteps(database)
 
@@ -101,6 +102,9 @@ describe('runActorDeletionSweepSteps', () => {
     )
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'Bluesky post edit sweep failed' })
+    )
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Old Bluesky post prune failed' })
     )
     expect(purgeExpiredQueueJobs).toHaveBeenCalledWith(database)
   })

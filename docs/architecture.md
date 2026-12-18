@@ -492,7 +492,8 @@ Stored Bluesky posts are not kept for ever: the maintenance sweep deletes one
 posted and stored more than 30 days ago once nothing here uses it
 (`lib/database/domains/bluesky/prune.ts` lists what counts: a linked or hosted
 account's post, a like, save, boost, reaction, pin, mute, quote, notification,
-pending reply, or a thread someone here posted in). A pruned post comes back
+open report, pending reply, a reply to a linked or hosted account's post, or a
+thread someone here posted in, all checked again inside the delete). A pruned post comes back
 when a thread or Home load meets it again, or when its full Bluesky address is
 opened here; an earlier short link to it (its old random `publicId`) is not
 found.

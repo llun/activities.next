@@ -1,3 +1,6 @@
+import { sql } from 'kysely'
+
+import { getDialectName } from '@/lib/database/kysely/dialect'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   BLUESKY_POST_RETENTION_MS,
@@ -98,6 +101,22 @@ describe('pruning old Bluesky posts', () => {
       reply
     })
     return id
+  }
+
+  // Gives the records of `statusIds` the column's own CURRENT_TIMESTAMP form,
+  // 40 days back, in one statement (so they share it to the microsecond on
+  // PostgreSQL): what a record stored without an explicit createdAt holds.
+  const stampAsDefault = async (statusIds: string[]) => {
+    await db
+      .updateTable('bluesky_records')
+      .set({
+        createdAt:
+          getDialectName(db) === 'sqlite'
+            ? sql`datetime('now', '-40 days')`
+            : sql`CURRENT_TIMESTAMP - interval '40 days'`
+      })
+      .where('statusId', 'in', statusIds)
+      .execute()
   }
 
   const exists = async (statusId: string) =>
@@ -274,5 +293,210 @@ describe('pruning old Bluesky posts', () => {
     }
 
     expect(await exists(unused)).toBe(false)
+  })
+  it('keeps a post pinned, reacted to, muted or quoted here', async () => {
+    const pinned = await post(aliceDid)
+    await db
+      .insertInto('status_pins')
+      .values({ actorId: meId, statusId: pinned })
+      .execute()
+    const reacted = await post(aliceDid)
+    await db
+      .insertInto('status_reactions')
+      .values({ actorId: meId, statusId: reacted, name: '👍' })
+      .execute()
+    const muted = await post(aliceDid)
+    await db
+      .insertInto('status_mutes')
+      .values({ actorId: meId, statusId: muted })
+      .execute()
+    const quoted = await post(aliceDid)
+    await db
+      .insertInto('status_quotes')
+      .values({
+        statusId: `${meId}/statuses/quote-${++rkeys}`,
+        quotedStatusId: quoted,
+        state: 'accepted'
+      })
+      .execute()
+
+    await pruneOldBlueskyPosts(database, now)
+
+    expect(await exists(pinned)).toBe(true)
+    expect(await exists(reacted)).toBe(true)
+    expect(await exists(muted)).toBe(true)
+    expect(await exists(quoted)).toBe(true)
+  })
+
+  it('keeps a post a linked account liked or reposted on Bluesky', async () => {
+    const interacted = await post(aliceDid)
+    await db
+      .insertInto('bluesky_interactions')
+      .values({
+        actorId: meId,
+        statusId: interacted,
+        kind: 'like',
+        uri: `at://${myDid}/app.bsky.feed.like/3kprunelike${++rkeys}`
+      })
+      .execute()
+    const reposted = await post(aliceDid)
+    await database.createAnnounce({
+      id: `${reposted}/repost/me`,
+      actorId: blueskyActorId(myDid),
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [],
+      originalStatusId: reposted
+    })
+
+    await pruneOldBlueskyPosts(database, now)
+
+    expect(await exists(interacted)).toBe(true)
+    expect(await exists(reposted)).toBe(true)
+  })
+
+  it('keeps a post with a reply to it, or its own copy, still being written', async () => {
+    const parent = await post(aliceDid)
+    const written = await post(aliceDid)
+    for (const [statusId, parentStatusId] of [
+      [`${meId}/statuses/pending-${++rkeys}`, parent],
+      [written, `${meId}/statuses/elsewhere-${++rkeys}`]
+    ]) {
+      await db
+        .insertInto('bluesky_reply_writes')
+        .values({
+          statusId,
+          actorId: meId,
+          did: myDid,
+          uri: `at://${myDid}/app.bsky.feed.post/3kprunewrite${++rkeys}`,
+          parentStatusId,
+          record: '{}',
+          text: 'A reply',
+          state: 'pending'
+        })
+        .execute()
+    }
+
+    await pruneOldBlueskyPosts(database, now)
+
+    expect(await exists(parent)).toBe(true)
+    expect(await exists(written)).toBe(true)
+  })
+
+  it('keeps a thread a linked account replied in below its root', async () => {
+    const root = await post(aliceDid)
+    const reply = await post(bobDid, { reply: root })
+    await post(myDid, { reply })
+
+    await pruneOldBlueskyPosts(database, now)
+
+    expect(await exists(root)).toBe(true)
+    expect(await exists(reply)).toBe(true)
+  })
+
+  it('keeps a thread deeper than the walk goes', async () => {
+    const chain = [await post(aliceDid)]
+    for (let depth = 0; depth < 110; depth++) {
+      chain.push(await post(bobDid, { reply: chain[chain.length - 1] }))
+    }
+
+    await pruneOldBlueskyPosts(database, now, { pageSize: 500, maxPages: 5 })
+
+    expect(await exists(chain[0])).toBe(true)
+    expect(await exists(chain[chain.length - 1])).toBe(true)
+  })
+
+  it('prunes an old post whose record holds the column default timestamp', async () => {
+    const unused = await post(aliceDid)
+    await stampAsDefault([unused])
+
+    await pruneOldBlueskyPosts(database, now, { pageSize: 500, maxPages: 5 })
+
+    expect(await exists(unused)).toBe(false)
+  })
+
+  it('pages past kept posts stored at the same default timestamp', async () => {
+    const kept: string[] = []
+    for (let index = 0; index < 3; index++) {
+      const statusId = await post(aliceDid)
+      await localReply(statusId)
+      kept.push(statusId)
+    }
+    // Stored last, so it sorts after the kept ones at the same time.
+    const unused = await post(aliceDid)
+    await stampAsDefault([...kept, unused])
+    const small = { pageSize: 1, maxPages: 2 }
+
+    for (let sweep = 0; sweep < 50 && (await exists(unused)); sweep++) {
+      await pruneOldBlueskyPosts(database, now, small)
+    }
+
+    expect(await exists(unused)).toBe(false)
+  })
+
+  it('starts over from the oldest once a pass reaches the end', async () => {
+    const small = { pageSize: 1, maxPages: 10_000 }
+    await pruneOldBlueskyPosts(database, now, small)
+    // Older than every post the pass went past.
+    const unused = await post(aliceDid, { storedAt: old - 365 * DAY })
+
+    await pruneOldBlueskyPosts(database, now, small)
+
+    expect(await exists(unused)).toBe(false)
+  })
+
+  it('keeps a post in a report no moderator has acted on yet', async () => {
+    const reported = await post(aliceDid)
+    const settled = await post(aliceDid)
+    await database.createReport({
+      actorId: meId,
+      targetActorId: blueskyActorId(aliceDid),
+      statusIds: [reported]
+    })
+    const done = await database.createReport({
+      actorId: meId,
+      targetActorId: blueskyActorId(aliceDid),
+      statusIds: [settled]
+    })
+    await db
+      .updateTable('reports')
+      .set({ actionTaken: true })
+      .where('id', '=', done.id)
+      .execute()
+
+    await pruneOldBlueskyPosts(database, now)
+
+    expect(await exists(reported)).toBe(true)
+    expect(await exists(settled)).toBe(false)
+  })
+
+  it('keeps a reply to a post of a linked account that is not stored here', async () => {
+    const reply = await post(aliceDid, {
+      reply: blueskyPostId(myDid, '3knotstoredmine')
+    })
+
+    await pruneOldBlueskyPosts(database, now)
+
+    expect(await exists(reply)).toBe(true)
+  })
+
+  it('checks the thread rule again when it deletes', async () => {
+    const root = await post(aliceDid)
+    const [candidate] = (
+      await database.getUnreferencedBlueskyPosts({
+        before: now - BLUESKY_POST_RETENTION_MS,
+        limit: 1000
+      })
+    ).filter((row) => row.statusId === root)
+    expect(candidate).toBeDefined()
+    // Someone here replies after the post was judged outside their threads.
+    await localReply(root)
+
+    expect(
+      await database.deleteUnreferencedBlueskyPosts({
+        statusIds: [root],
+        before: now - BLUESKY_POST_RETENTION_MS
+      })
+    ).toBe(0)
+    expect(await exists(root)).toBe(true)
   })
 })

@@ -2,21 +2,24 @@
 // (lib/services/bluesky/prune.ts): a pruned post is fetched from Bluesky again
 // when someone opens it. A post is kept while anything here points at it: it
 // is the post of a linked or hosted account, or someone here liked, saved,
-// boosted, reacted to, pinned, quoted or muted it, it is in a notification, a
-// reply to it is still being written, or it is in a thread that someone here
-// (a local profile or a linked/hosted Bluesky account) posted in.
+// boosted, reacted to, pinned, quoted or muted it, it is in a notification or
+// an open report, a reply to it is still being written, or it is in a thread
+// that someone here (a local profile or a linked/hosted Bluesky account)
+// posted in.
 import { sql } from 'kysely'
 
 import { deleteStatusesWithoutReplies } from '@/lib/database/domains/status/deletion'
 import { type Db, inTransaction } from '@/lib/database/kysely'
-import { timestampValue } from '@/lib/database/kysely/dialect'
+import {
+  epochMilliseconds,
+  timestampValue
+} from '@/lib/database/kysely/dialect'
 import {
   chunkArray,
   getWhereInBatchSize,
   selectInChunks
 } from '@/lib/database/kysely/inList'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
-import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { StatusType } from '@/lib/types/domain/status'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 
@@ -32,29 +35,38 @@ const readOwnBlueskyActorIds = async (db: Db): Promise<string[]> =>
     (row) => `${BLUESKY_PROFILE_PREFIX}${row.did}`
   )
 
+// The actor ids of every linked or hosted Bluesky account, as a subquery, so
+// the list costs no bound values however long it is.
+const ownBlueskyActorIdsQuery = (db: Db) =>
+  db
+    .selectFrom('bluesky_accounts')
+    .select(
+      sql<string>`${sql.lit(BLUESKY_PROFILE_PREFIX)} || ${sql.ref('bluesky_accounts.did')}`.as(
+        'actorId'
+      )
+    )
+
 // Stored Bluesky posts that nothing points at directly (everything but the
-// thread rule), stored and posted before `before`.
-const unreferencedBlueskyPosts = (
-  db: Db,
-  before: number,
-  ownBlueskyActorIds: string[]
-) =>
+// thread rule and open reports), stored and posted before `before`.
+// When the record was stored, as epoch ms: the column may hold its
+// CURRENT_TIMESTAMP default (see epochMilliseconds).
+const storedAt = (db: Db) => epochMilliseconds(db, 'bluesky_records.createdAt')
+
+const unreferencedBlueskyPosts = (db: Db, before: number) =>
   db
     .selectFrom('bluesky_records')
     .innerJoin('statuses', 'statuses.id', 'bluesky_records.statusId')
     .select([
       'bluesky_records.statusId as statusId',
-      'bluesky_records.createdAt as storedAt'
+      storedAt(db).as('storedAt')
     ])
     .where('statuses.network', '=', 'bluesky')
     .where('statuses.type', '=', StatusType.enum.Note)
-    .where('bluesky_records.createdAt', '<', timestampValue(before))
+    .where(storedAt(db), '<', before)
     .where('statuses.createdAt', '<', timestampValue(before))
     .where((eb) =>
       eb.and([
-        ...(ownBlueskyActorIds.length > 0
-          ? [eb('statuses.actorId', 'not in', ownBlueskyActorIds)]
-          : []),
+        eb('statuses.actorId', 'not in', ownBlueskyActorIdsQuery(db)),
         ...(
           [
             'likes',
@@ -115,9 +127,7 @@ const unreferencedBlueskyPosts = (
               .whereRef('boost.originalStatusId', '=', 'statuses.id')
               .where((inner) =>
                 inner.or([
-                  ...(ownBlueskyActorIds.length > 0
-                    ? [inner('boost.actorId', 'in', ownBlueskyActorIds)]
-                    : []),
+                  inner('boost.actorId', 'in', ownBlueskyActorIdsQuery(db)),
                   inner(
                     'boost.actorId',
                     'in',
@@ -146,30 +156,26 @@ export const getUnreferencedBlueskyPosts = async (
     after
   }: { before: number; limit: number; after?: PrunableBlueskyPostCursor }
 ): Promise<PrunableBlueskyPostCursor[]> => {
-  let query = unreferencedBlueskyPosts(
-    db,
-    before,
-    await readOwnBlueskyActorIds(db)
-  )
+  let query = unreferencedBlueskyPosts(db, before)
   if (after) {
     query = query.where((eb) =>
       eb.or([
-        eb('bluesky_records.createdAt', '>', timestampValue(after.storedAt)),
+        eb(storedAt(db), '>', after.storedAt),
         eb.and([
-          eb('bluesky_records.createdAt', '=', timestampValue(after.storedAt)),
+          eb(storedAt(db), '=', after.storedAt),
           eb('bluesky_records.statusId', '>', after.statusId)
         ])
       ])
     )
   }
   const rows = await query
-    .orderBy('bluesky_records.createdAt')
+    .orderBy(storedAt(db))
     .orderBy('bluesky_records.statusId')
     .limit(limit)
     .execute()
   return rows.map((row) => ({
     statusId: row.statusId,
-    storedAt: getCompatibleTime(row.storedAt)
+    storedAt: Number(row.storedAt)
   }))
 }
 
@@ -218,6 +224,10 @@ export const filterBlueskyPostsOutsideOwnThreads = async (
       )
     )
   }
+  const isOwnPostId = (statusId: string) => {
+    const post = statusId.indexOf('/post/')
+    return post > 0 && ownBluesky.has(statusId.slice(0, post))
+  }
   const readByIds = (ids: string[]) =>
     selectInChunks(db, ids, (chunk) =>
       db
@@ -264,6 +274,10 @@ export const filterBlueskyPostsOutsideOwnThreads = async (
       if (ownIds.has(node)) {
         kept.add(candidate)
         at.delete(candidate)
+      } else if (parent && !parentOf.has(parent) && isOwnPostId(parent)) {
+        // Not stored, but a post of a linked or hosted account.
+        kept.add(candidate)
+        at.delete(candidate)
       } else if (!parent || !parentOf.has(parent)) {
         // A parent that is not stored here still roots the thread: replies to
         // it are walked from its id.
@@ -308,10 +322,33 @@ export const filterBlueskyPostsOutsideOwnThreads = async (
   })
 }
 
+// The statuses named in reports no moderator has acted on yet, so the posts
+// stay for the moderator to read.
+const readOpenlyReportedStatusIds = async (db: Db): Promise<Set<string>> => {
+  const rows = await db
+    .selectFrom('reports')
+    .select('statusIds')
+    .where('actionTaken', '=', false)
+    .execute()
+  return new Set(
+    rows.flatMap((row) => {
+      try {
+        const ids: unknown = JSON.parse(row.statusIds)
+        return Array.isArray(ids)
+          ? ids.filter((id): id is string => typeof id === 'string')
+          : []
+      } catch {
+        return []
+      }
+    })
+  )
+}
+
 /**
  * Deletes those of `statusIds` that are still stored Bluesky posts older than
- * `before` that nothing here points at directly (checked again inside the
- * delete), with their records. Returns how many were deleted.
+ * `before` that nothing here uses, with their records: every rule, the thread
+ * rule and open reports included, is checked again inside the delete. Returns
+ * how many were deleted.
  */
 export const deleteUnreferencedBlueskyPosts = async (
   db: Db,
@@ -319,13 +356,17 @@ export const deleteUnreferencedBlueskyPosts = async (
 ): Promise<number> => {
   if (statusIds.length === 0) return 0
   return inTransaction(db, async (trx) => {
-    const own = await readOwnBlueskyActorIds(trx)
     const still = await selectInChunks(trx, [...new Set(statusIds)], (chunk) =>
-      unreferencedBlueskyPosts(trx, before, own)
+      unreferencedBlueskyPosts(trx, before)
         .where('bluesky_records.statusId', 'in', chunk)
         .execute()
     )
-    const ids = still.map((row) => row.statusId)
+    const reported = await readOpenlyReportedStatusIds(trx)
+    const ids = await filterBlueskyPostsOutsideOwnThreads(trx, {
+      statusIds: still
+        .map((row) => row.statusId)
+        .filter((statusId) => !reported.has(statusId))
+    })
     if (ids.length === 0) return 0
     const deleted = await deleteStatusesWithoutReplies(trx, {
       statusIds: ids

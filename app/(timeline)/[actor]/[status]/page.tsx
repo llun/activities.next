@@ -80,7 +80,11 @@ import { RemoteStatusLoading } from './RemoteStatusLoading'
 import { SignInCallout } from './SignInCallout'
 import { StatusBox } from './StatusBox'
 import { StatusLikes } from './StatusLikes'
-import { decodePathParam, resolveStatusFromPath } from './resolveStatusFromPath'
+import {
+  decodePathParam,
+  resolveStatusFromPath,
+  resolveStatusFromPathAgain
+} from './resolveStatusFromPath'
 import { statusMatchesPathActor } from './statusPathActor'
 
 interface Props {
@@ -293,14 +297,13 @@ const Page: FC<Props> = async ({ params }) => {
 
   const { actor, status: statusParam } = await params
   const currentTime = Date.now()
-  const resolveStatus = () =>
-    resolveStatusFromPath({
-      database,
-      actorParam: actor,
-      statusParam,
-      currentActorId: currentActor?.id
-    })
-  let resolvedStatus = await resolveStatus()
+  const pathParams = {
+    database,
+    actorParam: actor,
+    statusParam,
+    currentActorId: currentActor?.id
+  }
+  let resolvedStatus = await resolveStatusFromPath(pathParams)
   // A Bluesky post pruned for age (bluesky/prune.ts) is fetched again for a
   // viewer with a linked account.
   if (
@@ -315,7 +318,8 @@ const Page: FC<Props> = async ({ params }) => {
       resolvedStatus.fullStatusId
     ))
   ) {
-    resolvedStatus = await resolveStatus()
+    // The cached read above is still the miss.
+    resolvedStatus = await resolveStatusFromPathAgain(pathParams)
   }
   if (!resolvedStatus) return notFound()
 
