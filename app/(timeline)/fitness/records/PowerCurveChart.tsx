@@ -73,6 +73,9 @@ export const PowerCurveChart: FC<{
   const containerRef = useRef<HTMLDivElement>(null)
   const width = useWidth(containerRef)
   const [hover, setHover] = useState<number | null>(null)
+  // The readout is announced only while the keyboard steps it, so moving a
+  // pointer over the chart does not queue an announcement per duration.
+  const [focused, setFocused] = useState(false)
 
   const points = [...curve, ...(allTime ?? [])]
   const maxSeconds = Math.max(2, ...points.map((point) => point.seconds))
@@ -163,7 +166,7 @@ export const PowerCurveChart: FC<{
           ) : null}
         </ul>
         <p
-          aria-live="polite"
+          aria-live={focused ? 'polite' : 'off'}
           className="text-muted-foreground font-mono text-xs tabular-nums"
         >
           {hovered ? (
@@ -186,7 +189,11 @@ export const PowerCurveChart: FC<{
             onPointerMove={onPointerMove}
             onPointerLeave={() => setHover(null)}
             onKeyDown={onKeyDown}
-            onBlur={() => setHover(null)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false)
+              setHover(null)
+            }}
           >
             {[0, top / 4, top / 2, (3 * top) / 4, top].map((tick) => (
               <g key={`y-${tick}`}>

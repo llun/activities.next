@@ -246,7 +246,8 @@ export const getFitnessRecords = async (
       statusId: best.activity.statusId,
       activityDate: best.activity.activityDate,
       description: file?.description ?? null,
-      fileName: file?.fileName ?? '',
+      // A file deleted since the totals were read still names its row.
+      fileName: file?.fileName ?? 'Ride',
       value: best.value
     })
   }

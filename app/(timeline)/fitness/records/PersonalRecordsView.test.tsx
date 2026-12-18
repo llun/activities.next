@@ -10,6 +10,7 @@ import {
   within
 } from '@testing-library/react'
 
+import { useViewerTimeZone } from '@/app/(timeline)/fitness/useViewerTimeZone'
 import {
   getFitnessGeneralSettings,
   getFitnessRecords,
@@ -30,7 +31,7 @@ vi.mock('@/lib/client', () => ({
 }))
 
 vi.mock('@/app/(timeline)/fitness/useViewerTimeZone', () => ({
-  useViewerTimeZone: () => 'Europe/Ljubljana'
+  useViewerTimeZone: vi.fn(() => 'Europe/Ljubljana')
 }))
 
 type SaveResult = Awaited<ReturnType<typeof updateFitnessGeneralSettings>>
@@ -83,6 +84,32 @@ describe('PersonalRecordsView', () => {
     vi.mocked(getFitnessRecords).mockReset()
     vi.mocked(getFitnessGeneralSettings).mockReset()
     vi.mocked(updateFitnessGeneralSettings).mockReset()
+    vi.mocked(useViewerTimeZone).mockReturnValue('Europe/Ljubljana')
+  })
+
+  it('waits for the viewer’s zone, and reloads when it changes', async () => {
+    vi.mocked(getFitnessRecords).mockResolvedValue(records('all'))
+    vi.mocked(useViewerTimeZone).mockReturnValue(null)
+
+    const { rerender } = render(<PersonalRecordsView />)
+    expect(screen.getByText('Loading records')).toBeInTheDocument()
+    expect(getFitnessRecords).not.toHaveBeenCalled()
+
+    vi.mocked(useViewerTimeZone).mockReturnValue('Asia/Bangkok')
+    rerender(<PersonalRecordsView />)
+    await waitFor(() =>
+      expect(getFitnessRecords).toHaveBeenCalledWith('all', 'Asia/Bangkok')
+    )
+
+    vi.mocked(useViewerTimeZone).mockReturnValue('Pacific/Auckland')
+    rerender(<PersonalRecordsView />)
+    await waitFor(() =>
+      expect(getFitnessRecords).toHaveBeenLastCalledWith(
+        'all',
+        'Pacific/Auckland'
+      )
+    )
+    expect(getFitnessRecords).toHaveBeenCalledTimes(2)
   })
 
   it('lists both records with their activities and a dash for each missing row', async () => {

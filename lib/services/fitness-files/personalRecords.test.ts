@@ -88,7 +88,7 @@ describe('getRecordsRangeStart', () => {
 
   it('reads the years in the viewer’s zone', () => {
     // 1 January 2026 begins at 11:00 UTC on 31 December in Auckland (NZDT,
-    // UTC+13) and at 05:00 UTC in Chicago (CST, UTC-6).
+    // UTC+13) and at 06:00 UTC in Chicago (CST, UTC-6).
     expect(getRecordsRangeStart('2026', now, 'Pacific/Auckland')).toBe(
       Date.UTC(2025, 11, 31, 11)
     )
@@ -319,6 +319,48 @@ describe('getFitnessRecords', () => {
     expect(records.rideLongest.activity?.title).toBe('Lake loop')
     expect(records.rideClimbing.activity?.title).toBe('Lake loop')
     expect(database.getFitnessFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('titles a ride best from its file name, and reads a ride that holds both bests once', async () => {
+    database.getFitnessPersonalRecords.mockResolvedValue([])
+    database.getFitnessActivityTotals.mockResolvedValue([
+      totals({
+        fitnessFileId: 'ride-a',
+        totalDistanceMeters: 80_000,
+        elevationGainMeters: 1800
+      })
+    ])
+    database.getStatusesByIds.mockResolvedValue([note({ text: '' })])
+    database.getFitnessFile.mockResolvedValue({
+      id: 'ride-a',
+      fileName: 'Evening loop.fit',
+      description: null
+    })
+
+    const records = await getFitnessRecords(database, {
+      actorId: ACTOR1_ID,
+      range: 'all'
+    })
+
+    expect(records.rideLongest.activity?.title).toContain('Evening loop')
+    expect(records.rideClimbing.activity?.title).toContain('Evening loop')
+    expect(database.getFitnessFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('still names a ride best whose file went missing after the totals were read', async () => {
+    database.getFitnessPersonalRecords.mockResolvedValue([])
+    database.getFitnessActivityTotals.mockResolvedValue([
+      totals({ fitnessFileId: 'ride-a', totalDistanceMeters: 80_000 })
+    ])
+    database.getStatusesByIds.mockResolvedValue([note({ text: '' })])
+
+    const records = await getFitnessRecords(database, {
+      actorId: ACTOR1_ID,
+      range: 'all'
+    })
+
+    expect(records.rideLongest.value).toBe(80_000)
+    expect(records.rideLongest.activity?.title).not.toBe('')
   })
 
   it('bounds the seasons and lists the years in the viewer’s zone', async () => {

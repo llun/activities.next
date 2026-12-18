@@ -78,6 +78,10 @@ describe('PowerCurveChart', () => {
 
     const chart = screen.getByRole('img', { name: /Power curve for 2026/ })
     expect(chart).toHaveAttribute('tabindex', '0')
+    const readout = document.querySelector('[aria-live]')
+    expect(readout).toHaveAttribute('aria-live', 'off')
+    fireEvent.focus(chart)
+    expect(readout).toHaveAttribute('aria-live', 'polite')
 
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
     expect(screen.getByText(/5 s · 900 W · all time 950 W/)).toBeInTheDocument()
@@ -90,13 +94,44 @@ describe('PowerCurveChart', () => {
     fireEvent.keyDown(chart, { key: 'Home' })
     expect(screen.getByText(/5 s · 900 W/)).toBeInTheDocument()
 
+    // Down and Left step back, Up and Right forward, clamped at both ends.
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(screen.getByText(/5 s · 900 W/)).toBeInTheDocument()
+    fireEvent.keyDown(chart, { key: 'ArrowUp' })
+    expect(screen.getByText(/1 min · 500 W/)).toBeInTheDocument()
+    fireEvent.keyDown(chart, { key: 'ArrowDown' })
+    expect(screen.getByText(/5 s · 900 W/)).toBeInTheDocument()
+    // A handled key does not scroll the page; Tab still moves focus.
+    expect(fireEvent.keyDown(chart, { key: 'ArrowRight' })).toBe(false)
+    expect(fireEvent.keyDown(chart, { key: 'Tab' })).toBe(true)
+
     const points = screen.getByRole('list', {
       name: 'Power curve points, 2026'
     })
+    expect(points).toHaveClass('sr-only')
     expect(
       within(points)
         .getAllByRole('listitem')
         .map((item) => item.textContent)
     ).toEqual(['5 s: 900 W', '1 min: 500 W', '20 min: 260 W'])
+
+    fireEvent.blur(chart)
+    expect(readout).toHaveAttribute('aria-live', 'off')
+    expect(readout).toBeEmptyDOMElement()
+  })
+
+  it('starts at the shortest duration when the first key is Left', () => {
+    render(
+      <PowerCurveChart
+        curve={[
+          { seconds: 5, watts: 900 },
+          { seconds: 60, watts: 500 }
+        ]}
+        allTime={null}
+        rangeLabel="2026"
+      />
+    )
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowLeft' })
+    expect(screen.getByText(/5 s · 900 W/)).toBeInTheDocument()
   })
 })

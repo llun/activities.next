@@ -212,7 +212,7 @@ describe('GET /api/v1/fitness/records', () => {
     })
   })
 
-  it.each(['week', '1969', '20255', '2025.5'])(
+  it.each(['week', '1969', '9999', '20255', '2025.5'])(
     'refuses the range %s',
     async (range) => {
       const response = await get(`?range=${range}`)

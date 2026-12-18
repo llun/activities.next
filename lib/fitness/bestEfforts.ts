@@ -246,16 +246,19 @@ export const computeDistanceEfforts = (
 
 /**
  * What `GET /api/v1/fitness/records` covers: all time, the last 90 days, or
- * one calendar year (UTC) given as its number. `year` is the current year,
- * kept for callers from before the years were listed.
+ * one calendar year, in the viewer's time zone, given as its number. `year` is
+ * the current year, kept for callers from before the years were listed.
  */
 export const FITNESS_RECORDS_RANGES = ['all', 'year', '90d'] as const
 export type FitnessRecordsRange =
   (typeof FITNESS_RECORDS_RANGES)[number] | `${number}`
 
-/** A calendar year as a range, e.g. `2025`; years before 1970 are refused. */
+/**
+ * A calendar year as a range, e.g. `2025`; years before 1970 are refused, and
+ * so is 9999, whose end (1 January 10000) is past what a date key can hold.
+ */
 export const isFitnessRecordsYear = (value: string): boolean =>
-  /^\d{4}$/.test(value) && Number(value) >= 1970
+  /^\d{4}$/.test(value) && Number(value) >= 1970 && Number(value) < 9999
 
 export const isFitnessRecordsRange = (
   value: string
@@ -296,7 +299,7 @@ export interface FtpEstimate {
 
 export interface FitnessRecords {
   range: FitnessRecordsRange
-  /** The calendar years (UTC) the actor has activities in, newest first. */
+  /** The calendar years (viewer's zone) with activities, newest first. */
   years: number[]
   power: FitnessRecordEntry[]
   distance: FitnessRecordEntry[]
