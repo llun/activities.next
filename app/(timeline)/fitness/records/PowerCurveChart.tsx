@@ -73,9 +73,10 @@ export const PowerCurveChart: FC<{
   const containerRef = useRef<HTMLDivElement>(null)
   const width = useWidth(containerRef)
   const [hover, setHover] = useState<number | null>(null)
-  // The readout is announced only while the keyboard steps it, so moving a
-  // pointer over the chart (even after a click focused it) does not queue an
-  // announcement per duration.
+  // Only a keyboard step is announced, through its own always-live region, so
+  // moving a pointer over the chart (even after a click focused it) does not
+  // queue an announcement per duration, and the first key press is not lost to
+  // a region turning live in the same update.
   const [keyboard, setKeyboard] = useState(false)
 
   const points = [...curve, ...(allTime ?? [])]
@@ -168,10 +169,7 @@ export const PowerCurveChart: FC<{
             </li>
           ) : null}
         </ul>
-        <p
-          aria-live={keyboard ? 'polite' : 'off'}
-          className="text-muted-foreground font-mono text-xs tabular-nums"
-        >
+        <p className="text-muted-foreground font-mono text-xs tabular-nums">
           {hovered ? (
             <>
               {formatCurveDuration(hovered.seconds)} · {hovered.watts} W
@@ -274,6 +272,17 @@ export const PowerCurveChart: FC<{
           <div style={{ height: HEIGHT + X_AXIS }} />
         )}
       </div>
+      <p
+        data-testid="power-curve-announcer"
+        aria-live="polite"
+        className="sr-only"
+      >
+        {keyboard && hovered
+          ? `${formatCurveDuration(hovered.seconds)}: ${hovered.watts} W${
+              hoveredAllTime ? `, all time ${hoveredAllTime.watts} W` : ''
+            }`
+          : ''}
+      </p>
       <ul className="sr-only" aria-label={`Power curve points, ${rangeLabel}`}>
         {curve.map((point) => (
           <li key={point.seconds}>

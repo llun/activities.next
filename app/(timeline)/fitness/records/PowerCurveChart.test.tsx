@@ -78,20 +78,22 @@ describe('PowerCurveChart', () => {
 
     const chart = screen.getByRole('img', { name: /Power curve for 2026/ })
     expect(chart).toHaveAttribute('tabindex', '0')
-    const readout = document.querySelector('[aria-live]')
-    expect(readout).toHaveAttribute('aria-live', 'off')
-    // A click focuses the chart too: only a key makes the readout live.
+    // The announcer is live from the start, and empty until a key steps.
+    const announcer = screen.getByTestId('power-curve-announcer')
+    expect(announcer).toHaveAttribute('aria-live', 'polite')
+    expect(announcer).toHaveClass('sr-only')
+    // A click focuses the chart too: focus alone announces nothing.
     fireEvent.focus(chart)
-    expect(readout).toHaveAttribute('aria-live', 'off')
+    expect(announcer).toBeEmptyDOMElement()
 
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
-    expect(readout).toHaveAttribute('aria-live', 'polite')
+    expect(announcer).toHaveTextContent('5 s: 900 W, all time 950 W')
     expect(screen.getByText(/5 s · 900 W · all time 950 W/)).toBeInTheDocument()
-    // The pointer takes over: the readout goes quiet again.
+    // The pointer takes over: the visible readout follows it, unannounced.
     fireEvent.pointerMove(chart, { clientX: 100 })
-    expect(readout).toHaveAttribute('aria-live', 'off')
+    expect(announcer).toBeEmptyDOMElement()
     fireEvent.keyDown(chart, { key: 'Home' })
-    expect(readout).toHaveAttribute('aria-live', 'polite')
+    expect(announcer).toHaveTextContent('5 s: 900 W, all time 950 W')
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
     expect(screen.getByText(/1 min · 500 W/)).toBeInTheDocument()
     fireEvent.keyDown(chart, { key: 'End' })
@@ -123,8 +125,8 @@ describe('PowerCurveChart', () => {
     ).toEqual(['5 s: 900 W', '1 min: 500 W', '20 min: 260 W'])
 
     fireEvent.blur(chart)
-    expect(readout).toHaveAttribute('aria-live', 'off')
-    expect(readout).toBeEmptyDOMElement()
+    expect(announcer).toBeEmptyDOMElement()
+    expect(screen.queryByText(/ · \d+ W/)).not.toBeInTheDocument()
   })
 
   it('starts at the shortest duration when the first key is Left', () => {
