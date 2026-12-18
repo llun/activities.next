@@ -111,6 +111,7 @@ export const createProcessFileHelpers = (
       privacyHomeLongitude?: number | null
       privacyHideRadiusMeters?: number | null
       generateRouteDescription?: boolean
+      captionAverages?: boolean
     },
     settingsId?: string
   ): Promise<string> => {
@@ -134,7 +135,8 @@ export const createProcessFileHelpers = (
       privacyHomeLatitude: zone.privacyHomeLatitude ?? undefined,
       privacyHomeLongitude: zone.privacyHomeLongitude ?? undefined,
       privacyHideRadiusMeters: zone.privacyHideRadiusMeters ?? undefined,
-      generateRouteDescription: zone.generateRouteDescription ?? false
+      generateRouteDescription: zone.generateRouteDescription ?? false,
+      captionAverages: zone.captionAverages ?? false
     })
     return created.id
   }

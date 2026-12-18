@@ -53,7 +53,8 @@ import * as addBlueskyPostEdits from './20261216100154_add_bluesky_post_edits'
 import * as addFitnessTrainingLoad from './20261218100000_add_fitness_training_load'
 import * as addBlueskyHomeOpenedAt from './20261218140000_add_bluesky_home_opened_at'
 import * as addFitnessThresholdHistorySource from './20261218150000_add_fitness_threshold_history_source'
-import * as addLinkPreviewFediverseCreator from './20261218160000_add_link_preview_fediverse_creator'
+import * as addFitnessSettingsCaptionAverages from './20261218160000_add_fitness_settings_caption_averages'
+import * as addLinkPreviewFediverseCreator from './20261218170000_add_link_preview_fediverse_creator'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -121,6 +122,8 @@ export const migrations: MigrationRegistry = {
   '20261218140000_add_bluesky_home_opened_at': addBlueskyHomeOpenedAt,
   '20261218150000_add_fitness_threshold_history_source':
     addFitnessThresholdHistorySource,
-  '20261218160000_add_link_preview_fediverse_creator':
+  '20261218160000_add_fitness_settings_caption_averages':
+    addFitnessSettingsCaptionAverages,
+  '20261218170000_add_link_preview_fediverse_creator':
     addLinkPreviewFediverseCreator
 } satisfies Record<MigrationName, MigrationModule>

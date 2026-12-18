@@ -934,7 +934,8 @@ CREATE TABLE public.fitness_settings (
     "generateRouteDescription" boolean DEFAULT false NOT NULL,
     "maxHeartRate" integer,
     "restingHeartRate" integer,
-    "functionalThresholdPower" integer
+    "functionalThresholdPower" integer,
+    "captionAverages" boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.fitness_threshold_history (

@@ -33,6 +33,9 @@ interface Props {
   mapProvider: PublicMapProvider
 }
 
+const CAPTION_AVERAGES_SAVE_FAILED =
+  'Failed to update the ride caption setting.'
+
 const FITNESS_COPY: PrivacyLocationsCopy = {
   saved: 'Fitness privacy location settings saved.',
   cleared: 'Fitness privacy location settings cleared.',
@@ -97,10 +100,18 @@ export const FitnessPrivacyLocationSettings: FC<Props> = ({ mapProvider }) => {
   const [routeDescriptionError, setRouteDescriptionError] = useState<
     string | null
   >(null)
+  const [captionAverages, setCaptionAverages] = useState(false)
+  const [isSavingCaptionAverages, setIsSavingCaptionAverages] = useState(false)
+  const [captionAveragesSaved, setCaptionAveragesSaved] = useState(false)
+  const captionSavedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [captionAveragesError, setCaptionAveragesError] = useState<
+    string | null
+  >(null)
 
   useEffect(
     () => () => {
       if (savedTimer.current) clearTimeout(savedTimer.current)
+      if (captionSavedTimer.current) clearTimeout(captionSavedTimer.current)
     },
     []
   )
@@ -108,6 +119,7 @@ export const FitnessPrivacyLocationSettings: FC<Props> = ({ mapProvider }) => {
   const load = async (): Promise<PrivacyLocationInput[]> => {
     const data = await getFitnessGeneralSettings()
     setGenerateRouteDescription(Boolean(data.generateRouteDescription))
+    setCaptionAverages(Boolean(data.captionAverages))
     return toResponsePrivacyLocations(data)
   }
 
@@ -162,6 +174,38 @@ export const FitnessPrivacyLocationSettings: FC<Props> = ({ mapProvider }) => {
     } finally {
       setBusy(false)
       setIsRegeneratingMaps(false)
+    }
+  }
+
+  const handleToggleCaptionAverages = async (checked: boolean) => {
+    setCaptionAveragesError(null)
+    setCaptionAveragesSaved(false)
+    if (captionSavedTimer.current) clearTimeout(captionSavedTimer.current)
+    setCaptionAverages(checked)
+    setIsSavingCaptionAverages(true)
+
+    try {
+      const { ok, data } = await updateFitnessGeneralSettings({
+        captionAverages: checked
+      })
+
+      if (!ok) {
+        setCaptionAverages(!checked)
+        setCaptionAveragesError(data?.error || CAPTION_AVERAGES_SAVE_FAILED)
+        return
+      }
+
+      setCaptionAverages(Boolean(data.captionAverages))
+      setCaptionAveragesSaved(true)
+      captionSavedTimer.current = setTimeout(
+        () => setCaptionAveragesSaved(false),
+        2000
+      )
+    } catch {
+      setCaptionAverages(!checked)
+      setCaptionAveragesError(CAPTION_AVERAGES_SAVE_FAILED)
+    } finally {
+      setIsSavingCaptionAverages(false)
     }
   }
 
@@ -263,6 +307,33 @@ export const FitnessPrivacyLocationSettings: FC<Props> = ({ mapProvider }) => {
         </Frame>
 
         {routeDescriptionError ? <Alert title={routeDescriptionError} /> : null}
+      </Section>
+
+      <Section
+        title="Ride posts"
+        description="New ride posts are captioned with the distance, time and climbing, and their route map shows the elevation under it."
+        actions={<SavedIndicator saved={captionAveragesSaved} />}
+      >
+        <Frame form>
+          <FormRow
+            label="Add averages to the caption"
+            htmlFor="caption-averages"
+            hint="Adds average speed, power and heart rate to the caption of new ride posts. Off by default. Posts already published keep their caption."
+            inline
+          >
+            {({ describedBy }) => (
+              <Switch
+                id="caption-averages"
+                aria-describedby={describedBy}
+                checked={captionAverages}
+                onCheckedChange={handleToggleCaptionAverages}
+                disabled={isEditingDisabled || isSavingCaptionAverages}
+              />
+            )}
+          </FormRow>
+        </Frame>
+
+        {captionAveragesError ? <Alert title={captionAveragesError} /> : null}
       </Section>
     </div>
   )

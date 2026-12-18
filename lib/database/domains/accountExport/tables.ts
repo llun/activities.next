@@ -414,6 +414,7 @@ export const ACCOUNT_EXPORT_TABLES: Record<
       'privacyLocations',
       'defaultVisibility',
       'generateRouteDescription',
+      'captionAverages',
       'maxHeartRate',
       'restingHeartRate',
       'functionalThresholdPower',
@@ -424,6 +425,6 @@ export const ACCOUNT_EXPORT_TABLES: Record<
     scope: byColumn('actorId'),
     softDeletedColumn: 'deletedAt',
     json: ['privacyLocations'],
-    booleans: ['generateRouteDescription']
+    booleans: ['generateRouteDescription', 'captionAverages']
   }
 }
