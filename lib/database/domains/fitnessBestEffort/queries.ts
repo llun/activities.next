@@ -1,6 +1,9 @@
 import type {
+  FitnessActivityTotals,
   FitnessBestEffortKind,
   FitnessPersonalRecord,
+  FitnessPowerCurveRow,
+  GetFitnessActivityTotalsParams,
   GetFitnessBestEffortsParams,
   GetFitnessPersonalRecordsParams,
   ReplaceFitnessBestEffortsParams,
@@ -11,6 +14,7 @@ import { countableActivity } from '@/lib/database/kysely/countableActivity'
 import { forShare, timestampValue } from '@/lib/database/kysely/dialect'
 import {
   BEST_EFFORT_DURATIONS,
+  RIDE_EFFORT_DISTANCES,
   RUN_EFFORT_DISTANCES
 } from '@/lib/fitness/bestEfforts'
 
@@ -96,7 +100,8 @@ export const getFitnessBestEfforts = async (
 
 const RECORD_KEYS: Array<{ kind: FitnessBestEffortKind; key: number }> = [
   ...BEST_EFFORT_DURATIONS.map((key) => ({ kind: 'power' as const, key })),
-  ...RUN_EFFORT_DISTANCES.map((key) => ({ kind: 'distance' as const, key }))
+  ...RUN_EFFORT_DISTANCES.map((key) => ({ kind: 'distance' as const, key })),
+  ...RIDE_EFFORT_DISTANCES.map((key) => ({ kind: 'ride' as const, key }))
 ]
 
 /**
@@ -109,7 +114,7 @@ const RECORD_KEYS: Array<{ kind: FitnessBestEffortKind; key: number }> = [
  */
 export const getFitnessPersonalRecords = async (
   db: Db,
-  { actorId, since }: GetFitnessPersonalRecordsParams
+  { actorId, since, until }: GetFitnessPersonalRecordsParams
 ): Promise<FitnessPersonalRecord[]> => {
   const rows = await Promise.all(
     RECORD_KEYS.map(({ kind, key }) =>
@@ -140,6 +145,13 @@ export const getFitnessPersonalRecords = async (
             'fitness_best_efforts.activityDate',
             '>=',
             timestampValue(since as number)
+          )
+        )
+        .$if(typeof until === 'number', (qb) =>
+          qb.where(
+            'fitness_best_efforts.activityDate',
+            '<',
+            timestampValue(until as number)
           )
         )
         .where('fitness_files.actorId', '=', actorId)
@@ -175,8 +187,109 @@ export const getFitnessPersonalRecords = async (
   )
 }
 
+/**
+ * The actor's power curve over a range: for every stored duration, the
+ * highest watts any countable activity on their own post held. Activities
+ * processed before the curve's durations were stored add only the Best power
+ * list's five until the backfill rewrites them.
+ */
+export const getFitnessPowerCurve = async (
+  db: Db,
+  { actorId, since, until }: GetFitnessPersonalRecordsParams
+): Promise<FitnessPowerCurveRow[]> => {
+  const rows = await db
+    .selectFrom('fitness_best_efforts')
+    .innerJoin(
+      'fitness_files',
+      'fitness_files.id',
+      'fitness_best_efforts.fitnessFileId'
+    )
+    .innerJoin('statuses', 'statuses.id', 'fitness_files.statusId')
+    .select((eb) => [
+      'fitness_best_efforts.key',
+      eb.fn.max('fitness_best_efforts.value').as('value')
+    ])
+    .where('fitness_best_efforts.actorId', '=', actorId)
+    .where('fitness_best_efforts.kind', '=', 'power')
+    .$if(typeof since === 'number', (qb) =>
+      qb.where(
+        'fitness_best_efforts.activityDate',
+        '>=',
+        timestampValue(since as number)
+      )
+    )
+    .$if(typeof until === 'number', (qb) =>
+      qb.where(
+        'fitness_best_efforts.activityDate',
+        '<',
+        timestampValue(until as number)
+      )
+    )
+    .where('fitness_files.actorId', '=', actorId)
+    .where('statuses.actorId', '=', actorId)
+    .where((eb) => countableActivity(eb))
+    .groupBy('fitness_best_efforts.key')
+    .orderBy('fitness_best_efforts.key', 'asc')
+    .execute()
+  return rows.map((row) => ({
+    seconds: Number(row.key),
+    watts: Number(row.value)
+  }))
+}
+
+/**
+ * Every countable activity on the actor's own posts, with its distance and
+ * climbing: what the longest ride, the most climbing and the list of years are
+ * read from. Each is dated by its start time, else its upload time, as the
+ * best efforts are. One narrow row of numbers per activity, so a long history
+ * stays cheap; the sport and the range are matched by the caller, since
+ * `activityType` is free text and the years are the viewer's own.
+ */
+export const getFitnessActivityTotals = async (
+  db: Db,
+  { actorId }: GetFitnessActivityTotalsParams
+): Promise<FitnessActivityTotals[]> => {
+  const rows = await db
+    .selectFrom('fitness_files')
+    .innerJoin('statuses', 'statuses.id', 'fitness_files.statusId')
+    .select([
+      'fitness_files.id',
+      'fitness_files.statusId',
+      'fitness_files.activityType',
+      'fitness_files.activityStartTime',
+      'fitness_files.createdAt',
+      'fitness_files.totalDistanceMeters',
+      'fitness_files.elevationGainMeters'
+    ])
+    .where('fitness_files.actorId', '=', actorId)
+    .where('statuses.actorId', '=', actorId)
+    .where((eb) => countableActivity(eb))
+    .execute()
+  return rows.flatMap((row) => {
+    if (!row.statusId) return []
+    return [
+      {
+        fitnessFileId: row.id,
+        statusId: row.statusId,
+        activityType: row.activityType ?? null,
+        activityDate: Number(row.activityStartTime ?? row.createdAt),
+        totalDistanceMeters:
+          row.totalDistanceMeters === null
+            ? null
+            : Number(row.totalDistanceMeters),
+        elevationGainMeters:
+          row.elevationGainMeters === null
+            ? null
+            : Number(row.elevationGainMeters)
+      }
+    ]
+  })
+}
+
 export const fitnessBestEffortQueries = {
   replaceFitnessBestEfforts,
   getFitnessBestEfforts,
-  getFitnessPersonalRecords
+  getFitnessPersonalRecords,
+  getFitnessPowerCurve,
+  getFitnessActivityTotals
 }

@@ -1,4 +1,5 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { POWER_CURVE_DURATIONS } from '@/lib/fitness/bestEfforts'
 import { PROCESS_FITNESS_FILE_JOB_NAME } from '@/lib/jobs/names'
 import { processFitnessFileJob } from '@/lib/jobs/processFitnessFileJob'
 import { seedDatabase } from '@/lib/stub/database'
@@ -107,21 +108,28 @@ describe('processFitnessFileJob best efforts and training load', () => {
     await run('job-best-efforts-1')
     expect(
       await database.getFitnessBestEfforts({ fitnessFileIds: [fitnessFileId] })
-    ).toEqual([
-      { fitnessFileId, kind: 'power', key: 5, value: 250 },
-      { fitnessFileId, kind: 'power', key: 60, value: 250 },
-      { fitnessFileId, kind: 'power', key: 300, value: 250 }
-    ])
+    ).toEqual(
+      POWER_CURVE_DURATIONS.filter((key) => key <= 400).map((key) => ({
+        fitnessFileId,
+        kind: 'power',
+        key,
+        value: 250
+      }))
+    )
 
     // A reprocess replaces the rows: a shorter file loses its 300 s effort.
     mockParseFitnessFile.mockResolvedValue(ride(100, 300))
     await run('job-best-efforts-2')
     expect(
       await database.getFitnessBestEfforts({ fitnessFileIds: [fitnessFileId] })
-    ).toEqual([
-      { fitnessFileId, kind: 'power', key: 5, value: 300 },
-      { fitnessFileId, kind: 'power', key: 60, value: 300 }
-    ])
+    ).toEqual(
+      POWER_CURVE_DURATIONS.filter((key) => key <= 100).map((key) => ({
+        fitnessFileId,
+        kind: 'power',
+        key,
+        value: 300
+      }))
+    )
 
     const [record] = await database.getFitnessPersonalRecords({
       actorId: actor.id

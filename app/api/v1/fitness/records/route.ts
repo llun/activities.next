@@ -1,6 +1,10 @@
 import { z } from 'zod'
 
-import { FITNESS_RECORDS_RANGES } from '@/lib/fitness/bestEfforts'
+import {
+  type FitnessRecordsRange,
+  isFitnessRecordsRange
+} from '@/lib/fitness/bestEfforts'
+import { isNamedTimeZone } from '@/lib/fitness/calendar/localDay'
 import { getFitnessRecords } from '@/lib/services/fitness-files/personalRecords'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import {
@@ -11,7 +15,14 @@ import {
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const RecordsQuery = z.object({
-  range: z.enum(FITNESS_RECORDS_RANGES).default('all')
+  range: z
+    .string()
+    .refine(isFitnessRecordsRange)
+    .default('all')
+    .transform((value) => value as FitnessRecordsRange),
+  // The viewer's zone, which the calendar years are read in. Optional so an
+  // older page still loads, in UTC.
+  time_zone: z.string().refine(isNamedTimeZone).default('UTC')
 })
 
 /**
@@ -24,7 +35,8 @@ export const GET = traceApiRoute(
   AuthenticatedGuard(async (req, context) => {
     const { currentActor, database } = context
     const parsed = RecordsQuery.safeParse({
-      range: req.nextUrl.searchParams.get('range') ?? undefined
+      range: req.nextUrl.searchParams.get('range') ?? undefined,
+      time_zone: req.nextUrl.searchParams.get('time_zone') ?? undefined
     })
     if (!parsed.success) {
       return apiErrorResponse(HTTP_STATUS.BAD_REQUEST)
@@ -32,7 +44,8 @@ export const GET = traceApiRoute(
 
     const records = await getFitnessRecords(database, {
       actorId: currentActor.id,
-      range: parsed.data.range
+      range: parsed.data.range,
+      timeZone: parsed.data.time_zone
     })
     return apiResponse({
       req,

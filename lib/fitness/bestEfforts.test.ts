@@ -1,8 +1,29 @@
 import {
+  BEST_EFFORT_DURATIONS,
+  POWER_CURVE_DURATIONS,
   computeBestEfforts,
   computeDistanceEfforts,
   resolveRecordingSeconds
 } from './bestEfforts'
+
+describe('POWER_CURVE_DURATIONS', () => {
+  // Stored per file: changing this list changes what a backfill writes, so it
+  // is pinned literally.
+  it('runs from 1 s to 5 h in ascending order and holds every Best power duration', () => {
+    expect(POWER_CURVE_DURATIONS).toEqual([
+      1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900,
+      1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 18000
+    ])
+    expect(POWER_CURVE_DURATIONS[0]).toBe(1)
+    expect(POWER_CURVE_DURATIONS[POWER_CURVE_DURATIONS.length - 1]).toBe(18000)
+    POWER_CURVE_DURATIONS.slice(1).forEach((seconds, index) => {
+      expect(seconds).toBeGreaterThan(POWER_CURVE_DURATIONS[index])
+    })
+    for (const seconds of BEST_EFFORT_DURATIONS) {
+      expect(POWER_CURVE_DURATIONS).toContain(seconds)
+    }
+  })
+})
 
 describe('computeBestEfforts', () => {
   it('finds the best average for each duration that fits', () => {
