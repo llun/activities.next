@@ -361,8 +361,6 @@ The route heatmap's `activity_type` and `period_key` — the query of `GET`/`DEL
 
 The `POST /api/v1/accounts/:id/fitness-route-heatmap` body takes an optional `retry` flag to restart a run and a `cancel` flag to stop an in-flight (`pending`/`generating`) generation. Cancelling moves the run to a terminal `cancelled` state (resetting its progress so a later Generate/Retry starts clean) and returns `{ cancelled }`; the region detail view surfaces Cancel while generating and Retry once cancelled.
 
-The older `/fitness-heatmap` and `/fitness-heatmaps` endpoints are compatibility adapters for route heatmaps. They call the route-heatmap handlers, then return legacy flat payloads with `imagePath: null`; route heatmaps now store serialized route segments, not generated PNG heatmap images.
-
 ### Records
 
 - `GET /api/v1/fitness/records?range=all|year|90d` — the signed-in actor's own best power per duration and fastest run per distance, with the activity behind each. Owner only by construction; see [Best efforts and records](#best-efforts-and-records).
