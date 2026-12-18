@@ -3,6 +3,7 @@ import sharp from 'sharp'
 import type { FitnessActivityData } from '@/lib/services/fitness-files/activityData'
 import {
   addElevationBand,
+  getElevationBand,
   getElevationBandHeight,
   getElevationBandLabels,
   getElevationProfile,
@@ -105,6 +106,39 @@ describe('getElevationBandLabels', () => {
   })
 })
 
+describe('getElevationBand', () => {
+  it('names the recorded summit, not the thinned profile’s', () => {
+    // One sample at 400 m among 3000 at 100 m: thinning averages it away.
+    const data = hillyRide({
+      elevationGainMeters: 300,
+      metricPoints: Array.from({ length: 3000 }, (_, index) => ({
+        distanceMeters: index * 20,
+        altitude: index === 1500 ? 400 : 100
+      }))
+    })
+    const band = getElevationBand(data)
+    expect(
+      Math.max(...(band?.profile ?? []).map((p) => p.altitudeMeters))
+    ).toBeLessThan(400)
+    expect(band?.labels.middle).toBe('↑ 300 m · max 400 m')
+  })
+
+  it('keeps the sign of a highest point below sea level', () => {
+    const data = hillyRide({
+      elevationGainMeters: undefined,
+      metricPoints: [
+        { distanceMeters: 0, altitude: -6 },
+        { distanceMeters: 1000, altitude: -3.4 }
+      ]
+    })
+    expect(getElevationBand(data)?.labels.middle).toBe('max -3 m')
+  })
+
+  it('has nothing to draw for a ride with no altitude', () => {
+    expect(getElevationBand(hillyRide({ metricPoints: [] }))).toBeNull()
+  })
+})
+
 describe('renderElevationBandSvg', () => {
   it('draws the labels as paths, with no text element or font', () => {
     const data = hillyRide()
@@ -118,6 +152,17 @@ describe('renderElevationBandSvg', () => {
     expect(svg).not.toContain('<text')
     expect(svg).not.toContain('font')
     expect(svg).toContain('stroke="#E55F06"')
+  })
+
+  it('draws a minus sign', () => {
+    const strokes = (middle: string) =>
+      renderElevationBandSvg({
+        width: 800,
+        height: 128,
+        profile: getElevationProfile(hillyRide()),
+        labels: { start: '', middle, end: '' }
+      }).split('M').length
+    expect(strokes('max -3 m')).toBe(strokes('max 3 m') + 1)
   })
 })
 
@@ -151,6 +196,11 @@ describe('addElevationBand', () => {
     }
     expect(routeColoured).toBeGreaterThan(500)
     expect(labelInk).toBeGreaterThan(100)
+  })
+
+  it('returns the map unchanged when the band cannot be drawn', async () => {
+    const notAnImage = Buffer.from('not an image')
+    expect(await addElevationBand(notAnImage, hillyRide())).toBe(notAnImage)
   })
 
   it('returns the map unchanged when the ride has no altitude', async () => {

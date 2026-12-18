@@ -455,7 +455,10 @@ describe('regenerateFitnessMapsJob', () => {
     })
   })
 
-  it('redraws a ride with its elevation band and plain-words description', async () => {
+  const redrawRecording = async (
+    jobId: string,
+    activityType: 'ride' | 'run'
+  ) => {
     const { fitnessFileId } = await setupStatusWithOldMap()
     mockParseFitnessFile.mockResolvedValueOnce({
       coordinates: [
@@ -469,7 +472,7 @@ describe('regenerateFitnessMapsJob', () => {
       totalDistanceMeters: 62_400,
       totalDurationSeconds: 7_500,
       elevationGainMeters: 540,
-      activityType: 'ride',
+      activityType,
       metricPoints: [
         { distanceMeters: 0, altitude: 400 },
         { distanceMeters: 31_200, altitude: 510 },
@@ -490,7 +493,7 @@ describe('regenerateFitnessMapsJob', () => {
     )
 
     await regenerateFitnessMapsJob(database, {
-      id: 'job-regenerate-ride',
+      id: jobId,
       name: REGENERATE_FITNESS_MAPS_JOB_NAME,
       data: { actorId: actor.id, fitnessFileIds: [fitnessFileId] }
     })
@@ -498,11 +501,67 @@ describe('regenerateFitnessMapsJob', () => {
     const saved = mockSaveMedia.mock.calls.find(
       ([, , media]) => media.file.name === `${fitnessFileId}-route-map.png`
     )
-    expect(saved?.[2]?.description).toBe(
-      'Route map of a 62.4 km ride with 540 m of climbing'
-    )
     const image = Buffer.from(await saved![2].file.arrayBuffer())
-    expect((await sharp(image).metadata()).height).toBe(600 + 128)
+    return {
+      description: saved?.[2]?.description,
+      height: (await sharp(image).metadata()).height
+    }
+  }
+
+  it('redraws a ride with its elevation band and plain-words description', async () => {
+    expect(await redrawRecording('job-regenerate-ride', 'ride')).toEqual({
+      description: 'Route map of a 62.4 km ride with 540 m of climbing',
+      height: 600 + 128
+    })
+  })
+
+  it('redraws a run as it was, with no band or plain-words description', async () => {
+    expect(await redrawRecording('job-regenerate-run', 'run')).toEqual({
+      description: undefined,
+      height: 600
+    })
+  })
+
+  it('keeps the AI route description of a ride over the plain one', async () => {
+    const general = await database.getFitnessSettings({
+      actorId: actor.id,
+      serviceType: 'general'
+    })
+    const settingsId =
+      general?.id ??
+      (
+        await database.createFitnessSettings({
+          actorId: actor.id,
+          serviceType: 'general'
+        })
+      ).id
+    await database.updateFitnessSettings({
+      id: settingsId,
+      generateRouteDescription: true
+    })
+    vi.mocked(generateRouteAltText).mockResolvedValueOnce(
+      'A hilly loop along the bay.'
+    )
+    const config = getConfig()
+    vi.mocked(getConfig).mockReturnValue({
+      ...config,
+      altText: {
+        endpoint: 'https://api.openai.com/v1',
+        apiKey: 'test-key',
+        model: 'gpt-4o-mini'
+      }
+    } as unknown as ReturnType<typeof getConfig>)
+    try {
+      expect(
+        (await redrawRecording('job-regenerate-ride-ai', 'ride')).description
+      ).toBe('A hilly loop along the bay.')
+    } finally {
+      vi.mocked(getConfig).mockReturnValue(config)
+      await database.updateFitnessSettings({
+        id: settingsId,
+        generateRouteDescription: false
+      })
+    }
   })
 
   it('derives repeatable child job IDs from parent message.id (identical on redelivery, distinct across generations)', async () => {

@@ -6,6 +6,8 @@ import {
   getCaptionClimbingMeters
 } from '@/lib/services/fitness-files/activityCaption'
 import type { FitnessActivityData } from '@/lib/services/fitness-files/activityData'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export interface ElevationProfilePoint {
   distanceMeters: number
@@ -73,13 +75,9 @@ const downsampleProfile = (
     }))
 }
 
-/**
- * The ride's altitude along its distance, from the recorded samples: every
- * sample with an altitude (GPS or not), then the track points, then the stored
- * altitude series. Fewer than two points, or a distance that never moves,
- * means there is no profile to draw.
- */
-export const getElevationProfile = (
+// Every recorded point of the profile, in distance order, before it is
+// thinned for drawing.
+const getRecordedProfile = (
   data: FitnessActivityData
 ): ElevationProfilePoint[] => {
   let points = fromSamples(data.metricPoints ?? [], data.totalDistanceMeters)
@@ -108,8 +106,18 @@ export const getElevationProfile = (
   ) {
     return []
   }
-  return downsampleProfile(sorted)
+  return sorted
 }
+
+/**
+ * The ride's altitude along its distance, from the recorded samples: every
+ * sample with an altitude (GPS or not), then the track points, then the stored
+ * altitude series. Fewer than two points, or a distance that never moves,
+ * means there is no profile to draw.
+ */
+export const getElevationProfile = (
+  data: FitnessActivityData
+): ElevationProfilePoint[] => downsampleProfile(getRecordedProfile(data))
 
 // A stroke font for the band's labels, drawn as paths so the image needs no
 // font on the server (the container image ships none). Each glyph sits in a
@@ -150,6 +158,7 @@ const GLYPHS: Record<string, number[][]> = {
     [0, 2, 4, 6],
     [4, 2, 0, 6]
   ],
+  '-': [[0.5, 3, 3.5, 3]],
   '.': [[0.5, 5.8, 0.5, 6]],
   '·': [[1, 3.9, 1, 4.1]],
   '↑': [
@@ -203,11 +212,10 @@ export interface ElevationBandLabels {
 
 export const getElevationBandLabels = (
   data: FitnessActivityData,
-  profile: ElevationProfilePoint[]
+  profile: ElevationProfilePoint[],
+  highestMeters = Math.max(...profile.map((point) => point.altitudeMeters))
 ): ElevationBandLabels => {
-  const highest = Math.round(
-    Math.max(...profile.map((point) => point.altitudeMeters))
-  )
+  const highest = Math.round(highestMeters)
   const climbing = getCaptionClimbingMeters(data)
   const end =
     data.totalDistanceMeters > 0
@@ -296,14 +304,52 @@ export const getElevationBandHeight = (width: number) =>
  * The route map with an elevation band under it: the profile, the distance at
  * each end, the climbing and the highest point. The band is part of the image
  * file, so every app that shows the post shows it. A ride with no altitude
- * profile gets the map back unchanged.
+ * profile gets the map back unchanged, and so does one whose band cannot be
+ * drawn: the band only adds to the map, so it never costs the post its map.
  */
 export const addElevationBand = async (
   mapImage: Buffer,
   data: FitnessActivityData
 ): Promise<Buffer> => {
-  const profile = getElevationProfile(data)
-  if (profile.length < 2) return mapImage
+  try {
+    return await drawElevationBand(mapImage, data)
+  } catch (error) {
+    logger.error({
+      message: 'Failed to draw the elevation band; keeping the plain map',
+      err: toLoggableError(error)
+    })
+    return mapImage
+  }
+}
+
+/**
+ * What the band draws: the thinned profile and its labels, or null when the
+ * ride has no altitude profile.
+ */
+export const getElevationBand = (
+  data: FitnessActivityData
+): { profile: ElevationProfilePoint[]; labels: ElevationBandLabels } | null => {
+  const recorded = getRecordedProfile(data)
+  const profile = downsampleProfile(recorded)
+  if (profile.length < 2) return null
+  return {
+    profile,
+    // The highest point is read before thinning, which averages each stretch
+    // and would shave the summit.
+    labels: getElevationBandLabels(
+      data,
+      profile,
+      Math.max(...recorded.map((point) => point.altitudeMeters))
+    )
+  }
+}
+
+const drawElevationBand = async (
+  mapImage: Buffer,
+  data: FitnessActivityData
+): Promise<Buffer> => {
+  const band = getElevationBand(data)
+  if (!band) return mapImage
 
   const { width, height } = await sharp(mapImage).metadata()
   if (!width || !height) return mapImage
@@ -312,8 +358,8 @@ export const addElevationBand = async (
   const svg = renderElevationBandSvg({
     width,
     height: bandHeight,
-    profile,
-    labels: getElevationBandLabels(data, profile)
+    profile: band.profile,
+    labels: band.labels
   })
 
   return sharp(mapImage)

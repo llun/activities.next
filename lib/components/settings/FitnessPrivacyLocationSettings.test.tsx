@@ -835,7 +835,7 @@ describe('FitnessPrivacyLocationSettings', () => {
   describe('ride caption averages switch', () => {
     const mockSettings = (
       initial: boolean,
-      post: (body: Record<string, unknown>) => Response
+      post: (body: Record<string, unknown>) => Response | Promise<Response>
     ) =>
       vi.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
         const method = init?.method ?? 'GET'
@@ -922,6 +922,65 @@ describe('FitnessPrivacyLocationSettings', () => {
         expect(
           screen.getByText('Failed to update the ride caption setting.')
         ).toBeInTheDocument()
+      })
+    })
+
+    it('turns back and says so when the save cannot be sent', async () => {
+      mockSettings(false, () => {
+        throw new Error('offline')
+      })
+
+      render(<FitnessPrivacyLocationSettings mapProvider={{ type: 'osm' }} />)
+
+      const toggle = await screen.findByRole('switch', {
+        name: 'Add averages to the caption'
+      })
+      await waitFor(() => expect(toggle).not.toBeDisabled())
+
+      fireEvent.click(toggle)
+
+      await waitFor(() => {
+        expect(toggle).toHaveAttribute('aria-checked', 'false')
+        expect(
+          screen.getByText('Failed to update the ride caption setting.')
+        ).toBeInTheDocument()
+      })
+    })
+
+    it('holds the switch while saving, then shows what the server kept', async () => {
+      let respond: (response: Response) => void = () => {}
+      mockSettings(
+        false,
+        () =>
+          new Promise<Response>((resolve) => {
+            respond = resolve
+          })
+      )
+
+      render(<FitnessPrivacyLocationSettings mapProvider={{ type: 'osm' }} />)
+
+      const toggle = await screen.findByRole('switch', {
+        name: 'Add averages to the caption'
+      })
+      await waitFor(() => expect(toggle).not.toBeDisabled())
+
+      fireEvent.click(toggle)
+      await waitFor(() => expect(toggle).toBeDisabled())
+      expect(toggle).toHaveAttribute('aria-checked', 'true')
+
+      respond({
+        ok: true,
+        json: async () => ({
+          success: true,
+          privacyLocations: [],
+          generateRouteDescription: false,
+          captionAverages: false
+        })
+      } as Response)
+
+      await waitFor(() => {
+        expect(toggle).not.toBeDisabled()
+        expect(toggle).toHaveAttribute('aria-checked', 'false')
       })
     })
   })

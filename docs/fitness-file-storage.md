@@ -1400,8 +1400,11 @@ Read the applicable rules and review checks below before changing this subsystem
   federates with it. Its labels are drawn as stroked paths from a small glyph
   table rather than SVG text, because the production image has no fonts for
   librsvg to render text with; a label needing a character the table lacks
-  needs that glyph added. Both map jobs add it, so a redraw keeps it. A ride
-  with no altitude gets the plain map.
+  needs that glyph added. The highest point is read from every recorded
+  sample, before the profile is thinned for drawing. Both map jobs add it, so a
+  redraw keeps it. A ride with no altitude gets the plain map, and so does one
+  whose band fails to draw (logged as an error): the band never costs a post
+  its map.
 - **A ride's map always has alt text** — with no AI route description, its
   media description is "Route map of a 62.4 km ride with 540 m of climbing"
   (`buildRideRouteMapAltText`): the sport, distance and climbing, never a place.

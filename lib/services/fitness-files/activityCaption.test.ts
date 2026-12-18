@@ -41,11 +41,18 @@ describe('buildActivitySummary', () => {
     ).toBe('🚴 Cycling — 62.4 km in 2:05:00 hr · 540 m climbing · 31.2 km/h')
   })
 
-  it('leaves out climbing under a metre', () => {
-    expect(buildActivitySummary(ride({ elevationGainMeters: 0.4 }))).toBe(
-      '🚴 Cycling — 62.4 km in 2:05:00 hr'
-    )
-  })
+  it.each([
+    [0.4, '🚴 Cycling — 62.4 km in 2:05:00 hr'],
+    [0.6, '🚴 Cycling — 62.4 km in 2:05:00 hr · 1 m climbing'],
+    [540.6, '🚴 Cycling — 62.4 km in 2:05:00 hr · 541 m climbing']
+  ])(
+    'rounds %d m of climbing to the nearest metre, and leaves out less than one',
+    (gain, caption) => {
+      expect(buildActivitySummary(ride({ elevationGainMeters: gain }))).toBe(
+        caption
+      )
+    }
+  )
 
   it('keeps a run caption as it was, switch or not', () => {
     const run = ride({

@@ -932,6 +932,29 @@ describe('processFitnessFileJob', () => {
         await setPrivacyZone({ captionAverages: false })
       }
     })
+
+    it('keeps the AI route description over the plain one', async () => {
+      await setPrivacyZone({ generateRouteDescription: true })
+      vi.mocked(generateRouteAltText).mockResolvedValueOnce(
+        'A hilly loop along the river.'
+      )
+      const config = getConfig()
+      vi.mocked(getConfig).mockReturnValue({
+        ...config,
+        altText: {
+          endpoint: 'https://api.openai.com/v1',
+          apiKey: 'test-key',
+          model: 'gpt-4o-mini'
+        }
+      } as unknown as ReturnType<typeof getConfig>)
+      try {
+        const { saved } = await runRide('job-ride-ai-description')
+        expect(saved?.[2]?.description).toBe('A hilly loop along the river.')
+      } finally {
+        vi.mocked(getConfig).mockReturnValue(config)
+        await setPrivacyZone({ generateRouteDescription: false })
+      }
+    })
   })
 
   describe('route map description', () => {
