@@ -25,6 +25,7 @@ import type {
   FitnessRecordsRange,
   FtpEstimate
 } from '@/lib/fitness/bestEfforts'
+import { FUNCTIONAL_THRESHOLD_POWER_RANGE } from '@/lib/fitness/trainingZones'
 import { cn } from '@/lib/utils'
 import {
   formatFitnessDistance,
@@ -54,8 +55,7 @@ const twentyMinutesPhrase = (range: FitnessRecordsRange) =>
       : `your best 20 minutes in ${range}`
 
 /** The FTP range the zones form accepts. */
-const FTP_MIN = 50
-const FTP_MAX = 700
+const { min: FTP_MIN, max: FTP_MAX } = FUNCTIONAL_THRESHOLD_POWER_RANGE
 
 const RIDE_DISTANCE_LABELS: Record<number, string> = {
   40000: 'Fastest 40 km',

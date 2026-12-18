@@ -80,6 +80,26 @@ export const activityYears = (
 
 type BestRide = { activity: FitnessActivityTotals; value: number }
 
+/**
+ * A power curve that never rises with duration. Within one activity a shorter
+ * best is always at least a longer one, so the same holds across activities;
+ * but files processed before the curve's durations were stored hold only the
+ * Best power five, so until the backfill rewrites them a long duration can
+ * out-score a shorter one read from newer files. A longer best is a floor for
+ * every shorter duration, so carry it down.
+ */
+export const monotonePowerCurve = (
+  curve: { seconds: number; watts: number }[]
+) => {
+  const points = curve
+    .map(({ seconds, watts }) => ({ seconds, watts }))
+    .sort((a, b) => a.seconds - b.seconds)
+  for (let index = points.length - 2; index >= 0; index -= 1) {
+    points[index].watts = Math.max(points[index].watts, points[index + 1].watts)
+  }
+  return points
+}
+
 /** The ride with the highest value, the earlier one on a tie. */
 const bestRide = (
   activities: FitnessActivityTotals[],
@@ -263,10 +283,8 @@ export const getFitnessRecords = async (
     rideLongest: fromActivity(longest),
     rideClimbing: fromActivity(climbing),
     rideDistance: toEntries('ride', RIDE_EFFORT_DISTANCES),
-    powerCurve: powerCurve.map(({ seconds, watts }) => ({ seconds, watts })),
-    allTimePowerCurve: (allTimePowerCurve ?? powerCurve).map(
-      ({ seconds, watts }) => ({ seconds, watts })
-    ),
+    powerCurve: monotonePowerCurve(powerCurve),
+    allTimePowerCurve: monotonePowerCurve(allTimePowerCurve ?? powerCurve),
     ftpEstimate:
       twentyMinutes && twentyMinutes.value !== null
         ? {

@@ -9,7 +9,8 @@ import {
   getFitnessRecords,
   getPersonalRecordDurations,
   getRecordsRangeEnd,
-  getRecordsRangeStart
+  getRecordsRangeStart,
+  monotonePowerCurve
 } from './personalRecords'
 
 const OTHER_ACTOR_ID = 'https://llun.test/users/other'
@@ -106,6 +107,24 @@ describe('getRecordsRangeStart', () => {
         'Pacific/Auckland'
       )
     ).toBe(Date.UTC(2026, 11, 31, 11))
+  })
+})
+
+describe('monotonePowerCurve', () => {
+  it('carries a longer best down so the curve never rises with duration', () => {
+    // An older file stored only 60 s (500 W); a newer one stored 45 s and 90 s.
+    expect(
+      monotonePowerCurve([
+        { seconds: 90, watts: 300 },
+        { seconds: 45, watts: 350 },
+        { seconds: 60, watts: 500 }
+      ])
+    ).toEqual([
+      { seconds: 45, watts: 500 },
+      { seconds: 60, watts: 500 },
+      { seconds: 90, watts: 300 }
+    ])
+    expect(monotonePowerCurve([])).toEqual([])
   })
 })
 
@@ -361,6 +380,26 @@ describe('getFitnessRecords', () => {
 
     expect(records.rideLongest.value).toBe(80_000)
     expect(records.rideLongest.activity?.title).not.toBe('')
+  })
+
+  it('never lets the season or all-time curve rise with duration', async () => {
+    database.getFitnessPersonalRecords.mockResolvedValue([])
+    database.getStatusesByIds.mockResolvedValue([])
+    database.getFitnessPowerCurve.mockResolvedValue([
+      { seconds: 45, watts: 350 },
+      { seconds: 60, watts: 500 }
+    ])
+
+    const records = await getFitnessRecords(database, {
+      actorId: ACTOR1_ID,
+      range: '2026'
+    })
+
+    expect(records.powerCurve).toEqual([
+      { seconds: 45, watts: 500 },
+      { seconds: 60, watts: 500 }
+    ])
+    expect(records.allTimePowerCurve).toEqual(records.powerCurve)
   })
 
   it('bounds the seasons and lists the years in the viewer’s zone', async () => {
