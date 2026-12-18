@@ -248,6 +248,30 @@ describe('Attachments', () => {
       }
     )
 
+    it("shows no caption for a ride map's plain-words alt text, but keeps it as the label", () => {
+      render(
+        <Attachments
+          status={buildNoteStatus([
+            buildAttachment({
+              width: 800,
+              height: 600,
+              name: 'Route map of a 62.4 km ride with 540 m of climbing'
+            })
+          ])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+
+      expect(
+        screen.queryByText('Route map of a 62.4 km ride with 540 m of climbing')
+      ).toBeNull()
+      expect(
+        screen.getByRole('button', {
+          name: 'Open media: Route map of a 62.4 km ride with 540 m of climbing'
+        })
+      ).toBeInTheDocument()
+    })
+
     it('shows alt text the owner wrote for a route map', () => {
       render(
         <Attachments

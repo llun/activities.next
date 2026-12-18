@@ -163,9 +163,10 @@ describe('getElevationBand', () => {
     it('draws only the stretch the map shows, from its own start', () => {
       const band = getElevationBand(fromHome, [home])
       expect(band?.labels.middle).toMatch(/^↑ 540 m · max 3[0-5]\d m$/)
-      expect(band?.labels.start).toBe('0 km')
-      // The visible stretch, not the ride's 62.4 km.
-      expect(band?.labels.end).toMatch(/^(9|10)\.\d km$/)
+      // No distance labels: the visible length beside the caption's total
+      // would tell how much the zones hide.
+      expect(band?.labels.start).toBe('')
+      expect(band?.labels.end).toBe('')
       expect(band?.profile[0].distanceMeters).toBe(0)
       expect(
         Math.max(...(band?.profile ?? []).map((p) => p.altitudeMeters))

@@ -280,19 +280,19 @@ export const getElevationBandLabels = (
 ): ElevationBandLabels => {
   const highest = Math.round(highestMeters)
   const climbing = getCaptionClimbingMeters(data)
-  // A trimmed route ends where the map ends, not where the ride did.
+  const middle =
+    climbing !== null
+      ? `↑ ${climbing} m · max ${highest} m`
+      : `max ${highest} m`
+  // A route the privacy zones trim gets no distance labels: the visible
+  // stretch's length beside the caption's total would tell how much the zones
+  // hide, and so roughly how wide they are.
+  if (trimmed) return { start: '', middle, end: '' }
   const end =
-    !trimmed && data.totalDistanceMeters > 0
+    data.totalDistanceMeters > 0
       ? data.totalDistanceMeters
       : profile[profile.length - 1].distanceMeters
-  return {
-    start: '0 km',
-    middle:
-      climbing !== null
-        ? `↑ ${climbing} m · max ${highest} m`
-        : `max ${highest} m`,
-    end: formatCaptionDistance(end)
-  }
+  return { start: '0 km', middle, end: formatCaptionDistance(end) }
 }
 
 /** The band as an SVG document, `width` by `height` pixels. */

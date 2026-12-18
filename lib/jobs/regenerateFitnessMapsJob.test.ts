@@ -472,7 +472,7 @@ describe('regenerateFitnessMapsJob', () => {
       { lat: 37.79, lng: -122.41 }
     ]
   ) => {
-    const { fitnessFileId } = await setupStatusWithOldMap()
+    const { statusId, fitnessFileId } = await setupStatusWithOldMap()
     mockParseFitnessFile.mockResolvedValueOnce({
       coordinates: route,
       trackPoints: route,
@@ -509,8 +509,14 @@ describe('regenerateFitnessMapsJob', () => {
       ([, , media]) => media.file.name === `${fitnessFileId}-route-map.png`
     )
     const image = Buffer.from(await saved![2].file.arrayBuffer())
+    const status = (await database.getStatus({
+      statusId,
+      withReplies: false
+    })) as StatusNote
     return {
       description: saved?.[2]?.description,
+      name: status.attachments.find((attachment) => attachment.isRouteMap)
+        ?.name,
       height: (await sharp(image).metadata()).height
     }
   }
@@ -518,6 +524,7 @@ describe('regenerateFitnessMapsJob', () => {
   it('redraws a ride with its elevation band and plain-words description', async () => {
     expect(await redrawRecording('job-regenerate-ride', 'ride')).toEqual({
       description: 'Route map of a 62.4 km ride with 540 m of climbing',
+      name: 'Route map of a 62.4 km ride with 540 m of climbing',
       height: 600 + 128
     })
   })
@@ -525,6 +532,7 @@ describe('regenerateFitnessMapsJob', () => {
   it('redraws a run as it was, with no band or plain-words description', async () => {
     expect(await redrawRecording('job-regenerate-run', 'run')).toEqual({
       description: undefined,
+      name: 'Activity route map',
       height: 600
     })
   })
@@ -607,8 +615,12 @@ describe('regenerateFitnessMapsJob', () => {
     } as unknown as ReturnType<typeof getConfig>)
     try {
       expect(
-        (await redrawRecording('job-regenerate-ride-ai', 'ride')).description
-      ).toBe('A hilly loop along the bay.')
+        await redrawRecording('job-regenerate-ride-ai', 'ride')
+      ).toMatchObject({
+        description: 'A hilly loop along the bay.',
+        // Readers still get the plain words, which never name a place.
+        name: 'Route map of a 62.4 km ride with 540 m of climbing'
+      })
     } finally {
       vi.mocked(getConfig).mockReturnValue(config)
       await database.updateFitnessSettings({

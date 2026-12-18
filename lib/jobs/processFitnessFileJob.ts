@@ -745,8 +745,8 @@ const processFitnessFileJobUnlocked = createJobHandle(
               : undefined
           // Without an AI description a ride's map still says what it shows:
           // the distance and climbing, never a place.
-          const description =
-            aiDescription ?? buildRideRouteMapAltText(activityData) ?? undefined
+          const rideAltText = buildRideRouteMapAltText(activityData)
+          const description = aiDescription ?? rideAltText ?? undefined
 
           const storedMap = await saveMedia(database, actor, {
             file: mapImageFile,
@@ -764,7 +764,10 @@ const processFitnessFileJobUnlocked = createJobHandle(
             url: storedMap.url,
             width: storedMap.meta.original.width,
             height: storedMap.meta.original.height,
-            name: ROUTE_MAP_ATTACHMENT_NAME,
+            // The alt text every reader gets (the web, Mastodon apps,
+            // federation, Bluesky): a ride's plain words, never the AI
+            // description, which may name a place.
+            name: rideAltText ?? ROUTE_MAP_ATTACHMENT_NAME,
             isRouteMap: true,
             mediaId: storedMap.id,
             ...getSavedMediaAttachmentMetadata(storedMap)

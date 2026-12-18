@@ -924,6 +924,12 @@ describe('processFitnessFileJob', () => {
       expect(saved?.[2]?.description).toBe(
         'Route map of a 62.4 km ride with 540 m of climbing'
       )
+      // The attachment's name is the alt text every reader gets: the web,
+      // Mastodon apps, federation and Bluesky.
+      expect(
+        status?.type === StatusType.enum.Note &&
+          status.attachments.find((attachment) => attachment.isRouteMap)?.name
+      ).toBe('Route map of a 62.4 km ride with 540 m of climbing')
       const image = Buffer.from(await saved![2].file.arrayBuffer())
       const { width, height } = await sharp(image).metadata()
       expect(width).toBe(800)
@@ -996,8 +1002,13 @@ describe('processFitnessFileJob', () => {
         }
       } as unknown as ReturnType<typeof getConfig>)
       try {
-        const { saved } = await runRide('job-ride-ai-description')
+        const { status, saved } = await runRide('job-ride-ai-description')
         expect(saved?.[2]?.description).toBe('A hilly loop along the river.')
+        // Readers still get the plain words, which never name a place.
+        expect(
+          status?.type === StatusType.enum.Note &&
+            status.attachments.find((attachment) => attachment.isRouteMap)?.name
+        ).toBe('Route map of a 62.4 km ride with 540 m of climbing')
       } finally {
         vi.mocked(getConfig).mockReturnValue(config)
         await setPrivacyZone({ generateRouteDescription: false })
