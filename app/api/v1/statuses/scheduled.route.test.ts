@@ -222,6 +222,43 @@ describe('POST /api/v1/statuses', () => {
     }
   })
 
+  it('stores the author’s sensitive default, resolved when scheduling, when sensitive is omitted', async () => {
+    await database.updateActor({ actorId: ACTOR1_ID, defaultSensitive: true })
+    try {
+      const scheduledAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+      const response = await POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body: JSON.stringify({
+            status: 'Scheduled sensitive by default',
+            scheduled_at: scheduledAt
+          }),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://llun.test'
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+      expect(response.status).toBe(200)
+      const scheduledStatus = await response.json()
+      expect(scheduledStatus.params.sensitive).toBe(true)
+      const stored = await database.getScheduledStatuses({
+        actorId: ACTOR1_ID,
+        limit: 40
+      })
+      expect(
+        stored.find((row) => row.id === scheduledStatus.id)?.params.sensitive
+      ).toBe(true)
+    } finally {
+      await database.updateActor({
+        actorId: ACTOR1_ID,
+        defaultSensitive: false
+      })
+    }
+  })
+
   it('stores a scheduled reply with the parent visibility when visibility is omitted', async () => {
     // actor1 is a direct recipient of actor2's DM; the actor's own default
     // privacy is public, which the reply must not fall back to.

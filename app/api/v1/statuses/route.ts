@@ -135,7 +135,9 @@ const NoteSchema = z
     fitness_file_id: z.string().trim().min(1).optional(),
     visibility: VisibilitySchema.optional(),
     language: z.string().trim().min(1).optional(),
-    sensitive: Booleanish.optional().default(false),
+    // Omitted means the author's "Mark media as sensitive by default"
+    // (Mastodon's default_sensitive), resolved after the replay check below.
+    sensitive: Booleanish.optional(),
     scheduled_at: z.string().optional(),
     // Activities.next extension: cross-post this public post to the author's
     // linked Bluesky account. Omitted means the account's crosspostByDefault.
@@ -167,7 +169,8 @@ const computeStatusIdempotencyHash = (note: ParsedNote): string =>
       fitness_file_id: note.fitness_file_id ?? null,
       visibility: note.visibility ?? null,
       language: note.language ?? null,
-      sensitive: note.sensitive,
+      // An omitted sensitive hashes as false on purpose, so existing keys stay stable.
+      sensitive: note.sensitive ?? false,
       scheduled_at: note.scheduled_at?.trim() || null,
       created_at: note.created_at?.trim() || null,
       // Only when sent, so the hash of every other request is unchanged.
@@ -353,6 +356,14 @@ export const POST = traceApiRoute(
           }
         }
 
+        // Mastodon: an omitted `sensitive` takes the author's "Mark media as
+        // sensitive by default" setting, for an immediate and a scheduled post.
+        const sensitive =
+          note.sensitive ??
+          (await database.getActorSettings({ actorId: currentActor.id }))
+            ?.defaultSensitive ??
+          false
+
         // A status carries either media/fitness or a poll, never both.
         if (
           note.poll &&
@@ -519,6 +530,7 @@ export const POST = traceApiRoute(
             params: buildScheduledParams(
               {
                 ...note,
+                sensitive,
                 media_ids: scheduledMediaIds,
                 ...(replyStatus
                   ? { in_reply_to_id: getClientStatusId(replyStatus) }
@@ -659,7 +671,7 @@ export const POST = traceApiRoute(
                   mediaIds: note.media_ids,
                   poll: note.poll,
                   spoilerText: note.spoiler_text,
-                  sensitive: note.sensitive,
+                  sensitive,
                   language: note.language,
                   idempotency
                 }
@@ -761,7 +773,7 @@ export const POST = traceApiRoute(
             pollType: note.poll.multiple ? 'anyOf' : 'oneOf',
             hideTotals: note.poll.hide_totals,
             visibility: note.visibility,
-            sensitive: note.sensitive,
+            sensitive,
             language: note.language ?? null,
             application,
             createdAt,
@@ -824,7 +836,7 @@ export const POST = traceApiRoute(
             visibility: note.visibility,
             attachments,
             fitnessFileId: note.fitness_file_id,
-            sensitive: note.sensitive,
+            sensitive,
             language: note.language ?? null,
             application,
             createdAt,

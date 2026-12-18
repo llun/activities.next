@@ -28,6 +28,7 @@ import type { StatusReaction as MastodonStatusReaction } from '@/lib/types/masto
 import type { Translation } from '@/lib/types/mastodon/translation'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
+import { getPostingLanguage } from '@/lib/utils/postingLanguage'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
@@ -445,6 +446,8 @@ export interface CreateNoteParams {
   fitnessFileId?: string
   visibility?: MastodonVisibility
   language?: string | null
+  /** Mastodon `sensitive`; omit to take the author's Settings default. */
+  sensitive?: boolean
   /** Also post to the linked Bluesky account; omit when none is linked. */
   blueskyCrosspost?: boolean
   idempotencyKey?: string
@@ -464,6 +467,7 @@ export const createNote = async ({
   fitnessFileId,
   visibility,
   language,
+  sensitive,
   blueskyCrosspost,
   idempotencyKey,
   expectedActorId,
@@ -501,6 +505,7 @@ export const createNote = async ({
       ...(fitnessFileId ? { fitness_file_id: fitnessFileId } : {}),
       ...(visibility ? { visibility } : {}),
       ...(language ? { language } : {}),
+      ...(sensitive !== undefined ? { sensitive } : {}),
       ...(blueskyCrosspost !== undefined
         ? { bluesky_crosspost: blueskyCrosspost }
         : {})
@@ -555,9 +560,16 @@ export interface UpdateNoteParams {
    * `media_attributes`); a key left out is left alone. `focus` is "x,y".
    */
   mediaAttributes?: { id: string; description?: string; focus?: string }[]
+  /** The post's declared language; omit to leave it as it is. */
+  language?: string
+  /** Mastodon `sensitive`; omit to leave it as it is. */
+  sensitive?: boolean
 }
 
 export interface UpdateNoteResult {
+  /** The post's declared language and sensitive flag after the edit. */
+  language?: string | null
+  sensitive?: boolean
   content: string
   spoilerText: string
   mediaAttachments: MediaAttachment[]
@@ -576,7 +588,9 @@ export const updateNote = async ({
   message,
   contentWarning,
   attachments,
-  mediaAttributes
+  mediaAttributes,
+  language,
+  sensitive
 }: UpdateNoteParams): Promise<UpdateNoteResult> => {
   const hasMessageChange = message !== undefined
   const hasAttachmentChanges = attachments !== undefined
@@ -586,7 +600,9 @@ export const updateNote = async ({
     !hasMessageChange &&
     contentWarning === undefined &&
     !hasAttachmentChanges &&
-    !hasMediaAttributes
+    !hasMediaAttributes &&
+    language === undefined &&
+    sensitive === undefined
   ) {
     throw new Error('Message, content warning, or attachments must be provided')
   }
@@ -618,7 +634,9 @@ export const updateNote = async ({
                   : {})
               }))
             }
-          : {})
+          : {}),
+        ...(language !== undefined ? { language } : {}),
+        ...(sensitive !== undefined ? { sensitive } : {})
       })
     }
   )
@@ -634,6 +652,16 @@ export const updateNote = async ({
         ? withLocalEmojiImages(mastodonStatus.content, mastodonStatus.emojis)
         : mastodonStatus.content,
     spoilerText: mastodonStatus.spoiler_text ?? '',
+    language:
+      typeof mastodonStatus.language === 'string'
+        ? mastodonStatus.language
+        : (language ?? null),
+    // A response without the field falls back to what was sent (or nothing),
+    // never to false, so the caller keeps the post's own flag.
+    sensitive:
+      typeof mastodonStatus.sensitive === 'boolean'
+        ? mastodonStatus.sensitive
+        : sensitive,
     mediaAttachments: Array.isArray(mastodonStatus.media_attachments)
       ? mastodonStatus.media_attachments
       : [],
@@ -686,6 +714,8 @@ export interface CreatePollParams {
   inReplyToId?: string
   visibility?: MastodonVisibility
   language?: string | null
+  /** Mastodon `sensitive`; omit to take the author's Settings default. */
+  sensitive?: boolean
   /** Also post to the linked Bluesky account; omit when none is linked. */
   blueskyCrosspost?: boolean
   idempotencyKey?: string
@@ -704,6 +734,7 @@ export const createPoll = async ({
   inReplyToId,
   visibility,
   language,
+  sensitive,
   blueskyCrosspost,
   idempotencyKey,
   expectedActorId,
@@ -736,6 +767,7 @@ export const createPoll = async ({
       ...(resolvedReplyId ? { in_reply_to_id: resolvedReplyId } : {}),
       ...(visibility ? { visibility } : {}),
       ...(language ? { language } : {}),
+      ...(sensitive !== undefined ? { sensitive } : {}),
       ...(blueskyCrosspost !== undefined
         ? { bluesky_crosspost: blueskyCrosspost }
         : {}),
@@ -1384,6 +1416,44 @@ export const getDefaultQuotePolicy = async (): Promise<QuoteApprovalPolicy> => {
     return isQuoteApprovalPolicy(policy) ? policy : 'public'
   } catch {
     return 'public'
+  }
+}
+
+export interface PostingDefaults {
+  quotePolicy: QuoteApprovalPolicy
+  /** Settings' posting language, as the server applies it (`en` when unset). */
+  language: string
+  /** Settings' "Mark media as sensitive by default". */
+  sensitive: boolean
+}
+
+// The author's posting defaults (Mastodon `GET /api/v1/preferences`), read
+// once by the composer: the defaults it shows for a new post. Falls back to
+// public / the instance's posting language / not sensitive on any failure.
+export const getPostingDefaults = async (): Promise<PostingDefaults> => {
+  const fallback: PostingDefaults = {
+    quotePolicy: 'public',
+    language: getPostingLanguage(null),
+    sensitive: false
+  }
+  try {
+    const response = await fetch('/api/v1/preferences', {
+      method: 'GET',
+      headers: { Accept: 'application/json' }
+    })
+    if (response.status !== 200) return fallback
+    const preferences = (await response.json()) as Record<string, unknown>
+    const policy = preferences['posting:default:quote_policy']
+    const language = preferences['posting:default:language']
+    return {
+      quotePolicy: isQuoteApprovalPolicy(policy) ? policy : 'public',
+      language: getPostingLanguage(
+        typeof language === 'string' ? language : null
+      ),
+      sensitive: preferences['posting:default:sensitive'] === true
+    }
+  } catch {
+    return fallback
   }
 }
 

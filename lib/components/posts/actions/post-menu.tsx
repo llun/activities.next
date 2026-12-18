@@ -93,6 +93,11 @@ import {
   MastodonVisibility,
   getStatusVisibility
 } from '@/lib/utils/getVisibility'
+import {
+  VISIBILITY_HINTS,
+  VISIBILITY_LABELS,
+  VISIBILITY_ORDER
+} from '@/lib/utils/visibilityText'
 
 import { BlockDialog, DeleteDialog, MuteDialog } from './post-menu-dialogs'
 
@@ -111,20 +116,20 @@ const hostOf = (url: string) => {
   }
 }
 
-const VISIBILITY_OPTIONS: {
-  value: MastodonVisibility
-  label: string
-  icon: ReactNode
-}[] = [
-  { value: 'public', label: 'Public', icon: <Globe className="size-4" /> },
-  { value: 'unlisted', label: 'Unlisted', icon: <Unlock className="size-4" /> },
-  {
-    value: 'private',
-    label: 'Followers only',
-    icon: <Lock className="size-4" />
-  },
-  { value: 'direct', label: 'Direct', icon: <Mail className="size-4" /> }
-]
+const VISIBILITY_ICONS: Record<MastodonVisibility, ReactNode> = {
+  public: <Globe className="mt-0.5 size-4" />,
+  unlisted: <Unlock className="mt-0.5 size-4" />,
+  private: <Lock className="mt-0.5 size-4" />,
+  direct: <Mail className="mt-0.5 size-4" />
+}
+
+// Names and hints come from the one shared wording (`visibilityText.ts`).
+const VISIBILITY_OPTIONS = VISIBILITY_ORDER.map((value) => ({
+  value,
+  label: VISIBILITY_LABELS[value],
+  hint: VISIBILITY_HINTS[value],
+  icon: VISIBILITY_ICONS[value]
+}))
 
 const QUOTE_POLICY_OPTIONS: {
   value: QuoteApprovalPolicy
@@ -613,6 +618,7 @@ export const PostMenu: FC<Props> = ({
   }
 
   const groupLabelId = useId()
+  const visibilityTextId = useId()
   const postLabelId = useId()
   // With scope labels, everything under the "First post" heading is one
   // labelled group; without them the menu renders exactly as before.
@@ -883,7 +889,7 @@ export const PostMenu: FC<Props> = ({
                     <Globe className="size-4" />
                     Change visibility
                   </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-52">
+                  <DropdownMenuSubContent className="w-64 max-w-[90vw]">
                     {VISIBILITY_OPTIONS.map((option) => (
                       <DropdownMenuItem
                         key={option.value}
@@ -893,11 +899,28 @@ export const PostMenu: FC<Props> = ({
                           // error isn't hidden behind the open (portaled) menu.
                           void handleVisibilityChange(option.value)
                         }}
+                        className="items-start"
+                        // Named by the visibility, described by its hint.
+                        aria-labelledby={`${visibilityTextId}-${option.value}`}
+                        aria-describedby={`${visibilityTextId}-${option.value}-hint`}
                       >
                         {option.icon}
-                        <span className="flex-1">{option.label}</span>
+                        <span className="min-w-0 flex-1">
+                          <span
+                            id={`${visibilityTextId}-${option.value}`}
+                            className="block"
+                          >
+                            {option.label}
+                          </span>
+                          <span
+                            id={`${visibilityTextId}-${option.value}-hint`}
+                            className="block text-xs text-muted-foreground"
+                          >
+                            {option.hint}
+                          </span>
+                        </span>
                         {option.value === visibility ? (
-                          <Check className="size-4 text-primary" />
+                          <Check className="mt-0.5 size-4 text-primary" />
                         ) : null}
                       </DropdownMenuItem>
                     ))}

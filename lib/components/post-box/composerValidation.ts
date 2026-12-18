@@ -62,6 +62,9 @@ export interface EditDirtyOptions {
   attachments: Pick<PostBoxAttachment, 'id' | 'name'>[]
   /** This server's host, for the edit baseline's local mentions. */
   host?: string
+  /** Post options' language and sensitive media; unset is unchanged. */
+  language?: string
+  sensitive?: boolean
 }
 
 export const isEditDirty = ({
@@ -70,7 +73,9 @@ export const isEditDirty = ({
   contentWarning = '',
   contentWarningVisible = false,
   attachments,
-  host
+  host,
+  language,
+  sensitive
 }: EditDirtyOptions): boolean => {
   if (!editStatus) return false
   const resolvedContentWarning = contentWarningVisible ? contentWarning : ''
@@ -85,7 +90,10 @@ export const isEditDirty = ({
     getChangedAttachmentDescriptions(
       attachments,
       getEditableStatusAttachments(editStatus)
-    ).length > 0
+    ).length > 0 ||
+    (language !== undefined &&
+      language !== (editStatus.language ?? undefined)) ||
+    (sensitive !== undefined && sensitive !== (editStatus.sensitive ?? false))
   )
 }
 

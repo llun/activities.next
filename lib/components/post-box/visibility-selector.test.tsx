@@ -4,9 +4,28 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 
+import { VISIBILITY_HINTS } from '@/lib/utils/visibilityText'
+
 import { VisibilitySelector } from './visibility-selector'
 
 describe('VisibilitySelector', () => {
+  it('names each choice and gives it the shared hint', async () => {
+    render(
+      <VisibilitySelector visibility="public" onVisibilityChange={vi.fn()} />
+    )
+    const trigger = screen.getByRole('button', { name: /set visibility/i })
+    expect(trigger).toHaveAttribute('title', VISIBILITY_HINTS.public)
+
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    const items = await screen.findAllByRole('menuitemradio')
+    expect(items.map((item) => item.textContent)).toEqual([
+      `Public${VISIBILITY_HINTS.public}`,
+      `Unlisted${VISIBILITY_HINTS.unlisted}`,
+      `Followers${VISIBILITY_HINTS.private}`,
+      `Direct${VISIBILITY_HINTS.direct}`
+    ])
+  })
+
   it('shows the current visibility label on the trigger', () => {
     render(
       <VisibilitySelector visibility="unlisted" onVisibilityChange={vi.fn()} />

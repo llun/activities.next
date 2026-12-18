@@ -118,7 +118,10 @@ export interface DraftRecord {
   contentWarningVisible: boolean
   visibility: MastodonVisibility
   quoteApprovalPolicy: QuoteApprovalPolicy
+  /** The declared language the author picked; unset follows Settings. */
   language?: string
+  /** "Sensitive media" as the author set it; unset follows Settings. */
+  sensitive?: boolean
   /** "Also post to Bluesky" when a Bluesky account is linked; else unset. */
   blueskyCrosspost?: boolean
   /** `cleanJson` snapshot: list preview and editor seed. */

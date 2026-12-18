@@ -41,7 +41,12 @@ import { DraftsList } from './DraftsList'
 vi.mock('@/lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client')>()),
   getCustomEmojis: vi.fn().mockResolvedValue([]),
-  getDefaultQuotePolicy: vi.fn().mockResolvedValue('public')
+  getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
+  getPostingDefaults: vi.fn().mockResolvedValue({
+    quotePolicy: 'public',
+    language: 'en',
+    sensitive: false
+  })
 }))
 
 configure({ asyncUtilTimeout: 4000 })

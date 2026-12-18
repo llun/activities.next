@@ -5,6 +5,7 @@ import { PreferencesSettings } from '@/lib/components/settings/PreferencesSettin
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+import { getLanguageOptions } from '@/lib/utils/language/languageOptions'
 import { getPostingLanguage } from '@/lib/utils/postingLanguage'
 
 export const dynamic = 'force-dynamic'
@@ -26,6 +27,7 @@ const Page = async () => {
   }
 
   const settings = await database.getActorSettings({ actorId: actor.id })
+  const language = getPostingLanguage(settings?.defaultLanguage)
 
   return (
     <PreferencesSettings
@@ -33,7 +35,7 @@ const Page = async () => {
         visibility: settings?.defaultPrivacy ?? 'public',
         quotePolicy: settings?.defaultQuotePolicy ?? 'public',
         sensitive: settings?.defaultSensitive ?? false,
-        language: getPostingLanguage(settings?.defaultLanguage),
+        language,
         expandMedia: settings?.readingExpandMedia ?? 'default',
         expandSpoilers: settings?.readingExpandSpoilers ?? false,
         autoplayGifs: settings?.readingAutoplayGifs ?? false,
@@ -41,6 +43,9 @@ const Page = async () => {
         showOwnBoosts: settings?.readingShowOwnBoosts ?? false,
         showCounts: settings?.readingShowCounts ?? true
       }}
+      // A stored code outside ISO 639-1 (zh-TW, fil) stays selectable, so
+      // the select never shows it blank or rewrites it on save.
+      languageOptions={getLanguageOptions(language)}
     />
   )
 }

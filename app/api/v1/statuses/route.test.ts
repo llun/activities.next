@@ -632,6 +632,39 @@ describe('POST /api/v1/statuses', () => {
       })
     })
 
+    it('hands the author’s sensitive default to a reply that omits sensitive', async () => {
+      const { statusId: parentId } = await storeBlueskyPost(
+        database,
+        'replysensitive'
+      )
+      await database.updateActor({ actorId: ACTOR1_ID, defaultSensitive: true })
+      try {
+        vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+        await postStatus({
+          status: 'Sensitive by default on Bluesky',
+          in_reply_to_id: parentId
+        })
+        expect(vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2]).toEqual(
+          expect.objectContaining({ sensitive: true })
+        )
+
+        vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+        await postStatus({
+          status: 'Explicitly not sensitive on Bluesky',
+          in_reply_to_id: parentId,
+          sensitive: false
+        })
+        expect(vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2]).toEqual(
+          expect.objectContaining({ sensitive: false })
+        )
+      } finally {
+        await database.updateActor({
+          actorId: ACTOR1_ID,
+          defaultSensitive: false
+        })
+      }
+    })
+
     it('answers 422 with the reason when Bluesky refused the reply before the answer was read back', async () => {
       const { statusId: parentId } = await storeBlueskyPost(
         database,
@@ -1605,6 +1638,84 @@ describe('POST /api/v1/statuses', () => {
     expect(mastodonStatus.sensitive).toBe(true)
     expect(mastodonStatus.spoiler_text).toBe('')
     expect(mastodonStatus.language).toBe('th')
+  })
+
+  it('stores the declared language and sensitive flag and federates them as contentMap and sensitive', async () => {
+    const response = await POST(
+      new NextRequest('https://llun.test/api/v1/statuses', {
+        method: 'POST',
+        body: JSON.stringify({
+          status: 'Federated language and sensitive',
+          sensitive: true,
+          language: 'fr'
+        }),
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://llun.test'
+        }
+      }),
+      { params: Promise.resolve({}) }
+    )
+    expect(response.status).toBe(200)
+    const { uri } = await response.json()
+
+    const status = (await database.getStatus({
+      statusId: uri,
+      withReplies: false
+    })) as Status
+    expect(status).toMatchObject({ language: 'fr', sensitive: true })
+    const note = getNoteFromStatus(status)
+    expect(note?.sensitive).toBe(true)
+    expect(note?.contentMap).toEqual({ fr: note?.content })
+  })
+
+  describe('an omitted sensitive', () => {
+    const post = (body: Record<string, unknown>) =>
+      POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://llun.test'
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+    afterEach(async () => {
+      await database.updateActor({
+        actorId: ACTOR1_ID,
+        defaultSensitive: false
+      })
+    })
+
+    it('takes the author’s "Mark media as sensitive by default"', async () => {
+      await database.updateActor({ actorId: ACTOR1_ID, defaultSensitive: true })
+
+      const response = await post({ status: 'Sensitive by default' })
+      expect(response.status).toBe(200)
+      expect((await response.json()).sensitive).toBe(true)
+
+      const poll = await post({
+        status: 'Sensitive poll by default',
+        poll: { options: ['a', 'b'], expires_in: 3600 }
+      })
+      expect(poll.status).toBe(200)
+      expect((await poll.json()).sensitive).toBe(true)
+    })
+
+    it('is not sensitive when the setting is off, and an explicit false wins over it', async () => {
+      const off = await post({ status: 'Not sensitive by default' })
+      expect((await off.json()).sensitive).toBe(false)
+
+      await database.updateActor({ actorId: ACTOR1_ID, defaultSensitive: true })
+      const explicit = await post({
+        status: 'Explicitly not sensitive',
+        sensitive: false
+      })
+      expect((await explicit.json()).sensitive).toBe(false)
+    })
   })
 
   it('coerces a form-encoded sensitive=false into a non-sensitive status', async () => {

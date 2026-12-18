@@ -16,38 +16,25 @@ import {
   MastodonVisibility,
   getStatusVisibility
 } from '@/lib/utils/getVisibility'
+import {
+  VISIBILITY_HINTS,
+  VISIBILITY_LABELS,
+  VISIBILITY_ORDER
+} from '@/lib/utils/visibilityText'
 
-const VISIBILITY_OPTIONS: {
-  value: MastodonVisibility
-  label: string
-  icon: ReactNode
-  description: string
-}[] = [
-  {
-    value: 'public',
-    label: 'Public',
-    icon: <Globe className="size-4" />,
-    description: 'Visible to everyone'
-  },
-  {
-    value: 'unlisted',
-    label: 'Unlisted',
-    icon: <Unlock className="size-4" />,
-    description: 'Not shown in public timelines'
-  },
-  {
-    value: 'private',
-    label: 'Followers only',
-    icon: <Lock className="size-4" />,
-    description: 'Only visible to your followers'
-  },
-  {
-    value: 'direct',
-    label: 'Direct',
-    icon: <Mail className="size-4" />,
-    description: 'Only mentioned users'
-  }
-]
+const VISIBILITY_ICONS: Record<MastodonVisibility, ReactNode> = {
+  public: <Globe className="size-4" />,
+  unlisted: <Unlock className="size-4" />,
+  private: <Lock className="size-4" />,
+  direct: <Mail className="size-4" />
+}
+
+const VISIBILITY_OPTIONS = VISIBILITY_ORDER.map((value) => ({
+  value,
+  label: VISIBILITY_LABELS[value],
+  icon: VISIBILITY_ICONS[value],
+  description: VISIBILITY_HINTS[value]
+}))
 
 interface Props {
   status: Status

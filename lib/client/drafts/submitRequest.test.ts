@@ -192,6 +192,31 @@ describe('buildSubmitRequest', () => {
       expect(shown.fingerprint).toContain('"contentWarning":"CW"')
     })
 
+    it('sends and fingerprints the language and sensitive the author picked', () => {
+      const note = buildSubmitRequest(
+        draft({ language: 'th', sensitive: true })
+      )
+      expect(note.params).toMatchObject({ language: 'th', sensitive: true })
+      expect(note.fingerprint).toBe(
+        '{"type":"note","message":"Hello","contentWarning":"","replyStatusId":null,"quotedStatusId":null,"attachmentIds":[],"fitnessFileId":null,"visibility":"public","quoteApprovalPolicy":"public","language":"th","sensitive":true}'
+      )
+
+      const poll = buildSubmitRequest(
+        draft({
+          sensitive: false,
+          poll: {
+            choices: ['a', 'b'],
+            durationInSeconds: 300,
+            pollType: 'oneOf'
+          }
+        })
+      )
+      expect(poll.params).toMatchObject({ sensitive: false })
+      expect(poll.params).not.toHaveProperty('language')
+      expect(poll.fingerprint).toContain('"sensitive":false')
+      expect(poll.fingerprint).not.toContain('language')
+    })
+
     it('throws when an attachment has no mediaId', () => {
       expect(() =>
         buildSubmitRequest(
