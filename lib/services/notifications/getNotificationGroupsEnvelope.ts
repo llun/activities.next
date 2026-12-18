@@ -167,7 +167,10 @@ export const getNotificationGroupsEnvelope = async (
   database: Database,
   grouped: GroupedNotification[],
   currentActorId?: string,
-  filterRecords?: FilterRecordWithStatusPublicIds[]
+  filterRecords?: FilterRecordWithStatusPublicIds[],
+  // An `admin.report` group is kept only for an active admin viewer
+  // (`isActorActiveAdmin`), so report details never reach anyone else.
+  viewerIsAdmin = false
 ): Promise<NotificationGroupsEnvelope> => {
   const results = grouped.map(getNotificationGroup)
   await applyPublicIdsToGroups(database, results)
@@ -199,6 +202,7 @@ export const getNotificationGroupsEnvelope = async (
     await Promise.all(
       statusSurvivors.map(async (r) => {
         if (r.reportId === undefined) return r
+        if (!viewerIsAdmin) return null
         const report = await resolveNotificationReport(database, r.reportId)
         return report ? { ...r, group: { ...r.group, report } } : null
       })

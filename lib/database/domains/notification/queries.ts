@@ -492,7 +492,13 @@ export const dismissNotificationRequests = async (
 
 export const getNotificationsForGroupKey = async (
   db: Db,
-  { actorId, groupKey, includeFiltered, limit }: NotificationGroupKeyParams
+  {
+    actorId,
+    groupKey,
+    includeFiltered,
+    excludeTypes,
+    limit
+  }: NotificationGroupKeyParams
 ): Promise<Notification[]> => {
   let query = db
     .selectFrom('notifications')
@@ -515,6 +521,9 @@ export const getNotificationsForGroupKey = async (
 
   if (!includeFiltered) {
     query = query.where('filtered', '=', false)
+  }
+  if (excludeTypes && excludeTypes.length > 0) {
+    query = query.where('type', 'not in', excludeTypes)
   }
 
   const results = await query.execute()

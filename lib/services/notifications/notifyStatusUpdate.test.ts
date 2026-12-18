@@ -110,4 +110,23 @@ describe('notifyStatusUpdate', () => {
     await notifyStatusUpdate({ database, statusId })
     expect(await updates(ACTOR3_ID, statusId)).toHaveLength(0)
   })
+
+  it('skips a reposter who blocked the author domain unless they follow the author', async () => {
+    // ACTOR1 follows EXTERNAL_ACTOR1 (seed); ACTOR2 does not.
+    const statusId = await createPost(EXTERNAL_ACTOR1)
+    await repost(ACTOR1_ID, statusId)
+    await repost(ACTOR2_ID, statusId)
+    for (const actorId of [ACTOR1_ID, ACTOR2_ID]) {
+      await database.createActorDomainBlock({ actorId, domain: 'llun.dev' })
+    }
+    try {
+      await notifyStatusUpdate({ database, statusId })
+      expect(await updates(ACTOR2_ID, statusId)).toHaveLength(0)
+      expect(await updates(ACTOR1_ID, statusId)).toHaveLength(1)
+    } finally {
+      for (const actorId of [ACTOR1_ID, ACTOR2_ID]) {
+        await database.deleteActorDomainBlock({ actorId, domain: 'llun.dev' })
+      }
+    }
+  })
 })

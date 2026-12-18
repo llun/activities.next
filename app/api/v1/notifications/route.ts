@@ -3,11 +3,13 @@ import { z } from 'zod'
 import { getDatabase } from '@/lib/database'
 import { getActiveFilters } from '@/lib/services/filters/applyFilters'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
+import { isActorActiveAdmin } from '@/lib/services/guards/accountState'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getMastodonNotifications } from '@/lib/services/notifications/getMastodonNotification'
 import { groupNotifications } from '@/lib/services/notifications/groupNotifications'
 import { mastodonTypesToInternal } from '@/lib/services/notifications/notificationTypeMapping'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { Scope } from '@/lib/types/database/operations'
 import { clampedLimit } from '@/lib/utils/clampedLimit'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -132,7 +134,10 @@ export const GET = traceApiRoute(
           ? await resolveActorIdParam(database, accountId)
           : undefined,
         types: internalTypes,
-        excludeTypes: internalExcludeTypes,
+        excludeTypes: notificationExcludeTypesFor(
+          currentActor,
+          internalExcludeTypes
+        ),
         includeFiltered
       })
 
@@ -156,7 +161,8 @@ export const GET = traceApiRoute(
         {
           includeGrouping: grouped,
           currentActorId: currentActor.id,
-          filterRecords
+          filterRecords,
+          viewerIsAdmin: isActorActiveAdmin(currentActor)
         }
       )
 

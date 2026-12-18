@@ -104,7 +104,12 @@ export const getNotificationGroup = (
     sampleActorIds,
     statusId: notification.statusId,
     ...(notification.type === 'admin_report'
-      ? { reportId: getReportIdFromGroupKey(notification.groupKey) ?? '' }
+      ? {
+          reportId:
+            getReportIdFromGroupKey(
+              notification.storedGroupKey ?? notification.groupKey
+            ) ?? ''
+        }
       : null)
   }
 }

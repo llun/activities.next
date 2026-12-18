@@ -27,7 +27,7 @@ import {
   resolveOwnedAttachments
 } from '@/lib/services/medias/attachmentMediaMetadata'
 import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
-import { notifyPostAlert } from '@/lib/services/notifications/notifyPostAlert'
+import { queuePostAlert } from '@/lib/services/notifications/queuePostAlert'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { queuePollCloseUpdate } from '@/lib/services/polls/queuePollCloseUpdate'
 import { getQueue } from '@/lib/services/queue'
@@ -1337,11 +1337,11 @@ export const createNoteFromUserInput = async ({
       })
     )
 
-    // Post alerts. A post with a fitness file alerts when its processing job
-    // first publishes it (processFitnessFileJob), not here.
+    // Post alerts, as a job. A post with a fitness file alerts when its
+    // processing job first publishes it (processFitnessFileJob), not here.
     if (!fitnessFile) {
       await runBestEffortStep(statusId, 'post alerts', () =>
-        notifyPostAlert({ database, status })
+        queuePostAlert({ database, status })
       )
     }
 

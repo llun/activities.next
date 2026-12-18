@@ -66,6 +66,7 @@ import {
   MOVE_FOLLOWER_JOB_NAME,
   MOVE_RELATIONSHIPS_JOB_NAME,
   NOTIFY_POLL_ENDED_JOB_NAME,
+  NOTIFY_POST_ALERT_JOB_NAME,
   POST_BLUESKY_REPLY_JOB_NAME,
   PROCESS_FITNESS_FILE_JOB_NAME,
   PROCESS_FORWARDED_ACTIVITY_JOB_NAME,
@@ -103,6 +104,7 @@ import {
   VERIFY_PROFILE_LINKS_JOB_NAME
 } from './names'
 import { notifyPollEndedJob } from './notifyPollEndedJob'
+import { notifyPostAlertJob } from './notifyPostAlertJob'
 import { postBlueskyReplyJob } from './postBlueskyReplyJob'
 import { processFitnessFileJob } from './processFitnessFileJob'
 import { processForwardedActivityJob } from './processForwardedActivityJob'
@@ -345,5 +347,8 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [NOTIFY_POLL_ENDED_JOB_NAME]() {
     return notifyPollEndedJob
+  },
+  get [NOTIFY_POST_ALERT_JOB_NAME]() {
+    return notifyPostAlertJob
   }
 }

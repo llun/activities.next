@@ -53,6 +53,18 @@ describe('notifyPollEnded', () => {
     return id
   }
 
+  // The job as queued for the poll's current deadline.
+  const runJob = async (pollId: string) => {
+    const status = await database.getStatus({ statusId: pollId })
+    if (status?.type !== 'Poll') throw new Error('not a poll')
+    await notifyPollEnded({
+      database,
+      statusId: pollId,
+      endAt: status.endAt,
+      currentTime: now
+    })
+  }
+
   const pollNotifications = async (actorId: string, statusId: string) =>
     (
       await database.getNotifications({
@@ -75,7 +87,7 @@ describe('notifyPollEnded', () => {
       choice: 1
     })
 
-    await notifyPollEnded({ database, statusId: pollId, currentTime: now })
+    await runJob(pollId)
 
     for (const recipient of [ACTOR1_ID, ACTOR2_ID]) {
       const [notification] = await pollNotifications(recipient, pollId)
@@ -97,8 +109,8 @@ describe('notifyPollEnded', () => {
       actorId: ACTOR3_ID,
       choice: 0
     })
-    await notifyPollEnded({ database, statusId: pollId, currentTime: now })
-    await notifyPollEnded({ database, statusId: pollId, currentTime: now })
+    await runJob(pollId)
+    await runJob(pollId)
     expect(await pollNotifications(ACTOR3_ID, pollId)).toHaveLength(1)
     expect(await pollNotifications(ACTOR1_ID, pollId)).toHaveLength(1)
   })
@@ -110,7 +122,7 @@ describe('notifyPollEnded', () => {
       actorId: ACTOR2_ID,
       choice: 0
     })
-    await notifyPollEnded({ database, statusId: pollId, currentTime: now })
+    await runJob(pollId)
     expect(await pollNotifications(ACTOR2_ID, pollId)).toHaveLength(0)
     expect(await pollNotifications(ACTOR1_ID, pollId)).toHaveLength(0)
   })
@@ -126,7 +138,7 @@ describe('notifyPollEnded', () => {
       actorId: ACTOR2_ID,
       choice: 0
     })
-    await notifyPollEnded({ database, statusId: pollId, currentTime: now })
+    await runJob(pollId)
     expect(await pollNotifications(ACTOR2_ID, pollId)).toHaveLength(0)
     expect(await pollNotifications(ACTOR1_ID, pollId)).toHaveLength(1)
   })
@@ -138,8 +150,62 @@ describe('notifyPollEnded', () => {
       actorId: ACTOR2_ID,
       choice: 0
     })
-    await notifyPollEnded({ database, statusId: pollId, currentTime: now })
+    await runJob(pollId)
     expect(await pollNotifications(EXTERNAL_ACTOR1, pollId)).toHaveLength(0)
     expect(await pollNotifications(ACTOR2_ID, pollId)).toHaveLength(1)
+  })
+
+  it('does nothing for a deadline the poll no longer has, even after a dismiss', async () => {
+    const firstEndAt = now - 5000
+    const pollId = await createPoll(ACTOR1_ID, firstEndAt)
+    await database.createPollAnswer({
+      statusId: pollId,
+      actorId: ACTOR2_ID,
+      choice: 0
+    })
+    // The deadline moved: the run queued for the old one adds nothing.
+    await database.updatePoll({
+      statusId: pollId,
+      choices: [],
+      endAt: now - 1000
+    })
+    await notifyPollEnded({
+      database,
+      statusId: pollId,
+      endAt: firstEndAt,
+      currentTime: now
+    })
+    expect(await pollNotifications(ACTOR2_ID, pollId)).toHaveLength(0)
+
+    await runJob(pollId)
+    const [notification] = await pollNotifications(ACTOR2_ID, pollId)
+    expect(notification).toBeDefined()
+    await database.deleteNotification(notification.id)
+    // A late run for the old deadline does not bring it back.
+    await notifyPollEnded({
+      database,
+      statusId: pollId,
+      endAt: firstEndAt,
+      currentTime: now
+    })
+    expect(await pollNotifications(ACTOR2_ID, pollId)).toHaveLength(0)
+  })
+
+  it('skips a voter who blocked the author domain unless they follow the author', async () => {
+    // ACTOR1 follows EXTERNAL_ACTOR1 (seed); ACTOR2 does not.
+    const pollId = await createPoll(EXTERNAL_ACTOR1, now - 1000)
+    for (const actorId of [ACTOR1_ID, ACTOR2_ID]) {
+      await database.createPollAnswer({ statusId: pollId, actorId, choice: 0 })
+      await database.createActorDomainBlock({ actorId, domain: 'llun.dev' })
+    }
+    try {
+      await runJob(pollId)
+      expect(await pollNotifications(ACTOR2_ID, pollId)).toHaveLength(0)
+      expect(await pollNotifications(ACTOR1_ID, pollId)).toHaveLength(1)
+    } finally {
+      for (const actorId of [ACTOR1_ID, ACTOR2_ID]) {
+        await database.deleteActorDomainBlock({ actorId, domain: 'llun.dev' })
+      }
+    }
   })
 })

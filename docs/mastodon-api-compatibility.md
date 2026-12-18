@@ -511,7 +511,9 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
   - **`status` (post alerts)** follows Mastodon's `FeedInsertWorker#notify?`:
     `notifyPostAlert` runs once a new post is stored (local, from the inbox, or
     a fitness post at its first publish), for each local account that follows
-    the author with `notify` on. A repost, a direct post, a reply to someone
+    the author with `notify` on; a local post queues it as a
+    `NotifyPostAlertJob` when anyone has alerts on, and each email is rendered
+    only when it is sent. A repost, a direct post, a reply to someone
     else (a thread of the author's own replies alerts) and a post older than
     Mastodon's six-hour real-time window (a backfilled or fetched post) alert
     no one, and neither does a post the follower would not get in Home: one
@@ -523,19 +525,25 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
     `NotifyPollEndedJob` (job id from the poll and its `endAt`), from a local
     poll's create or edit, from each local vote (the only time a remote poll's
     local voters are known) and from a remote poll whose `endAt` moved. The job
-    does nothing before the deadline, and the `poll:<hash>` group key keeps a
-    second run from notifying anyone twice. The author is the source, so the
+    carries its deadline and does nothing unless the poll still has it and it
+    has passed, and the `poll:<hash>` group key keeps a second run from
+    notifying anyone twice. The author is the source, so the
     author's own row reads "Your poll has ended".
   - **`update`** goes, as `FanOutOnWriteService#notify_about_update!`, to the
     local accounts that reposted a post when its content is edited (text,
     summary, poll options); an edit of only its policy or tallies notifies no
-    one, nor the author's own repost.
+    one, nor the author's own repost. `poll` and `update` also skip, as
+    `DismissCondition#domain_blocking?`, a recipient who blocked the source's
+    domain and does not follow the source.
   - **`admin.report`** goes to one profile per admin account (the default one)
     when a report is filed here or arrives as a `Flag`, never to the reporter
     or the reported account. As `ReportService#notify_staff!`, nothing is sent
     while another unresolved report about the same account is open. Its
     `report` field (v1 and grouped v2) is the Report entity; the `report:<id>`
     group key finds it, and a notification whose report is gone is left out.
+    Only a viewer who is an admin now (`isActorActiveAdmin`, the predicate
+    `getAdminFromSession` uses) gets these rows: for anyone else the type is
+    left out of every list, single read and unread count, web and API.
 
 - **Grouped notifications' `most_recent_notification_id` is a synthesized
   integer, not a resolvable id.** In the `GET /api/v2/notifications` response

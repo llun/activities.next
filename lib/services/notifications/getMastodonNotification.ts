@@ -44,6 +44,10 @@ export interface GetMastodonNotificationOptions {
   includeGrouping?: boolean
   currentActorId?: string
   filterRecords?: FilterRecordWithStatusPublicIds[]
+  // The viewer is an active admin (`isActorActiveAdmin`). An `admin.report`
+  // notification is serialized only then: report details never reach a viewer
+  // who is not, even when a caller forgot to leave the type out of its query.
+  viewerIsAdmin?: boolean
 }
 
 // A notification's status: the serialized entity plus the domain row the
@@ -167,9 +171,14 @@ const serializeNotification = async (
   // report is gone is left out, like a notification whose account is gone.
   let report: MastodonNotification['report']
   if (notification.type === NotificationType.enum.admin_report) {
+    if (!options?.viewerIsAdmin) return null
     report = await resolveNotificationReport(
       database,
-      getReportIdFromGroupKey(notification.groupKey)
+      getReportIdFromGroupKey(
+        ('storedGroupKey' in notification
+          ? notification.storedGroupKey
+          : undefined) ?? notification.groupKey
+      )
     )
     if (!report) return null
   }

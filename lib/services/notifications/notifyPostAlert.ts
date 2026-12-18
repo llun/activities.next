@@ -140,8 +140,8 @@ export const notifyPostAlert = async ({
           {
             type: NotificationType.enum.status,
             notificationId: notification.id,
-            emailContent: isLocalAccountActor(recipient)
-              ? {
+            renderEmailContent: isLocalAccountActor(recipient)
+              ? async () => ({
                   recipientEmail: recipient.account.email,
                   ...buildNewPostEmail({
                     recipient,
@@ -149,7 +149,7 @@ export const notifyPostAlert = async ({
                     status,
                     brand: await resolveActorEmailBrand(database, recipient)
                   })
-                }
+                })
               : undefined
           }
         ]

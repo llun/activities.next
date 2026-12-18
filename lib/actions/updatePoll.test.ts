@@ -86,7 +86,7 @@ describe('updatePollFromUserInput federation', () => {
     expect(mockPublish).toHaveBeenLastCalledWith({
       id: getHashFromString(`${status.id}#poll-ended/${updated.endAt}`),
       name: NOTIFY_POLL_ENDED_JOB_NAME,
-      data: { statusId: status.id },
+      data: { statusId: status.id, endAt: updated.endAt },
       delaySeconds: 3601
     })
     expect(mockPublish).toHaveBeenNthCalledWith(2, {

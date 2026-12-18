@@ -11,11 +11,12 @@ import { Button } from '@/lib/components/ui/button'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { isActorActiveAdmin } from '@/lib/services/guards/accountState'
 import { groupNotifications } from '@/lib/services/notifications/groupNotifications'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import type { NotificationType } from '@/lib/types/database/operations'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
-import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 
 import { NotificationFailuresProvider } from './NotificationFailures'
 import { NotificationsList } from './NotificationsList'
@@ -67,26 +68,25 @@ const Page = async ({ searchParams }: Props) => {
     Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1
   const offset = (currentPage - 1) * ITEMS_PER_PAGE
 
+  // Report rows are left out for a viewer who is not an admin now, so the page
+  // count and the sidebar's unread count agree with what is listed.
+  const isAdmin = isActorActiveAdmin(actor)
+  const excludeTypes = notificationExcludeTypesFor(actor)
   const [notifications, totalCount] = await Promise.all([
     database.getNotifications({
       actorId: actor.id,
       limit: ITEMS_PER_PAGE,
       offset,
-      types
+      types,
+      excludeTypes
     }),
-    database.getNotificationsCount({ actorId: actor.id, types })
+    database.getNotificationsCount({ actorId: actor.id, types, excludeTypes })
   ])
 
   const totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE)
 
   // Group notifications by groupKey
   const groupedNotifications = groupNotifications(notifications)
-  // A report row names the report only while the viewer is still an admin.
-  const isAdmin = groupedNotifications.some(
-    (notification) => notification.type === 'admin_report'
-  )
-    ? Boolean(await getAdminFromSession(database, session))
-    : false
 
   // Transform to include account and status data
   const notificationsWithData = await Promise.all(

@@ -35,7 +35,7 @@ describe('queuePollEndedNotification', () => {
     expect(publish).toHaveBeenCalledWith({
       id: getHashFromString(`${status.id}#poll-ended/${status.endAt}`),
       name: NOTIFY_POLL_ENDED_JOB_NAME,
-      data: { statusId: status.id },
+      data: { statusId: status.id, endAt: status.endAt },
       delaySeconds: 91
     })
   })

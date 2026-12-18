@@ -162,6 +162,8 @@ export type NotificationGroupKeyParams = {
   // A shared groupKey, or (for ungrouped notifications) a notification id.
   groupKey: string
   includeFiltered?: boolean
+  // Types left out (getNotificationsForGroupKey only).
+  excludeTypes?: NotificationType[]
   // Newest-first row cap for getNotificationsForGroupKey, clamped to the
   // database's hard maximum (1000); ignored by dismissNotificationGroup.
   limit?: number

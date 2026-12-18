@@ -106,7 +106,7 @@ describe('Create poll action', () => {
       expect(mockPublish).toHaveBeenNthCalledWith(3, {
         id: getHashFromString(`${status!.id}#poll-ended/${endAt}`),
         name: NOTIFY_POLL_ENDED_JOB_NAME,
-        data: { statusId: status!.id },
+        data: { statusId: status!.id, endAt },
         delaySeconds: 61
       })
       expect((await createPollFromUserInput(params))?.id).toBe(status!.id)

@@ -24,7 +24,7 @@ export const queuePollEndedNotification = async (
     await getQueue().publish({
       id: getHashFromString(`${status.id}#poll-ended/${status.endAt}`),
       name: NOTIFY_POLL_ENDED_JOB_NAME,
-      data: { statusId: status.id },
+      data: { statusId: status.id, endAt: status.endAt },
       delaySeconds:
         Math.max(0, Math.ceil((status.endAt - Date.now()) / 1000)) + 1
     })

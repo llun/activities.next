@@ -2,6 +2,7 @@ import { Database } from '@/lib/database/types'
 import { resolveActorEmailBrand } from '@/lib/services/email/sender'
 import { buildPostEditedEmail } from '@/lib/services/email/templates/update'
 import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
+import { isSourceDomainBlocked } from '@/lib/services/notifications/isSourceDomainBlocked'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
 import { NotificationType } from '@/lib/types/database/operations'
@@ -20,7 +21,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
  * Called after a real content edit, local or from the inbox: a metadata-only
  * Update (policy, a quote stamp, a tally refresh) notifies no one. The
  * author's own repost is skipped, and so is a reposter who can no longer read
- * the post. Best-effort: a failure is logged and never fails the edit.
+ * the post or who blocked the author's domain without following the author. Best-effort: a failure is logged and never fails the edit.
  */
 export const notifyStatusUpdate = async ({
   database,
@@ -52,6 +53,11 @@ export const notifyStatusUpdate = async ({
           database,
           status,
           currentActor: recipient
+        })) ||
+        (await isSourceDomainBlocked(database, {
+          recipientId: reposterId,
+          sourceActorId: status.actorId,
+          sourceDomain: author.domain
         }))
       ) {
         continue
@@ -75,8 +81,8 @@ export const notifyStatusUpdate = async ({
           {
             type: NotificationType.enum.update,
             notificationId: notification.id,
-            emailContent: isLocalAccountActor(recipient)
-              ? {
+            renderEmailContent: isLocalAccountActor(recipient)
+              ? async () => ({
                   recipientEmail: recipient.account.email,
                   ...buildPostEditedEmail({
                     recipient,
@@ -84,7 +90,7 @@ export const notifyStatusUpdate = async ({
                     status,
                     brand: await resolveActorEmailBrand(database, recipient)
                   })
-                }
+                })
               : undefined
           }
         ]

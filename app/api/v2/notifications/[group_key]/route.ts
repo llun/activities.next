@@ -1,11 +1,13 @@
 import { getDatabase } from '@/lib/database'
 import { getActiveFilters } from '@/lib/services/filters/applyFilters'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
+import { isActorActiveAdmin } from '@/lib/services/guards/accountState'
 import {
   getNotificationGroupsEnvelope,
   prepareGroupedNotifications
 } from '@/lib/services/notifications/getNotificationGroupsEnvelope'
 import { groupNotifications } from '@/lib/services/notifications/groupNotifications'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { Scope } from '@/lib/types/database/operations'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
@@ -47,7 +49,8 @@ export const GET = traceApiRoute(
       const notifications = await database.getNotificationsForGroupKey({
         actorId: currentActor.id,
         groupKey,
-        includeFiltered: false
+        includeFiltered: false,
+        excludeTypes: notificationExcludeTypesFor(currentActor)
       })
       if (notifications.length === 0) {
         return apiResponse({
@@ -79,7 +82,8 @@ export const GET = traceApiRoute(
         database,
         grouped,
         currentActor.id,
-        filterRecords
+        filterRecords,
+        isActorActiveAdmin(currentActor)
       )
 
       // If the content filter or missing status removed the only group, return 404

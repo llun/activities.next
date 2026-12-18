@@ -87,8 +87,14 @@ describe('notifyAdminReport', () => {
       })
     )
 
+    expect(
+      await getMastodonNotification(database, notification!, {
+        currentActorId: ACTOR1_ID
+      })
+    ).toBeNull()
     const entity = await getMastodonNotification(database, notification!, {
-      currentActorId: ACTOR1_ID
+      currentActorId: ACTOR1_ID,
+      viewerIsAdmin: true
     })
     expect(entity).toMatchObject({
       type: 'admin.report',
