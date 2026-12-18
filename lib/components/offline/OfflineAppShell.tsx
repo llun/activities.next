@@ -502,6 +502,7 @@ export function OfflineAppShell() {
         <PlaybackPreferencesProvider
           actorId={bootstrap.actorId}
           initialAutoplayGifs={bootstrap.readingAutoplayGifs ?? false}
+          initialShowCounts={bootstrap.readingShowCounts ?? true}
         >
           <PostModerationProvider
             actorId={bootstrap.actorId}

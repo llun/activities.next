@@ -239,11 +239,40 @@ describe('(timeline)/(home) page', () => {
     expect(timeline?.props.isMediaUploadEnabled).toBe(true)
     expect(timeline?.props.postLineLimit).toBe(5)
     expect(timeline?.props.statuses).toHaveLength(1)
+    // The first page follows the Reading switches' defaults: own posts
+    // shown, own boosts hidden.
     expect(mockGetFilteredTimelinePage).toHaveBeenCalledWith({
       database: expect.anything(),
       timeline: Timeline.MAIN,
-      actorId: mockActor.id
+      actorId: mockActor.id,
+      homeExcludes: {
+        direct: false,
+        reblogs: false,
+        quotes: false,
+        replies: false,
+        ownPostsOf: undefined,
+        ownBoostsOf: mockActor.id
+      }
     })
+  })
+
+  it('applies the stored Reading switches to the first page', async () => {
+    mockGetActorFromSession.mockResolvedValue({
+      ...mockActor,
+      readingShowOwnPosts: false,
+      readingShowOwnBoosts: true
+    })
+
+    await Page({ searchParams: Promise.resolve({}) })
+
+    expect(mockGetFilteredTimelinePage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homeExcludes: expect.objectContaining({
+          ownPostsOf: mockActor.id,
+          ownBoostsOf: undefined
+        })
+      })
+    )
   })
 
   describe('the network menu', () => {

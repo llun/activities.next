@@ -69,7 +69,7 @@ interface Props {
 }
 
 export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
-  const { setAutoplayGifs } = usePlaybackPreferences()
+  const { setAutoplayGifs, setShowCounts } = usePlaybackPreferences()
   const { setMediaDisplay } = usePostModerationContext()
   // The baseline the form diffs against. Tracked in state (seeded from the
   // server prop) so a successful save can reset it — otherwise the form would
@@ -127,6 +127,7 @@ export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
         setSaved(true)
         setSavedPreferences(preferences)
         setAutoplayGifs(preferences.autoplayGifs)
+        setShowCounts(preferences.showCounts)
         setMediaDisplay(preferences.expandMedia)
       } else {
         setError('Failed to save preferences. Please try again.')
@@ -313,6 +314,54 @@ export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
                 aria-describedby={describedBy}
                 checked={preferences.autoplayGifs}
                 onCheckedChange={(checked) => update('autoplayGifs', checked)}
+              />
+            )}
+          </FormRow>
+
+          <FormRow
+            label="Show my own posts in Home"
+            htmlFor="reading-own-posts"
+            hint="Your posts appear in your Home timeline next to the people you follow."
+            inline
+          >
+            {({ describedBy }) => (
+              <Switch
+                id="reading-own-posts"
+                aria-describedby={describedBy}
+                checked={preferences.showOwnPosts}
+                onCheckedChange={(checked) => update('showOwnPosts', checked)}
+              />
+            )}
+          </FormRow>
+
+          <FormRow
+            label="Show my own reposts in Home"
+            htmlFor="reading-own-boosts"
+            hint="Off keeps posts you reposted out of your own Home timeline. They still show on your profile."
+            inline
+          >
+            {({ describedBy }) => (
+              <Switch
+                id="reading-own-boosts"
+                aria-describedby={describedBy}
+                checked={preferences.showOwnBoosts}
+                onCheckedChange={(checked) => update('showOwnBoosts', checked)}
+              />
+            )}
+          </FormRow>
+
+          <FormRow
+            label="Show interaction counts in feeds"
+            htmlFor="reading-counts"
+            hint="Reply, repost and like counts under each post in timelines. A post’s own page always shows them."
+            inline
+          >
+            {({ describedBy }) => (
+              <Switch
+                id="reading-counts"
+                aria-describedby={describedBy}
+                checked={preferences.showCounts}
+                onCheckedChange={(checked) => update('showCounts', checked)}
               />
             )}
           </FormRow>

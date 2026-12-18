@@ -22,6 +22,10 @@ import {
   getFilteredTimelinePage
 } from '@/lib/services/timelines/getFilteredTimelinePage'
 import { getTimelineContext } from '@/lib/services/timelines/getTimelineContext'
+import {
+  NO_HOME_EXCLUDES,
+  getReadingExcludes
+} from '@/lib/services/timelines/homeExcludeFilter'
 import { getCachedLocalPublicStatusesCount } from '@/lib/services/timelines/localPublicCount'
 import { Timeline, parseTimelineNetwork } from '@/lib/services/timelines/types'
 import { getActorProfile } from '@/lib/types/domain/actor'
@@ -138,11 +142,14 @@ const Page = async ({ searchParams }: PageProps = {}) => {
     actorId: actor.id,
     mediaIds: prefillIds
   })
+  // The first page follows the Reading switches like every later page the
+  // timeline API serves (and the offline cache seeded from it).
   const { statuses, nextMaxStatusId } = await getFilteredTimelinePage({
     database,
     timeline: Timeline.MAIN,
     actorId: actor.id,
-    network
+    network,
+    homeExcludes: { ...NO_HOME_EXCLUDES, ...getReadingExcludes(actor) }
   })
   const timelineContext = await getTimelineContext({
     database,

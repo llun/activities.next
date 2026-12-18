@@ -173,6 +173,15 @@ export const getActor = (
     ...(settings.readingAutoplayGifs !== undefined
       ? { readingAutoplayGifs: settings.readingAutoplayGifs }
       : null),
+    ...(settings.readingShowOwnPosts !== undefined
+      ? { readingShowOwnPosts: settings.readingShowOwnPosts }
+      : null),
+    ...(settings.readingShowOwnBoosts !== undefined
+      ? { readingShowOwnBoosts: settings.readingShowOwnBoosts }
+      : null),
+    ...(settings.readingShowCounts !== undefined
+      ? { readingShowCounts: settings.readingShowCounts }
+      : null),
     // Profile tab visibility, only when the owner set it.
     ...(settings.showReplies !== undefined
       ? { showReplies: settings.showReplies }

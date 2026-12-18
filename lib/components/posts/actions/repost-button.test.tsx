@@ -6,6 +6,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import { repostStatus, undoRepostStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
+import {
+  AlwaysShowCounts,
+  PlaybackPreferencesProvider
+} from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { createDeferred } from '@/lib/testing/deferred'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
@@ -94,6 +98,36 @@ describe('RepostButton', () => {
     expect(
       screen.getByRole('button', { name: 'Undo repost, 1 repost' })
     ).toHaveTextContent('1')
+  })
+
+  it('hides the count, never the button, when the Reading switch is off', () => {
+    render(
+      <PlaybackPreferencesProvider initialShowCounts={false}>
+        <RepostButton
+          currentActor={currentActor}
+          status={{ ...status, totalShares: 3 }}
+        />
+      </PlaybackPreferencesProvider>
+    )
+    expect(
+      screen.getByRole('button', { name: 'Repost' })
+    ).not.toHaveTextContent('3')
+  })
+
+  it('shows the count on a post’s own page whatever the Reading switch says', () => {
+    render(
+      <PlaybackPreferencesProvider initialShowCounts={false}>
+        <AlwaysShowCounts>
+          <RepostButton
+            currentActor={currentActor}
+            status={{ ...status, totalShares: 3 }}
+          />
+        </AlwaysShowCounts>
+      </PlaybackPreferencesProvider>
+    )
+    expect(
+      screen.getByRole('button', { name: 'Repost, 3 reposts' })
+    ).toHaveTextContent('3')
   })
 
   it('shows how many times the post was reposted', () => {

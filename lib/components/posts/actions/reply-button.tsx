@@ -6,6 +6,7 @@ import {
   ActionButtonError,
   useDismissingError
 } from '@/lib/components/posts/actions/actionButtonShared'
+import { usePlaybackPreferences } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
@@ -25,7 +26,9 @@ interface Props {
 
 export const ReplyButton: FC<Props> = ({ status, targetLabel, onReply }) => {
   const [error, setError] = useDismissingError()
-  const replyCount = getReplyCount(status)
+  const { showCounts } = usePlaybackPreferences()
+  // The Reading switch hides the number, never the button.
+  const replyCount = showCounts ? getReplyCount(status) : 0
   const target = targetLabel ?? 'post'
   const replyDisabled = status.blueskyReplyDisabled === true
   const replyLabel = replyDisabled

@@ -46,6 +46,9 @@ export interface GetStatusIdByPublicIdParams {
 export interface GetStatusThreadStepParams {
   statusId: string
 }
+export interface GetSelfReplyStatusIdsParams {
+  statusIds: string[]
+}
 /**
  * The few columns a walk up a reply chain needs from one status: no
  * hydration, two queries (the row joined to its actor, then its recipients).
@@ -575,6 +578,10 @@ export interface StatusLookupDatabase {
   getStatusThreadStep(
     params: GetStatusThreadStepParams
   ): Promise<StatusThreadStep | null>
+  // The ids among `statusIds` that reply to their own author's stored status
+  // (by id or url, `sameActorReplyParentMatches`): a thread, which Mastodon's
+  // `exclude_replies` keeps. One query per batch.
+  getSelfReplyStatusIds(params: GetSelfReplyStatusIdsParams): Promise<string[]>
   // publicId -> status URI, for the batch id resolver. One query per request
   // instead of one per id.
   getStatusIdsByPublicIds(

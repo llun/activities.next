@@ -8,6 +8,7 @@ import { urlToId } from '@/lib/utils/urlToId'
 
 import { MAX_TIMELINE_LIMIT } from './getFilteredTimelinePage'
 import {
+  parseHomeExcludes,
   parseTimelineQuery,
   resolveStatusCursor,
   resolveTimelineCursors,
@@ -266,5 +267,26 @@ describe('timelineErrorBoundary', () => {
     expect(response.status).toBe(500)
     expect(response.headers.get('Access-Control-Allow-Origin')).toBeTruthy()
     expect(await response.json()).toEqual({ error: 'Internal Server Error' })
+  })
+})
+
+describe('parseHomeExcludes', () => {
+  it('reads the four Mastodon 5.0 Home filters as true or 1', () => {
+    expect(
+      parseHomeExcludes(
+        new URLSearchParams(
+          'exclude_direct=true&exclude_reblogs=1&exclude_quotes=false&exclude_replies='
+        )
+      )
+    ).toEqual({ direct: true, reblogs: true, quotes: false, replies: false })
+  })
+
+  it('leaves every filter off when none is sent', () => {
+    expect(parseHomeExcludes(new URLSearchParams())).toEqual({
+      direct: false,
+      reblogs: false,
+      quotes: false,
+      replies: false
+    })
   })
 })

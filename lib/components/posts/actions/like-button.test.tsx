@@ -7,6 +7,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { likeStatus, undoLikeStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
 import { onLikeChanged } from '@/lib/client/likeEvents'
+import {
+  AlwaysShowCounts,
+  PlaybackPreferencesProvider
+} from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { createDeferred } from '@/lib/testing/deferred'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
@@ -78,6 +82,35 @@ const status: StatusNote = {
 describe('LikeButton', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('hides the count, never the button, when the Reading switch is off', () => {
+    render(
+      <PlaybackPreferencesProvider initialShowCounts={false}>
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, totalLikes: 3 }}
+        />
+      </PlaybackPreferencesProvider>
+    )
+    const button = screen.getByRole('button', { name: 'Like' })
+    expect(button).not.toHaveTextContent('3')
+  })
+
+  it('shows the count on a post’s own page whatever the Reading switch says', () => {
+    render(
+      <PlaybackPreferencesProvider initialShowCounts={false}>
+        <AlwaysShowCounts>
+          <LikeButton
+            currentActor={currentActor}
+            status={{ ...status, totalLikes: 3 }}
+          />
+        </AlwaysShowCounts>
+      </PlaybackPreferencesProvider>
+    )
+    expect(
+      screen.getByRole('button', { name: 'Like, 3 likes' })
+    ).toHaveTextContent('3')
   })
 
   it('disables while liking to avoid duplicate requests', async () => {

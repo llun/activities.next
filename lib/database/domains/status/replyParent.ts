@@ -12,6 +12,8 @@ import type { DB } from '@/lib/database/kysely'
 //   form.
 // - `getRepliesTabStatusIds` walks the actor's self-reply chain up to its first
 //   post, joining each step's parent on either form.
+// - `getSelfReplyStatusIds` (the Home `exclude_replies` filter) passes the
+//   child's own `actorId` column, so each reply is checked against its author.
 //
 // `parent` and `child` are `statuses` aliases in the caller's query.
 export const sameActorReplyParentMatches = ({
@@ -21,7 +23,7 @@ export const sameActorReplyParentMatches = ({
 }: {
   parent: string
   child: string
-  actorId: string
+  actorId: string | Expression<string>
 }): [byId: Expression<SqlBool>, byUrl: Expression<SqlBool>] => {
   const eb = expressionBuilder<DB, never>()
   const column = (

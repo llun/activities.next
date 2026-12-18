@@ -19,7 +19,10 @@ describe('accountPreferences client module', () => {
       language: 'en',
       expandMedia: 'default',
       expandSpoilers: false,
-      autoplayGifs: true
+      autoplayGifs: true,
+      showOwnPosts: true,
+      showOwnBoosts: false,
+      showCounts: true
     }
 
     it('returns true when both posting and reading preferences are saved successfully', async () => {
@@ -56,7 +59,10 @@ describe('accountPreferences client module', () => {
           body: JSON.stringify({
             readingExpandMedia: 'default',
             readingExpandSpoilers: false,
-            readingAutoplayGifs: true
+            readingAutoplayGifs: true,
+            readingShowOwnPosts: true,
+            readingShowOwnBoosts: false,
+            readingShowCounts: true
           })
         }
       )

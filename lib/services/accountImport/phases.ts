@@ -2737,6 +2737,9 @@ const ACTOR_SETTING_IMPORT_KEYS: Record<string, z.ZodTypeAny> = {
   readingExpandMedia: z.enum(['default', 'show_all', 'hide_all']),
   readingExpandSpoilers: z.boolean(),
   readingAutoplayGifs: z.boolean(),
+  readingShowOwnPosts: z.boolean(),
+  readingShowOwnBoosts: z.boolean(),
+  readingShowCounts: z.boolean(),
   // The notification policy the v2 policy route writes, as one whole object.
   notificationPolicy: z.object({
     for_not_following: NotificationPolicyValue,

@@ -6,6 +6,11 @@ import {
 } from '@/lib/services/filters/applyFilters'
 import { FilterRecordWithStatusPublicIds } from '@/lib/services/mastodon/getMastodonFilter'
 import { enrichStatusesAttachments } from '@/lib/services/medias/animationMetadata'
+import {
+  HomeExcludeOptions,
+  applyHomeExcludes,
+  hasHomeExcludes
+} from '@/lib/services/timelines/homeExcludeFilter'
 import { Timeline, TimelineNetwork } from '@/lib/services/timelines/types'
 import { FilterContext } from '@/lib/types/domain/filter'
 import { Status } from '@/lib/types/domain/status'
@@ -59,6 +64,9 @@ interface GetFilteredStatusPageParams {
   // pass 'public' to additionally hide silenced authors.
   surface?: TimelineSurface
   fetchBatch: (params: FetchFilteredStatusBatchParams) => Promise<Status[]>
+  // Drops statuses the caller's own query leaves out (the Home `exclude_*`
+  // filters), before the viewer's blocks, mutes and filters run.
+  dropStatuses?: (statuses: Status[]) => Promise<Status[]>
   // Which of the given ids this feed holds for the viewer. When set, a
   // fediverse post and its Bluesky copy show once (dropGroupedBlueskyCopies),
   // after the filters below. Only a feed holding both networks passes it.
@@ -74,6 +82,7 @@ export const getFilteredStatusPage = async ({
   filterContext,
   surface = 'following',
   fetchBatch,
+  dropStatuses,
   feedMemberIds
 }: GetFilteredStatusPageParams): Promise<FilteredTimelinePage> => {
   const pageLimit = normalizeTimelineLimit(limit)
@@ -106,7 +115,7 @@ export const getFilteredStatusPage = async ({
   const filterBatch = async (batch: Status[]) => {
     const domainFilteredBatch = filterDomainBlockedStatuses(
       blockedDomains,
-      batch
+      dropStatuses ? await dropStatuses(batch) : batch
     )
     const blockFilteredBatch = await filterBlockedStatuses(
       database,
@@ -236,6 +245,8 @@ interface GetFilteredTimelinePageParams {
   // The web Home's network choice; absent reads every network (and groups a
   // post with its Bluesky copy).
   network?: TimelineNetwork
+  // Mastodon 5.0's Home filters; only the Home feeds take them.
+  homeExcludes?: HomeExcludeOptions
 }
 
 export const getFilteredTimelinePage = async ({
@@ -248,7 +259,8 @@ export const getFilteredTimelinePage = async ({
   limit = PER_PAGE_LIMIT,
   filterContext,
   surface = 'following',
-  network
+  network,
+  homeExcludes
 }: GetFilteredTimelinePageParams): Promise<FilteredTimelinePage> =>
   getFilteredStatusPage({
     database,
@@ -258,6 +270,12 @@ export const getFilteredTimelinePage = async ({
     limit,
     filterContext,
     surface,
+    dropStatuses:
+      (timeline === Timeline.MAIN || timeline === Timeline.HOME) &&
+      homeExcludes &&
+      hasHomeExcludes(homeExcludes)
+        ? (statuses) => applyHomeExcludes(database, homeExcludes, statuses)
+        : undefined,
     // Only the one mixed Home groups pairs: a network view shows its own copy.
     feedMemberIds:
       (timeline === Timeline.MAIN || timeline === Timeline.HOME) && !network

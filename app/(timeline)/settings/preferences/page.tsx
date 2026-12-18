@@ -36,7 +36,10 @@ const Page = async () => {
         language: getPostingLanguage(settings?.defaultLanguage),
         expandMedia: settings?.readingExpandMedia ?? 'default',
         expandSpoilers: settings?.readingExpandSpoilers ?? false,
-        autoplayGifs: settings?.readingAutoplayGifs ?? false
+        autoplayGifs: settings?.readingAutoplayGifs ?? false,
+        showOwnPosts: settings?.readingShowOwnPosts ?? true,
+        showOwnBoosts: settings?.readingShowOwnBoosts ?? false,
+        showCounts: settings?.readingShowCounts ?? true
       }}
     />
   )

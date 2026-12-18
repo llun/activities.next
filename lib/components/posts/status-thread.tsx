@@ -46,6 +46,7 @@ import {
 import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
 import { useScrollOpenedPostIntoView } from '@/lib/components/posts/useScrollOpenedPostIntoView'
+import { AlwaysShowCounts } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import type { ActorProfile } from '@/lib/types/domain/actor'
@@ -764,410 +765,418 @@ export const StatusThread: FC<StatusThreadProps> = ({
     tree.ancestors.length > 0
   )
 
+  // A post's own page shows reply, boost and like counts even when the
+  // viewer's Reading switch hides them in feeds.
   return (
-    <div className={cn('space-y-0', className)}>
-      {/* Load earlier ancestors control */}
-      {hasMoreAncestors && onLoadMoreAncestors ? (
-        <ThreadLoadMore
-          label="Load earlier posts"
-          onLoad={onLoadMoreAncestors}
-          isLoading={loadingMore === 'ancestors'}
-          hasError={loadMoreError === 'ancestors'}
-          className="border-b py-2"
-        />
-      ) : null}
-
-      {/* Ancestors in chronological order */}
-      {tree.ancestors.length > 0 ? (
-        <div data-testid="thread-ancestors">
-          {tree.ancestors.map((ancestor, index) => {
-            const ancestorRun = ancestorRunByFirstStatusId.get(ancestor.id)
-            const actualAncestor =
-              ancestor.type === StatusType.enum.Announce
-                ? getOriginalStatus(ancestor)
-                : ancestor
-            const ancestorRunIds = ancestorRun
-              ? new Set(getRunMergedStatuses(ancestorRun).map((s) => s.id))
-              : null
-            const joinsAbove = ancestorJoinsAbove[index]
-            const joinsBelow = ancestorJoinsBelow(index)
-            return (
-              <div
-                key={ancestor.id}
-                data-testid="ancestor-status"
-                className={cn(
-                  'relative border-b bg-background p-4 last:border-b-0',
-                  joinsBelow && 'border-b-0',
-                  // Signed-in viewers get the full-bleed feed surface below
-                  // `md`, so every row is square there; a logged-out thread is
-                  // an inset card at every width and its first row meets the
-                  // card's top corners.
-                  currentActor && 'max-md:rounded-none',
-                  !currentActor && index === 0 && 'rounded-t-lg'
-                )}
-              >
-                {joinsAbove ? (
-                  <ThreadLineSegment
-                    edge="above"
-                    className="top-0 left-[35px] h-4"
-                  />
-                ) : null}
-                {joinsAbove && aboveName(index - 1) ? (
-                  <span className="sr-only">
-                    Replying to {aboveName(index - 1)}
-                  </span>
-                ) : null}
-                {joinsBelow ? (
-                  <ThreadLineSegment className="bottom-0 left-[35px] h-4" />
-                ) : null}
-                {ancestorRun && ancestorRunIds ? (
-                  renderSelfThreadRun(
-                    ancestorRun.parts,
-                    ancestorRunIds,
-                    undefined,
-                    selfThread.ancestorRunAnchorIndexById.get(ancestorRun.key),
-                    undefined,
-                    hidesPartNumbers(getRunMergedStatuses(ancestorRun)),
-                    joinsBelow
-                  )
-                ) : (
-                  <>
-                    <div
-                      id={ancestor.id}
-                      data-testid={`status-${ancestor.id}`}
-                      data-row-status-ids={ancestor.id}
-                      data-open-row=""
-                      tabIndex={-1}
-                      className="focus:outline-none"
-                    >
-                      <Post
-                        host={host}
-                        currentActor={currentActor ?? undefined}
-                        currentTime={currentTime}
-                        status={ancestor}
-                        showActions={canComposeFocused}
-                        showReadOnlyStats={!canComposeFocused}
-                        fullBleed={!joinsAbove && !joinsBelow}
-                        threadLineBelow={joinsBelow}
-                        editable={
-                          canComposeFocused &&
-                          currentActor?.id === actualAncestor.actorId
-                        }
-                        collapsible
-                        onReply={
-                          canComposeFocused
-                            ? (target) =>
-                                composer.openReply(target, ancestor.id)
-                            : undefined
-                        }
-                        onEdit={
-                          canComposeFocused
-                            ? (target) => composer.openEdit(target, ancestor.id)
-                            : undefined
-                        }
-                        onQuote={
-                          canComposeFocused
-                            ? (target) =>
-                                composer.openQuote(target, ancestor.id)
-                            : undefined
-                        }
-                        onOpenStatus={openStatus}
-                        onShowAttachment={(allMedias, idx) => {
-                          setModalMedias({
-                            medias: allMedias,
-                            tags: actualAncestor.tags,
-                            initialSelection: idx,
-                            albumsOwnerId: getAlbumsOwnerId(
-                              currentActor,
-                              actualAncestor
-                            )
-                          })
-                        }}
-                        onPostDeleted={handlePostDeleted}
-                      />
-                    </div>
-
-                    <div className="relative">
-                      {joinsBelow ? (
-                        <ThreadLineSegment className="inset-y-0" />
-                      ) : null}
-                      {composer.active?.anchorId === ancestor.id &&
-                      currentActor ? (
-                        <div className="flow-root">
-                          <InlineStatusComposer
-                            key={`${composer.active.mode}-${composer.active.anchorId}`}
-                            host={host}
-                            profile={currentActor}
-                            mode={composer.active.mode}
-                            status={composer.active.status}
-                            isMediaUploadEnabled={isMediaUploadEnabled}
-                            onCancel={composer.close}
-                            onReplyCreated={handleReplyCreated}
-                            onCreated={() => {
-                              composer.close()
-                              router.refresh()
-                            }}
-                            onUpdated={() => {
-                              composer.close()
-                              router.refresh()
-                            }}
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-                  </>
-                )}
-
-                {tree.ancestorReplies?.[ancestor.id]?.length ? (
-                  <div className="mt-3 divide-y divide-border/40 border-t border-border/40">
-                    {renderConversations(tree.ancestorReplies[ancestor.id])}
-                  </div>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
-      ) : null}
-
-      {/* Focused status */}
-      <div
-        ref={focusedRef}
-        data-testid="focused-status"
-        className={cn(
-          'relative border-b bg-background p-4',
-          currentActor && 'max-md:rounded-none',
-          !currentActor && tree.ancestors.length === 0 && 'rounded-t-lg',
-          focusedIsLast &&
-            (currentActor
-              ? 'border-b-0 rounded-b-lg max-md:rounded-none'
-              : 'max-md:border-b-0 max-md:rounded-b-lg')
-        )}
-      >
-        {focusedJoinsAbove ? (
-          <ThreadLineSegment
-            edge="above"
-            className={cn('top-0 left-[35px]', focusedLineAboveClass)}
+    <AlwaysShowCounts>
+      <div className={cn('space-y-0', className)}>
+        {/* Load earlier ancestors control */}
+        {hasMoreAncestors && onLoadMoreAncestors ? (
+          <ThreadLoadMore
+            label="Load earlier posts"
+            onLoad={onLoadMoreAncestors}
+            isLoading={loadingMore === 'ancestors'}
+            hasError={loadMoreError === 'ancestors'}
+            className="border-b py-2"
           />
         ) : null}
-        {focusedJoinsAbove && !focusedShowsReplyingTo && focusedAboveName ? (
-          <span className="sr-only">Replying to {focusedAboveName}</span>
-        ) : null}
-        {isCombinedRun && selfThread.run ? (
-          renderSelfThreadRun(
-            selfThread.parts,
-            selfThread.mergedIds,
-            {
-              openedPartIndex: selfThread.openedPartIndex,
-              focusedFooter:
-                focusedFooter ??
-                (renderFocusedFooter ? renderFocusedFooter(status) : null)
-            },
-            undefined,
-            replyingToLine,
-            hidesPartNumbers(selfThread.mergedStatuses)
-          )
-        ) : (
-          <>
-            <div
-              data-testid={`status-${status.id}`}
-              data-row-status-ids={status.id}
-              tabIndex={-1}
-              aria-current={openedRowIsMarked ? 'location' : undefined}
-              className={cn(
-                'focus:outline-none',
-                // The opened post carries the same marker as an opened run
-                // part, so the page reads the same as opening one's own post.
-                openedRowIsMarked && OPENED_ROW_TINT
-              )}
-            >
-              {replyingToLineProps && openedRowAnswersReplyingTo ? (
-                <ReplyingToLine {...replyingToLineProps} className="ml-13" />
-              ) : null}
-              <Post
-                host={host}
-                currentActor={currentActor ?? undefined}
-                currentTime={currentTime}
-                status={status}
-                focused
-                showActions={canComposeFocused}
-                showReadOnlyStats={!canComposeFocused}
-                editable={
-                  canComposeFocused &&
-                  currentActor?.id === actualFocusedStatus.actorId
-                }
-                onReply={
-                  canComposeFocused
-                    ? (target) => composer.openReply(target, status.id)
-                    : undefined
-                }
-                onEdit={
-                  canComposeFocused
-                    ? (target) => composer.openEdit(target, status.id)
-                    : undefined
-                }
-                onQuote={
-                  canComposeFocused
-                    ? (target) => composer.openQuote(target, status.id)
-                    : undefined
-                }
-                onShowAttachment={(allMedias, index) => {
-                  setModalMedias({
-                    medias: allMedias,
-                    tags: actualFocusedStatus.tags,
-                    initialSelection: index,
-                    albumsOwnerId: getAlbumsOwnerId(
-                      currentActor,
-                      actualFocusedStatus
+
+        {/* Ancestors in chronological order */}
+        {tree.ancestors.length > 0 ? (
+          <div data-testid="thread-ancestors">
+            {tree.ancestors.map((ancestor, index) => {
+              const ancestorRun = ancestorRunByFirstStatusId.get(ancestor.id)
+              const actualAncestor =
+                ancestor.type === StatusType.enum.Announce
+                  ? getOriginalStatus(ancestor)
+                  : ancestor
+              const ancestorRunIds = ancestorRun
+                ? new Set(getRunMergedStatuses(ancestorRun).map((s) => s.id))
+                : null
+              const joinsAbove = ancestorJoinsAbove[index]
+              const joinsBelow = ancestorJoinsBelow(index)
+              return (
+                <div
+                  key={ancestor.id}
+                  data-testid="ancestor-status"
+                  className={cn(
+                    'relative border-b bg-background p-4 last:border-b-0',
+                    joinsBelow && 'border-b-0',
+                    // Signed-in viewers get the full-bleed feed surface below
+                    // `md`, so every row is square there; a logged-out thread is
+                    // an inset card at every width and its first row meets the
+                    // card's top corners.
+                    currentActor && 'max-md:rounded-none',
+                    !currentActor && index === 0 && 'rounded-t-lg'
+                  )}
+                >
+                  {joinsAbove ? (
+                    <ThreadLineSegment
+                      edge="above"
+                      className="top-0 left-[35px] h-4"
+                    />
+                  ) : null}
+                  {joinsAbove && aboveName(index - 1) ? (
+                    <span className="sr-only">
+                      Replying to {aboveName(index - 1)}
+                    </span>
+                  ) : null}
+                  {joinsBelow ? (
+                    <ThreadLineSegment className="bottom-0 left-[35px] h-4" />
+                  ) : null}
+                  {ancestorRun && ancestorRunIds ? (
+                    renderSelfThreadRun(
+                      ancestorRun.parts,
+                      ancestorRunIds,
+                      undefined,
+                      selfThread.ancestorRunAnchorIndexById.get(
+                        ancestorRun.key
+                      ),
+                      undefined,
+                      hidesPartNumbers(getRunMergedStatuses(ancestorRun)),
+                      joinsBelow
                     )
-                  })
-                }}
-                onPostDeleted={handlePostDeleted}
-              />
-            </div>
+                  ) : (
+                    <>
+                      <div
+                        id={ancestor.id}
+                        data-testid={`status-${ancestor.id}`}
+                        data-row-status-ids={ancestor.id}
+                        data-open-row=""
+                        tabIndex={-1}
+                        className="focus:outline-none"
+                      >
+                        <Post
+                          host={host}
+                          currentActor={currentActor ?? undefined}
+                          currentTime={currentTime}
+                          status={ancestor}
+                          showActions={canComposeFocused}
+                          showReadOnlyStats={!canComposeFocused}
+                          fullBleed={!joinsAbove && !joinsBelow}
+                          threadLineBelow={joinsBelow}
+                          editable={
+                            canComposeFocused &&
+                            currentActor?.id === actualAncestor.actorId
+                          }
+                          collapsible
+                          onReply={
+                            canComposeFocused
+                              ? (target) =>
+                                  composer.openReply(target, ancestor.id)
+                              : undefined
+                          }
+                          onEdit={
+                            canComposeFocused
+                              ? (target) =>
+                                  composer.openEdit(target, ancestor.id)
+                              : undefined
+                          }
+                          onQuote={
+                            canComposeFocused
+                              ? (target) =>
+                                  composer.openQuote(target, ancestor.id)
+                              : undefined
+                          }
+                          onOpenStatus={openStatus}
+                          onShowAttachment={(allMedias, idx) => {
+                            setModalMedias({
+                              medias: allMedias,
+                              tags: actualAncestor.tags,
+                              initialSelection: idx,
+                              albumsOwnerId: getAlbumsOwnerId(
+                                currentActor,
+                                actualAncestor
+                              )
+                            })
+                          }}
+                          onPostDeleted={handlePostDeleted}
+                        />
+                      </div>
 
-            {focusedFooter ??
-              (renderFocusedFooter ? renderFocusedFooter(status) : null)}
+                      <div className="relative">
+                        {joinsBelow ? (
+                          <ThreadLineSegment className="inset-y-0" />
+                        ) : null}
+                        {composer.active?.anchorId === ancestor.id &&
+                        currentActor ? (
+                          <div className="flow-root">
+                            <InlineStatusComposer
+                              key={`${composer.active.mode}-${composer.active.anchorId}`}
+                              host={host}
+                              profile={currentActor}
+                              mode={composer.active.mode}
+                              status={composer.active.status}
+                              isMediaUploadEnabled={isMediaUploadEnabled}
+                              onCancel={composer.close}
+                              onReplyCreated={handleReplyCreated}
+                              onCreated={() => {
+                                composer.close()
+                                router.refresh()
+                              }}
+                              onUpdated={() => {
+                                composer.close()
+                                router.refresh()
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
 
-            {composer.active?.anchorId === status.id && currentActor ? (
-              <div className="mt-3">
-                <InlineStatusComposer
-                  key={`${composer.active.mode}-${composer.active.anchorId}`}
-                  host={host}
-                  profile={currentActor}
-                  mode={composer.active.mode}
-                  status={composer.active.status}
-                  isMediaUploadEnabled={isMediaUploadEnabled}
-                  hideReplyTarget
-                  onCancel={composer.close}
-                  onReplyCreated={handleReplyCreated}
-                  onCreated={() => {
-                    composer.close()
-                    router.refresh()
-                  }}
-                  onUpdated={() => {
-                    composer.close()
-                    router.refresh()
-                  }}
-                />
-              </div>
-            ) : null}
-          </>
-        )}
-      </div>
-
-      {/* Later self-thread blocks, each started by a visibility change */}
-      {activeDescendantRuns.map((descendantRun, index) => {
-        const descendantRunIds = new Set(
-          getRunMergedStatuses(descendantRun).map((s) => s.id)
-        )
-        const isLastBlock =
-          !hasReplies &&
-          !showEmptyReplies &&
-          !showDescendantsLoadMore &&
-          index === activeDescendantRuns.length - 1
-        return (
-          <div
-            key={descendantRun.key}
-            data-testid="self-thread-continuation-block"
-            className={cn(
-              'border-b bg-background p-4',
-              currentActor && 'max-md:rounded-none',
-              isLastBlock &&
-                (currentActor
-                  ? 'border-b-0 rounded-b-lg max-md:rounded-none'
-                  : 'max-md:border-b-0 max-md:rounded-b-lg')
-            )}
-          >
-            {renderSelfThreadRun(descendantRun.parts, descendantRunIds)}
+                  {tree.ancestorReplies?.[ancestor.id]?.length ? (
+                    <div className="mt-3 divide-y divide-border/40 border-t border-border/40">
+                      {renderConversations(tree.ancestorReplies[ancestor.id])}
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
           </div>
-        )
-      })}
+        ) : null}
 
-      {/* Descendants tree */}
-      {hasReplies ? (
-        <div data-testid="thread-descendants">
-          <div className="border-b px-5 py-3">
-            <h2 className="font-semibold text-sm">
-              Replies ({renderedReplyCount})
-            </h2>
-          </div>
-
-          <div className="divide-y divide-border/40 p-4 space-y-2">
-            {renderConversations(tree.descendants)}
-          </div>
-
-          {showDescendantsLoadMore && onLoadMoreDescendants ? (
-            <ThreadLoadMore
-              label="Load more replies"
-              onLoad={onLoadMoreDescendants}
-              isLoading={loadingMore === 'descendants'}
-              hasError={loadMoreError === 'descendants'}
-              className="border-t"
+        {/* Focused status */}
+        <div
+          ref={focusedRef}
+          data-testid="focused-status"
+          className={cn(
+            'relative border-b bg-background p-4',
+            currentActor && 'max-md:rounded-none',
+            !currentActor && tree.ancestors.length === 0 && 'rounded-t-lg',
+            focusedIsLast &&
+              (currentActor
+                ? 'border-b-0 rounded-b-lg max-md:rounded-none'
+                : 'max-md:border-b-0 max-md:rounded-b-lg')
+          )}
+        >
+          {focusedJoinsAbove ? (
+            <ThreadLineSegment
+              edge="above"
+              className={cn('top-0 left-[35px]', focusedLineAboveClass)}
             />
           ) : null}
-        </div>
-      ) : showDescendantsLoadMore && onLoadMoreDescendants ? (
-        // More replies exist but none loaded so far renders under Replies
-        // (the loaded ones all belong to the author's run): the row stands
-        // on its own under the thread.
-        <ThreadLoadMore
-          label="Load more replies"
-          onLoad={onLoadMoreDescendants}
-          isLoading={loadingMore === 'descendants'}
-          hasError={loadMoreError === 'descendants'}
-        />
-      ) : showEmptyReplies ? (
-        <div className="p-4">
-          <EmptyState
-            icon={MessageCircle}
-            title="No replies yet"
-            action={
-              canComposeFocused && !actualFocusedStatus.blueskyReplyDisabled ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    composer.openReply(actualFocusedStatus, status.id)
+          {focusedJoinsAbove && !focusedShowsReplyingTo && focusedAboveName ? (
+            <span className="sr-only">Replying to {focusedAboveName}</span>
+          ) : null}
+          {isCombinedRun && selfThread.run ? (
+            renderSelfThreadRun(
+              selfThread.parts,
+              selfThread.mergedIds,
+              {
+                openedPartIndex: selfThread.openedPartIndex,
+                focusedFooter:
+                  focusedFooter ??
+                  (renderFocusedFooter ? renderFocusedFooter(status) : null)
+              },
+              undefined,
+              replyingToLine,
+              hidesPartNumbers(selfThread.mergedStatuses)
+            )
+          ) : (
+            <>
+              <div
+                data-testid={`status-${status.id}`}
+                data-row-status-ids={status.id}
+                tabIndex={-1}
+                aria-current={openedRowIsMarked ? 'location' : undefined}
+                className={cn(
+                  'focus:outline-none',
+                  // The opened post carries the same marker as an opened run
+                  // part, so the page reads the same as opening one's own post.
+                  openedRowIsMarked && OPENED_ROW_TINT
+                )}
+              >
+                {replyingToLineProps && openedRowAnswersReplyingTo ? (
+                  <ReplyingToLine {...replyingToLineProps} className="ml-13" />
+                ) : null}
+                <Post
+                  host={host}
+                  currentActor={currentActor ?? undefined}
+                  currentTime={currentTime}
+                  status={status}
+                  focused
+                  showActions={canComposeFocused}
+                  showReadOnlyStats={!canComposeFocused}
+                  editable={
+                    canComposeFocused &&
+                    currentActor?.id === actualFocusedStatus.actorId
                   }
-                >
-                  Reply
-                </Button>
-              ) : undefined
-            }
-          >
-            {actualFocusedStatus.blueskyReplyDisabled
-              ? BLUESKY_REPLY_DISABLED_MESSAGE
-              : currentActor
-                ? 'Be the first to reply.'
-                : 'Replies show up here.'}
-          </EmptyState>
+                  onReply={
+                    canComposeFocused
+                      ? (target) => composer.openReply(target, status.id)
+                      : undefined
+                  }
+                  onEdit={
+                    canComposeFocused
+                      ? (target) => composer.openEdit(target, status.id)
+                      : undefined
+                  }
+                  onQuote={
+                    canComposeFocused
+                      ? (target) => composer.openQuote(target, status.id)
+                      : undefined
+                  }
+                  onShowAttachment={(allMedias, index) => {
+                    setModalMedias({
+                      medias: allMedias,
+                      tags: actualFocusedStatus.tags,
+                      initialSelection: index,
+                      albumsOwnerId: getAlbumsOwnerId(
+                        currentActor,
+                        actualFocusedStatus
+                      )
+                    })
+                  }}
+                  onPostDeleted={handlePostDeleted}
+                />
+              </div>
+
+              {focusedFooter ??
+                (renderFocusedFooter ? renderFocusedFooter(status) : null)}
+
+              {composer.active?.anchorId === status.id && currentActor ? (
+                <div className="mt-3">
+                  <InlineStatusComposer
+                    key={`${composer.active.mode}-${composer.active.anchorId}`}
+                    host={host}
+                    profile={currentActor}
+                    mode={composer.active.mode}
+                    status={composer.active.status}
+                    isMediaUploadEnabled={isMediaUploadEnabled}
+                    hideReplyTarget
+                    onCancel={composer.close}
+                    onReplyCreated={handleReplyCreated}
+                    onCreated={() => {
+                      composer.close()
+                      router.refresh()
+                    }}
+                    onUpdated={() => {
+                      composer.close()
+                      router.refresh()
+                    }}
+                  />
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
-      ) : null}
 
-      {hiddenRepliesNote ? (
-        <p className="px-5 py-3 text-sm text-muted-foreground">
-          {hiddenRepliesNote}
-        </p>
-      ) : null}
+        {/* Later self-thread blocks, each started by a visibility change */}
+        {activeDescendantRuns.map((descendantRun, index) => {
+          const descendantRunIds = new Set(
+            getRunMergedStatuses(descendantRun).map((s) => s.id)
+          )
+          const isLastBlock =
+            !hasReplies &&
+            !showEmptyReplies &&
+            !showDescendantsLoadMore &&
+            index === activeDescendantRuns.length - 1
+          return (
+            <div
+              key={descendantRun.key}
+              data-testid="self-thread-continuation-block"
+              className={cn(
+                'border-b bg-background p-4',
+                currentActor && 'max-md:rounded-none',
+                isLastBlock &&
+                  (currentActor
+                    ? 'border-b-0 rounded-b-lg max-md:rounded-none'
+                    : 'max-md:border-b-0 max-md:rounded-b-lg')
+              )}
+            >
+              {renderSelfThreadRun(descendantRun.parts, descendantRunIds)}
+            </div>
+          )
+        })}
 
-      <OwnPostMediasModal
-        medias={modalMedias?.medias ?? null}
-        tags={modalMedias?.tags ?? null}
-        initialSelection={modalMedias?.initialSelection ?? 0}
-        albumsOwnerId={modalMedias?.albumsOwnerId}
-        onClosed={() => setModalMedias(null)}
-      />
+        {/* Descendants tree */}
+        {hasReplies ? (
+          <div data-testid="thread-descendants">
+            <div className="border-b px-5 py-3">
+              <h2 className="font-semibold text-sm">
+                Replies ({renderedReplyCount})
+              </h2>
+            </div>
 
-      {replyToastStatus ? (
-        <ReplyToast
-          status={replyToastStatus}
-          onDismiss={() => setReplyToastStatus(null)}
-          onViewReply={(statusToView) => {
-            openStatus(statusToView)
-          }}
+            <div className="divide-y divide-border/40 p-4 space-y-2">
+              {renderConversations(tree.descendants)}
+            </div>
+
+            {showDescendantsLoadMore && onLoadMoreDescendants ? (
+              <ThreadLoadMore
+                label="Load more replies"
+                onLoad={onLoadMoreDescendants}
+                isLoading={loadingMore === 'descendants'}
+                hasError={loadMoreError === 'descendants'}
+                className="border-t"
+              />
+            ) : null}
+          </div>
+        ) : showDescendantsLoadMore && onLoadMoreDescendants ? (
+          // More replies exist but none loaded so far renders under Replies
+          // (the loaded ones all belong to the author's run): the row stands
+          // on its own under the thread.
+          <ThreadLoadMore
+            label="Load more replies"
+            onLoad={onLoadMoreDescendants}
+            isLoading={loadingMore === 'descendants'}
+            hasError={loadMoreError === 'descendants'}
+          />
+        ) : showEmptyReplies ? (
+          <div className="p-4">
+            <EmptyState
+              icon={MessageCircle}
+              title="No replies yet"
+              action={
+                canComposeFocused &&
+                !actualFocusedStatus.blueskyReplyDisabled ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      composer.openReply(actualFocusedStatus, status.id)
+                    }
+                  >
+                    Reply
+                  </Button>
+                ) : undefined
+              }
+            >
+              {actualFocusedStatus.blueskyReplyDisabled
+                ? BLUESKY_REPLY_DISABLED_MESSAGE
+                : currentActor
+                  ? 'Be the first to reply.'
+                  : 'Replies show up here.'}
+            </EmptyState>
+          </div>
+        ) : null}
+
+        {hiddenRepliesNote ? (
+          <p className="px-5 py-3 text-sm text-muted-foreground">
+            {hiddenRepliesNote}
+          </p>
+        ) : null}
+
+        <OwnPostMediasModal
+          medias={modalMedias?.medias ?? null}
+          tags={modalMedias?.tags ?? null}
+          initialSelection={modalMedias?.initialSelection ?? 0}
+          albumsOwnerId={modalMedias?.albumsOwnerId}
+          onClosed={() => setModalMedias(null)}
         />
-      ) : null}
-    </div>
+
+        {replyToastStatus ? (
+          <ReplyToast
+            status={replyToastStatus}
+            onDismiss={() => setReplyToastStatus(null)}
+            onViewReply={(statusToView) => {
+              openStatus(statusToView)
+            }}
+          />
+        ) : null}
+      </div>
+    </AlwaysShowCounts>
   )
 }

@@ -167,6 +167,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
       <PlaybackPreferencesProvider
         actorId={actor.id}
         initialAutoplayGifs={actorSettings?.readingAutoplayGifs ?? false}
+        initialShowCounts={actorSettings?.readingShowCounts ?? true}
       >
         <PostModerationProvider
           actorId={actor.id}

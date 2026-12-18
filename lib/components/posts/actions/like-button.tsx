@@ -13,6 +13,7 @@ import {
   useDismissingError,
   useIsOffline
 } from '@/lib/components/posts/actions/actionButtonShared'
+import { usePlaybackPreferences } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
@@ -58,21 +59,26 @@ export const LikeButton: FC<LikeButtonProps> = ({
     setError(null)
   }, [status.id, status.isActorLiked, status.totalLikes, setError])
 
+  const { showCounts } = usePlaybackPreferences()
   const isOwnPost = status.actorId === currentActor?.id
+  // The Reading switch hides the number, never the button.
+  const shownLikes = showCounts ? totalLikes : 0
   const likeVerb = `${isActorLiked ? 'Unlike' : 'Like'}${
     targetLabel ? ` ${targetLabel}` : ''
   }`
-  const countText = `${totalLikes} ${totalLikes === 1 ? 'like' : 'likes'}`
+  const countText = `${shownLikes} ${shownLikes === 1 ? 'like' : 'likes'}`
   // You cannot like your own post: say so and show the count at full
   // strength, rather than a greyed-out button that looks broken.
-  const ownLabel = targetLabel
-    ? `${totalLikes > 0 ? countText : 'No likes yet'} on ${targetLabel}`
-    : totalLikes > 0
-      ? `${countText} on your post`
-      : 'No likes on your post yet'
+  const ownLabel = !showCounts
+    ? `Likes on ${targetLabel ?? 'your post'}`
+    : targetLabel
+      ? `${shownLikes > 0 ? countText : 'No likes yet'} on ${targetLabel}`
+      : shownLikes > 0
+        ? `${countText} on your post`
+        : 'No likes on your post yet'
   const likeLabel = isOwnPost
     ? ownLabel
-    : totalLikes > 0
+    : shownLikes > 0
       ? `${likeVerb}, ${countText}`
       : likeVerb
   const failureMessage = isActorLiked
@@ -151,7 +157,7 @@ export const LikeButton: FC<LikeButtonProps> = ({
               'fill-current text-like-icon': isActorLiked
             })}
           />
-          {totalLikes > 0 && <span>{totalLikes}</span>}
+          {shownLikes > 0 && <span>{shownLikes}</span>}
         </button>
       </OfflineTooltip>
       {error ? (
