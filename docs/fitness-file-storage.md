@@ -131,6 +131,8 @@ Files stored before best efforts existed are backfilled with `scripts/fitness/ba
 
 **When rows are written and go.** `processFitnessFileJob` writes the row right after the best efforts, from the same cached payload, and a reprocess replaces it (or removes it when the file no longer has power or heart rate). Like the best efforts, a failed write is logged and never fails the import; a reprocess or `scripts/fitness/backfillFitnessTrainingLoad.ts` (see [Maintenance](maintenance.md#backfillfitnesstrainingloadts)) writes it again. Deleting a file or its post deletes the row in the same transaction as the best efforts. Reads count only countable activities on the actor's own posts, like the Records page, and are the owner's alone.
 
+**Training page.** **Fitness → Training** (`/fitness/training`) is the owner's own view of the load (`GET /api/v1/fitness/training?range=90d|6m|1y&time_zone=`, owner-only, no actor parameter; `getFitnessTrainingSummary` in `lib/services/fitness-files/trainingSummary.ts`). It scores every stored load up to the end of today with `thresholdsAt`, sums them per local day in the viewer's zone and runs `computeTrainingTrend` from the first load, so the range only picks which days are shown: fitness and fatigue at its start already carry the training before it. The stat strip reads the last day, so its form is the one today starts with, as in `computeTrainingTrend` and the Form chart (banded by `trainingFormBand`), and this Monday-to-Sunday week's load and hours. Weekly hours come from the activities in the range, stacked by sport group (`trainingSportGroup`), and every activity in the range that adds no load (no power and no heart rate, or none of the thresholds its sport needs) is counted in the page's note. With no FTP and no max heart rate anywhere (settings or history) the page asks for zones instead of drawing an empty chart.
+
 ### Route heatmap tile pyramid
 
 Storing a whole heatmap as one blob of segments means fitting it to a single global vertex budget, and that is why the map's precision falls off as its coverage grows: a city-sized heatmap fits the budget at the 1 m simplification floor and looks sharp, while a world-spanning one is coarsened to hundreds of meters and cuts across roads. Zooming in never reveals more detail, because the geometry is simplified once and reused at every zoom.
@@ -371,6 +373,7 @@ The `POST /api/v1/accounts/:id/fitness-route-heatmap` body takes an optional `re
 ### Records
 
 - `GET /api/v1/fitness/records?range=all|year|90d` — the signed-in actor's own best power per duration and fastest run per distance, with the activity behind each. Owner only by construction; see [Best efforts and records](#best-efforts-and-records).
+- `GET /api/v1/fitness/training?range=90d|6m|1y&time_zone=<IANA zone>` — the signed-in actor's own fitness, fatigue and form per day, this week's load and hours, and weekly hours by sport; `range` defaults to `6m`, and a bad range or zone is `400 { error }`. See [Training load](#training-load).
 
 ### Zones history
 
@@ -475,6 +478,7 @@ On both paths a recording with the same start and duration (within a second) and
 - Routes (`/fitness/routes`): planned routes, each with its own page and an optional public share link (see [Route pages](#route-pages))
 - A search box over the overview's recent activities, kept in the URL as `?q=` beside `?activity=`: every word, folded like post search, must appear in the activity type (as stored or as captioned, so `cycling` finds rides), the description or the name of its non-deleted gear (`getFitnessFilesByActor` and `countFitnessFilesByActor` take `query`; matched in JS over the actor's own activity rows, then applied as one id list)
 - Records (`/fitness/records`): the owner's best power and fastest runs (each run with its pace) over all time, this year or the last 90 days, under "Best power" and "Fastest runs"; each held record is one whole-row link to its activity (`FramedListItem` with `chevron`), the record's date first and the activity name muted after it; and a PR badge on the activity page's best efforts
+- Training (`/fitness/training`): the owner's fitness, fatigue and form over 90 days, 6 months or 1 year, this week's load and hours, and weekly hours by sport (see [Training load](#training-load))
 - Strava OAuth and webhook imports
 - Strava archive ZIP upload with progress, retry, and cancel support
 

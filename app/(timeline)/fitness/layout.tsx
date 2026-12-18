@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  ChartLine,
   Files,
   Flame,
   HeartPulse,
@@ -29,6 +30,7 @@ const groups: SectionNavGroup[] = [
     items: [
       { name: 'Overview', url: '/fitness', icon: <Activity /> },
       { name: 'Records', url: '/fitness/records', icon: <Trophy /> },
+      { name: 'Training', url: '/fitness/training', icon: <ChartLine /> },
       { name: 'Gear', url: '/fitness/gear', icon: <Wrench /> },
       { name: 'Heatmaps', url: '/fitness/heatmap', icon: <Flame /> },
       { name: 'Routes', url: '/fitness/routes', icon: <Route /> },
