@@ -218,9 +218,11 @@ ACTIVITIES_EMAIL_SES_REGION=us-east-1
 
 ### Queue Configuration (Optional)
 
-Background jobs (sending ActivityPub activities, processing uploads) use a queue. Without a queue configured, jobs run synchronously.
+Background jobs (sending ActivityPub activities, processing uploads, scheduled posts, poll expiry, retries) use a queue. Without `ACTIVITIES_QUEUE_TYPE`, the server uses the database queue: jobs are stored in the `queue_jobs` table (SQLite or PostgreSQL) and run by a runner inside the app process, with the defaults of `ACTIVITIES_QUEUE_TYPE=database` (16 retries, a 1-second poll). Nothing else needs to run; the standalone worker in [maintenance.md](./maintenance.md#database-queue-worker) is optional, for running jobs in a separate process. An unknown `ACTIVITIES_QUEUE_TYPE` logs a warning and uses the same default.
 
-Wahoo webhook synchronization and date-range history import require a durable queue (`database`, QStash, or Cloud Tasks). The default synchronous mode cannot acknowledge a webhook before its FIT download and activity processing finish, or schedule delayed retries, so the Wahoo settings page disables automatic/history import in that mode. With `ACTIVITIES_QUEUE_TYPE=database`, run the database queue worker described in [maintenance.md](./maintenance.md#database-queue-worker) if the application process does not run the queue runner.
+On Vercel (detected by its `VERCEL` variable), where the process is frozen between requests and an in-process runner would barely run, a server with no queue configured runs each job inline inside the request that publishes it instead, and **drops delayed jobs** (scheduled posts, poll expiry, retries). Configure QStash or Cloud Tasks there. The same inline mode is what the test suite uses. Other hosts that freeze or scale an idle instance to zero (Cloud Run with request-based CPU, Lambda, Netlify, Fly scale-to-zero) are not detected: they get the database queue, whose runner stalls while the instance is idle, so set `ACTIVITIES_QUEUE_TYPE` to `qstash` or `cloudtasks` there.
+
+Wahoo webhook synchronization and date-range history import require a durable queue (the database queue, QStash, or Cloud Tasks). The inline mode cannot acknowledge a webhook before its FIT download and activity processing finish, or schedule delayed retries, so the Wahoo settings page disables automatic/history import in that mode.
 
 > **Note:** Client libraries for queue providers (`@upstash/qstash` and `@google-cloud/tasks`) are optional dependencies packaged as Yarn workspaces (`@activities/qstash` and `@activities/cloudtasks`). They are dynamically imported when the respective queue is enabled.
 
@@ -295,6 +297,8 @@ To deploy on Vercel:
 3. Add the required environment variables (see [Environment Variables Guide](environment-variables.md))
 
 > **Note:** Vercel deployments require an external PostgreSQL database and S3-compatible storage since Vercel has no persistent filesystem.
+
+> **Note:** Configure QStash or Cloud Tasks on Vercel (see [Queue Configuration](#queue-configuration-optional)). Without a queue, jobs run inline in the request and delayed jobs (scheduled posts, poll expiry, retries) are dropped, because the default database queue's in-process runner cannot run while the function is frozen between requests.
 
 ### Docker Deployment
 

@@ -15,8 +15,9 @@ export class NoQueue implements Queue {
     // delay. A delayed message (e.g. the scheduled-status publish job) is
     // dropped rather than run immediately: running it now would either publish
     // ahead of time or, because the publish job re-enqueues itself while still
-    // early, recurse forever. Without a real queue (QStash) or a cron driving
-    // due rows, scheduled statuses simply do not auto-fire under NoQueue.
+    // early, recurse forever. Scheduled statuses therefore do not auto-fire
+    // under NoQueue, which is why it is used only by tests and, with no queue
+    // configured, on Vercel (getEffectiveQueueConfig, lib/config/queue.ts).
     if (message.delaySeconds && message.delaySeconds > 0) {
       logger.warn(
         { name: message.name, delaySeconds: message.delaySeconds },

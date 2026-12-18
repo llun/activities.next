@@ -66,8 +66,11 @@ In CI, `yarn bundle:report --check` runs right after `yarn build` to guard the p
 
 ## Database Queue Worker
 
-When the database queue runs in a separate process, start the worker with the
-same environment and local database configuration as the application:
+The database queue is the default (no `ACTIVITIES_QUEUE_TYPE`, or
+`ACTIVITIES_QUEUE_TYPE=database`), and the application process runs its jobs
+itself: `instrumentation.ts` starts the in-process runner. A separate worker is
+optional, for running jobs in another process. Start it with the same
+environment and local database configuration as the application:
 
 ```bash
 node scripts/run.cjs scripts/maintenance/runQueueWorker.ts
@@ -741,7 +744,7 @@ node scripts/run.cjs scripts/mock/createWebVitalsFixtures.ts \
 - `--manifest` (required, absolute) is where the JSON manifest is written. It lists the host, database, media and fitness storage paths, the actor, the random ids (account, album, heatmap, fitness files and posts), the pages to measure with the content markers that prove each page rendered, and the counts. `identityHash` is the SHA-256 of the deterministic content only (post text and public ids, image and TCX SHA-256, counts, share token); the random ids are excluded, so re-seeding with the same script and sharp build gives the same hash.
 - `--offline-map-tiles` (default on; `--no-offline-map-tiles` or `--offline-map-tiles=false` to disable) answers `https://tile.openstreetmap.org/z/x/y.png` inside the script's own process with a generated PNG so the stored static route map renders offline. While it is on, other non-loopback requests through `globalThis.fetch` are rejected, and only their origin and path (never the query string) are recorded in `blockedExternalRequests`. With it off no fetch wrapper is installed, so real OpenStreetMap tile requests go out over the network. The flag accepts only `true` or `false` after `=`.
 
-It refuses to run (before writing anything) unless the database client is `better-sqlite3` on an existing absolute file path (not `:memory:`), `ACTIVITIES_HOST` is loopback, media storage is local `fs` with an absolute path, the effective fitness storage is local `fs` with an absolute path inside the media storage path (so a fitness S3 or object-storage setting is refused), the job queue is inline (no `ACTIVITIES_QUEUE_*`), the map provider resolves to `osm`, and the database holds no accounts and no local public posts. Like the other mock scripts it does not load `.env.local`. See also [Local Manual / Browser Testing](../CONTRIBUTING.md#local-manual-browser-testing).
+It refuses to run (before writing anything) unless the database client is `better-sqlite3` on an existing absolute file path (not `:memory:`), `ACTIVITIES_HOST` is loopback, media storage is local `fs` with an absolute path, the effective fitness storage is local `fs` with an absolute path inside the media storage path (so a fitness S3 or object-storage setting is refused), no job queue is configured (no `ACTIVITIES_QUEUE_TYPE`; the script then forces the in-process queue with `forceInlineQueueForTooling()` so every job, the route map render included, runs in its own process), the map provider resolves to `osm`, and the database holds no accounts and no local public posts. Like the other mock scripts it does not load `.env.local`. See also [Local Manual / Browser Testing](../CONTRIBUTING.md#local-manual-browser-testing).
 
 ### Render Email Previews
 
@@ -1513,8 +1516,8 @@ Every query the app runs goes through Kysely, on a connection Kysely owns (`crea
   that is 60 seconds old. So of the create and its retries one queues the job
   at a time. QStash (whose deduplication id is the
   job id) and the database queue (`onConflict(id).doNothing()`) also
-  deduplicate a re-queue; **Cloud Tasks and the default in-process NoQueue do
-  not**: Cloud Tasks tasks carry no name, and NoQueue runs the whole
+  deduplicate a re-queue; **Cloud Tasks and the inline NoQueue (Vercel with no
+  queue configured) do not**: Cloud Tasks tasks carry no name, and NoQueue runs the whole
   `SendNoteJob` inline on every publish. So a re-queue after a
   `publish_failed` whose job was in fact accepted (on NoQueue, one that failed
   part-way through its fan-out) can run `SendNoteJob` twice for the same status

@@ -1,4 +1,5 @@
 import { getConfig, getMaintenanceConfig } from '@/lib/config'
+import { getEffectiveQueueConfig } from '@/lib/config/queue'
 import { Database } from '@/lib/database/types'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -37,7 +38,8 @@ export const purgeExpiredQueueJobs = async (
 ): Promise<void> => {
   const { queueRetentionDays } = getMaintenanceConfig()
   const olderThan = new Date(now - queueRetentionDays * DAY_MS)
-  const failedOnly = getConfig().queue?.type === 'database'
+  const failedOnly =
+    getEffectiveQueueConfig(getConfig().queue)?.type === 'database'
   try {
     const removed = await purgeInBatches(
       (params) => database.purgeDeadLetterJobs(params),

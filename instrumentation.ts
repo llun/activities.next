@@ -4,15 +4,15 @@ import { type Instrumentation } from 'next'
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { getConfig, getMaintenanceConfig } = await import('@/lib/config')
+    const { getEffectiveQueueConfig } = await import('@/lib/config/queue')
     const config = getConfig()
+    // With no queue configured this is the database queue (null, inline, only
+    // under tests or on Vercel); see lib/config/queue.ts.
+    const queue = getEffectiveQueueConfig(config.queue)
     // `external`: an outside scheduler publishes RunMaintenanceSweepJob, and
     // no sweep runs on an in-process timer (docs/maintenance.md).
     const timersOn = getMaintenanceConfig().schedule === 'internal'
-    if (
-      !timersOn &&
-      config.queue?.type !== 'cloudtasks' &&
-      config.queue?.type !== 'qstash'
-    ) {
+    if (!timersOn && queue?.type !== 'cloudtasks' && queue?.type !== 'qstash') {
       // The database and in-process queues have no endpoint a scheduler can
       // post the job to, so nothing would run the sweeps at all.
       const { logger } = await import('@/lib/utils/logger')
@@ -38,11 +38,11 @@ export async function register() {
         db: getKysely(),
         config: config.database
       })
-      if (config.queue?.type === 'database') {
+      if (queue?.type === 'database') {
         const { startDatabaseQueueRunner } =
           await import('@/lib/services/queue/databaseRunner')
         startDatabaseQueueRunner(database, {
-          pollIntervalMs: config.queue.pollIntervalMs
+          pollIntervalMs: queue.pollIntervalMs
         })
       }
       if (timersOn) {

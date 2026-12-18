@@ -146,7 +146,7 @@ export const queueBlueskyPostVersions = async (
       err: toLoggableError(error)
     })
   })
-  // Without a queue the job runs in this process: the store does not wait on
+  // Under the inline NoQueue the job runs in this process: the store does not wait on
   // the AppView for it.
   if (queue.runsInline) {
     void publish

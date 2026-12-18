@@ -5,6 +5,8 @@ import '@testing-library/jest-dom'
 import { render, screen, within } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+import { withQueueRuntime } from '@/lib/testing/withQueueRuntime'
+
 import Page from './page'
 
 const mockDatabase = {}
@@ -127,6 +129,28 @@ describe('/admin/system', () => {
       queue: undefined,
       searchEmbeddings: undefined
     })
+  })
+
+  it('shows the database queue when no queue is configured', async () => {
+    render(await withQueueRuntime({ vercel: false }, () => Page()))
+
+    const row = within(screen.getByRole('list', { name: 'Services' }))
+      .getAllByRole('listitem')
+      .find((item) => item.textContent?.startsWith('Job queue'))
+    expect(row).toHaveTextContent(/On$/)
+    expect(row).toHaveTextContent('Background jobs run through the database.')
+  })
+
+  it('says jobs run inline on Vercel when no queue is configured', async () => {
+    render(await withQueueRuntime({ vercel: true }, () => Page()))
+
+    const row = within(screen.getByRole('list', { name: 'Services' }))
+      .getAllByRole('listitem')
+      .find((item) => item.textContent?.startsWith('Job queue'))
+    expect(row).toHaveTextContent(/Off$/)
+    expect(row).toHaveTextContent(
+      'Jobs run while each request waits and delayed jobs are dropped'
+    )
   })
 
   it('keeps semantic search off until the database is set up for it', async () => {

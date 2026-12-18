@@ -678,7 +678,7 @@ export const POST = traceApiRoute(
                 currentActorId: currentActor.id
               })
               if (!blueskyStatus) {
-                // With no queue configured the write runs inline, so Bluesky
+                // Under the inline NoQueue the write runs in the request, so Bluesky
                 // may already have refused it and the reply be gone: say why,
                 // and keep the composer editable, instead of "saved".
                 const refused = await database.getBlueskyReplyWrite({

@@ -1,5 +1,6 @@
 import type { Config } from '@/lib/config'
 import { MediaStorageType } from '@/lib/config/mediaStorage'
+import { getEffectiveQueueConfig } from '@/lib/config/queue'
 
 export interface SystemService {
   name: string
@@ -38,42 +39,47 @@ const SEARCH_PROVIDERS: Record<string, string> = {
 export const getSystemServices = (
   config: Config,
   { semanticReady = false }: { semanticReady?: boolean } = {}
-): SystemService[] => [
-  {
-    name: 'Push notifications',
-    on: Boolean(config.push),
-    hint: config.push
-      ? 'Browsers can get notifications.'
-      : 'Not configured, so nobody gets browser notifications.'
-  },
-  {
-    name: 'Email',
-    on: Boolean(config.email),
-    hint: config.email
-      ? `Sent with ${EMAIL_PROVIDERS[config.email.type] ?? config.email.type}.`
-      : 'Not configured, so no account or notification emails are sent.'
-  },
-  {
-    name: 'Media storage',
-    on: Boolean(config.mediaStorage),
-    hint: config.mediaStorage
-      ? `${STORAGE_KINDS[config.mediaStorage.type] ?? config.mediaStorage.type}.`
-      : 'Not configured, so media can’t be uploaded.'
-  },
-  {
-    name: 'Job queue',
-    on: Boolean(config.queue),
-    hint: config.queue
-      ? `Background jobs run through ${QUEUE_KINDS[config.queue.type] ?? config.queue.type}.`
-      : 'Not configured, so jobs run while each request waits.'
-  },
-  {
-    name: 'Semantic search',
-    on: Boolean(config.searchEmbeddings) && semanticReady,
-    hint: !config.searchEmbeddings
-      ? 'Not configured: search matches words only.'
-      : semanticReady
-        ? `Posts are matched by meaning with ${SEARCH_PROVIDERS[config.searchEmbeddings.provider] ?? config.searchEmbeddings.provider}.`
-        : 'Configured, but the database is not set up for it (PostgreSQL with pgvector, then yarn search:semantic:setup), so search matches words only.'
-  }
-]
+): SystemService[] => {
+  // The queue in use: the database queue when none is configured, except on
+  // Vercel (lib/config/queue.ts).
+  const queue = getEffectiveQueueConfig(config.queue)
+  return [
+    {
+      name: 'Push notifications',
+      on: Boolean(config.push),
+      hint: config.push
+        ? 'Browsers can get notifications.'
+        : 'Not configured, so nobody gets browser notifications.'
+    },
+    {
+      name: 'Email',
+      on: Boolean(config.email),
+      hint: config.email
+        ? `Sent with ${EMAIL_PROVIDERS[config.email.type] ?? config.email.type}.`
+        : 'Not configured, so no account or notification emails are sent.'
+    },
+    {
+      name: 'Media storage',
+      on: Boolean(config.mediaStorage),
+      hint: config.mediaStorage
+        ? `${STORAGE_KINDS[config.mediaStorage.type] ?? config.mediaStorage.type}.`
+        : 'Not configured, so media can’t be uploaded.'
+    },
+    {
+      name: 'Job queue',
+      on: Boolean(queue),
+      hint: queue
+        ? `Background jobs run through ${QUEUE_KINDS[queue.type] ?? queue.type}.`
+        : 'Jobs run while each request waits and delayed jobs are dropped; set up QStash or Cloud Tasks.'
+    },
+    {
+      name: 'Semantic search',
+      on: Boolean(config.searchEmbeddings) && semanticReady,
+      hint: !config.searchEmbeddings
+        ? 'Not configured: search matches words only.'
+        : semanticReady
+          ? `Posts are matched by meaning with ${SEARCH_PROVIDERS[config.searchEmbeddings.provider] ?? config.searchEmbeddings.provider}.`
+          : 'Configured, but the database is not set up for it (PostgreSQL with pgvector, then yarn search:semantic:setup), so search matches words only.'
+    }
+  ]
+}

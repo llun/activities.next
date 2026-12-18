@@ -16,7 +16,7 @@ export const MAX_SHORT_TEXT_LENGTH = 255
 // not CPU, so the head is read by a tokenizer that is linear in its input (see
 // `collectMeta`): a tree-building parse is quadratic in nesting depth, and a
 // page of deeply nested divs under 1 MiB blocked the event loop for ~9s. That
-// is synchronous, non-cancellable work which on the default in-process queue
+// is synchronous, non-cancellable work which on the inline queue (NoQueue)
 // runs inside the request that created the status. Every tag this reads is
 // defined to live in <head>, so slicing there also drops the <body> outright.
 // The 1 MiB cap allows heavy <head> tags (such as YouTube with ~680 KB of inline
