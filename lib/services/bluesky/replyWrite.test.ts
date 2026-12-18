@@ -478,6 +478,36 @@ describe('Bluesky reply write job', () => {
         expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
       })
 
+      it('keeps four images when it gives up on an image and finds the fallback written', async () => {
+        const ids: string[] = []
+        for (let index = 0; index < 6; index++) {
+          ids.push(await createImage(50 + index))
+        }
+        vi.mocked(readStoredImage).mockResolvedValue(null)
+        const { statusId, uri, text } = await pendingWithImages(ids)
+        get.mockResolvedValueOnce({
+          uri,
+          cid: cid('g'),
+          value: {
+            ...recordFor(text),
+            embed: {
+              $type: 'app.bsky.embed.images',
+              images: Array.from({ length: 4 }, () => ({ alt: '' }))
+            }
+          }
+        })
+        const marked = vi.spyOn(database, 'markBlueskyReplyWritePosted')
+
+        await postPendingBlueskyReply(database, statusId)
+
+        expect(createCalls()).toHaveLength(0)
+        expect(marked).toHaveBeenCalledWith(
+          expect.objectContaining({ statusId, imageCount: 4 })
+        )
+        marked.mockRestore()
+        expect(await failedNotifications()).toHaveLength(0)
+      })
+
       it('adopts a reply an earlier attempt wrote although an image can no longer be read', async () => {
         const id = await createImage(31)
         vi.mocked(readStoredImage).mockResolvedValue(null)
