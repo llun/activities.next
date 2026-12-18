@@ -484,7 +484,9 @@ The Home timeline walk pauses once `bluesky_accounts.homeOpenedAt` is seven
 days old (`lib/services/bluesky/homeOpened.ts`); notifications, own posts and
 the profile keep syncing. Opening Home (the web page, or
 `GET /api/v1/timelines/home`) records `homeOpenedAt` at most once an hour, and
-an open that ends a pause queues a `SyncBlueskyHomeJob` at once to catch up.
+an open that ends a pause queues a `SyncBlueskyHomeJob` at once to catch up
+(with a queue that runs jobs inline, or while a paused run still holds the
+actor's lock, the next sweep catches up instead).
 Linking counts as opening, and Settings › Other networks says when the Home
 sync is paused.
 

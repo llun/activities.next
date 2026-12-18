@@ -8,6 +8,7 @@ import {
 } from '@/lib/services/bluesky/homeOpened'
 import { getQueue } from '@/lib/services/queue'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import * as homeOpenedMigration from '@/migrations/20261218140000_add_bluesky_home_opened_at'
 
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
 
@@ -50,7 +51,7 @@ describe('noteBlueskyHomeOpened', () => {
   beforeEach(() => {
     publish.mockReset()
     publish.mockResolvedValue(undefined)
-    vi.mocked(getQueue).mockReturnValue({ publish } as never)
+    vi.mocked(getQueue).mockReturnValue({ publish, runsInline: false } as never)
   })
 
   const setOpenedAt = (homeOpenedAt: number | null) =>
@@ -122,6 +123,32 @@ describe('noteBlueskyHomeOpened', () => {
 
     // Opened again right after: written already, nothing more.
     await noteBlueskyHomeOpened(database, { id: actorId }, now + 1)
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the catch-up to the sweep when the queue runs jobs inline', async () => {
+    const now = Date.now()
+    await setOpenedAt(now - BLUESKY_HOME_IDLE_MS - HOUR)
+    vi.mocked(getQueue).mockReturnValue({ publish, runsInline: true } as never)
+
+    await noteBlueskyHomeOpened(database, { id: actorId }, now)
+
+    expect(await openedAt()).toBe(now)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('marks a link the migration filled in as opened again, and catches it up after a week', async () => {
+    await homeOpenedMigration.down(testDb.db)
+    await homeOpenedMigration.up(testDb.db)
+    await homeOpenedMigration.up(testDb.db)
+    const migratedAt = await openedAt()
+    expect(migratedAt).toBeGreaterThan(Date.now() - HOUR)
+    expect(migratedAt).toBeLessThanOrEqual(Date.now())
+
+    const now = migratedAt! + BLUESKY_HOME_IDLE_MS + HOUR
+    await noteBlueskyHomeOpened(database, { id: actorId }, now)
+
+    expect(await openedAt()).toBe(now)
     expect(publish).toHaveBeenCalledTimes(1)
   })
 

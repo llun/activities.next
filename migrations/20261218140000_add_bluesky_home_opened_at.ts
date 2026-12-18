@@ -21,9 +21,13 @@ export const up = async (db: Kysely<any>): Promise<void> => {
     .alterTable('bluesky_accounts')
     .addColumn('homeOpenedAt', isSqlite ? 'datetime' : 'timestamptz')
     .execute()
+  // SQLite gets epoch milliseconds, the form the app's driver writes:
+  // CURRENT_TIMESTAMP would store text, which never compares less than the
+  // number setBlueskyHomeOpenedAt binds, so those links could never be marked
+  // opened again.
   await db
     .updateTable('bluesky_accounts')
-    .set({ homeOpenedAt: sql`CURRENT_TIMESTAMP` })
+    .set({ homeOpenedAt: isSqlite ? Date.now() : sql`CURRENT_TIMESTAMP` })
     .execute()
 }
 

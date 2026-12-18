@@ -27,7 +27,9 @@ export const isBlueskyHomeIdle = (
 
 /**
  * Notes that `actor` opened Home (the web page, or a client reading the home
- * timeline). When its Home sync had stopped, queues a sync now. Never throws:
+ * timeline). When its Home sync had stopped, queues a sync now (a run that
+ * was already in progress, paused, holds the actor's lock and makes it wait
+ * for the next sweep instead). Never throws:
  * a failure only means the next opening tries again.
  */
 export const noteBlueskyHomeOpened = async (
@@ -50,7 +52,11 @@ export const noteBlueskyHomeOpened = async (
     })
     // Another request wrote it first and queued the catch-up itself.
     if (!written || !idle) return
-    await getQueue().publish({
+    const queue = getQueue()
+    // A queue that runs jobs inline would hold this Home request for a whole
+    // sync: the sweep picks Home up again within one interval instead.
+    if (queue.runsInline) return
+    await queue.publish({
       id: `bluesky-home-open:${actor.id}:${Math.floor(now / BLUESKY_SYNC_INTERVAL_MS)}`,
       name: SYNC_BLUESKY_HOME_JOB_NAME,
       data: { actorId: actor.id }
