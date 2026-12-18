@@ -19,9 +19,9 @@ import {
   deleteUnpostedFitnessFile,
   deleteUnpostedMedia,
   getCustomEmojis,
-  getDefaultQuotePolicy,
   getGallerySettings,
   getMedia,
+  getPostingDefaults,
   getStatusForWeb,
   previewStatusHtml,
   suggestMediaSubjects,
@@ -113,6 +113,7 @@ import {
 } from '@/lib/utils/blueskyText'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
+import { getPostingLanguage } from '@/lib/utils/postingLanguage'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 import { cleanClassName } from '@/lib/utils/text/cleanClassName'
@@ -158,6 +159,7 @@ import { PostOptionsMenu } from './post-options-menu'
 import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
 import { QuotedPreview } from './quoted-preview'
 import {
+  type StatusExtension,
   addAttachment,
   addPollChoice,
   createChoices,
@@ -173,10 +175,12 @@ import {
   setFitnessFile,
   setFitnessFileUploaded,
   setFitnessFileUploading,
+  setLanguage,
   setPollDurationInSeconds,
   setPollType,
   setPollVisibility,
   setQuoteApprovalPolicy,
+  setSensitive,
   setVisibility,
   statusExtensionReducer,
   updateAttachment
@@ -605,6 +609,13 @@ export const PostBox: FC<Props> = ({
   // fetched once and re-applied after each post so it stays sticky across the
   // resetExtension() that follows a successful create.
   const defaultQuotePolicyRef = useRef<QuoteApprovalPolicy>('public')
+  // The author's Settings posting language and "Mark media as sensitive by
+  // default": what a post shows (and the server applies) until the author
+  // picks otherwise in Post options. Each new post starts from them.
+  const [postingDefaults, setPostingDefaults] = useState<{
+    language: string
+    sensitive: boolean
+  }>({ language: getPostingLanguage(null), sensitive: false })
   // Whether the composer is editing a post, read by the async default quote
   // policy load so it never overwrites the edited post's own policy.
   const editingRef = useRef(Boolean(editStatus))
@@ -693,6 +704,9 @@ export const PostBox: FC<Props> = ({
       // The explicit toggle, not the resolved default: the fingerprint must
       // not change when the linked account finishes loading.
       blueskyCrosspost: extension.blueskyCrosspost,
+      // Likewise only the author's picks; unset follows Settings.
+      language: extension.language,
+      sensitive: extension.sensitive,
       poll,
       attachments,
       fitnessFile
@@ -732,15 +746,18 @@ export const PostBox: FC<Props> = ({
 
   useEffect(() => {
     let active = true
-    getDefaultQuotePolicy().then((policy) => {
-      if (!active) return
-      defaultQuotePolicyRef.current = policy
-      // A reopened draft keeps the policy it was written with, and an edit
-      // shows the edited post's own.
-      if (!draft && !editingRef.current) {
-        dispatch(setQuoteApprovalPolicy(policy))
+    getPostingDefaults().then(
+      ({ quotePolicy: policy, language, sensitive }) => {
+        if (!active) return
+        setPostingDefaults({ language, sensitive })
+        defaultQuotePolicyRef.current = policy
+        // A reopened draft keeps the policy it was written with, and an edit
+        // shows the edited post's own.
+        if (!draft && !editingRef.current) {
+          dispatch(setQuoteApprovalPolicy(policy))
+        }
       }
-    })
+    )
     return () => {
       active = false
     }
@@ -835,7 +852,10 @@ export const PostBox: FC<Props> = ({
       contentWarningVisible: extension.contentWarningVisible,
       attachments: extension.attachments,
       maxLength: maxStatusCharacters,
-      host
+      host,
+      language: extension.language,
+      // Bluesky takes no sensitive change from here (the switch is hidden).
+      sensitive: isBlueskyOwnEdit ? undefined : extension.sensitive
     })
 
   // `allowPost` is otherwise only recomputed by the handlers below, so a limit
@@ -1571,7 +1591,9 @@ export const PostBox: FC<Props> = ({
           pollType: poll.pollType,
           replyStatusId: replyStatus?.id,
           visibility: postExtension.visibility,
-          blueskyCrosspost
+          blueskyCrosspost,
+          language: postExtension.language,
+          sensitive: postExtension.sensitive
         })
         if (submitIdempotencyRef.current?.fingerprint !== pollFingerprint) {
           submitIdempotencyRef.current = {
@@ -1588,6 +1610,11 @@ export const PostBox: FC<Props> = ({
           pollType: poll.pollType,
           replyStatus,
           visibility: postExtension.visibility,
+          // The author's own picks only: an unset one is the Settings default,
+          // which the server applies, so the key's fingerprint does not move
+          // when the defaults finish loading.
+          language: postExtension.language,
+          sensitive: postExtension.sensitive,
           blueskyCrosspost,
           idempotencyKey: submitIdempotencyRef.current.key
         })
@@ -1643,12 +1670,27 @@ export const PostBox: FC<Props> = ({
               attachments,
               getEditableStatusAttachments(editStatus)
             )
+        // Language and sensitive go only when Post options changed them, so
+        // an edit keeps the post's own.
+        const updateLanguage =
+          postExtension.language !== undefined &&
+          postExtension.language !== (editStatus.language ?? undefined)
+            ? postExtension.language
+            : undefined
+        const updateSensitive =
+          !isBlueskyOwnEdit &&
+          postExtension.sensitive !== undefined &&
+          postExtension.sensitive !== (editStatus.sensitive ?? false)
+            ? postExtension.sensitive
+            : undefined
 
         if (
           updateMessage === undefined &&
           updateContentWarning === undefined &&
           updateAttachments === undefined &&
-          updateMediaAttributes.length === 0
+          updateMediaAttributes.length === 0 &&
+          updateLanguage === undefined &&
+          updateSensitive === undefined
         ) {
           setIsPosting(false)
           return
@@ -1660,7 +1702,11 @@ export const PostBox: FC<Props> = ({
           contentWarning: updateContentWarning,
           attachments: updateAttachments,
           mediaAttributes:
-            updateMediaAttributes.length > 0 ? updateMediaAttributes : undefined
+            updateMediaAttributes.length > 0
+              ? updateMediaAttributes
+              : undefined,
+          language: updateLanguage,
+          sensitive: updateSensitive
         })
         const responseStatus = updateResponse.status
         const responseCreatedAt = getTimestamp(
@@ -1686,6 +1732,8 @@ export const PostBox: FC<Props> = ({
             ? { sanitizedHtml: updateResponse.content }
             : {}),
           summary: updateResponse.spoilerText.trim() || null,
+          language: updateResponse.language ?? editStatus.language,
+          sensitive: updateResponse.sensitive ?? editStatus.sensitive,
           attachments: getStatusAttachmentsFromUpdateResponse({
             actorId: editStatus.actorId,
             existingAttachments: editStatus.attachments,
@@ -1769,7 +1817,9 @@ export const PostBox: FC<Props> = ({
         fitnessFileId,
         visibility: postExtension.visibility,
         quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
-        blueskyCrosspost
+        blueskyCrosspost,
+        language: postExtension.language,
+        sensitive: postExtension.sensitive
       })
       if (submitIdempotencyRef.current?.fingerprint !== noteFingerprint) {
         submitIdempotencyRef.current = {
@@ -1788,6 +1838,8 @@ export const PostBox: FC<Props> = ({
         fitnessFileId: isBlueskyReply ? undefined : fitnessFileId,
         visibility: isBlueskyReply ? 'public' : postExtension.visibility,
         quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
+        language: postExtension.language,
+        sensitive: postExtension.sensitive,
         blueskyCrosspost,
         idempotencyKey: submitIdempotencyRef.current.key
       })
@@ -2050,6 +2102,21 @@ export const PostBox: FC<Props> = ({
       contentWarningVisible:
         postExtensionRef.current.contentWarningVisible || value.length > 0
     }
+    postExtensionRef.current = nextExtension
+    setAllowPost(isEditSubmittable(textRef.current, nextExtension))
+  }
+
+  // Post options' language and sensitive media. While editing, a change to
+  // either is an edit on its own.
+  const onPostOptionChange = (
+    change: Pick<StatusExtension, 'language' | 'sensitive'>
+  ) => {
+    if (change.language !== undefined) dispatch(setLanguage(change.language))
+    if (change.sensitive !== undefined) {
+      dispatch(setSensitive(change.sensitive))
+    }
+    if (!editStatus) return
+    const nextExtension = { ...postExtensionRef.current, ...change }
     postExtensionRef.current = nextExtension
     setAllowPost(isEditSubmittable(textRef.current, nextExtension))
   }
@@ -2326,6 +2393,8 @@ export const PostBox: FC<Props> = ({
         visibility: seed.visibility,
         quoteApprovalPolicy: seed.quoteApprovalPolicy,
         blueskyCrosspost: seed.blueskyCrosspost,
+        language: seed.language,
+        sensitive: seed.sensitive,
         fitnessFile,
         poll: seed.poll
           ? {
@@ -2444,7 +2513,10 @@ export const PostBox: FC<Props> = ({
         contentWarning: editStatus.summary ?? '',
         contentWarningVisible: Boolean(editStatus.summary),
         visibility: editVisibility,
-        quoteApprovalPolicy: editQuotePolicy
+        quoteApprovalPolicy: editQuotePolicy,
+        // The edited post's own, so an edit keeps them unless changed.
+        language: editStatus.language ?? undefined,
+        sensitive: editStatus.sensitive ?? false
       }
       postExtensionRef.current = nextExtension
       resetMediaState()
@@ -2455,6 +2527,8 @@ export const PostBox: FC<Props> = ({
       dispatch(setContentWarningVisibility(Boolean(editStatus.summary)))
       dispatch(setVisibility(editVisibility))
       dispatch(setQuoteApprovalPolicy(editQuotePolicy))
+      dispatch(setLanguage(editStatus.language ?? undefined))
+      dispatch(setSensitive(editStatus.sensitive ?? false))
       setAllowPost(false)
       // Edit opens where the post was, which may be off-screen: bring the
       // composer into view and put the cursor at the end of the text.
@@ -2864,6 +2938,21 @@ export const PostBox: FC<Props> = ({
               onToggleContentWarning={onToggleContentWarning}
               previewShowing={showPreview}
               onTogglePreview={() => setShowPreview((value) => !value)}
+              language={postExtension.language ?? postingDefaults.language}
+              defaultLanguage={postingDefaults.language}
+              onLanguageChange={(language) => onPostOptionChange({ language })}
+              sensitive={postExtension.sensitive ?? postingDefaults.sensitive}
+              onToggleSensitive={() =>
+                onPostOptionChange({
+                  sensitive: !(
+                    postExtension.sensitive ?? postingDefaults.sensitive
+                  )
+                })
+              }
+              mediaCount={postExtension.attachments.length}
+              allMediaArePhotos={postExtension.attachments.every((attachment) =>
+                attachment.mediaType.startsWith('image/')
+              )}
             />
             {crosspostAccount ? (
               <BlueskyCrosspostToggle

@@ -21,6 +21,11 @@ vi.mock('@/lib/client', () => ({
   deleteUnpostedFitnessFile: vi.fn().mockResolvedValue(true),
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
+  getPostingDefaults: vi.fn().mockResolvedValue({
+    quotePolicy: 'public',
+    language: 'en',
+    sensitive: false
+  }),
   getGallerySettings: vi.fn().mockResolvedValue({
     allowEmptyDescription: true,
     altTextAvailable: false

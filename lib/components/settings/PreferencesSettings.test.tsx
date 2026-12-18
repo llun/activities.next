@@ -13,6 +13,8 @@ import {
   PostModerationProvider,
   usePostModerationContext
 } from '@/lib/components/preferences/PostModerationContext'
+import { getLanguageOptions } from '@/lib/utils/language/languageOptions'
+import { VISIBILITY_HINTS } from '@/lib/utils/visibilityText'
 
 import { PreferencesSettings } from './PreferencesSettings'
 
@@ -36,6 +38,11 @@ const initialPreferences: PreferencesInput = {
   showCounts: true
 }
 
+const props = {
+  initialPreferences,
+  languageOptions: getLanguageOptions(initialPreferences.language)
+}
+
 describe('PreferencesSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -43,7 +50,7 @@ describe('PreferencesSettings', () => {
   })
 
   it('renders posting defaults and reading sections', () => {
-    render(<PreferencesSettings initialPreferences={initialPreferences} />)
+    render(<PreferencesSettings {...props} />)
 
     expect(screen.getByText('Posting defaults')).toBeInTheDocument()
     expect(screen.getByText('Reading')).toBeInTheDocument()
@@ -53,7 +60,7 @@ describe('PreferencesSettings', () => {
   })
 
   it('saves the changed quote policy', async () => {
-    render(<PreferencesSettings initialPreferences={initialPreferences} />)
+    render(<PreferencesSettings {...props} />)
 
     fireEvent.change(screen.getByLabelText('Who can quote'), {
       target: { value: 'followers' }
@@ -70,6 +77,7 @@ describe('PreferencesSettings', () => {
   it('reflects the initial quote policy in the select', () => {
     render(
       <PreferencesSettings
+        {...props}
         initialPreferences={{ ...initialPreferences, quotePolicy: 'nobody' }}
       />
     )
@@ -80,7 +88,7 @@ describe('PreferencesSettings', () => {
   })
 
   it('disables Save until a preference changes', () => {
-    render(<PreferencesSettings initialPreferences={initialPreferences} />)
+    render(<PreferencesSettings {...props} />)
 
     const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toBeDisabled()
@@ -93,7 +101,7 @@ describe('PreferencesSettings', () => {
   })
 
   it('saves changed preferences and shows the saved badge', async () => {
-    render(<PreferencesSettings initialPreferences={initialPreferences} />)
+    render(<PreferencesSettings {...props} />)
 
     fireEvent.change(screen.getByLabelText('Posting language'), {
       target: { value: 'de' }
@@ -113,7 +121,7 @@ describe('PreferencesSettings', () => {
 
   it('shows an error message when saving fails', async () => {
     mockUpdatePreferences.mockResolvedValue(false)
-    render(<PreferencesSettings initialPreferences={initialPreferences} />)
+    render(<PreferencesSettings {...props} />)
 
     fireEvent.change(screen.getByLabelText('Posting privacy'), {
       target: { value: 'private' }
@@ -134,7 +142,7 @@ describe('PreferencesSettings', () => {
     render(
       <PlaybackPreferencesProvider actorId="act-1" initialAutoplayGifs={false}>
         <Consumer />
-        <PreferencesSettings initialPreferences={initialPreferences} />
+        <PreferencesSettings {...props} />
       </PlaybackPreferencesProvider>
     )
 
@@ -161,7 +169,7 @@ describe('PreferencesSettings', () => {
     render(
       <PlaybackPreferencesProvider actorId="act-1">
         <Consumer />
-        <PreferencesSettings initialPreferences={initialPreferences} />
+        <PreferencesSettings {...props} />
       </PlaybackPreferencesProvider>
     )
 
@@ -199,7 +207,7 @@ describe('PreferencesSettings', () => {
     render(
       <PostModerationProvider actorId="act-1" initialMediaDisplay="default">
         <Consumer />
-        <PreferencesSettings initialPreferences={initialPreferences} />
+        <PreferencesSettings {...props} />
       </PostModerationProvider>
     )
 
@@ -213,12 +221,55 @@ describe('PreferencesSettings', () => {
 
   describe('media display rows', () => {
     it('selects an option from its label', () => {
-      render(<PreferencesSettings initialPreferences={initialPreferences} />)
+      render(<PreferencesSettings {...props} />)
 
       fireEvent.click(screen.getByText('Hide all media'))
       expect(
         screen.getByRole('radio', { name: /Hide all media/ })
       ).toBeChecked()
     })
+  })
+
+  it('names each posting privacy with the shared visibility hint', () => {
+    render(<PreferencesSettings {...props} />)
+
+    const select = screen.getByLabelText('Posting privacy') as HTMLSelectElement
+    expect(
+      Array.from(select.options).map((option) => option.textContent)
+    ).toEqual([
+      `Public — ${VISIBILITY_HINTS.public}`,
+      `Unlisted — ${VISIBILITY_HINTS.unlisted}`,
+      `Followers — ${VISIBILITY_HINTS.private}`,
+      `Direct — ${VISIBILITY_HINTS.direct}`
+    ])
+  })
+
+  it('offers every ISO 639-1 language, named in English and in its own', () => {
+    render(<PreferencesSettings {...props} />)
+
+    const select = screen.getByLabelText(
+      'Posting language'
+    ) as HTMLSelectElement
+    expect(select.options).toHaveLength(183)
+    expect(select.value).toBe('en')
+    expect(
+      Array.from(select.options).find((option) => option.value === 'de')
+        ?.textContent
+    ).toBe('German — Deutsch')
+  })
+
+  it('keeps a stored language outside the list selectable', () => {
+    render(
+      <PreferencesSettings
+        initialPreferences={{ ...initialPreferences, language: 'zh-TW' }}
+        languageOptions={getLanguageOptions('zh-TW')}
+      />
+    )
+
+    const select = screen.getByLabelText(
+      'Posting language'
+    ) as HTMLSelectElement
+    expect(select.value).toBe('zh-TW')
+    expect(select.options).toHaveLength(184)
   })
 })

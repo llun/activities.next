@@ -11,6 +11,7 @@ import {
   within
 } from '@testing-library/react'
 
+import { getPostingDefaults } from '@/lib/client'
 import { Status, StatusType } from '@/lib/types/domain/status'
 
 import { PostBox } from './post-box'
@@ -20,7 +21,8 @@ import {
   editStatus,
   openPostOptions,
   profile,
-  resetEditMediaMocks
+  resetEditMediaMocks,
+  updateNoteMock
 } from './post-box.testUtils'
 
 vi.mock('@/lib/client', () => ({
@@ -30,6 +32,11 @@ vi.mock('@/lib/client', () => ({
   deleteUnpostedFitnessFile: vi.fn().mockResolvedValue(true),
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
+  getPostingDefaults: vi.fn().mockResolvedValue({
+    quotePolicy: 'public',
+    language: 'en',
+    sensitive: false
+  }),
   getGallerySettings: vi.fn().mockResolvedValue({
     allowEmptyDescription: true,
     altTextAvailable: false
@@ -314,5 +321,153 @@ describe('PostBox options menu', () => {
         quoteApprovalPolicy: 'nobody'
       })
     )
+  })
+
+  describe('language and sensitive media', () => {
+    const typePost = () =>
+      fireEvent.change(screen.getByPlaceholderText('What is on your mind?'), {
+        target: { value: 'hello' }
+      })
+
+    const settled = async () => {
+      await waitFor(() => expect(getPostingDefaults).toHaveBeenCalled())
+      await vi.mocked(getPostingDefaults).mock.results[0]?.value
+    }
+
+    it('starts from the Settings posting language and sensitive default, and sends neither until changed', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValueOnce({
+        quotePolicy: 'public',
+        language: 'de',
+        sensitive: true
+      })
+      createNoteMock.mockResolvedValue({
+        status: { id: 'new' }
+      } as unknown as Awaited<ReturnType<typeof createNoteMock>>)
+      renderNewPost()
+      await settled()
+
+      await openPostOptions()
+      expect(
+        await screen.findByRole('menuitem', { name: 'Language: German' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('menuitemcheckbox', { name: 'Sensitive media' })
+      ).toHaveAttribute('aria-checked', 'true')
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+
+      typePost()
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+      await waitFor(() => expect(createNoteMock).toHaveBeenCalled())
+      // The server applies the same defaults to an omitted field.
+      const params = createNoteMock.mock.calls[0]?.[0]
+      expect(params?.language).toBeUndefined()
+      expect(params?.sensitive).toBeUndefined()
+    })
+
+    it('posts with the language and sensitive media chosen in Post options', async () => {
+      createNoteMock.mockResolvedValue({
+        status: { id: 'new' }
+      } as unknown as Awaited<ReturnType<typeof createNoteMock>>)
+      renderNewPost()
+      await settled()
+      typePost()
+
+      await choosePostOption('Sensitive media')
+      expect(
+        screen.getByRole('menuitemcheckbox', { name: 'Sensitive media' })
+      ).toHaveAttribute('aria-checked', 'true')
+
+      fireEvent.click(screen.getByRole('menuitem', { name: /^Language/ }))
+      fireEvent.change(
+        await screen.findByRole('searchbox', { name: 'Search languages' }),
+        { target: { value: 'fran' } }
+      )
+      fireEvent.click(screen.getByRole('menuitemradio', { name: /^French/ }))
+      await waitFor(() =>
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+      await waitFor(() => expect(createNoteMock).toHaveBeenCalled())
+      expect(createNoteMock).toHaveBeenCalledWith(
+        expect.objectContaining({ language: 'fr', sensitive: true })
+      )
+
+      // The next post starts from the Settings defaults again.
+      await openPostOptions()
+      expect(
+        screen.getByRole('menuitem', { name: 'Language: English' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('menuitemcheckbox', { name: 'Sensitive media' })
+      ).toHaveAttribute('aria-checked', 'false')
+    })
+
+    const renderEdit = () =>
+      render(
+        <PostBox
+          host="activities.local"
+          profile={profile}
+          editStatus={{ ...editStatus, language: 'th', sensitive: true }}
+          onDiscardReply={vi.fn()}
+          onPostCreated={vi.fn()}
+          onPostUpdated={vi.fn()}
+          onDiscardEdit={vi.fn()}
+        />
+      )
+
+    it('shows an edited post’s own language and sensitive flag and keeps them', async () => {
+      renderEdit()
+      await settled()
+
+      await openPostOptions()
+      expect(
+        screen.getByRole('menuitem', { name: 'Language: Thai' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('menuitemcheckbox', { name: 'Sensitive media' })
+      ).toHaveAttribute('aria-checked', 'true')
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+
+      fireEvent.change(screen.getByDisplayValue('Original post text'), {
+        target: { value: 'Edited text' }
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+
+      await waitFor(() => expect(updateNoteMock).toHaveBeenCalled())
+      const params = updateNoteMock.mock.calls[0]?.[0]
+      expect(params?.message).toBe('Edited text')
+      expect(params?.language).toBeUndefined()
+      expect(params?.sensitive).toBeUndefined()
+    })
+
+    it('sends a language or sensitive change made while editing', async () => {
+      renderEdit()
+      await settled()
+
+      await choosePostOption('Sensitive media')
+      fireEvent.click(screen.getByRole('menuitem', { name: /^Language/ }))
+      fireEvent.change(
+        await screen.findByRole('searchbox', { name: 'Search languages' }),
+        { target: { value: 'japanese' } }
+      )
+      fireEvent.click(screen.getByRole('menuitemradio', { name: /^Japanese/ }))
+      await waitFor(() =>
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+
+      await waitFor(() => expect(updateNoteMock).toHaveBeenCalled())
+      expect(updateNoteMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: undefined,
+          language: 'ja',
+          sensitive: false
+        })
+      )
+    })
   })
 })

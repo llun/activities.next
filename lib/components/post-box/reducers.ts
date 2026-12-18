@@ -31,6 +31,11 @@ export interface StatusExtension {
   // "Also post to Bluesky" as the author set it for this post; unset follows
   // the linked account's default.
   blueskyCrosspost?: boolean
+  // The post's declared language and "Sensitive media" as the author set them
+  // for this post (or as the edited post has them); unset follows the
+  // author's Settings defaults, which the server applies when omitted.
+  language?: string
+  sensitive?: boolean
 }
 
 export const resetExtension = () => ({ type: 'resetExtension' as const })
@@ -141,6 +146,19 @@ export const setBlueskyCrosspost = (blueskyCrosspost: boolean) => ({
 })
 type ActionSetBlueskyCrosspost = ReturnType<typeof setBlueskyCrosspost>
 
+// `undefined` goes back to the Settings default.
+export const setLanguage = (language: string | undefined) => ({
+  type: 'setLanguage' as const,
+  language
+})
+type ActionSetLanguage = ReturnType<typeof setLanguage>
+
+export const setSensitive = (sensitive: boolean) => ({
+  type: 'setSensitive' as const,
+  sensitive
+})
+type ActionSetSensitive = ReturnType<typeof setSensitive>
+
 export const setFitnessFile = (file: File) => ({
   type: 'setFitnessFile' as const,
   file
@@ -181,6 +199,8 @@ type Actions =
   | ActionSetVisibility
   | ActionSetQuoteApprovalPolicy
   | ActionSetBlueskyCrosspost
+  | ActionSetLanguage
+  | ActionSetSensitive
   | ActionSetFitnessFile
   | ActionSetFitnessFileUploading
   | ActionSetFitnessFileUploaded
@@ -398,6 +418,12 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
     }
     case 'setBlueskyCrosspost': {
       return { ...state, blueskyCrosspost: action.blueskyCrosspost }
+    }
+    case 'setLanguage': {
+      return { ...state, language: action.language }
+    }
+    case 'setSensitive': {
+      return { ...state, sensitive: action.sensitive }
     }
     case 'setFitnessFile': {
       return {

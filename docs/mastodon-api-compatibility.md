@@ -757,6 +757,19 @@ are not part of the Mastodon API and are safe for Mastodon clients to ignore.
   own language is passed to content-based detection as its hint, on create and
   on edit; a defaulted or stored one is not.
 
+- **Sensitive flag of a new status** — `POST /api/v1/statuses` (notes, polls,
+  scheduled posts and replies to Bluesky posts) stores `sensitive` as sent, and
+  an omitted `sensitive` takes the author's "Mark media as sensitive by default"
+  (`defaultSensitive`, Mastodon's `default_sensitive` and
+  `posting:default:sensitive`), as Mastodon does; a scheduled post takes the
+  setting as it is when the post is scheduled, not when it is published. The
+  Idempotency-Key hash reads
+  an omitted value as `false`. The flag is returned as the Status `sensitive`,
+  changed by `PUT /api/v1/statuses/:id`, and federated as the Note's or
+  Question's `sensitive`, and a post's media is covered by it under Settings ›
+  Preferences › Media display. The web composer sets it, and the declared
+  `language`, from its Post options menu.
+
 - **Atomic `Idempotency-Key` on `POST /api/v1/statuses`** — `Idempotency-Key`
   (up to 255 characters; a longer key is rejected with `422` before any work)
   is claimed atomically inside the same database transaction as the status row

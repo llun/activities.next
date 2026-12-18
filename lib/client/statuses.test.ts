@@ -14,6 +14,7 @@ import {
   getBookmarks,
   getDefaultQuotePolicy,
   getFavourites,
+  getPostingDefaults,
   getStatusById,
   getStatusFavouritedBy,
   getStatusForWeb,
@@ -112,6 +113,42 @@ describe('client statuses module', () => {
           })
         })
       )
+    })
+
+    it('sends a language or sensitive change alone', async () => {
+      fetchMock.mockResponse(
+        JSON.stringify({
+          id: '123',
+          content: '',
+          created_at: '2026-04-26T10:00:00.000Z',
+          edited_at: null,
+          in_reply_to_id: null,
+          language: 'fr',
+          sensitive: true
+        })
+      )
+
+      const result = await updateNote({
+        statusId: '123',
+        language: 'fr',
+        sensitive: true
+      })
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/statuses/123',
+        expect.objectContaining({
+          body: JSON.stringify({ language: 'fr', sensitive: true })
+        })
+      )
+      expect(result).toMatchObject({ language: 'fr', sensitive: true })
+    })
+
+    it('leaves sensitive unset when the response omits it and none was sent', async () => {
+      const withoutFlag = await updateNote({ statusId: '123', message: 'x' })
+      expect(withoutFlag.sensitive).toBeUndefined()
+
+      const sent = await updateNote({ statusId: '123', sensitive: true })
+      expect(sent.sensitive).toBe(true)
     })
 
     it('sends empty status text when clearing an edit message', async () => {
@@ -686,6 +723,35 @@ describe('client statuses module', () => {
       expect(
         JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)
       ).toMatchObject({ in_reply_to_id: 'fallback-reply' })
+    })
+
+    it('sends sensitive only when the author set it', async () => {
+      const noteResponse = JSON.stringify({
+        id: 'status-public-id',
+        uri: 'https://llun.test/users/test1/statuses/post-6',
+        text: 'Herons',
+        created_at: '2026-04-26T10:00:00.000Z',
+        sensitive: true,
+        media_attachments: []
+      })
+      fetchMock.mockResponse(noteResponse)
+
+      const result = await createNote({ message: 'Herons', sensitive: true })
+      expect(
+        JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)
+      ).toMatchObject({ status: 'Herons', sensitive: true })
+      expect(result.status).toMatchObject({ sensitive: true })
+
+      await createNote({ message: 'Herons', sensitive: false })
+      expect(
+        JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)
+      ).toMatchObject({ sensitive: false })
+
+      // Unset: the server applies the author's Settings default.
+      await createNote({ message: 'Herons' })
+      expect(
+        JSON.parse(fetchMock.mock.calls[2]?.[1]?.body as string)
+      ).not.toHaveProperty('sensitive')
     })
 
     it('marks a note created as a reply to a Bluesky post as a Bluesky post', async () => {
@@ -1881,6 +1947,44 @@ describe('client statuses module', () => {
         quoteApprovalPolicy: 'nobody'
       })
       expect(res).toBeNull()
+    })
+  })
+
+  describe('getPostingDefaults', () => {
+    it('reads the quote policy, posting language and sensitive default', async () => {
+      fetchMock.mockResponse(
+        JSON.stringify({
+          'posting:default:quote_policy': 'followers',
+          'posting:default:language': 'de',
+          'posting:default:sensitive': true
+        }),
+        { status: 200 }
+      )
+
+      await expect(getPostingDefaults()).resolves.toEqual({
+        quotePolicy: 'followers',
+        language: 'de',
+        sensitive: true
+      })
+    })
+
+    it('falls back to the server’s own defaults when a value is unset or the request fails', async () => {
+      fetchMock.mockResponse(
+        JSON.stringify({ 'posting:default:language': null }),
+        { status: 200 }
+      )
+      await expect(getPostingDefaults()).resolves.toEqual({
+        quotePolicy: 'public',
+        language: 'en',
+        sensitive: false
+      })
+
+      fetchMock.mockResponse('', { status: 500 })
+      await expect(getPostingDefaults()).resolves.toEqual({
+        quotePolicy: 'public',
+        language: 'en',
+        sensitive: false
+      })
     })
   })
 

@@ -24,6 +24,11 @@ import {
 import type { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
+import {
+  VISIBILITY_HINTS,
+  VISIBILITY_LABELS,
+  VISIBILITY_ORDER
+} from '@/lib/utils/visibilityText'
 
 interface Props {
   visibility: MastodonVisibility
@@ -49,37 +54,25 @@ interface Props {
   readOnlyReason?: string
 }
 
+const VISIBILITY_ICONS: Record<MastodonVisibility, LucideIcon> = {
+  public: Globe,
+  unlisted: Unlock,
+  private: Lock,
+  direct: AtSign
+}
+
+// Names and hints come from the one shared wording (`visibilityText.ts`).
 export const VISIBILITY_OPTIONS: {
   value: MastodonVisibility
   label: string
   Icon: LucideIcon
   description: string
-}[] = [
-  {
-    value: 'public',
-    label: 'Public',
-    Icon: Globe,
-    description: 'Visible to everyone, shown in public timelines'
-  },
-  {
-    value: 'unlisted',
-    label: 'Unlisted',
-    Icon: Unlock,
-    description: 'Visible to everyone, hidden from public timelines'
-  },
-  {
-    value: 'private',
-    label: 'Followers',
-    Icon: Lock,
-    description: 'Visible to your followers only'
-  },
-  {
-    value: 'direct',
-    label: 'Direct',
-    Icon: AtSign,
-    description: 'Visible only to mentioned people'
-  }
-]
+}[] = VISIBILITY_ORDER.map((value) => ({
+  value,
+  label: VISIBILITY_LABELS[value],
+  Icon: VISIBILITY_ICONS[value],
+  description: VISIBILITY_HINTS[value]
+}))
 
 export const QUOTE_POLICY_OPTIONS: {
   value: QuoteApprovalPolicy

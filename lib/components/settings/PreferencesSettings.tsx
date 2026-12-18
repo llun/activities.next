@@ -14,36 +14,34 @@ import { Label } from '@/lib/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group'
 import { Select } from '@/lib/components/ui/select'
 import { Switch } from '@/lib/components/ui/switch'
+import {
+  type LanguageOption,
+  formatLanguageOptionLabel
+} from '@/lib/utils/language/languageOptions'
+import {
+  VISIBILITY_HINTS,
+  VISIBILITY_LABELS,
+  VISIBILITY_ORDER
+} from '@/lib/utils/visibilityText'
 
 type PostingVisibility = PreferencesInput['visibility']
 type QuotePolicy = PreferencesInput['quotePolicy']
 type ExpandMedia = PreferencesInput['expandMedia']
 
-const VISIBILITIES: { value: PostingVisibility; label: string }[] = [
-  { value: 'public', label: 'Public — visible to everyone' },
-  {
-    value: 'unlisted',
-    label: 'Unlisted — public, but out of trends and search'
-  },
-  { value: 'private', label: 'Followers only' },
-  // `direct` is not a typical default, but the account model allows it (e.g. set
-  // by a Mastodon client). Listing it keeps the select from silently rewriting a
-  // stored `direct` default to a different value on save.
-  { value: 'direct', label: 'Direct — only people mentioned' }
-]
+// Each option names a visibility and its hint, in the one shared wording
+// (`visibilityText.ts`). `direct` is not a typical default, but the account
+// model allows it (e.g. set by a Mastodon client); listing it keeps the select
+// from silently rewriting a stored `direct` default on save.
+const VISIBILITIES: { value: PostingVisibility; label: string }[] =
+  VISIBILITY_ORDER.map((value) => ({
+    value,
+    label: `${VISIBILITY_LABELS[value]} — ${VISIBILITY_HINTS[value]}`
+  }))
 
 const QUOTE_POLICIES: { value: QuotePolicy; label: string }[] = [
   { value: 'public', label: 'Anyone can quote' },
   { value: 'followers', label: 'Followers can quote' },
   { value: 'nobody', label: 'No one can quote' }
-]
-
-const LANGUAGES: { value: string; label: string }[] = [
-  { value: 'en', label: 'English' },
-  { value: 'de', label: 'Deutsch' },
-  { value: 'th', label: 'ไทย' },
-  { value: 'ja', label: '日本語' },
-  { value: 'fr', label: 'Français' }
 ]
 
 const MEDIA_DISPLAY: { value: ExpandMedia; label: string; help: string }[] = [
@@ -66,9 +64,17 @@ const MEDIA_DISPLAY: { value: ExpandMedia; label: string; help: string }[] = [
 
 interface Props {
   initialPreferences: PreferencesInput
+  /**
+   * Every language the posting language can be, built on the server
+   * (`getLanguageOptions`) so the names hydrate as rendered.
+   */
+  languageOptions: LanguageOption[]
 }
 
-export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
+export const PreferencesSettings: FC<Props> = ({
+  initialPreferences,
+  languageOptions
+}) => {
   const { setAutoplayGifs, setShowCounts } = usePlaybackPreferences()
   const { setMediaDisplay } = usePostModerationContext()
   // The baseline the form diffs against. Tracked in state (seeded from the
@@ -89,24 +95,6 @@ export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
       ),
     [preferences, savedPreferences]
   )
-
-  // The stored `defaultLanguage` may be a valid code outside the curated list
-  // (zh-TW, fil, ...). Keep it selectable to avoid the select rendering blank
-  // and silently overwriting it on save. A malformed stored value never gets
-  // here: the page shows (and so saves) it as `en`.
-  const languageOptions = useMemo(() => {
-    if (
-      LANGUAGES.some((option) => option.value === initialPreferences.language)
-    )
-      return LANGUAGES
-    return [
-      {
-        value: initialPreferences.language,
-        label: initialPreferences.language
-      },
-      ...LANGUAGES
-    ]
-  }, [initialPreferences.language])
 
   const update = <K extends keyof PreferencesInput>(
     key: K,
@@ -218,7 +206,7 @@ export const PreferencesSettings: FC<Props> = ({ initialPreferences }) => {
               >
                 {languageOptions.map((option) => (
                   <option key={option.value} value={option.value}>
-                    {option.label}
+                    {formatLanguageOptionLabel(option)}
                   </option>
                 ))}
               </Select>

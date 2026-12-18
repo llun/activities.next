@@ -109,7 +109,7 @@ describe('VisibilityButton', () => {
     )
 
     expect(
-      screen.getByRole('button', { name: 'Visibility: Followers only' })
+      screen.getByRole('button', { name: 'Visibility: Followers' })
     ).toBeInTheDocument()
   })
 

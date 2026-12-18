@@ -14,11 +14,17 @@ import type { DraftAttachment, DraftRecord } from './types'
 
 // PR 2 drafts already hold fingerprints in these exact shapes: keep every key
 // and its order (insertion order is the serialization order). The golden
-// strings in submitRequest.test.ts pin them. `blueskyCrosspost` is appended
-// only when set, so a fingerprint without it keeps its old shape.
+// strings in submitRequest.test.ts pin them. `blueskyCrosspost`, and on the
+// post box `language` and `sensitive`, are appended only when set, so a
+// fingerprint without them keeps its old shape.
 
 const withBlueskyCrosspost = (blueskyCrosspost?: boolean) =>
   blueskyCrosspost === undefined ? {} : { blueskyCrosspost }
+
+const withPostOptions = (f: { language?: string; sensitive?: boolean }) => ({
+  ...(f.language === undefined ? {} : { language: f.language }),
+  ...(f.sensitive === undefined ? {} : { sensitive: f.sensitive })
+})
 
 export const postBoxNoteFingerprint = (f: {
   message: string
@@ -30,6 +36,8 @@ export const postBoxNoteFingerprint = (f: {
   visibility: MastodonVisibility
   quoteApprovalPolicy: QuoteApprovalPolicy
   blueskyCrosspost?: boolean
+  language?: string
+  sensitive?: boolean
 }): string =>
   JSON.stringify({
     type: 'note',
@@ -41,7 +49,8 @@ export const postBoxNoteFingerprint = (f: {
     fitnessFileId: f.fitnessFileId ?? null,
     visibility: f.visibility,
     quoteApprovalPolicy: f.quoteApprovalPolicy,
-    ...withBlueskyCrosspost(f.blueskyCrosspost)
+    ...withBlueskyCrosspost(f.blueskyCrosspost),
+    ...withPostOptions(f)
   })
 
 export const postBoxPollFingerprint = (f: {
@@ -53,6 +62,8 @@ export const postBoxPollFingerprint = (f: {
   replyStatusId?: string | null
   visibility: MastodonVisibility
   blueskyCrosspost?: boolean
+  language?: string
+  sensitive?: boolean
 }): string =>
   JSON.stringify({
     type: 'poll',
@@ -63,7 +74,8 @@ export const postBoxPollFingerprint = (f: {
     pollType: f.pollType,
     replyStatusId: f.replyStatusId ?? null,
     visibility: f.visibility,
-    ...withBlueskyCrosspost(f.blueskyCrosspost)
+    ...withBlueskyCrosspost(f.blueskyCrosspost),
+    ...withPostOptions(f)
   })
 
 export const replyBoxFingerprint = (f: {
@@ -130,6 +142,7 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
         pollType,
         replyStatus: draft.replyTo,
         visibility: draft.visibility,
+        ...withPostOptions(draft),
         blueskyCrosspost: draft.blueskyCrosspost
       },
       fingerprint: postBoxPollFingerprint({
@@ -140,7 +153,9 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
         pollType,
         replyStatusId,
         visibility: draft.visibility,
-        blueskyCrosspost: draft.blueskyCrosspost
+        blueskyCrosspost: draft.blueskyCrosspost,
+        language: draft.language,
+        sensitive: draft.sensitive
       })
     }
   }
@@ -199,6 +214,7 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
       fitnessFileId,
       visibility: draft.visibility,
       quoteApprovalPolicy: draft.quoteApprovalPolicy,
+      ...withPostOptions(draft),
       blueskyCrosspost: draft.blueskyCrosspost
     },
     fingerprint: postBoxNoteFingerprint({
@@ -210,7 +226,9 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
       fitnessFileId,
       visibility: draft.visibility,
       quoteApprovalPolicy: draft.quoteApprovalPolicy,
-      blueskyCrosspost: draft.blueskyCrosspost
+      blueskyCrosspost: draft.blueskyCrosspost,
+      language: draft.language,
+      sensitive: draft.sensitive
     })
   }
 }

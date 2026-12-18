@@ -36,6 +36,11 @@ vi.mock('@/lib/client', () => ({
   describeMedia: vi.fn(),
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
+  getPostingDefaults: vi.fn().mockResolvedValue({
+    quotePolicy: 'public',
+    language: 'en',
+    sensitive: false
+  }),
   getGalleryGears: vi.fn(),
   getGallerySettings: vi.fn(),
   getMedia: vi.fn(),

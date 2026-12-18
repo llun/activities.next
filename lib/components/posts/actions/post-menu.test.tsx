@@ -33,6 +33,7 @@ import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import { VISIBILITY_HINTS } from '@/lib/utils/visibilityText'
 
 import { PostMenu, type PostMenuExtraSubmenuItem } from './post-menu'
 
@@ -941,6 +942,22 @@ describe('PostMenu', () => {
     })
 
     describe('visibility', () => {
+      it('names each choice and describes it with the shared hint', async () => {
+        render(<PostMenu status={publicOwnStatus} isOwner canEdit={false} />)
+
+        const submenu = await openSubmenu('Change visibility')
+        for (const [name, value] of [
+          ['Public', 'public'],
+          ['Unlisted', 'unlisted'],
+          ['Followers', 'private'],
+          ['Direct', 'direct']
+        ] as const) {
+          expect(
+            within(submenu).getByRole('menuitem', { name })
+          ).toHaveAccessibleDescription(VISIBILITY_HINTS[value])
+        }
+      })
+
       it('saves the picked visibility', async () => {
         ;(updateStatusVisibility as jest.Mock).mockResolvedValue(true)
         render(<PostMenu status={publicOwnStatus} isOwner canEdit={false} />)
@@ -948,7 +965,7 @@ describe('PostMenu', () => {
         const submenu = await openSubmenu('Change visibility')
         await act(async () => {
           fireEvent.click(
-            within(submenu).getByRole('menuitem', { name: 'Followers only' })
+            within(submenu).getByRole('menuitem', { name: 'Followers' })
           )
         })
 

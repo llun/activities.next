@@ -51,6 +51,7 @@ export interface DraftContent {
   visibility: MastodonVisibility
   quoteApprovalPolicy: QuoteApprovalPolicy
   language?: string
+  sensitive?: boolean
   blueskyCrosspost?: boolean
   poll?: DraftPoll
   attachments: Omit<DraftAttachment, 'hasBlob'>[]
@@ -198,6 +199,7 @@ const assemble = (snap: Snapshot, content: DraftContent): DraftRecord => ({
   visibility: content.visibility,
   quoteApprovalPolicy: content.quoteApprovalPolicy,
   language: content.language,
+  sensitive: content.sensitive,
   blueskyCrosspost: content.blueskyCrosspost,
   replyTo: snap.replyTo,
   quoteOf: snap.quoteOf,

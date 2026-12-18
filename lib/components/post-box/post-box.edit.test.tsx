@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
-import { getDefaultQuotePolicy, updateNote } from '@/lib/client'
+import { getPostingDefaults, updateNote } from '@/lib/client'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import { createDeferred } from '@/lib/testing/deferred'
 
@@ -28,6 +28,11 @@ vi.mock('@/lib/client', () => ({
   deleteUnpostedFitnessFile: vi.fn().mockResolvedValue(true),
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
+  getPostingDefaults: vi.fn().mockResolvedValue({
+    quotePolicy: 'public',
+    language: 'en',
+    sensitive: false
+  }),
   getGallerySettings: vi.fn().mockResolvedValue({
     allowEmptyDescription: true,
     altTextAvailable: false
@@ -911,9 +916,9 @@ describe('PostBox edit visibility chip', () => {
     )
     // The default quote policy load does not overwrite the post's own.
     await act(async () => {
-      await vi.mocked(getDefaultQuotePolicy).mock.results[0]?.value
+      await vi.mocked(getPostingDefaults).mock.results[0]?.value
     })
-    expect(getDefaultQuotePolicy).toHaveBeenCalled()
+    expect(getPostingDefaults).toHaveBeenCalled()
     expect(
       screen.getByRole('button', {
         name: 'Visibility: Followers, Followers can quote'
