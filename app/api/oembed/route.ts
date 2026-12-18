@@ -9,11 +9,17 @@ import { getBaseURL, getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServedDomains } from '@/lib/services/auth/servedDomains'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
+import { isPublicLocalProfile } from '@/lib/services/fediverseCreator/metadata'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
 import { getMention, getMentionFromActorID } from '@/lib/types/domain/actor'
 import { getOriginalStatus } from '@/lib/types/domain/status'
+import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { apiCorsError, apiResponse, defaultOptions } from '@/lib/utils/response'
+import {
+  buildStatusEmbedCode,
+  buildStatusEmbedLinks
+} from '@/lib/utils/statusEmbed'
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
@@ -23,6 +29,8 @@ const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
 export const OPTIONS = defaultOptions(CORS_HEADERS)
 
 const DEFAULT_WIDTH = 400
+// The height embed.js gives a card's frame before the card reports its own.
+const DEFAULT_EMBED_HEIGHT = 320
 const CACHE_AGE_SECONDS = 86400
 
 const OEmbedQuery = z.object({
@@ -117,6 +125,17 @@ export const GET = traceApiRoute('getOEmbed', async (req) => {
 
   // For a boost page, embed the boosted status — matching what the page shows.
   const displayStatus = getOriginalStatus(status)
+  // A post hosted here is only embedded while its author is a profile anyone
+  // may be shown (not suspended, disabled, unconfirmed, deleting or moved),
+  // the same rule the embed card itself answers 404 on.
+  if (displayStatus.isLocalActor) {
+    const localAuthor = await database.getActorFromId({
+      id: displayStatus.actorId
+    })
+    if (!isPublicLocalProfile(localAuthor)) {
+      return apiCorsError(req, CORS_HEADERS, 404)
+    }
+  }
   const author = displayStatus.actor
   const authorHandle = author
     ? getMention(author, true)
@@ -127,12 +146,26 @@ export const GET = traceApiRoute('getOEmbed', async (req) => {
     : displayStatus.actorId
   const excerpt = htmlToPlainText(displayStatus.text)
   const width = query.data.maxwidth ?? DEFAULT_WIDTH
-  const height = query.data.maxheight ?? null
 
-  // There is no status embed widget yet (app/embed only hosts the fitness
-  // heatmap), so emit the static blockquote-with-anchor form instead of
-  // Mastodon's iframe.
-  const html = `<blockquote class="activities-next-embed"><p>${escapeHtml(excerpt)}</p>&mdash; ${escapeHtml(authorName)} (<a href="${escapeHtml(target.pageUrl.href)}">${escapeHtml(authorHandle)}</a>)</blockquote>`
+  // A post hosted here gets the embed card: the same blockquote + embed.js
+  // snippet the post menu's "Embed post" copies, which swaps itself for an
+  // iframe of /embed/@user/<id>. A remote post has no card here (the embed
+  // page serves local posts only), so it keeps the static blockquote.
+  const embedLinks = displayStatus.isLocalActor
+    ? buildStatusEmbedLinks(displayStatus, getHashFromString)
+    : null
+  const html = embedLinks
+    ? buildStatusEmbedCode(embedLinks)
+    : `<blockquote class="activities-next-embed"><p>${escapeHtml(excerpt)}</p>&mdash; ${escapeHtml(authorName)} (<a href="${escapeHtml(target.pageUrl.href)}">${escapeHtml(authorHandle)}</a>)</blockquote>`
+  // oEmbed's `rich` type asks for a height. The card sizes its own frame once
+  // it loads (embed.js), so this is the frame's starting height, within
+  // maxheight; the static blockquote has none to give.
+  const height = embedLinks
+    ? Math.min(
+        query.data.maxheight ?? DEFAULT_EMBED_HEIGHT,
+        DEFAULT_EMBED_HEIGHT
+      )
+    : (query.data.maxheight ?? null)
 
   return apiResponse({
     req,

@@ -21,6 +21,10 @@ import { getActorBookmark } from '@/lib/database/domains/bookmark/queries'
 import { parseElevationSeries } from '@/lib/database/domains/fitnessFile/rows'
 import { isActorLikedStatus } from '@/lib/database/domains/like/queries'
 import {
+  createLinkPreviewAuthorLookup,
+  resolveLinkPreviewAuthors
+} from '@/lib/database/domains/linkPreview/authors'
+import {
   getStatusLinkPreviews,
   toStatusLinkPreview
 } from '@/lib/database/domains/linkPreview/queries'
@@ -168,12 +172,13 @@ export const getStatusLinkPreviewsForIds = async (
   db: Db,
   statusIds: string[]
 ): Promise<Map<string, StatusLinkPreview>> => {
-  const records = await getStatusLinkPreviews(db, { statusIds })
+  const records = [...(await getStatusLinkPreviews(db, { statusIds }))]
+  const previews = await resolveLinkPreviewAuthors(
+    records.map(([, record]) => toStatusLinkPreview(record)),
+    createLinkPreviewAuthorLookup(db)
+  )
   return new Map(
-    [...records.entries()].map(([statusId, record]) => [
-      statusId,
-      toStatusLinkPreview(record)
-    ])
+    records.map(([statusId], index) => [statusId, previews[index]])
   )
 }
 

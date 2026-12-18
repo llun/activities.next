@@ -19,10 +19,7 @@ import { isRenderableAttachment } from '@/lib/types/domain/attachmentHelpers'
 import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
 import {
-  formatFitnessDistance,
-  formatFitnessDuration,
-  formatFitnessElevation,
-  getFitnessPaceOrSpeed,
+  getFitnessHeadlineStats,
   getFitnessSourceLabel,
   normalizeFitnessSourceUrl
 } from '@/lib/utils/fitness'
@@ -169,21 +166,6 @@ export const PostBody: FC<PostBodyProps> = ({
   const fitnessMapRetryVariant = fitnessMapFailure
     ? (`map-${fitnessMapFailure}` as const)
     : undefined
-  const fitnessDistance = formatFitnessDistance(
-    fitnessFile?.totalDistanceMeters
-  )
-  const fitnessDuration = formatFitnessDuration(
-    fitnessFile?.totalDurationSeconds
-  )
-  const fitnessElevation = formatFitnessElevation(
-    fitnessFile?.elevationGainMeters
-  )
-  const fitnessPaceOrSpeed = getFitnessPaceOrSpeed({
-    distanceMeters: fitnessFile?.totalDistanceMeters,
-    durationSeconds: fitnessFile?.totalDurationSeconds,
-    movingTimeSeconds: fitnessFile?.movingTimeSeconds,
-    activityType: fitnessFile?.activityType
-  })
   const fitnessSourceUrl = normalizeFitnessSourceUrl(fitnessFile?.sourceUrl)
   // The gear row's name overrides the recorded one, so the Via: line renders
   // whenever EITHER is present — a device the owner renamed to something the
@@ -204,18 +186,8 @@ export const PostBody: FC<PostBodyProps> = ({
   // falls back to the post's time, as the activity page does.
   const fitnessActivityTime =
     fitnessFile?.activityStartTime ?? actualStatus.createdAt
-  // Labeled stat cells for the 4-up grid, in the design's order, dropping any
-  // metric the file doesn't provide.
-  const fitnessStats = [
-    { label: 'Distance', value: fitnessDistance },
-    { label: 'Duration', value: fitnessDuration },
-    fitnessPaceOrSpeed
-      ? { label: fitnessPaceOrSpeed.label, value: fitnessPaceOrSpeed.value }
-      : null,
-    { label: 'Elevation', value: fitnessElevation }
-  ].filter((stat): stat is { label: string; value: string } =>
-    Boolean(stat?.value)
-  )
+  // Labeled stat cells for the 4-up grid (see getFitnessHeadlineStats).
+  const fitnessStats = getFitnessHeadlineStats(fitnessFile)
   const isOwner =
     Boolean(actualStatus.isLocalActor) &&
     currentActor?.id === actualStatus.actorId

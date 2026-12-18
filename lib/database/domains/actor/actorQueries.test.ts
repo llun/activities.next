@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { type Insertable, sql } from 'kysely'
 
+import { getActorsFromHandles } from '@/lib/database/domains/actor/lookups'
 import type { SQLActorDatabase } from '@/lib/database/domains/actor/types'
 import type { Actors } from '@/lib/database/kysely/db'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
@@ -259,6 +260,52 @@ describe('getActorFromUsername', () => {
       domain: LOCAL
     })
     expect(actor?.account?.id).toBe(accountId)
+  })
+})
+
+describe('getActorsFromHandles', () => {
+  it('matches every handle at once, exact spelling first, on its own domain', async () => {
+    const domain = `handles-${suffix()}.test`
+    const lower = await insertActor('handles', {
+      username: 'dana',
+      domain,
+      createdAt: new Date(1000)
+    })
+    const upper = await insertActor('handles', {
+      username: 'Dana',
+      domain,
+      createdAt: new Date(2000)
+    })
+    const accountId = await insertAccount('handles-acct')
+    const local = await insertActor('handles', {
+      username: `eve-${suffix()}`,
+      domain: LOCAL,
+      accountId
+    })
+    const localRow = await actorRow(local)
+    await insertActor('handles', {
+      username: 'dana',
+      domain: `other-${domain}`,
+      createdAt: new Date(500)
+    })
+
+    const handles = [
+      { username: 'Dana', domain },
+      { username: 'DANA', domain },
+      { username: localRow.username!.toUpperCase(), domain: LOCAL },
+      { username: 'nobody', domain }
+    ]
+    const actors = await getActorsFromHandles(db(), handles)
+
+    expect(actors.get(`Dana@${domain}`)?.id).toBe(upper)
+    expect(actors.get(`DANA@${domain}`)?.id).toBe(lower)
+    const localActor = actors.get(
+      `${localRow.username!.toUpperCase()}@${LOCAL}`
+    )
+    expect(localActor?.id).toBe(local)
+    expect(localActor?.account?.id).toBe(accountId)
+    expect(actors.has(`nobody@${domain}`)).toBe(false)
+    expect(await getActorsFromHandles(db(), [])).toEqual(new Map())
   })
 })
 

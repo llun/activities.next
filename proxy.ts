@@ -136,6 +136,17 @@ const hasHostOutsideEnv = (headers: Headers): boolean => {
 
 const HANDLE_REDIRECT_PATH = '/api/handle-redirect'
 
+// Private: a proxy cannot tell the card's 200 from its 404, and a Next page
+// cannot set a header of its own, so no response here may enter a shared
+// cache. Next replaces it with `no-store` when the render throws (a 5xx).
+const STATUS_EMBED_CACHE_CONTROL = 'private, max-age=60'
+
+// `/embed/@user/<id>` (the `@` may arrive percent-encoded). The heatmap embed
+// under `/embed/heatmap/` is not a post card and keeps Next's own header.
+// Case-sensitive, like the `/embed/` CSP check.
+const isStatusEmbedPath = (pathname: string): boolean =>
+  /^\/embed\/(?:@|%40)[^/]+\/[^/]+\/?$/.test(pathname)
+
 // The CSP header for a path: the public embed widgets get `frame-ancestors *`,
 // everything else `'none'`. The same value goes on the request (so Next applies
 // the nonce) and on the response.
@@ -434,6 +445,20 @@ export async function proxy(request: NextRequest) {
         'Cache-Control',
         'no-cache, no-store, must-revalidate'
       )
+      return response
+    }
+
+    // The post embed card (`app/embed/[actor]/[status]`) reads its counts on
+    // every request; a minute of browser cache spares a reader's reloads. Set
+    // here because Next gives a dynamic page `private, no-store` unless the
+    // response already carries a Cache-Control (see STATUS_EMBED_CACHE_CONTROL).
+    if (isStatusEmbedPath(pathname)) {
+      const response = withSecurityHeaders(
+        NextResponse.next(forwardedRequestInit(request, nonce)),
+        request,
+        nonce
+      )
+      response.headers.set('Cache-Control', STATUS_EMBED_CACHE_CONTROL)
       return response
     }
 

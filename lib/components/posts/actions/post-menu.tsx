@@ -4,6 +4,7 @@ import {
   AtSign,
   Ban,
   Check,
+  Code,
   ExternalLink,
   Folder,
   Globe,
@@ -108,6 +109,13 @@ const ReportDialog = dynamic(
   { ssr: false }
 )
 
+// The embed dialog loads the first time a post is embedded, with the pure-JS
+// digest it may need for a post that has no publicId.
+const EmbedPostDialog = dynamic(
+  () => import('./embed-post-dialog').then((module) => module.EmbedPostDialog),
+  { ssr: false }
+)
+
 const hostOf = (url: string) => {
   try {
     return new URL(url).hostname || undefined
@@ -146,7 +154,13 @@ const QUOTE_POLICY_OPTIONS: {
 ]
 
 type ActiveDialog =
-  'mute' | 'block' | 'report' | 'delete' | 'new-bookmark-folder' | null
+  | 'mute'
+  | 'block'
+  | 'report'
+  | 'delete'
+  | 'new-bookmark-folder'
+  | 'embed'
+  | null
 
 /**
  * One choice inside a `PostMenuExtraItem`'s submenu — a pick-one list, so it
@@ -308,6 +322,8 @@ export const PostMenu: FC<Props> = ({
   const [dialog, setDialog] = useState<ActiveDialog>(null)
   // Mounted from the first report on, so it can animate closed.
   const [reportMounted, setReportMounted] = useState(false)
+  // The same for the embed dialog.
+  const [embedMounted, setEmbedMounted] = useState(false)
   const [relationship, setRelationship] = useState<MastodonRelationship | null>(
     null
   )
@@ -356,6 +372,17 @@ export const PostMenu: FC<Props> = ({
     getStatusVisibility(status)
   )
   const [visibilitySaving, setVisibilitySaving] = useState(false)
+  // Only a post this server hosts and anyone may read has an embed card
+  // (/embed/@user/<id> 404s for anything else): local, public or unlisted,
+  // not a Bluesky post, and by an author who has not moved away. (The card
+  // also 404s for a suspended, disabled or unconfirmed author, a state the
+  // client's status does not carry.)
+  const canEmbed =
+    Boolean(status.isLocalActor) &&
+    !isBluesky &&
+    Boolean(status.actor) &&
+    !status.actor?.movedTo &&
+    (visibility === 'public' || visibility === 'unlisted')
   const [quotePolicy, setQuotePolicy] = useState<QuoteApprovalPolicy>(
     getEffectiveQuoteApprovalPolicy(status)
   )
@@ -1080,6 +1107,17 @@ export const PostMenu: FC<Props> = ({
               )}
               {copied ? 'Link copied' : 'Copy link to post'}
             </DropdownMenuItem>
+            {canEmbed ? (
+              <DropdownMenuItem
+                onSelect={() => {
+                  setEmbedMounted(true)
+                  setDialog('embed')
+                }}
+              >
+                <Code className="size-4" />
+                Embed post
+              </DropdownMenuItem>
+            ) : null}
             {showOpenOriginal ? (
               <DropdownMenuItem asChild>
                 <a href={statusUrl} target="_blank" rel="noopener noreferrer">
@@ -1141,6 +1179,18 @@ export const PostMenu: FC<Props> = ({
             targetActorId={targetActorId}
             statusId={status.id}
             forwardDomain={reportForwardDomain}
+          />
+        </LazyChunkBoundary>
+      ) : null}
+      {embedMounted ? (
+        <LazyChunkBoundary
+          data-row-overlay
+          className="absolute right-0 top-full z-10 mt-1 w-72 max-w-[calc(100vw-2rem)] bg-background"
+        >
+          <EmbedPostDialog
+            open={dialog === 'embed'}
+            onOpenChange={(open) => setDialog(open ? 'embed' : null)}
+            status={status}
           />
         </LazyChunkBoundary>
       ) : null}

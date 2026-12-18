@@ -1146,6 +1146,100 @@ describe('PostMenu', () => {
       })
     })
 
+    describe('embed post', () => {
+      const unlistedOwnStatus: StatusNote = {
+        ...ownStatus,
+        to: [`${ownerActor.id}/followers`],
+        cc: [ACTIVITY_STREAM_PUBLIC]
+      }
+
+      it('offers Embed post right after Copy link for a local public post', async () => {
+        render(<PostMenu status={publicOwnStatus} isOwner canEdit={false} />)
+
+        const menu = await openMenu()
+        const names = within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent?.trim())
+        const copyIndex = names.indexOf('Copy link to post')
+        expect(copyIndex).toBeGreaterThanOrEqual(0)
+        expect(names[copyIndex + 1]).toBe('Embed post')
+      })
+
+      it('offers Embed post for a local unlisted post', async () => {
+        render(<PostMenu status={unlistedOwnStatus} isOwner canEdit={false} />)
+
+        const menu = await openMenu()
+        expect(
+          within(menu).getByRole('menuitem', { name: 'Embed post' })
+        ).toBeInTheDocument()
+      })
+
+      it.each([
+        {
+          description: 'a followers-only post',
+          status: {
+            ...ownStatus,
+            to: [`${ownerActor.id}/followers`],
+            cc: []
+          }
+        },
+        {
+          description: 'a direct post',
+          status: {
+            ...ownStatus,
+            to: ['https://activities.local/users/someone'],
+            cc: []
+          }
+        },
+        {
+          description: 'a remote public post',
+          status: { ...otherStatus, to: [ACTIVITY_STREAM_PUBLIC] }
+        },
+        {
+          description: 'a public post by an author who moved',
+          status: {
+            ...ownStatus,
+            to: [ACTIVITY_STREAM_PUBLIC],
+            actor: {
+              ...ownerActor,
+              movedTo: 'https://elsewhere.example/users/llun'
+            }
+          }
+        }
+      ])('leaves Embed post out for $description', async ({ status }) => {
+        render(<PostMenu status={status} isOwner={false} canEdit={false} />)
+
+        const menu = await openMenu()
+        expect(
+          within(menu).getByRole('menuitem', { name: 'Copy link to post' })
+        ).toBeInTheDocument()
+        expect(
+          within(menu).queryByRole('menuitem', { name: 'Embed post' })
+        ).not.toBeInTheDocument()
+      })
+
+      it('opens the embed dialog with the code', async () => {
+        render(<PostMenu status={publicOwnStatus} isOwner canEdit={false} />)
+
+        const menu = await openMenu()
+        await act(async () => {
+          fireEvent.click(
+            within(menu).getByRole('menuitem', { name: 'Embed post' })
+          )
+        })
+
+        const dialog = await screen.findByRole('dialog', {
+          name: 'Embed this post'
+        })
+        const code = within(dialog).getByRole<HTMLTextAreaElement>('textbox', {
+          name: 'Embed code'
+        })
+        expect(code.value).toContain(
+          'data-embed-url="https://activities.local/embed/@llun/'
+        )
+      })
+    })
+
     describe('relationship actions', () => {
       it('unmutes a muted account and refreshes the page', async () => {
         ;(getRelationship as jest.Mock).mockResolvedValue(

@@ -40,6 +40,7 @@ const makeCard = (
   type: 'link',
   author_name: '',
   author_url: '',
+  authors: [],
   provider_name: 'Example',
   provider_url: '',
   html: '',

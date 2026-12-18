@@ -95,7 +95,41 @@ export const toStatusLinkPreviewFromCard = (
     imageUrl: card.image || null,
     imageWidth: card.width || null,
     imageHeight: card.height || null,
-    publishedAt: null
+    publishedAt: null,
+    authors: (card.authors ?? []).map((author) => {
+      const account = author.account
+      const domain = account ? getAccountDomain(account) : null
+      return {
+        name: author.name,
+        url: author.url,
+        handle: account && domain ? `${account.username}@${domain}` : '',
+        account:
+          account && domain
+            ? {
+                id: account.id,
+                username: account.username,
+                domain,
+                name: account.display_name,
+                iconUrl: account.avatar || null
+              }
+            : null
+      }
+    })
+  }
+}
+
+// The domain of a Mastodon Account: the part after '@' in `acct`, or the host
+// of its profile `url` for a local account, whose `acct` is the bare username.
+const getAccountDomain = (account: {
+  acct: string
+  url: string
+}): string | null => {
+  const [, domain] = account.acct.split('@')
+  if (domain) return domain
+  try {
+    return new URL(account.url).host || null
+  } catch {
+    return null
   }
 }
 

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import { LinkPreviewCard } from '@/lib/components/posts/link-preview-card'
 import { StatusLinkPreview } from '@/lib/types/domain/status'
@@ -458,6 +458,84 @@ describe('LinkPreviewCard', () => {
       expect(screen.queryByRole('button')).not.toBeInTheDocument()
       expect(document.querySelector('iframe')).toBeNull()
       expect(screen.getByRole('link')).toBeInTheDocument()
+    })
+  })
+  describe('author credit', () => {
+    it('shows nothing when the page credits nobody', () => {
+      render(<LinkPreviewCard linkPreview={card({ authors: [] })} />)
+
+      expect(screen.queryByTestId('link-preview-author')).toBeNull()
+      expect(screen.queryByText(/More from/)).toBeNull()
+    })
+
+    it('links "More from" to a known account in-app', () => {
+      render(
+        <LinkPreviewCard
+          linkPreview={card({
+            authors: [
+              {
+                name: 'Nilay Patel',
+                url: 'https://www.theverge.com/authors/nilay',
+                handle: 'reckless@mastodon.social',
+                account: {
+                  id: 'https://mastodon.social/users/reckless',
+                  username: 'reckless',
+                  domain: 'mastodon.social',
+                  name: 'Nilay'
+                }
+              }
+            ]
+          })}
+        />
+      )
+
+      const credit = screen.getByTestId('link-preview-author')
+      expect(credit).toHaveTextContent('More from')
+      expect(
+        within(credit).getByRole('link', { name: 'Nilay' })
+      ).toHaveAttribute('href', '/@reckless@mastodon.social')
+    })
+
+    it('names an author with no known account without a link', () => {
+      render(
+        <LinkPreviewCard
+          linkPreview={card({
+            authors: [
+              {
+                name: 'Nilay Patel',
+                url: 'https://www.theverge.com/authors/nilay',
+                handle: 'reckless@mastodon.social',
+                account: null
+              }
+            ]
+          })}
+        />
+      )
+
+      const credit = screen.getByTestId('link-preview-author')
+      expect(credit).toHaveTextContent('More from Nilay Patel')
+      expect(within(credit).queryByRole('link')).toBeNull()
+    })
+
+    it('falls back to the handle when the page names no author', () => {
+      render(
+        <LinkPreviewCard
+          linkPreview={card({
+            authors: [
+              {
+                name: '',
+                url: '',
+                handle: 'reckless@mastodon.social',
+                account: null
+              }
+            ]
+          })}
+        />
+      )
+
+      expect(screen.getByTestId('link-preview-author')).toHaveTextContent(
+        'More from @reckless@mastodon.social'
+      )
     })
   })
 })
