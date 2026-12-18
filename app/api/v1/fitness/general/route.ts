@@ -428,10 +428,12 @@ export const POST = traceApiRoute(
       }
 
       // Any other save leaves the zones as they are, and only puts the history
-      // right when it no longer matches them (a zones save whose settings
-      // write failed). It reads the zones back after its own write, so a
-      // zones save racing it is not undone, and a failure here is logged, not
-      // the save's: the next save tries again.
+      // right, from now on, when it no longer matches them (a zones save whose
+      // settings write failed). It dates the zones it reads back after its own
+      // write, not the ones read before it. A zones save caught between its two
+      // writes can still be dated over until the next save; the two writes
+      // are not one transaction. A failure here is logged, not the save's: the
+      // next save tries again.
       if (!normalized.zones) {
         try {
           await database.recordFitnessThresholds({
