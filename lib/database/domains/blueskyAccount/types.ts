@@ -26,6 +26,9 @@ export interface BlueskyAccount {
   notificationsSeenAt: number | null
   // Whether new posts are cross-posted to Bluesky without asking each time.
   crosspostByDefault: boolean
+  // When its owner last opened Home here, written at most hourly; null syncs
+  // as if just opened (lib/services/bluesky/homeOpened.ts).
+  homeOpenedAt: number | null
   createdAt: number
   updatedAt: number
 }
@@ -37,6 +40,7 @@ export type SaveBlueskyAccountParams = Omit<
   | 'syncError'
   | 'notificationsSeenAt'
   | 'crosspostByDefault'
+  | 'homeOpenedAt'
   | 'createdAt'
   | 'updatedAt'
 > & {
@@ -131,6 +135,15 @@ export interface BlueskyAccountDatabase {
     actorId: string
     crosspostByDefault: boolean
   }): Promise<void>
+  /**
+   * Records that the owner opened Home at `openedAt`, only when the stored
+   * time is unset or before `ifBefore`; true when it wrote.
+   */
+  setBlueskyHomeOpenedAt(params: {
+    actorId: string
+    openedAt: number
+    ifBefore: number
+  }): Promise<boolean>
   /**
    * `false` when another active admin's actor already answers for `host`, or a
    * live hosted Bluesky account of an eligible holder holds it as its handle; a

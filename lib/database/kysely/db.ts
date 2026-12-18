@@ -276,6 +276,7 @@ export interface BlueskyAccounts {
   did: string
   domainHandle: WithDefault<boolean>
   handle: string
+  homeOpenedAt: Nullable<Timestamp>
   instanceHandle: Nullable<string>
   lastSyncedAt: Nullable<Timestamp>
   notificationsSeenAt: Nullable<Timestamp>

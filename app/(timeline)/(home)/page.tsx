@@ -6,6 +6,7 @@ import { OfflineCacheSeeder } from '@/lib/components/offline/OfflineCacheSeeder'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
@@ -116,6 +117,9 @@ const Page = async ({ searchParams }: PageProps = {}) => {
     database.getActorSettings({ actorId: actor.id }),
     database.getBlueskyAccount({ actorId: actor.id })
   ])
+  // Opening Home keeps its Bluesky Home syncing, and catches up when it had
+  // stopped (lib/services/bluesky/homeOpened.ts).
+  if (blueskyAccount) await noteBlueskyHomeOpened(database, actor)
   const params = await searchParams
   // The network menu exists only with a linked Bluesky account; without one
   // `?network=` is ignored and Home stays mixed.

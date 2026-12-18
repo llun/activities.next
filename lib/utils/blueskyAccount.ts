@@ -19,6 +19,9 @@ export interface BlueskyLinkedAccount {
   fullAccess: boolean
   // ISO time of the last Home sync that finished; null before the first.
   lastSyncedAt: string | null
+  // Home has not been opened here for a while, so its Bluesky Home timeline
+  // is not synced until it is (lib/services/bluesky/homeOpened.ts).
+  homePaused: boolean
   // Why the latest Home sync failed; null once one succeeds.
   syncError: string | null
   // Whether a new public post is cross-posted to Bluesky by default.

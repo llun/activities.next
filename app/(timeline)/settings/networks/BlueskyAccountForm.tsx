@@ -345,7 +345,7 @@ export const BlueskyAccountForm = ({
         </FormRow>
         <FormRow
           label="Home sync"
-          hint="Your Bluesky Home timeline comes in every five minutes."
+          hint="Your Bluesky Home timeline comes in every five minutes while you use Home here."
         >
           <div className="space-y-1 text-sm">
             <p>
@@ -353,6 +353,12 @@ export const BlueskyAccountForm = ({
                 ? `Last synced ${syncedText(account.lastSyncedAt, now)}`
                 : 'Not synced yet'}
             </p>
+            {account.homePaused ? (
+              <p className="text-muted-foreground">
+                Paused: Home has not been opened here for a week. Opening Home
+                catches up.
+              </p>
+            ) : null}
             {account.syncError ? (
               <p className="text-warning-text">{account.syncError}</p>
             ) : null}

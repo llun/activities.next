@@ -1,3 +1,4 @@
+import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import {
   annotateMastodonStatusesWithFilters,
   getFilterContextForTimeline
@@ -88,6 +89,12 @@ export const GET = traceApiRoute(
           data: ERROR_400,
           responseStatusCode: 400
         })
+      }
+
+      // A client reading Home keeps the account's Bluesky Home syncing, and
+      // catches it up when it had stopped (lib/services/bluesky/homeOpened.ts).
+      if (timeline === Timeline.MAIN || timeline === Timeline.HOME) {
+        await noteBlueskyHomeOpened(database, currentActor)
       }
 
       // Keep /api/v1/timelines/direct for Mastodon client compatibility.

@@ -35,6 +35,7 @@ const toAccount = (row: Selectable<BlueskyAccounts>): BlueskyAccount => ({
     ? getCompatibleTime(row.notificationsSeenAt)
     : null,
   crosspostByDefault: Boolean(row.crosspostByDefault),
+  homeOpenedAt: row.homeOpenedAt ? getCompatibleTime(row.homeOpenedAt) : null,
   createdAt: getCompatibleTime(row.createdAt),
   updatedAt: getCompatibleTime(row.updatedAt)
 })
@@ -217,10 +218,17 @@ export const saveBlueskyAccount = async (
       const now = new Date()
       // Linking the same DID again refreshes the row and keeps its claim,
       // creation time and last sync; an error from the old session is gone.
+      // Linking counts as opening Home: its Home sync runs again.
       if (previous?.did === params.did) {
         await trx
           .updateTable('bluesky_accounts')
-          .set({ ...params, actorId, syncError: null, updatedAt: now })
+          .set({
+            ...params,
+            actorId,
+            syncError: null,
+            homeOpenedAt: now,
+            updatedAt: now
+          })
           .where('actorId', '=', actorId)
           .execute()
         return 'saved' as const
@@ -246,7 +254,13 @@ export const saveBlueskyAccount = async (
       }
       await trx
         .insertInto('bluesky_accounts')
-        .values({ ...params, actorId, createdAt: now, updatedAt: now })
+        .values({
+          ...params,
+          actorId,
+          homeOpenedAt: now,
+          createdAt: now,
+          updatedAt: now
+        })
         .execute()
       return 'saved' as const
     })
@@ -304,6 +318,28 @@ export const updateBlueskyCrosspostDefault = async (
     .set({ crosspostByDefault, updatedAt: new Date() })
     .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
     .execute()
+}
+
+export const setBlueskyHomeOpenedAt = async (
+  db: Db,
+  {
+    actorId,
+    openedAt,
+    ifBefore
+  }: { actorId: string; openedAt: number; ifBefore: number }
+): Promise<boolean> => {
+  const result = await db
+    .updateTable('bluesky_accounts')
+    .set({ homeOpenedAt: new Date(openedAt) })
+    .where('actorId', '=', blueskyOwnerIdOf(db, actorId))
+    .where((eb) =>
+      eb.or([
+        eb('homeOpenedAt', 'is', null),
+        eb('homeOpenedAt', '<', timestampValue(ifBefore))
+      ])
+    )
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows ?? 0) > 0
 }
 
 export const setBlueskyInstanceHandle = async (
@@ -610,6 +646,7 @@ export const blueskyAccountQueries = {
   updateBlueskyAccountIdentity,
   updateBlueskyNotificationsSeenAt,
   updateBlueskyCrosspostDefault,
+  setBlueskyHomeOpenedAt,
   setBlueskyInstanceHandle,
   listBlueskyAccountsToSync,
   deleteBlueskyAccount,
