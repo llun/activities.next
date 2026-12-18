@@ -159,7 +159,7 @@ const FtpEstimateFooter: FC<{
           role={error ? 'alert' : 'status'}
           className={cn(
             'text-xs',
-            error ? 'text-destructive' : 'text-muted-foreground'
+            error ? 'text-destructive-text' : 'text-muted-foreground'
           )}
         >
           {error ?? status ?? (disabledReason && !saving ? disabledReason : '')}
