@@ -445,7 +445,21 @@ higher precedence than `.env.production` even under `NODE_ENV=production` —
 verify the printed banner shows the database you intend before trusting the
 output.
 
-## Repairs that stay with v1.192.34
+## Repairs that stay with earlier releases
+
+Some one-off repair and backfill scripts are no longer in this checkout. They are idempotent and exit `0` when there is nothing left to do. Run one from the release that ships it, against the database, preferably before upgrading; its runbook is in that release's `docs/maintenance.md`.
+
+### Repairs that stay with v1.250.44
+
+A self-hoster upgrading from a release older than the change a script covers runs it from `v1.250.44`, the last release tag that still has it:
+
+- `scripts/maintenance/backfillMediaSortAt.ts` fills `medias.sortAt` for rows that a build older than the `20261024160234_add_media_sort_at` migration inserted while it rolled out.
+- `scripts/maintenance/backfillMissingLikeActors.ts` and `scripts/maintenance/backfillGifvMetadata.ts` fill missing like actors and GIF-video metadata on stored rows.
+- `scripts/fitness/backfillFitnessMovingTime.ts`, `backfillFitnessSummaryMetrics.ts`, `backfillFitnessRouteData.ts`, `backfillFitnessBestEfforts.ts` and `backfillFitnessDevices.ts` fill moving time, summary metrics, pre-parsed route data, best efforts and device gear links on already-stored fitness files.
+- `scripts/fitness/normalizeFitnessActivityTypes.ts` collapses stored `activityType` values to the canonical activity types; rebuild the route heatmaps afterwards with `recreateFitnessRouteHeatmaps.ts`.
+- `scripts/fitness/repairStravaActivityFiles.ts` re-fetches the full Strava streams of old activity files.
+
+### Repairs that stay with v1.192.34
 
 Two one-off repair scripts are not in this checkout; both ship with v1.192.34 and every later release before the handover, are idempotent, and exit `0` when there is nothing left to repair. Run one from a v1.192.34 checkout against the database, preferably before upgrading past the handover; it also works on a database the handover has already recorded, as long as no later migration has changed `statuses`, `actors`, `notifications` or `markers`. Their runbooks are in that release's `docs/maintenance.md`.
 
@@ -456,18 +470,6 @@ Two one-off repair scripts are not in this checkout; both ship with v1.192.34 an
 ### Notification ID Rewrite
 
 `scripts/maintenance/rewriteNotificationIds.ts` rewrites notification ids that are not time-ordered (UUIDv4 ids minted while the `20261009163215_time_ordered_notification_ids` migration rolled out) into UUIDv7 ids minted from `createdAt`, and repoints or resets the `notifications` read markers that named them. Exit `0` means every notification id is time-ordered. See [Mastodon API compatibility](mastodon-api-compatibility.md) for what clients see.
-
-## Media Sort Date Backfill
-
-The `20261024160234_add_media_sort_at` migration adds `medias.sortAt` (the date
-a photo sorts by in the gallery: `takenAt`, else `createdAt`) and fills it for
-existing rows. After deploying, run
-`NODE_ENV=production scripts/maintenance/backfillMediaSortAt.ts` once to fill
-`sortAt` for rows that a build older than the migration inserted while it was
-rolling out. Until then those photos appear only under "Recently uploaded", not
-in the date sorts, the date filters or the month facets. It only touches rows
-whose `sortAt` is still `NULL` and is safe to repeat; exit `0` means none is
-left.
 
 ## Gallery Lookup Backfill
 
@@ -815,114 +817,6 @@ NODE_ENV=production ./scripts/fitness/recreateFitnessRouteHeatmaps.ts --actor-id
 ```
 
 It soft-deletes the actor's heatmap rows and queues a generation job per variant and region, each rebuilding its own row on its own clock. Only the all-activities/all-time row also rebuilds that actor's **tile pyramid** — what the interactive maps and the share image draw street-level detail from — so a rebuild is heavier than the queued-job count suggests. While that pyramid is `generating` rather than `completed`, nothing serves tiles at all: a row already rebuilt draws its stored geometry, and street-level detail returns only once the build stamps itself completed. A row soft-deleted and not yet rebuilt has nothing to serve, and deleting it also clears its share token, so a previously shared heatmap stays unshared after the rebuild until its owner shares it again.
-
-#### repairStravaActivityFiles.ts
-
-```bash
-NODE_ENV=production ./scripts/fitness/repairStravaActivityFiles.ts --actor-id https://your-domain.tld/users/username --dry-run
-```
-
-It only **reports** activities that Strava 404s by default; pass `--delete-missing` to hard-delete their stored file, DB record, and post (irreversible).
-
-#### backfillFitnessMovingTime.ts
-
-```bash
-NODE_ENV=production ./scripts/fitness/backfillFitnessMovingTime.ts --actor-id https://your-domain.tld/users/username --dry-run
-```
-
-It recomputes `movingTimeSeconds` for already-stored activity files by re-parsing them, so their average pace/speed switches from elapsed-time to moving-time (matching Strava). New imports already compute it during processing; this only needs running once over historical records. It skips files that already have a moving time (pass `--force` to recompute anyway) and supports `--dry-run` to preview.
-
-#### backfillFitnessRouteData.ts
-
-Populates `fitness_file_route_data` for an actor's completed fitness files so that route-data requests (`/api/v1/fitness-files/:id/route-data`) resolve directly from database cache instead of downloading and re-parsing source files from object storage on demand. Files that already have a cached route data record are skipped unless `--force` is provided; `--dry-run` previews the files that would be updated without writing to the database.
-
-```bash
-# Preview, then backfill
-NODE_ENV=production ./scripts/fitness/backfillFitnessRouteData.ts --actor-id https://your-domain.tld/users/username --dry-run
-NODE_ENV=production ./scripts/fitness/backfillFitnessRouteData.ts --actor-id https://your-domain.tld/users/username
-
-# Force re-parsing and overwriting existing cache
-NODE_ENV=production ./scripts/fitness/backfillFitnessRouteData.ts --actor-id https://your-domain.tld/users/username --force
-```
-
-#### backfillFitnessBestEfforts.ts
-
-Fills `fitness_best_efforts` (the per-activity best power and, for runs, fastest distances behind Fitness › Records and the PR badge) for an actor's completed primary fitness files, from the cached route data; a file with no cache row is parsed from storage and its cache row written on the way. It pages through files 200 at a time and skips files that already have efforts, so an interrupted run can be resumed; `--force` recomputes them, and `--dry-run` previews without writing. Secondary recordings are skipped: a recording made primary is reprocessed, which computes them.
-
-```bash
-# Preview, then backfill
-NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id https://your-domain.tld/users/username --dry-run
-NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id https://your-domain.tld/users/username
-
-# Recompute files that already have efforts
-NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id https://your-domain.tld/users/username --force
-```
-
-#### backfillFitnessDevices.ts
-
-`scripts/fitness/backfillFitnessDevices.ts` links an actor's already-stored
-activities to a `kind: 'device'` gear row. Those activities have always carried
-the `deviceName`/`deviceManufacturer` they were recorded with — the import stores
-them — but nothing pointed at a device row, so the gear page showed no Devices
-card and the post chip still rendered a manufacturer link. The script groups the
-whole history by device identity, resolves each group to one row (creating it if
-this is the first sight of that device), and stamps `fitness_files.deviceGearId`
-on every file in the group.
-
-It is a **dry run by default**: it prints what it would link and writes nothing
-until `--apply` is passed (it takes no `--dry-run` flag, unlike its siblings —
-it says so if you pass one). Re-running is safe: only files with a NULL
-`deviceGearId` are linked, and the resolver finds the existing row rather than
-creating a second one, so a second pass reports nothing left to do. It still
-reads the whole history to work that out, so a re-run is cheap in writes rather
-than in reads. Activities whose only device field is a bare FIT code nothing
-recognises get no row at all, which is the same decision a fresh import makes.
-
-```bash
-# Preview, then apply.
-NODE_ENV=production ./scripts/fitness/backfillFitnessDevices.ts --actor-id https://your-domain.tld/users/username
-NODE_ENV=production ./scripts/fitness/backfillFitnessDevices.ts --actor-id https://your-domain.tld/users/username --apply
-```
-
-#### normalizeFitnessActivityTypes.ts
-
-`scripts/fitness/normalizeFitnessActivityTypes.ts` collapses an actor's stored
-`fitness_files.activityType` values to the canonical activity types (`ride`,
-`gravel_ride`, `run`, `training`, `rowing`, `other`, …).
-
-Four vocabularies write that column — FIT `sport`/`sub_sport` (`cycling`,
-`gravel_cycling`), Garmin TCX `Sport` (`Biking`), Strava `sport_type` (`Ride`,
-`GravelRide`) and free-form GPX text — so the same ride was stored spelled three
-different ways. Gear was never affected, because it matches through
-`normalizeActivityTypeToSportKey`, but everything that **groups or filters** on
-the raw string was: the fitness overview breakdown listed "Cycling", "Biking"
-and "Ride" as three separate activities, and the per-type route-heatmap cache
-keyed three separate rows. New imports are normalized at parse time, so this
-script is only for history imported before that rule.
-
-It is a **dry run by default**: it prints the `old -> new` transitions it would
-make and writes nothing until `--apply` is passed (it takes no `--dry-run` flag,
-unlike most of its siblings — it says so if you pass one). Re-running is safe:
-every canonical key normalizes to itself, so a second pass reports nothing to do.
-
-Gear attribution cannot shift as a result — every value written is a fixed point
-of the same function auto-assign reads the column through — so an activity keeps
-whatever gear it had. Any activity that does not match a canonical sport key or
-canonical non-gear activity collapses to `other`.
-
-```bash
-# Preview, then apply.
-NODE_ENV=production ./scripts/fitness/normalizeFitnessActivityTypes.ts --actor-id https://your-domain.tld/users/username
-NODE_ENV=production ./scripts/fitness/normalizeFitnessActivityTypes.ts --actor-id https://your-domain.tld/users/username --apply
-```
-
-Afterwards, rebuild the per-activity-type route heatmaps: their cache keys on
-the OLD strings, and the script does not rewrite them (the unique index on
-`(actorId, activityTypeKey, periodType, periodKey, region)` means renaming a
-`cycling` row to `ride` would collide with the row already built from `Ride`
-rather than merge into it). The script prints the exact command, which is the
-usual `recreateFitnessRouteHeatmaps.ts` run — read its section above first,
-since a rebuild is heavier than the queued-job count suggests.
 
 #### importFitnessGear.ts
 
