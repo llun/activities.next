@@ -672,6 +672,15 @@ export const deleteActorData = async (
       .deleteFrom('fitness_planned_routes')
       .where('actorId', '=', actorId)
       .execute()
+    // The same for the training load inputs and the dated heart rates and FTP.
+    await trx
+      .deleteFrom('fitness_file_loads')
+      .where('actorId', '=', actorId)
+      .execute()
+    await trx
+      .deleteFrom('fitness_threshold_history')
+      .where('actorId', '=', actorId)
+      .execute()
 
     // Delete markers made by this actor
     await trx.deleteFrom('markers').where('actorId', '=', actorId).execute()

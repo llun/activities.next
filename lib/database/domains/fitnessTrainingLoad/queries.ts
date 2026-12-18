@@ -70,11 +70,14 @@ export const replaceFitnessFileLoad = (
         .select('id')
         .where('id', '=', fitnessFileId)
         .where('deletedAt', 'is', null)
+        // A file whose post was deleted mid-processing has left it: its load
+        // would be an orphan the post's deletion already cleared.
+        .where('statusId', '=', statusId)
         .limit(1)
     ).executeTakeFirst()
     if (!parentFile) {
       throw new Error(
-        `Cannot store training load for missing or deleted fitness file: ${fitnessFileId}`
+        `Cannot store training load for a missing or deleted fitness file, or one no longer on its post: ${fitnessFileId}`
       )
     }
 

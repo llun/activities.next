@@ -244,6 +244,32 @@ describe('FitnessTrainingLoadDatabase', () => {
       ).rejects.toThrow('deleted fitness file')
     })
 
+    it('refuses to store a load for a file no longer on the post', async () => {
+      // A post deleted while its file was processing detaches the file; the
+      // job's write for the old post must not leave an orphan row.
+      const actorId = await createActor(database)
+      const { fitnessFileId } = await createActivity({
+        actorId,
+        activityDate: Date.now()
+      })
+      await expect(
+        database.replaceFitnessFileLoad({
+          fitnessFileId,
+          actorId,
+          statusId: 'https://example.test/statuses/deleted',
+          activityType: 'ride',
+          activityDate: Date.now(),
+          inputs: INPUTS
+        })
+      ).rejects.toThrow('no longer on its post')
+      // The row written for the post the file is on is left as it was.
+      expect(
+        await database.getFitnessFileLoadIds({
+          fitnessFileIds: [fitnessFileId]
+        })
+      ).toEqual([fitnessFileId])
+    })
+
     it('dates threshold changes and skips one that changes nothing', async () => {
       const actorId = await createActor(database)
       const thresholds = {
