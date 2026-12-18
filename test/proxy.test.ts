@@ -1348,6 +1348,164 @@ describe('proxy', () => {
     )
   })
 
+  describe('RSS feeds', () => {
+    it.each([
+      ['/@alice.rss', '/api/rss/users/alice'],
+      ['/@alice.name-test.rss', '/api/rss/users/alice.name-test'],
+      ['/users/alice.rss', '/api/rss/users/alice'],
+      ['/@alice/fitness.rss', '/api/rss/users/alice/fitness'],
+      ['/tags/birds.rss', '/api/rss/tags/birds']
+    ])('rewrites %s to its feed handler', async (pathname, target) => {
+      for (const accept of [
+        null,
+        'application/rss+xml, */*',
+        'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+      ]) {
+        const request = new NextRequest(
+          `https://public.example.com${pathname}?utm=1`,
+          {
+            headers: {
+              host: 'public.example.com',
+              ...(accept ? { Accept: accept } : null)
+            }
+          }
+        )
+
+        const response = await proxy(request)
+
+        expect(response?.headers.get('x-middleware-rewrite')).toBe(
+          `https://public.example.com${target}`
+        )
+        // A feed is not an HTML document: no nonce is minted for it.
+        expect(response?.headers.get('x-middleware-request-x-nonce')).toBeNull()
+      }
+    })
+
+    // Neither a fitness feed nor a tag feed address can name an actor or a
+    // status, so they stay feeds whatever the Accept header says.
+    it.each([
+      ['/@alice/fitness.rss', '/api/rss/users/alice/fitness'],
+      ['/tags/birds.rss', '/api/rss/tags/birds']
+    ])(
+      'rewrites %s to its feed handler for a JSON Accept too',
+      async (pathname, target) => {
+        for (const accept of [
+          'application/activity+json',
+          'application/ld+json; profile="https://www.w3.org/ns/activitystreams"',
+          'application/json'
+        ]) {
+          const response = await proxy(
+            new NextRequest(`https://public.example.com${pathname}`, {
+              headers: { host: 'public.example.com', Accept: accept }
+            })
+          )
+
+          expect(response?.headers.get('x-middleware-rewrite')).toBe(
+            `https://public.example.com${target}`
+          )
+        }
+      }
+    )
+
+    // `river.rss` is a valid legacy local username, so `/users/river.rss` is
+    // its canonical actor id and `/@river.rss` its handle. A remote server
+    // dereferencing either asks for ActivityPub and must get the actor, not
+    // the feed of `river`.
+    it.each([
+      'application/activity+json',
+      'application/ld+json; profile="https://www.w3.org/ns/activitystreams"',
+      'application/json'
+    ])(
+      'serves the actor river.rss, not a feed, for Accept %s',
+      async (accept) => {
+        const handle = await proxy(
+          new NextRequest('https://public.example.com/@river.rss', {
+            headers: { host: 'public.example.com', Accept: accept }
+          })
+        )
+        expect(handle?.headers.get('x-middleware-rewrite')).toBe(
+          'https://public.example.com/api/users/river.rss'
+        )
+
+        // The canonical id falls through to next.config's `/users/*`
+        // rewrite onto the actor route.
+        const actorId = await proxy(
+          new NextRequest('https://public.example.com/users/river.rss', {
+            headers: { host: 'public.example.com', Accept: accept }
+          })
+        )
+        expect(
+          actorId?.headers.get('x-middleware-rewrite') ?? ''
+        ).not.toContain('/api/rss/')
+        expect(actorId?.status).toBe(200)
+      }
+    )
+
+    // The proxy cannot tell an Admin › Served domains host from an unknown
+    // one, but the feed handler resolves the actor on the requested domain
+    // itself (headerHost), so a feed is never handed to the handle redirect.
+    it('rewrites a feed on a host the env does not list', async () => {
+      const request = new NextRequest('https://second.example.com/@alice.rss', {
+        headers: { host: 'second.example.com' }
+      })
+
+      const response = await proxy(request)
+
+      expect(response?.headers.get('x-middleware-rewrite')).toBe(
+        'https://second.example.com/api/rss/users/alice'
+      )
+    })
+
+    it('keeps ActivityPub negotiation and the profile rewrite for /@user', async () => {
+      const activityPub = await proxy(
+        new NextRequest('https://public.example.com/@alice', {
+          headers: {
+            host: 'public.example.com',
+            Accept: 'application/activity+json'
+          }
+        })
+      )
+      expect(activityPub?.headers.get('x-middleware-rewrite')).toBe(
+        'https://public.example.com/api/users/alice'
+      )
+
+      const page = await proxy(
+        new NextRequest('https://public.example.com/@alice', {
+          headers: { host: 'public.example.com' }
+        })
+      )
+      expect(page?.headers.get('x-middleware-rewrite')).toBe(
+        'https://public.example.com/@alice@public.example.com'
+      )
+    })
+
+    it.each(['/@alice.rss@public.example.com', '/@..rss', '/tags/日本語.rss'])(
+      'does not treat %s as a feed',
+      async (pathname) => {
+        const response = await proxy(
+          new NextRequest(`https://public.example.com${pathname}`, {
+            headers: { host: 'public.example.com' }
+          })
+        )
+
+        expect(
+          response?.headers.get('x-middleware-rewrite') ?? ''
+        ).not.toContain('/api/rss/')
+      }
+    )
+
+    it('refuses a POST to a feed address', async () => {
+      const response = await proxy(
+        new NextRequest('https://public.example.com/@alice.rss', {
+          method: 'POST',
+          headers: { host: 'public.example.com' }
+        })
+      )
+
+      expect(response?.status).toBe(405)
+    })
+  })
+
   describe('album pages', () => {
     it('does not rewrite a JSON request for an album page into the status API', async () => {
       for (const accept of [

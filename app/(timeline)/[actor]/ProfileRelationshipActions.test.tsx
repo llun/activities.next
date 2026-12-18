@@ -296,6 +296,77 @@ describe('ProfileRelationshipActions', () => {
   })
 })
 
+describe('ProfileRelationshipActions trailing action', () => {
+  const rss = <a href="https://llun.test/@local.rss">RSS feed</a>
+
+  it('ends the signed-in row, with the reason under the whole row', () => {
+    const reason = 'Link a Bluesky account in Settings to follow here'
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://bsky.app/profile/did:plc:mayamayamayamayamayamaya"
+        targetHandle="maya.pds.example.com@bsky.app"
+        isLoggedIn
+        relationship={relationship()}
+        followDisabledReason={reason}
+        trailingAction={rss}
+      />
+    )
+    const link = screen.getByRole('link', { name: 'RSS feed' })
+    const row = screen.getByText(reason).previousElementSibling
+    expect(row).toContainElement(link)
+    expect(row).toContainElement(screen.getByTestId('block-action'))
+    expect(row?.lastElementChild).toBe(link)
+  })
+
+  it('keeps a refused follow Alert under the row that holds it', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://example.test/users/maya"
+        targetHandle="maya@example.test"
+        isLoggedIn
+        relationship={relationship()}
+        trailingAction={rss}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Fail follow' }))
+    const alert = screen.getByRole('alert')
+    const row = screen.getByTestId('follow-action').parentElement
+    expect(row).toContainElement(screen.getByRole('link', { name: 'RSS feed' }))
+    expect(row).not.toContainElement(alert)
+    expect(alert.parentElement).toContainElement(row)
+  })
+
+  it('shows it beside the remote follow dialog to a logged out visitor', async () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://llun.test/users/local"
+        targetHandle="local@llun.test"
+        isLoggedIn={false}
+        relationship={null}
+        trailingAction={rss}
+      />
+    )
+    const dialog = await screen.findByTestId('remote-follow-dialog')
+    expect(dialog.parentElement).toContainElement(
+      screen.getByRole('link', { name: 'RSS feed' })
+    )
+  })
+
+  it('shows it alone to a logged out visitor of a Bluesky account', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://bsky.app/profile/did:plc:alice"
+        targetHandle="alice.bsky.social@bsky.app"
+        isLoggedIn={false}
+        relationship={null}
+        trailingAction={rss}
+      />
+    )
+    expect(screen.getByRole('link', { name: 'RSS feed' })).toBeInTheDocument()
+    expect(screen.queryByTestId('remote-follow-dialog')).not.toBeInTheDocument()
+  })
+})
+
 describe('ProfileRelationshipActions messages and Report', () => {
   it('shows a refused follow as one Alert under the whole row', () => {
     render(

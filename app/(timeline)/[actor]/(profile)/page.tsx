@@ -19,6 +19,7 @@ import { ProfileCover } from '@/app/(timeline)/[actor]/ProfileCover'
 import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
 import { ProfileMovedBanner } from '@/app/(timeline)/[actor]/ProfileMovedBanner'
 import { ProfileRelationshipActions } from '@/app/(timeline)/[actor]/ProfileRelationshipActions'
+import { ProfileRssLink } from '@/app/(timeline)/[actor]/ProfileRssLink'
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { getNonLocalActorRedirectTarget } from '@/app/(timeline)/[actor]/resolveActorRedirect'
 import { getActorEmojiTags } from '@/lib/actions/utils'
@@ -55,6 +56,7 @@ import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 
 import { getLocalSignIn } from './localSignIn'
 import { getProfileDialogName } from './profileDialogName'
+import { getProfileFeedUrl } from './profileFeed'
 
 interface Props {
   params: Promise<{ actor: string }>
@@ -127,8 +129,23 @@ export const generateMetadata = async ({
     }
   }
 
+  // A local profile with a public feed announces it, the way Mastodon's
+  // profile pages do, so a reader given the page finds the feed.
+  const feedUrl =
+    parts.length === 2 ? await getProfileFeedUrl(parts[0], parts[1]) : null
   return {
-    title: decodedActorHandle
+    title: decodedActorHandle,
+    ...(feedUrl
+      ? {
+          alternates: {
+            types: {
+              'application/rss+xml': [
+                { url: feedUrl, title: `${decodedActorHandle} (RSS)` }
+              ]
+            }
+          }
+        }
+      : null)
   }
 }
 
@@ -437,6 +454,70 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
       : ''
   const formattedSoftware = softwareName ? `On ${softwareName}` : null
 
+  // The fediverse account's feed, offered to every visitor; a merged profile's
+  // Bluesky view is not that account, so it has none.
+  const feedUrl =
+    isInternalAccount && !onBluesky
+      ? await getProfileFeedUrl(actorUsername, actorDomain)
+      : null
+
+  // The feed link ends the actions' button row, inside it, so the notice
+  // column the actions keep under that row (a follow-unavailable reason, an
+  // error Alert) still spans every button.
+  const rssLink = feedUrl ? <ProfileRssLink href={feedUrl} /> : null
+
+  const relationshipActions = isCurrentUser ? (
+    <div className="flex shrink-0 gap-2">
+      <Button variant="outline" asChild className="shrink-0">
+        <Link href="/settings/profile">Edit profile</Link>
+      </Button>
+      {rssLink}
+    </div>
+  ) : isOwnedInactiveProfile ? (
+    <EditOwnedProfileButton
+      actorId={person.id}
+      handle={profileHandle}
+      trailingAction={rssLink}
+    />
+  ) : (
+    <ProfileRelationshipActions
+      // A new target is new follow state, not an update of the old.
+      key={followTarget.id}
+      targetActorId={followTarget.id}
+      targetHandle={followTarget.handle}
+      isLoggedIn={isLoggedIn}
+      relationship={relationship}
+      targetMoved={!onBluesky && Boolean(person.movedTo)}
+      reportForwardDomain={
+        isInternalAccount || isBlueskyId(followTarget.id)
+          ? undefined
+          : actorDomain
+      }
+      targetName={getProfileDialogName(
+        person.name,
+        getActorEmojiTags(person),
+        person.preferredUsername
+      )}
+      localSignIn={localSignIn}
+      followDisabledReason={
+        needsBlueskyLink ? (
+          <>
+            Link a Bluesky account in{' '}
+            <Link
+              href="/settings/networks"
+              prefetch={false}
+              className="text-primary-text hover:underline"
+            >
+              Settings › Other networks
+            </Link>{' '}
+            to follow here
+          </>
+        ) : undefined
+      }
+      trailingAction={rssLink}
+    />
+  )
+
   return (
     // Signed in, below `md` the profile has no page bar at all: the cover runs
     // flush to the top of the viewport and full-bleed, and the menu button
@@ -542,54 +623,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
               ) : null}
             </>
           }
-          actions={
-            isCurrentUser ? (
-              <Button variant="outline" asChild className="shrink-0">
-                <Link href="/settings/profile">Edit profile</Link>
-              </Button>
-            ) : isOwnedInactiveProfile ? (
-              <EditOwnedProfileButton
-                actorId={person.id}
-                handle={profileHandle}
-              />
-            ) : (
-              <ProfileRelationshipActions
-                // A new target is new follow state, not an update of the old.
-                key={followTarget.id}
-                targetActorId={followTarget.id}
-                targetHandle={followTarget.handle}
-                isLoggedIn={isLoggedIn}
-                relationship={relationship}
-                targetMoved={!onBluesky && Boolean(person.movedTo)}
-                reportForwardDomain={
-                  isInternalAccount || isBlueskyId(followTarget.id)
-                    ? undefined
-                    : actorDomain
-                }
-                targetName={getProfileDialogName(
-                  person.name,
-                  getActorEmojiTags(person),
-                  person.preferredUsername
-                )}
-                localSignIn={localSignIn}
-                followDisabledReason={
-                  needsBlueskyLink ? (
-                    <>
-                      Link a Bluesky account in{' '}
-                      <Link
-                        href="/settings/networks"
-                        prefetch={false}
-                        className="text-primary-text hover:underline"
-                      >
-                        Settings › Other networks
-                      </Link>{' '}
-                      to follow here
-                    </>
-                  ) : undefined
-                }
-              />
-            )
-          }
+          actions={relationshipActions}
           summary={sanitizeHtmlWithEmojis(
             person.summary || '',
             getActorEmojiTags(person)

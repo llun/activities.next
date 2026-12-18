@@ -156,6 +156,9 @@ export type GetStatusesByHashtagParams = {
   // has an actors row with a privateKey (this server hosts it).
   local?: boolean
   remote?: boolean
+  // Only statuses addressed `to` the public collection: public, never
+  // unlisted (Mastodon's `with_public_visibility`, what its tag RSS reads).
+  listedOnly?: boolean
   // Mastodon tag-timeline modes: `anyTags` widen the primary match, `allTags`
   // must all be present, `noneTags` must all be absent. Bare names, no `#`.
   anyTags?: string[]
@@ -499,6 +502,9 @@ export type GetActorStatusesParams = {
   // 3); see resolveActorStatusesAudience and publiclyReadableStatus.
   includeHostedBluesky?: boolean
   onlyMedia?: boolean
+  // Only statuses carrying a processed, live fitness file (the profile's
+  // Fitness tab and its feed).
+  onlyFitness?: boolean
   excludeReplies?: boolean
   excludeReblogs?: boolean
   tagged?: string | null

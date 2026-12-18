@@ -1,14 +1,17 @@
 import { Metadata } from 'next'
+import { headers } from 'next/headers'
 import { notFound } from 'next/navigation'
 
-import { getConfig } from '@/lib/config'
+import { buildBaseURL, getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getFilteredStatusPage } from '@/lib/services/timelines/getFilteredTimelinePage'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+import { getTagRssPath } from '@/lib/utils/rssFeedPaths'
 import { isRenderableHashtagName } from '@/lib/utils/text/isRenderableHashtagName'
 
 import { HashtagTimeline } from './HashtagTimeline'
@@ -24,8 +27,15 @@ export const generateMetadata = async ({
 }: PageProps): Promise<Metadata> => {
   const { tag } = await params
   if (!isRenderableHashtagName(tag)) return { title: 'Not found' }
+  // The tag's feed (local public posts), on the domain the page was asked on.
+  const feedUrl = `${buildBaseURL(headerHost(await headers()))}${getTagRssPath(tag)}`
   return {
-    title: `#${tag}`
+    title: `#${tag}`,
+    alternates: {
+      types: {
+        'application/rss+xml': [{ url: feedUrl, title: `#${tag} (RSS)` }]
+      }
+    }
   }
 }
 

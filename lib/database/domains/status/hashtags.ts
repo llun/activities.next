@@ -113,6 +113,7 @@ export const getStatusesByHashtag = async (
     onlyMedia = false,
     local = false,
     remote = false,
+    listedOnly = false,
     anyTags = [],
     allTags = [],
     noneTags = []
@@ -131,6 +132,12 @@ export const getStatusesByHashtag = async (
     .orderBy('statuses.createdAt', 'desc')
     .orderBy('statuses.id', 'desc')
     .limit(limit)
+
+  // The join above admits a public recipient in `cc` too (unlisted); a listed
+  // status has it in `to`.
+  if (listedOnly) {
+    query = query.where('recipients.type', '=', 'to')
+  }
 
   // `all[]`: every additional tag must also be present on the status.
   for (const tag of allTags) {
