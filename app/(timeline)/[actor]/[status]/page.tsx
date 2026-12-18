@@ -27,6 +27,7 @@ import {
   isLocalFederationDomain
 } from '@/lib/services/federation/domainPolicy'
 import { FederationPolicyUnavailableError } from '@/lib/services/federation/policyUnavailable'
+import { getFediverseCreatorMetadata } from '@/lib/services/fediverseCreator/metadata'
 import { loadInitialRouteData } from '@/lib/services/fitness-files/initialRouteData'
 import { getPersonalRecordDurations } from '@/lib/services/fitness-files/personalRecords'
 import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
@@ -154,6 +155,23 @@ const getAuthorCanonicalUrl = (
   return `${getBaseURL()}/${getActorMentionPathSegment(actualStatus.actor)}`
 }
 
+// The `fediverse:creator` meta of a publicly readable post whose author (the
+// boosted author, on a boost's page) is a profile this server hosts.
+const getStatusCreatorMetadata = async (
+  database: NonNullable<ReturnType<typeof getDatabase>>,
+  status: Status
+): Promise<Pick<Metadata, 'other'>> => {
+  const actualStatus = getOriginalStatus(status)
+  if (!actualStatus?.isLocalActor) return {}
+  try {
+    const author = await database.getActorFromId({ id: actualStatus.actorId })
+    return getFediverseCreatorMetadata(author)
+  } catch {
+    // Best-effort, like the description: a failed lookup costs only the tag.
+    return {}
+  }
+}
+
 export const generateMetadata = async ({
   params
 }: Props): Promise<Metadata> => {
@@ -187,6 +205,7 @@ export const generateMetadata = async ({
   // A Bluesky post page offers no oEmbed discovery link: /api/oembed never
   // embeds one, and a copy must not be unfurled as if it were the original.
   let offersOEmbed = true
+  let creatorMetadata: Pick<Metadata, 'other'> = {}
   const database = getDatabase()
   let shouldNotFound = false
   if (database) {
@@ -218,7 +237,23 @@ export const generateMetadata = async ({
         canonicalUrl = undefined
         shouldNoIndex = true
         offersOEmbed = false
+      } else if (
+        resolved?.status &&
+        isStatusPubliclyReadable(resolved.status) &&
+        !isStatusStrictlyPublic(resolved.status)
+      ) {
+        // Unlisted: readable by anyone who has the link, never indexed.
+        canonicalUrl = undefined
+        shouldNoIndex = true
+        creatorMetadata = await getStatusCreatorMetadata(
+          database,
+          resolved.status
+        )
       } else if (resolved?.status && isStatusStrictlyPublic(resolved.status)) {
+        creatorMetadata = await getStatusCreatorMetadata(
+          database,
+          resolved.status
+        )
         const actualStatus = getOriginalStatus(resolved.status)
         if (actualStatus) {
           const resolvedCanonical = getCanonicalStatusUrl(actualStatus, pageUrl)
@@ -248,6 +283,7 @@ export const generateMetadata = async ({
   return {
     title: `${decodedActor} post`,
     description,
+    ...creatorMetadata,
     ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
     alternates: {
       ...(canonicalUrl ? { canonical: canonicalUrl } : {}),

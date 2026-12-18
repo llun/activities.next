@@ -1,3 +1,7 @@
+import {
+  pickSuspendedDomains,
+  resolveLinkPreviewAuthors
+} from '@/lib/database/domains/linkPreview/authors'
 import { toStatusLinkPreview } from '@/lib/database/domains/linkPreview/queries'
 import { Database } from '@/lib/database/types'
 import { FETCH_LINK_PREVIEW_JOB_NAME } from '@/lib/jobs/names'
@@ -10,6 +14,7 @@ import {
   StatusLinkPreview,
   StatusType
 } from '@/lib/types/domain/status'
+import { formatFediverseCreator } from '@/lib/utils/fediverseCreator'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -29,6 +34,36 @@ export type SyncStatusLinkPreviewResult = {
   linkPreview: StatusLinkPreview | null
   pending: boolean
 }
+
+// The card a create or edit answers with carries the same `authors` credit a
+// later read of the status hydrates. One card names at most one handle.
+const withAuthors = async (
+  database: Database,
+  linkPreview: StatusLinkPreview
+): Promise<StatusLinkPreview> =>
+  (
+    await resolveLinkPreviewAuthors([linkPreview], {
+      lookupActors: async (handles) =>
+        new Map(
+          await Promise.all(
+            handles.map(
+              async (handle) =>
+                [
+                  formatFediverseCreator(handle),
+                  await database.getActorFromUsername(handle)
+                ] as const
+            )
+          )
+        ),
+      getSuspendedDomains: async (domains) => {
+        if (domains.length === 0) return new Set()
+        return pickSuspendedDomains(
+          domains,
+          await database.getDomainBlocksForDomains(domains)
+        )
+      }
+    })
+  )[0]
 
 const enqueueFetchLinkPreviewJob = async ({
   shouldDelay,
@@ -116,7 +151,10 @@ export const syncStatusLinkPreview = async ({
         attachedPreview.fetchStatus === 'completed'
       ) {
         return {
-          linkPreview: toStatusLinkPreview(attachedPreview),
+          linkPreview: await withAuthors(
+            database,
+            toStatusLinkPreview(attachedPreview)
+          ),
           pending: false
         }
       }
@@ -155,7 +193,10 @@ export const syncStatusLinkPreview = async ({
           })
         }
         return {
-          linkPreview: toStatusLinkPreview(inline.record),
+          linkPreview: await withAuthors(
+            database,
+            toStatusLinkPreview(inline.record)
+          ),
           pending: false
         }
       }
@@ -175,7 +216,7 @@ export const syncStatusLinkPreview = async ({
       return {
         linkPreview:
           record && record.fetchStatus === 'completed'
-            ? toStatusLinkPreview(record)
+            ? await withAuthors(database, toStatusLinkPreview(record))
             : null,
         pending: false
       }

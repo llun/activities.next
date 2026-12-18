@@ -998,7 +998,8 @@ How are you?
         imageUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
         imageWidth: 480,
         imageHeight: 360,
-        publishedAt: null
+        publishedAt: null,
+        authors: []
       })
       const publishedNames = vi
         .mocked(getQueue().publish)

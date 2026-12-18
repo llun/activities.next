@@ -29,8 +29,16 @@ const buildNote = (overrides: Record<string, unknown> = {}) =>
     ...overrides
   }) as unknown as Status
 
+const buildLocalAuthor = (overrides: Record<string, unknown> = {}) => ({
+  ...TEST_ACTOR,
+  privateKey: 'local-private-key',
+  account: { id: 'account-1', emailVerified: true },
+  ...overrides
+})
+
 const mockDatabase = {
   getActorFromUsername: vi.fn(),
+  getActorFromId: vi.fn(),
   getStatus: vi.fn(),
   getStatusFromUrlHash: vi.fn()
 }
@@ -64,6 +72,7 @@ describe('GET /api/oembed', () => {
       privateKey: 'local-private-key'
     })
     mockDatabase.getStatusFromUrlHash.mockResolvedValue(null)
+    mockDatabase.getActorFromId.mockResolvedValue(buildLocalAuthor())
     mockDatabase.getStatus.mockImplementation(async ({ statusId }) =>
       statusId === STATUS_ID ? buildNote() : null
     )
@@ -180,6 +189,70 @@ describe('GET /api/oembed', () => {
 
     expect(response.status).toBe(404)
   })
+
+  it('returns the embed card snippet for a post hosted here', async () => {
+    mockDatabase.getStatus.mockResolvedValue(buildNote({ isLocalActor: true }))
+
+    const response = await GET(
+      request({ url: 'https://llun.test/@test1@llun.test/status-1' }),
+      params
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body).toMatchObject({ type: 'rich', width: 400, height: 320 })
+    expect(body.html).toMatch(
+      /^<blockquote class="activities-embed" data-embed-url="https:\/\/llun\.test\/embed\/@test1\/[a-f0-9]{64}"><a href="https:\/\/llun\.test\/@test1\/[a-f0-9]{64}">Post by Test One<\/a><\/blockquote><script src="https:\/\/llun\.test\/embed\.js" async><\/script>$/
+    )
+  })
+
+  it('keeps the card height within maxheight', async () => {
+    mockDatabase.getStatus.mockResolvedValue(buildNote({ isLocalActor: true }))
+
+    const response = await GET(
+      request({
+        url: 'https://llun.test/@test1@llun.test/status-1',
+        maxheight: '200'
+      }),
+      params
+    )
+
+    await expect(response.json()).resolves.toMatchObject({ height: 200 })
+  })
+
+  it.each([
+    { description: 'suspended', overrides: { suspendedAt: 1 } },
+    {
+      description: 'disabled',
+      overrides: { account: { id: 'account-1', disabledAt: 1 } }
+    },
+    {
+      description: 'unconfirmed',
+      overrides: {
+        account: { id: 'account-1', verificationCode: 'code' }
+      }
+    },
+    { description: 'deleting', overrides: { deletionStatus: 'deleting' } },
+    {
+      description: 'moved',
+      overrides: { movedTo: 'https://other.test/users/test1' }
+    }
+  ])(
+    'returns 404 for a post hosted here whose author is $description',
+    async ({ overrides }) => {
+      mockDatabase.getStatus.mockResolvedValue(
+        buildNote({ isLocalActor: true })
+      )
+      mockDatabase.getActorFromId.mockResolvedValue(buildLocalAuthor(overrides))
+
+      const response = await GET(
+        request({ url: 'https://llun.test/@test1@llun.test/status-1' }),
+        params
+      )
+
+      expect(response.status).toBe(404)
+    }
+  )
 
   it('returns 400 when the url parameter is missing', async () => {
     const response = await GET(request({}), params)

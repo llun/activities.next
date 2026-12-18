@@ -1,5 +1,6 @@
 import { getMastodonPreviewCard } from '@/lib/services/mastodon/getMastodonPreviewCard'
 import { StatusLinkPreview } from '@/lib/types/domain/status'
+import { Account } from '@/lib/types/mastodon/account'
 import { PreviewCard } from '@/lib/types/mastodon/previewCard'
 
 const full: StatusLinkPreview = {
@@ -15,6 +16,43 @@ const full: StatusLinkPreview = {
   imageHeight: 630,
   publishedAt: 1700000000000
 }
+
+const authorAccount = Account.parse({
+  id: 'account-ada',
+  username: 'ada',
+  acct: 'ada@blog.example',
+  url: 'https://blog.example/@ada',
+  uri: 'https://blog.example/users/ada',
+  display_name: 'Ada',
+  note: '',
+  avatar: '',
+  avatar_static: '',
+  header: '',
+  header_static: '',
+  locked: false,
+  source: {
+    note: '',
+    fields: [],
+    privacy: 'public',
+    sensitive: false,
+    language: 'en',
+    attribution_domains: [],
+    follow_requests_count: 0
+  },
+  roles: [],
+  fields: [],
+  emojis: [],
+  bot: false,
+  group: false,
+  discoverable: true,
+  indexable: false,
+  hide_collections: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+  last_status_at: null,
+  statuses_count: 0,
+  followers_count: 0,
+  following_count: 0
+})
 
 describe('getMastodonPreviewCard', () => {
   it('returns null when the status has no card', () => {
@@ -105,5 +143,52 @@ describe('getMastodonPreviewCard', () => {
     { description: 'keeps rich', type: 'rich' }
   ])('$description', ({ type }) => {
     expect(getMastodonPreviewCard({ ...full, type })?.type).toBe(type)
+  })
+  describe('authors', () => {
+    it('is an empty list when the page credits nobody', () => {
+      expect(getMastodonPreviewCard(full)?.authors).toEqual([])
+    })
+
+    it('carries the credited account when it is known', () => {
+      const card = getMastodonPreviewCard(
+        {
+          ...full,
+          authors: [
+            {
+              name: 'Ada',
+              url: 'https://example.com/ada',
+              handle: 'ada@blog.example',
+              account: {
+                id: 'https://blog.example/users/ada',
+                username: 'ada',
+                domain: 'blog.example',
+                name: 'Ada'
+              }
+            }
+          ]
+        },
+        [authorAccount]
+      )
+
+      expect(card?.authors).toEqual([
+        { name: 'Ada', url: 'https://example.com/ada', account: authorAccount }
+      ])
+      expect(() => PreviewCard.parse(card)).not.toThrow()
+    })
+
+    it('gives a null account for a credit with no known account', () => {
+      const card = getMastodonPreviewCard(
+        {
+          ...full,
+          authors: [
+            { name: '', url: '', handle: 'ada@blog.example', account: null }
+          ]
+        },
+        [authorAccount]
+      )
+
+      expect(card?.authors).toEqual([{ name: '', url: '', account: null }])
+      expect(() => PreviewCard.parse(card)).not.toThrow()
+    })
   })
 })

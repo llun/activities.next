@@ -254,6 +254,36 @@ describe('parseOpenGraphMetadata', () => {
     expect(result?.type).toBe('link')
   })
 
+  describe('fediverse:creator', () => {
+    const creatorOf = (head: string) =>
+      parseOpenGraphMetadata(
+        page(`<meta property="og:title" content="A post">${head}`),
+        BASE_URL
+      )?.fediverseCreator
+
+    it('reads the handle a page credits', () => {
+      expect(
+        creatorOf('<meta name="fediverse:creator" content="@Ada@Blog.Example">')
+      ).toBe('Ada@blog.example')
+    })
+
+    it('is null when the page names no creator', () => {
+      expect(creatorOf('')).toBeNull()
+    })
+
+    it.each([
+      '@ada',
+      '@ada@blog.example@evil.example',
+      'https://blog.example/@ada',
+      '@ada@blog.example:8443',
+      '@a da@blog.example'
+    ])('is null for the malformed handle %j', (value) => {
+      expect(
+        creatorOf(`<meta name="fediverse:creator" content="${value}">`)
+      ).toBeNull()
+    })
+  })
+
   it('reads an author name and url', () => {
     const result = parseOpenGraphMetadata(
       page(

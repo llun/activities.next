@@ -20,6 +20,7 @@ type LinkPreviewRow = {
   siteName: string | null
   authorName: string | null
   authorUrl: string | null
+  fediverseCreator: string | null
   imageUrl: string | null
   imageWidth: number | null
   imageHeight: number | null
@@ -39,6 +40,7 @@ const toLinkPreviewRecord = (row: LinkPreviewRow): LinkPreviewRecord => ({
   siteName: row.siteName ?? null,
   authorName: row.authorName ?? null,
   authorUrl: row.authorUrl ?? null,
+  fediverseCreator: row.fediverseCreator ?? null,
   imageUrl: row.imageUrl ?? null,
   imageWidth: row.imageWidth ?? null,
   imageHeight: row.imageHeight ?? null,
@@ -69,6 +71,7 @@ export const upsertLinkPreview = (
     siteName = null,
     authorName = null,
     authorUrl = null,
+    fediverseCreator = null,
     imageUrl = null,
     imageWidth = null,
     imageHeight = null,
@@ -86,6 +89,7 @@ export const upsertLinkPreview = (
     siteName,
     authorName,
     authorUrl,
+    fediverseCreator,
     imageUrl,
     imageWidth,
     imageHeight,
@@ -262,7 +266,19 @@ export const toStatusLinkPreview = (
   imageUrl: record.imageUrl,
   imageWidth: record.imageWidth,
   imageHeight: record.imageHeight,
-  publishedAt: record.publishedAt
+  publishedAt: record.publishedAt,
+  // The credit's account is filled in by resolveLinkPreviewAuthors, which
+  // needs a lookup this mapping does not make.
+  authors: record.fediverseCreator
+    ? [
+        {
+          name: record.authorName ?? '',
+          url: record.authorUrl ?? '',
+          handle: record.fediverseCreator,
+          account: null
+        }
+      ]
+    : []
 })
 
 export const deleteStatusLinkPreview = async (

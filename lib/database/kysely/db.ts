@@ -1056,6 +1056,7 @@ export interface LinkPreviews {
   createdAt: WithDefault<Nullable<Timestamp>>
   description: Nullable<string>
   error: Nullable<string>
+  fediverseCreator: Nullable<string>
   fetchStatus: WithDefault<string>
   imageHeight: Nullable<number>
   imageUrl: Nullable<string>

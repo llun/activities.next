@@ -65,6 +65,7 @@ const makePreviewRecord = (
   siteName: 'Example',
   authorName: null,
   authorUrl: null,
+  fediverseCreator: null,
   imageUrl: 'https://cdn.example.com/card.jpg',
   imageWidth: 1200,
   imageHeight: 630,
@@ -415,7 +416,8 @@ describe('syncStatusLinkPreview', () => {
           imageUrl: record.imageUrl,
           imageWidth: record.imageWidth,
           imageHeight: record.imageHeight,
-          publishedAt: null
+          publishedAt: null,
+          authors: []
         },
         pending: false
       })

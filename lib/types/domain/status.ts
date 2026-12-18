@@ -100,6 +100,31 @@ export const StatusQuote = z.object({
 })
 export type StatusQuote = z.infer<typeof StatusQuote>
 
+// The fediverse account a linked page credits through
+// `<meta name="fediverse:creator">`, when this server already stores it (no
+// fetch is made to find it) and it may be credited from the card's domain (see
+// resolveLinkPreviewAuthors).
+export const StatusLinkPreviewAuthorAccount = z.object({
+  id: z.string(),
+  username: z.string(),
+  domain: z.string(),
+  name: z.string(),
+  iconUrl: z.string().nullable().optional()
+})
+export type StatusLinkPreviewAuthorAccount = z.infer<
+  typeof StatusLinkPreviewAuthorAccount
+>
+
+// Mastodon's PreviewCard `authors` entry: `name`/`url` from the page's author
+// meta ('' when it has none), `handle` the `user@domain` the page names.
+export const StatusLinkPreviewAuthor = z.object({
+  name: z.string(),
+  url: z.string(),
+  handle: z.string(),
+  account: StatusLinkPreviewAuthorAccount.nullable()
+})
+export type StatusLinkPreviewAuthor = z.infer<typeof StatusLinkPreviewAuthor>
+
 // The preview card for the first link in a status (Mastodon's PreviewCard).
 // Cached per URL and shared between every status linking the same page, so this
 // is a read-only projection of that cache rather than data owned by the status.
@@ -116,7 +141,10 @@ export const StatusLinkPreview = z.object({
   imageUrl: z.string().nullable().optional(),
   imageWidth: z.number().nullable().optional(),
   imageHeight: z.number().nullable().optional(),
-  publishedAt: z.number().nullable().optional()
+  publishedAt: z.number().nullable().optional(),
+  // One entry when the page names a `fediverse:creator`, else empty. Optional
+  // so status literals and fixtures that predate it stay valid.
+  authors: StatusLinkPreviewAuthor.array().optional()
 })
 export type StatusLinkPreview = z.infer<typeof StatusLinkPreview>
 

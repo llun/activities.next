@@ -1106,7 +1106,8 @@ CREATE TABLE public.link_previews (
     "fetchStatus" character varying(32) DEFAULT 'pending'::character varying NOT NULL,
     error text,
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    "fediverseCreator" character varying(255)
 );
 
 CREATE TABLE public.list_accounts (

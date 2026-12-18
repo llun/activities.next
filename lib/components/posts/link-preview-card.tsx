@@ -1,11 +1,14 @@
 'use client'
 
 import { Play } from 'lucide-react'
+import Link from 'next/link'
 import { FC, MouseEvent, useEffect, useRef, useState } from 'react'
 
 import { safeExternalHref } from '@/lib/components/trends/safeHref'
+import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import type { StatusLinkPreview } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
+import { getActorMentionPathSegment } from '@/lib/utils/getActorMentionPathSegment'
 import {
   YouTubeVideo,
   getYouTubeEmbedUrl,
@@ -393,6 +396,59 @@ const StandardLinkPreviewCard: FC<LinkPreviewCardProps> = ({
 }
 
 /**
+ * The page's `fediverse:creator` credit, as a line under the card (Mastodon's
+ * "More from" row). An account this server knows, and that may be credited
+ * from the card's domain, links to its profile here; otherwise the line names
+ * the author as plain text, never as a link, because it is only the page's
+ * claim. Outside the card's own `<a>`, which a link cannot sit inside.
+ */
+export const LinkPreviewAuthorCredit: FC<{
+  linkPreview: StatusLinkPreview
+}> = ({ linkPreview }) => {
+  const author = linkPreview.authors?.[0]
+  if (!author) return null
+  const { account } = author
+
+  if (account) {
+    const name = account.name || `@${account.username}`
+    return (
+      <p
+        data-testid="link-preview-author"
+        className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+      >
+        <span className="shrink-0">More from</span>{' '}
+        <Link
+          href={`/${getActorMentionPathSegment(account)}`}
+          prefetch={false}
+          onClick={(event: MouseEvent) => event.stopPropagation()}
+          className="inline-flex min-w-0 items-center gap-1 rounded-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <Avatar aria-hidden="true" className="size-4">
+            {account.iconUrl ? (
+              <AvatarImage src={account.iconUrl} alt="" />
+            ) : null}
+            <AvatarFallback>{name.replace(/^@/, '').charAt(0)}</AvatarFallback>
+          </Avatar>
+          <span className="truncate">{name}</span>
+        </Link>
+      </p>
+    )
+  }
+
+  const name = author.name || (author.handle ? `@${author.handle}` : '')
+  if (!name) return null
+  return (
+    <p
+      data-testid="link-preview-author"
+      className="mt-1.5 flex min-w-0 gap-1 text-xs text-muted-foreground"
+    >
+      <span className="shrink-0">More from</span>{' '}
+      <span className="min-w-0 truncate font-medium">{name}</span>
+    </p>
+  )
+}
+
+/**
  * The preview card for the link in a status. A link to a YouTube video renders
  * as a click-to-play player; everything else renders as the standard card.
  *
@@ -418,16 +474,25 @@ export const LinkPreviewCard: FC<LinkPreviewCardProps> = ({
       // had played re-entered the playing branch with no click — mounting an
       // autoplaying frame and taking focus. A remount starts from `null`, in
       // the same commit, so there is still no painted frame of autoplay.
-      <YouTubeLinkPreviewCard
-        key={video.videoId}
-        linkPreview={linkPreview}
-        video={video}
-        className={className}
-      />
+      <>
+        <YouTubeLinkPreviewCard
+          key={video.videoId}
+          linkPreview={linkPreview}
+          video={video}
+          className={className}
+        />
+        <LinkPreviewAuthorCredit linkPreview={linkPreview} />
+      </>
     )
   }
 
   return (
-    <StandardLinkPreviewCard linkPreview={linkPreview} className={className} />
+    <>
+      <StandardLinkPreviewCard
+        linkPreview={linkPreview}
+        className={className}
+      />
+      <LinkPreviewAuthorCredit linkPreview={linkPreview} />
+    </>
   )
 }

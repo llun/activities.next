@@ -1,5 +1,7 @@
 // Reading actors: by id, e-mail, username or publicId, their settings and
 // notification policy, and their deletion state.
+import { sql } from 'kysely'
+
 import {
   getActorCounters,
   getActorCountersByActorId
@@ -214,6 +216,62 @@ export const getActorsFromIds = async (
       )
     ]
   })
+}
+
+/**
+ * The stored actors for many `username@domain` handles in one query, keyed by
+ * the handle as asked (`${username}@${domain}`), for a page of rows that each
+ * name a handle (a link card's fediverse:creator). Matches as
+ * `findActorRowByUsername` does, without its per-handle round trips: an exact
+ * username wins, else a case-insensitive one (the oldest row first); domains
+ * match exactly. The renamed-handle ledger is not read: a handle that is no
+ * longer anyone's current one resolves to nothing.
+ */
+export const getActorsFromHandles = async (
+  db: Db,
+  handles: readonly { username: string; domain: string }[]
+): Promise<Map<string, Actor>> => {
+  const result = new Map<string, Actor>()
+  if (handles.length === 0) return result
+
+  const domains = [...new Set(handles.map((handle) => handle.domain))]
+  const usernames = [...new Set(handles.map((handle) => handle.username))]
+  const foldedUsernames = [
+    ...new Set(usernames.map((username) => username.toLowerCase()))
+  ]
+  const rows = await db
+    .selectFrom('actors')
+    .select(['id', 'username', 'domain', 'createdAt'])
+    .where('domain', 'in', domains)
+    .where((eb) =>
+      eb.or([
+        eb('username', 'in', usernames),
+        eb(sql`lower(${sql.ref('username')})`, 'in', foldedUsernames)
+      ])
+    )
+    .orderBy('createdAt', 'asc')
+    .orderBy('id', 'asc')
+    .execute()
+
+  const idByHandle = new Map<string, string>()
+  for (const { username, domain } of handles) {
+    const sameDomain = rows.filter((row) => row.domain === domain)
+    const match =
+      sameDomain.find((row) => row.username === username) ??
+      sameDomain.find(
+        (row) => row.username?.toLowerCase() === username.toLowerCase()
+      )
+    if (match?.id) idByHandle.set(`${username}@${domain}`, match.id)
+  }
+  if (idByHandle.size === 0) return result
+
+  const actors = await getActorsFromIds(db, { ids: [...idByHandle.values()] })
+  const actorById = new Map(actors.map((actor) => [actor.id, actor]))
+  for (const [handle, id] of idByHandle) {
+    const actor = actorById.get(id)
+    if (actor) result.set(handle, actor)
+  }
+  return result
 }
 
 // The lookup parameter is normalized here, at the single choke point every

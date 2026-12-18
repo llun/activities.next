@@ -1,6 +1,10 @@
 import { Tokenizer } from 'htmlparser2'
 
 import { MAX_PREVIEW_URL_LENGTH } from '@/lib/services/link-previews/extractUrl'
+import {
+  formatFediverseCreator,
+  parseFediverseCreator
+} from '@/lib/utils/fediverseCreator'
 import { isHttpUrl } from '@/lib/utils/isHttpUrl'
 
 // Column caps. `title`/`description` are text columns, but a card is a preview:
@@ -163,6 +167,9 @@ export type LinkPreviewMetadata = {
   siteName: string | null
   authorName: string | null
   authorUrl: string | null
+  // The page's `fediverse:creator` handle as `user@domain`, null when it names
+  // none or the value is not one handle (see parseFediverseCreator).
+  fediverseCreator: string | null
   imageUrl: string | null
   imageWidth: number | null
   imageHeight: number | null
@@ -393,6 +400,11 @@ export const parseOpenGraphMetadata = (
     (authorUrl ? null : cleanText(articleAuthor, MAX_SHORT_TEXT_LENGTH)) ??
     cleanText(meta.get('twitter:creator'), MAX_SHORT_TEXT_LENGTH)
 
+  const creator = parseFediverseCreator(
+    cleanText(meta.get('fediverse:creator'), MAX_SHORT_TEXT_LENGTH)
+  )
+  const fediverseCreator = creator ? formatFediverseCreator(creator) : null
+
   return {
     type: mapCardType(meta.get('og:type') ?? null),
     title,
@@ -405,6 +417,10 @@ export const parseOpenGraphMetadata = (
       cleanText(meta.get('application-name'), MAX_SHORT_TEXT_LENGTH),
     authorName,
     authorUrl,
+    fediverseCreator:
+      fediverseCreator && fediverseCreator.length <= MAX_SHORT_TEXT_LENGTH
+        ? fediverseCreator
+        : null,
     imageUrl,
     // Dimensions describe the image; without one they describe nothing.
     imageWidth: imageUrl ? parseDimension(meta.get('og:image:width')) : null,

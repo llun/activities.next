@@ -136,7 +136,7 @@ The frontend and API layer, organized using Next.js route groups:
 | `app/(timeline)/`     | Main app pages with sidebar (home, profile, notifications, settings)                                                                                                                                                                                                                                                             |
 | `app/(nosidebar)/`    | Authentication and standalone pages without sidebar (login, signup, OAuth consent)                                                                                                                                                                                                                                               |
 | `app/(offline)/`      | The `/app` offline launch shell, which draws its own chrome                                                                                                                                                                                                                                                                      |
-| `app/embed/`          | Public embed widgets (framable interactive heatmap embeds and static share images)                                                                                                                                                                                                                                               |
+| `app/embed/`          | Public embed widgets (framable post cards, interactive heatmap embeds and static share images)                                                                                                                                                                                                                                   |
 | `app/health/`         | Unauthenticated `GET /health` liveness probe returning `{"status":"UP"}`                                                                                                                                                                                                                                                         |
 | `app/api/auth/`       | Authentication endpoints (better-auth)                                                                                                                                                                                                                                                                                           |
 | `app/api/inbox/`      | Shared ActivityPub inbox receiving federated activities (rewritten from `/inbox`)                                                                                                                                                                                                                                                |
@@ -1081,6 +1081,45 @@ Mastodon API's `Status.card` render.
   once.
 - Admins can turn fetching off entirely under Admin → Network → Lookups (Fetch link previews)
   (`network.linkPreviews`). Cards already stored keep rendering.
+- A page's `<meta name="fediverse:creator" content="@user@domain">` is parsed
+  strictly (`parseFediverseCreator`, `lib/utils/fediverseCreator.ts`: one
+  handle, a real hostname) and stored as `link_previews.fediverseCreator`. It
+  is served as the card's `authors` and shown under the card as "More from
+  _name_"; see [Link Preview Cards](#agents-link-preview-cards) for when the
+  credit links to an account.
+
+### Post Embeds
+
+The ⋯ menu of a local public or unlisted post offers **Embed post**: a dialog
+with a snippet, `<blockquote class="activities-embed" data-embed-url="…/embed/@user/<id>">`
+plus `<script src="…/embed.js" async>`, all on the author's own domain
+(`buildStatusEmbedCode`, `lib/utils/statusEmbed.ts`). `GET /api/oembed` returns
+the same snippet as the `html` of a local post, and 404s one whose author fails
+`isPublicLocalProfile`, as the card does.
+
+- `public/embed.js` swaps each blockquote whose URL is on the script's own
+  origin, under `/embed/`, for a sandboxed iframe. It sizes the frame only from a
+  message whose `origin` is that origin and whose `source` is a frame it made.
+  It has no dependencies and is safe to include more than once.
+- `/embed/@user/<id>` (`app/embed/[actor]/[status]`) renders the compact card:
+  author, sanitized text (only the warning behind a content warning, and no
+  media), the first picture or route map, a fitness post's headline figures,
+  counts and date. `loadStatusEmbed` (`lib/services/embed/statusEmbed.ts`) 404s
+  anything that is not a local, publicly readable (`isStatusPubliclyReadable`)
+  post by an author anyone may be shown (`isPublicLocalProfile`: not suspended,
+  disabled, unconfirmed, deleting or moved).
+- **The answer depends on the path alone.** The post is found by its segment
+  (publicId, else url hash) and its stored author must have the path's username
+  (and domain, when given). A bare `@user` is never qualified with the request
+  host, which comes from headers a caller controls, and no session is read.
+- **The cache is private.** The page is dynamic, so its counts are read on
+  every request. `proxy.ts` gives it `Cache-Control: private, max-age=60`,
+  which Next keeps because the response already carries one. It is not
+  `public` because neither side can make it depend on the status: the proxy
+  answers before the page renders, and a Next page cannot set a response
+  header. A render that throws gets Next's own `no-store`. A reader's browser
+  may still show a card for up to 60s after the post is deleted or made
+  private. The `/embed/*` CSP has `frame-ancestors *` and no `X-Frame-Options`.
 
 ### Route Heatmap Tiles
 
@@ -2338,6 +2377,19 @@ legacy shape left to copy.
   oEmbed, and emitting remote-authored markup for clients to inject is a hazard
   with no upside. If oEmbed is ever added, that is a deliberate decision with its
   own sanitization story — not a side effect.
+- **`authors` is the page's `fediverse:creator` claim, and only an attributed
+  account is linked.** `name`/`url` come from the page's author meta. `account`
+  is filled (`resolveLinkPreviewAuthors`, `lib/database/domains/linkPreview/authors.ts`)
+  only for an actor already stored here, never fetched (a page must not make
+  this server contact a host it names), and only when the card's host is one of
+  that actor's `attributionDomains` or a subdomain of one, Mastodon's own
+  check. Without it any page could credit any known account. Nor is an account
+  credited that may not be shown (`isCreditableActor`): a local one must pass
+  `isPublicLocalProfile`, and a remote one must not have moved, be suspended or
+  being deleted, or federate from a domain with a `suspend` block. The handles
+  and the domain blocks of a page of statuses are each read in one query
+  (`getActorsFromHandles`, `getDomainBlocksForDomains`). An unverified credit
+  still shows as plain "More from _name_" text, never a link.
 - **Card text is remote, author-controlled input.** It is stripped of control,
   C1 and bidi characters and truncated at parse time (`siteName`/`authorName`
   are `varchar(255)`, so that cap is a PostgreSQL insert requirement, not a

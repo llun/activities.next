@@ -126,7 +126,9 @@ The features Activity.next ships today. Most lines link to the documentation tha
 - ✅ **Health check** — Unauthenticated `GET /health` liveness probe returning `{"status":"UP"}` ([Architecture](architecture.md#directory-structure))
 - ✅ **Browser Web Vitals (opt-in)** — A sampled share of page loads reports LCP, CLS and INP to `POST /api/v1/web-vitals` ([Architecture](architecture.md#browser-web-vitals))
 - ✅ **Browser error reporting** — Client error reporting from Next error boundaries and chunk-load listener to `POST /api/v1/client-errors` ([Architecture](architecture.md#browser-error-reporting))
-- ✅ **oEmbed provider** — `GET /api/oembed` returns rich embed metadata for this instance's public/unlisted status pages ([Architecture](architecture.md#directory-structure))
+- ✅ **oEmbed provider** — `GET /api/oembed` returns rich embed metadata for this instance's public/unlisted status pages, with the embed card snippet for a local post ([Architecture](architecture.md#post-embeds))
+- ✅ **Post embeds** — "Embed post" in a local public or unlisted post's menu copies a snippet that `/embed.js` turns into a framed card at `/embed/@user/<id>` with live counts ([Architecture](architecture.md#post-embeds))
+- ✅ **Author credit (`fediverse:creator`)** — Local profile and post pages name their author in `<meta name="fediverse:creator">`, and a link card whose page names one shows "More from _name_" and serves Mastodon's `PreviewCard.authors` ([Architecture](architecture.md#agents-link-preview-cards))
 - ✅ **Notification policy** — Filtered-notification policy via `GET|PUT|PATCH /api/v2/notifications/policy`, plus the deprecated v1 alias
 - ✅ **CSV export and import** — Mastodon-format CSV exports, and resumable background CSV imports via `POST /api/v1/imports` ([Architecture](architecture.md#bulk-imports-csv))
 - 📖 **[Mastodon API compatibility reference](./mastodon-api-compatibility.md)** — Intentional divergences, unplanned endpoints, and activities.next-only extensions

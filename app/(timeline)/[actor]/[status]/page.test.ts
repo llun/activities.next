@@ -449,6 +449,94 @@ describe('generateMetadata', () => {
     expect(metadata.alternates?.canonical).toBeUndefined()
   })
 
+  describe('fediverse:creator', () => {
+    const author = (overrides: Record<string, unknown> = {}) => ({
+      id: 'https://llun.test/users/test1',
+      username: 'test1',
+      domain: 'llun.test',
+      account: { id: 'account-1', emailVerified: true },
+      ...overrides
+    })
+
+    const resolveNote = async (
+      overrides: Record<string, unknown>,
+      authorRow: unknown
+    ) => {
+      const { getDatabase } = await import('@/lib/database')
+      const { resolveStatusFromPath } = await import('./resolveStatusFromPath')
+      const getActorFromId = vi.fn().mockResolvedValue(authorRow)
+      vi.mocked(getDatabase).mockReturnValueOnce({ getActorFromId } as never)
+      vi.mocked(resolveStatusFromPath).mockResolvedValueOnce({
+        pathActor: { username: 'test1', domain: 'llun.test' },
+        status: {
+          id: 'https://llun.test/users/test1/statuses/status-1',
+          actorId: 'https://llun.test/users/test1',
+          url: 'https://llun.test/@test1/status-1',
+          actor: {
+            username: 'test1',
+            domain: 'llun.test',
+            followersUrl: 'https://llun.test/users/test1/followers'
+          },
+          isLocalActor: true,
+          type: 'Note',
+          text: '<p>Hello</p>',
+          summary: '',
+          to: ['https://www.w3.org/ns/activitystreams#Public'],
+          cc: [],
+          ...overrides
+        }
+      } as never)
+      return generateMetadata({
+        params: Promise.resolve({
+          actor: '@test1@llun.test',
+          status: 'status-1'
+        })
+      })
+    }
+
+    it('credits the local author of a public post', async () => {
+      const metadata = await resolveNote({}, author())
+      expect(metadata.other).toEqual({
+        'fediverse:creator': '@test1@llun.test'
+      })
+    })
+
+    it('credits the local author of an unlisted post', async () => {
+      const metadata = await resolveNote(
+        {
+          to: ['https://llun.test/users/test1/followers'],
+          cc: ['https://www.w3.org/ns/activitystreams#Public']
+        },
+        author()
+      )
+      expect(metadata.other).toEqual({
+        'fediverse:creator': '@test1@llun.test'
+      })
+      expect(metadata.robots).toEqual({ index: false, follow: false })
+    })
+
+    it.each([
+      {
+        description: 'a followers-only post',
+        overrides: { to: ['https://llun.test/users/test1/followers'] },
+        authorRow: author()
+      },
+      {
+        description: 'a remote post',
+        overrides: { isLocalActor: false },
+        authorRow: author()
+      },
+      {
+        description: 'a suspended author',
+        overrides: {},
+        authorRow: author({ suspendedAt: 1 })
+      }
+    ])('has no credit for $description', async ({ overrides, authorRow }) => {
+      const metadata = await resolveNote(overrides, authorRow)
+      expect(metadata.other).toBeUndefined()
+    })
+  })
+
   it('does not throw when the actor route has malformed URI escapes', async () => {
     const metadata = await generateMetadata({
       params: Promise.resolve({

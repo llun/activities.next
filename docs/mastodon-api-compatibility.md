@@ -206,13 +206,22 @@ product or security decision, not a gap to be closed.
   (`reblog`) carries `card: null` at the top level; the card is on the wrapped
   status. Fetching can be turned off entirely by an admin under
   Admin → Network → Lookups (Fetch link previews), in which case `card` stays null for new
-  statuses.
+  statuses. `card.authors` is the page's `fediverse:creator` credit (an empty
+  list when it names none): `name` and `url` from the page's author meta, and
+  `account` the credited Account only when that account is already stored here,
+  lists the card's domain in its attribution domains and may be shown (not
+  moved, suspended, deleting or on a suspended domain), otherwise null.
 
-- **`GET /api/oembed` emits a static blockquote embed.** Activity.next has no
-  per-status embed widget, so the oEmbed `html` field is a `blockquote` linking
-  to the status page rather than Mastodon's `<iframe src=".../embed">`. The
-  provider resolves only this instance's own public or unlisted status URLs
-  (including on configured trusted hosts).
+- **`GET /api/oembed` emits the embed snippet, not an iframe.** For a post hosted
+  here, `html` is the same `blockquote` + `embed.js` snippet the web UI's
+  "Embed post" copies (see [Post Embeds](architecture.md#post-embeds)), with a
+  `height` of 320 (within `maxheight`); the script swaps it for an iframe of
+  `/embed/@user/<id>`. A local post whose author is suspended, disabled,
+  unconfirmed, deleting or moved is a 404. Any other post gets a static
+  `blockquote` linking to its
+  page. The provider resolves only this instance's own public or unlisted
+  status URLs (including on configured trusted hosts). Local profile and status
+  pages carry `<meta name="fediverse:creator">` with the author's handle.
 
 - **Quote approval is consent-gated (FEP-044f) and has no manual-approval
   queue.** Quote posts (Mastodon 4.5) are supported end to end — `quoted_status_id`

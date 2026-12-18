@@ -14,7 +14,8 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import Page, { generateMetadata } from './page'
 
 const mockDatabase = {
-  getActorSettings: vi.fn().mockResolvedValue(undefined)
+  getActorSettings: vi.fn().mockResolvedValue(undefined),
+  getActorFromUsername: vi.fn().mockResolvedValue(null)
 }
 
 vi.mock('@/lib/config', () => ({
@@ -89,6 +90,7 @@ describe('[actor] page redirects and non-local handles', () => {
     mockGetActorFromSession.mockResolvedValue(null)
     mockIsLocalFederationDomain.mockResolvedValue(false)
     mockGetProfileData.mockResolvedValue(null)
+    mockDatabase.getActorFromUsername.mockResolvedValue(null)
   })
 
   it('renders ActorRedirectCard for a non-local user when logged out', async () => {
@@ -234,6 +236,61 @@ describe('[actor] page redirects and non-local handles', () => {
 
       expect(metadata).toEqual({
         title: '@localuser@llun.social'
+      })
+    })
+
+    describe('fediverse:creator', () => {
+      const localActor = (overrides: Record<string, unknown> = {}) => ({
+        id: 'https://llun.social/users/localuser',
+        username: 'localuser',
+        domain: 'llun.social',
+        privateKey: 'key',
+        account: { id: 'account-1', emailVerified: true },
+        ...overrides
+      })
+
+      const read = () =>
+        generateMetadata({
+          params: Promise.resolve({ actor: '@LocalUser@LLUN.social' })
+        })
+
+      beforeEach(() => {
+        mockIsLocalFederationDomain.mockResolvedValue(true)
+      })
+
+      it("credits a local profile with the actor's own handle", async () => {
+        mockDatabase.getActorFromUsername.mockResolvedValue(localActor())
+
+        expect(await read()).toEqual({
+          title: '@LocalUser@LLUN.social',
+          other: { 'fediverse:creator': '@localuser@llun.social' }
+        })
+        expect(mockDatabase.getActorFromUsername).toHaveBeenCalledWith({
+          username: 'LocalUser',
+          domain: 'llun.social'
+        })
+      })
+
+      it.each([
+        { description: 'suspended', overrides: { suspendedAt: 1 } },
+        {
+          description: 'unconfirmed',
+          overrides: {
+            account: { id: 'account-1', verificationCode: 'code' }
+          }
+        },
+        { description: 'deleting', overrides: { deletionStatus: 'deleting' } },
+        {
+          description: 'moved',
+          overrides: { movedTo: 'https://other.example/users/localuser' }
+        },
+        { description: 'remote', overrides: { account: undefined } }
+      ])('has no credit for a $description profile', async ({ overrides }) => {
+        mockDatabase.getActorFromUsername.mockResolvedValue(
+          localActor(overrides)
+        )
+
+        expect((await read()).other).toBeUndefined()
       })
     })
 
