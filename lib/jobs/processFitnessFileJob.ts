@@ -8,8 +8,13 @@ import { enqueueBlueskyCrosspostForStatus } from '@/lib/services/bluesky/crosspo
 import { resolveActorEmailBrand } from '@/lib/services/email/sender'
 import { buildActivityImportEmail } from '@/lib/services/email/templates/activityImport'
 import { getFitnessFileBuffer } from '@/lib/services/fitness-files'
-import { getActivityPresentation } from '@/lib/services/fitness-files/activityPresentation'
+import {
+  buildActivitySummary,
+  buildRideRouteMapAltText,
+  isRideActivity
+} from '@/lib/services/fitness-files/activityCaption'
 import { saveFitnessBestEfforts } from '@/lib/services/fitness-files/bestEfforts'
+import { addElevationBand } from '@/lib/services/fitness-files/elevationBand'
 import { deleteEmailMapImage } from '@/lib/services/fitness-files/emailMapImage'
 import { writeFitnessFileRoute } from '@/lib/services/fitness-files/fileRouteCache'
 import {
@@ -25,7 +30,6 @@ import {
   getAttachmentMediaIds,
   removeRouteMapAttachmentsAndMedia
 } from '@/lib/services/fitness-files/mapAttachments'
-import type { FitnessActivityData } from '@/lib/services/fitness-files/parseFitnessFile'
 import {
   isParseableFitnessFileType,
   parseFitnessFile
@@ -81,57 +85,6 @@ const JobData = z.object({
   // so by the time this job reads the file its previous status is already gone.
   retryingMapFailure: z.boolean().optional().default(false)
 })
-
-const formatDistance = (distanceMeters: number) => {
-  const kilometers = distanceMeters / 1000
-  if (kilometers >= 10) {
-    return `${kilometers.toFixed(1)} km`
-  }
-
-  return `${kilometers.toFixed(2)} km`
-}
-
-const formatDuration = (durationSeconds: number) => {
-  const totalSeconds = Math.max(0, Math.round(durationSeconds))
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-
-  if (hours > 0) {
-    return `${hours}:${minutes.toString().padStart(2, '0')}:${seconds
-      .toString()
-      .padStart(2, '0')} hr`
-  }
-
-  return `${minutes}:${seconds.toString().padStart(2, '0')} min`
-}
-
-const buildActivitySummary = (data: FitnessActivityData): string => {
-  // The RAW spelling in preference to the stored key: `activityType` has
-  // already been collapsed for gear ("which bike or which shoes"), which turns
-  // a handcycle ride into a plain `ride`. The Strava importer captions from its
-  // own raw `sport_type`, so reading the key here made the two import paths
-  // caption the same activity differently.
-  const { label, emoji } = getActivityPresentation(
-    data.rawActivityType ?? data.activityType
-  )
-
-  const base = `${emoji} ${label}`
-
-  if (data.totalDistanceMeters > 0 && data.totalDurationSeconds > 0) {
-    return `${base} — ${formatDistance(data.totalDistanceMeters)} in ${formatDuration(data.totalDurationSeconds)}`
-  }
-
-  if (data.totalDistanceMeters > 0) {
-    return `${base} — ${formatDistance(data.totalDistanceMeters)}`
-  }
-
-  if (data.totalDurationSeconds > 0) {
-    return `${base} — ${formatDuration(data.totalDurationSeconds)}`
-  }
-
-  return base
-}
 
 /**
  * Whether this run will actually email the owner about the import.
@@ -749,7 +702,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
 
       if (filteredCoordinates.length >= 2) {
         try {
-          const mapImageBuffer = await generateMapImage({
+          const routeMapImage = await generateMapImage({
             coordinates: filteredCoordinates,
             routeSegments: visibleSegments
           })
@@ -757,9 +710,15 @@ const processFitnessFileJobUnlocked = createJobHandle(
           // The caller already established there is a route to draw, so an
           // empty buffer here means the renderer produced nothing — a failure,
           // not "this activity has no map". Treated as one in both jobs.
-          if (!mapImageBuffer) {
+          if (!routeMapImage) {
             throw new Error('Generated map image buffer is empty')
           }
+
+          // A ride's map carries its elevation band in the image itself, so
+          // every app that shows the post shows the profile too.
+          const mapImageBuffer = isRideActivity(activityData)
+            ? await addElevationBand(routeMapImage, activityData)
+            : routeMapImage
 
           const mapImageBytes = new Uint8Array(mapImageBuffer)
           const mapImageFile = new File(
@@ -772,7 +731,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
           const { altText } = getConfig()
           const isRouteDescriptionEnabled =
             privacySettings?.generateRouteDescription ?? false
-          const description =
+          const aiDescription =
             altText && isRouteDescriptionEnabled
               ? ((await generateRouteAltText(
                   altText,
@@ -780,6 +739,10 @@ const processFitnessFileJobUnlocked = createJobHandle(
                   'image/png'
                 )) ?? undefined)
               : undefined
+          // Without an AI description a ride's map still says what it shows:
+          // the distance and climbing, never a place.
+          const description =
+            aiDescription ?? buildRideRouteMapAltText(activityData) ?? undefined
 
           const storedMap = await saveMedia(database, actor, {
             file: mapImageFile,
@@ -909,7 +872,9 @@ const processFitnessFileJobUnlocked = createJobHandle(
       ) {
         await database.updateNote({
           statusId,
-          text: buildActivitySummary(activityData),
+          text: buildActivitySummary(activityData, {
+            captionAverages: privacySettings?.captionAverages ?? false
+          }),
           summary: null
         })
       }

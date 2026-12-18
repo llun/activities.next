@@ -569,7 +569,8 @@ describe('fitness settings queries', () => {
         privacyHomeLatitude: 13.5,
         privacyHomeLongitude: 100.25,
         privacyHideRadiusMeters: 200,
-        generateRouteDescription: true
+        generateRouteDescription: true,
+        captionAverages: true
       })
       await database.updateFitnessSettings({
         id: created.id,
@@ -606,6 +607,7 @@ describe('fitness settings queries', () => {
         privacyHomeLongitude: 100.25,
         privacyHideRadiusMeters: 200,
         generateRouteDescription: true,
+        captionAverages: true,
         lastWebhookAt: expiresAt + 10,
         lastImportAt: expiresAt + 20,
         connectionError: 'late',

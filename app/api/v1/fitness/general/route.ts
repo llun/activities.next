@@ -91,11 +91,19 @@ const ZONE_FIELDS = [
   'functionalThresholdPower'
 ] as const
 
-const FitnessGeneralSettingsRouteDescriptionRequest = z
+// The post switches on the privacy page: the AI route description and the
+// averages in ride captions. Each saves on its own, so either may come alone.
+const FitnessGeneralSettingsPostOptionsRequest = z
   .object({
-    generateRouteDescription: z.boolean()
+    generateRouteDescription: z.boolean().optional(),
+    captionAverages: z.boolean().optional()
   })
   .strict()
+  .refine(
+    (value) =>
+      value.generateRouteDescription !== undefined ||
+      value.captionAverages !== undefined
+  )
 
 const FitnessGeneralSettingsLegacyRequest = z.object({
   privacyHomeLatitude: z.number().min(-90).max(90).nullable(),
@@ -121,7 +129,7 @@ type FitnessGeneralSettingsRequest =
   | z.infer<typeof FitnessGeneralSettingsZonesRequest>
   | z.infer<typeof FitnessGeneralSettingsLegacyRequest>
   | z.infer<typeof FitnessGeneralSettingsListRequest>
-  | z.infer<typeof FitnessGeneralSettingsRouteDescriptionRequest>
+  | z.infer<typeof FitnessGeneralSettingsPostOptionsRequest>
 
 const hasZonesPayload = (body: unknown) =>
   body !== null &&
@@ -160,10 +168,10 @@ const safeParseFitnessGeneralSettingsRequest = (
   if (legacyResult.success) return { success: true, data: legacyResult.data }
   if (hasLegacyPrivacyPayload(body)) return { success: false }
 
-  const routeDescResult =
-    FitnessGeneralSettingsRouteDescriptionRequest.safeParse(body)
-  return routeDescResult.success
-    ? { success: true, data: routeDescResult.data }
+  const postOptionsResult =
+    FitnessGeneralSettingsPostOptionsRequest.safeParse(body)
+  return postOptionsResult.success
+    ? { success: true, data: postOptionsResult.data }
     : { success: false }
 }
 
@@ -179,6 +187,7 @@ interface FitnessGeneralSettingsResponse {
   privacyHomeLongitude: number | null
   privacyHideRadiusMeters: number
   generateRouteDescription: boolean
+  captionAverages: boolean
   maxHeartRate: number | null
   restingHeartRate: number | null
   functionalThresholdPower: number | null
@@ -192,6 +201,7 @@ const toPrivacyLocationsResponse = (
         privacyHomeLongitude?: number | null
         privacyHideRadiusMeters?: number | null
         generateRouteDescription?: boolean | null
+        captionAverages?: boolean | null
         maxHeartRate?: number | null
         restingHeartRate?: number | null
         functionalThresholdPower?: number | null
@@ -215,6 +225,7 @@ const toPrivacyLocationsResponse = (
       firstLocation?.hideRadiusMeters
     ),
     generateRouteDescription: settings?.generateRouteDescription ?? false,
+    captionAverages: settings?.captionAverages ?? false,
     maxHeartRate: settings?.maxHeartRate ?? null,
     restingHeartRate: settings?.restingHeartRate ?? null,
     functionalThresholdPower: settings?.functionalThresholdPower ?? null
@@ -235,6 +246,7 @@ type NormalizedSettingsPayload =
       privacyHomeLongitude?: number | null
       privacyHideRadiusMeters?: number
       generateRouteDescription?: boolean
+      captionAverages?: boolean
       zones?: z.infer<typeof FitnessGeneralSettingsZonesRequest>
     }
 
@@ -308,7 +320,12 @@ const toSettingsPayload = (
   }
 
   return {
-    generateRouteDescription: parsed.generateRouteDescription
+    ...(parsed.generateRouteDescription !== undefined
+      ? { generateRouteDescription: parsed.generateRouteDescription }
+      : {}),
+    ...(parsed.captionAverages !== undefined
+      ? { captionAverages: parsed.captionAverages }
+      : {})
   }
 }
 
@@ -409,6 +426,9 @@ export const POST = traceApiRoute(
                   generateRouteDescription: normalized.generateRouteDescription
                 }
               : {}),
+            ...(normalized.captionAverages !== undefined
+              ? { captionAverages: normalized.captionAverages }
+              : {}),
             ...normalized.zones
           })
         : await database.createFitnessSettings({
@@ -420,6 +440,7 @@ export const POST = traceApiRoute(
             privacyHideRadiusMeters: normalized.privacyHideRadiusMeters ?? 0,
             generateRouteDescription:
               normalized.generateRouteDescription ?? false,
+            captionAverages: normalized.captionAverages ?? false,
             ...normalized.zones
           })
 

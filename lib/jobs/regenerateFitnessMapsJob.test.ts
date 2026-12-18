@@ -1,3 +1,5 @@
+import sharp from 'sharp'
+
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
@@ -451,6 +453,56 @@ describe('regenerateFitnessMapsJob', () => {
         statusId
       }
     })
+  })
+
+  it('redraws a ride with its elevation band and plain-words description', async () => {
+    const { fitnessFileId } = await setupStatusWithOldMap()
+    mockParseFitnessFile.mockResolvedValueOnce({
+      coordinates: [
+        { lat: 37.78, lng: -122.42 },
+        { lat: 37.79, lng: -122.41 }
+      ],
+      trackPoints: [
+        { lat: 37.78, lng: -122.42 },
+        { lat: 37.79, lng: -122.41 }
+      ],
+      totalDistanceMeters: 62_400,
+      totalDurationSeconds: 7_500,
+      elevationGainMeters: 540,
+      activityType: 'ride',
+      metricPoints: [
+        { distanceMeters: 0, altitude: 400 },
+        { distanceMeters: 31_200, altitude: 510 },
+        { distanceMeters: 62_400, altitude: 420 }
+      ]
+    })
+    mockGenerateMapImage.mockResolvedValueOnce(
+      await sharp({
+        create: {
+          width: 800,
+          height: 600,
+          channels: 3,
+          background: { r: 230, g: 230, b: 230 }
+        }
+      })
+        .png()
+        .toBuffer()
+    )
+
+    await regenerateFitnessMapsJob(database, {
+      id: 'job-regenerate-ride',
+      name: REGENERATE_FITNESS_MAPS_JOB_NAME,
+      data: { actorId: actor.id, fitnessFileIds: [fitnessFileId] }
+    })
+
+    const saved = mockSaveMedia.mock.calls.find(
+      ([, , media]) => media.file.name === `${fitnessFileId}-route-map.png`
+    )
+    expect(saved?.[2]?.description).toBe(
+      'Route map of a 62.4 km ride with 540 m of climbing'
+    )
+    const image = Buffer.from(await saved![2].file.arrayBuffer())
+    expect((await sharp(image).metadata()).height).toBe(600 + 128)
   })
 
   it('derives repeatable child job IDs from parent message.id (identical on redelivery, distinct across generations)', async () => {

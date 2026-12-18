@@ -832,6 +832,100 @@ describe('FitnessPrivacyLocationSettings', () => {
     })
   })
 
+  describe('ride caption averages switch', () => {
+    const mockSettings = (
+      initial: boolean,
+      post: (body: Record<string, unknown>) => Response
+    ) =>
+      vi.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
+        const method = init?.method ?? 'GET'
+        if (input === '/api/v1/fitness/general' && method === 'GET') {
+          return {
+            ok: true,
+            json: async () => ({
+              privacyLocations: [],
+              generateRouteDescription: false,
+              captionAverages: initial
+            })
+          } as Response
+        }
+        if (input === '/api/v1/fitness/general' && method === 'POST') {
+          return post(JSON.parse(String(init?.body)))
+        }
+        throw new Error('Unexpected fetch call')
+      })
+
+    it('shows the saved value and saves only this switch', async () => {
+      const fetchMock = mockSettings(
+        false,
+        (body) =>
+          ({
+            ok: true,
+            json: async () => ({
+              success: true,
+              privacyLocations: [],
+              generateRouteDescription: false,
+              captionAverages: body.captionAverages
+            })
+          }) as Response
+      )
+
+      render(<FitnessPrivacyLocationSettings mapProvider={{ type: 'osm' }} />)
+
+      const toggle = await screen.findByRole('switch', {
+        name: 'Add averages to the caption'
+      })
+      expect(toggle).toHaveAttribute('aria-checked', 'false')
+      await waitFor(() => expect(toggle).not.toBeDisabled())
+
+      fireEvent.click(toggle)
+
+      await waitFor(() => {
+        expect(toggle).toHaveAttribute('aria-checked', 'true')
+        expect(screen.getByText('Saved')).toBeInTheDocument()
+      })
+      const postCall = fetchMock.mock.calls.find(
+        ([, init]) => (init?.method ?? 'GET') === 'POST'
+      )
+      expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
+        captionAverages: true
+      })
+      expect(
+        screen.getByRole('switch', { name: 'Generate AI route description' })
+      ).toHaveAttribute('aria-checked', 'false')
+    })
+
+    it('turns back and says so when the save fails', async () => {
+      mockSettings(
+        true,
+        () =>
+          ({
+            ok: false,
+            json: async () => ({})
+          }) as Response
+      )
+
+      render(<FitnessPrivacyLocationSettings mapProvider={{ type: 'osm' }} />)
+
+      const toggle = await screen.findByRole('switch', {
+        name: 'Add averages to the caption'
+      })
+      await waitFor(() =>
+        expect(toggle).toHaveAttribute('aria-checked', 'true')
+      )
+      await waitFor(() => expect(toggle).not.toBeDisabled())
+
+      fireEvent.click(toggle)
+
+      await waitFor(() => {
+        expect(toggle).toHaveAttribute('aria-checked', 'true')
+        expect(
+          screen.getByText('Failed to update the ride caption setting.')
+        ).toBeInTheDocument()
+      })
+    })
+  })
+
   describe('when the settings fail to load', () => {
     const failingFetch = () =>
       vi.spyOn(global, 'fetch').mockImplementation(async (input, init) => {

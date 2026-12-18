@@ -8,6 +8,11 @@ import {
 } from '@/lib/jobs/names'
 import { generateRouteAltText } from '@/lib/services/altText/openai'
 import { getFitnessFile } from '@/lib/services/fitness-files'
+import {
+  buildRideRouteMapAltText,
+  isRideActivity
+} from '@/lib/services/fitness-files/activityCaption'
+import { addElevationBand } from '@/lib/services/fitness-files/elevationBand'
 import { deleteEmailMapImage } from '@/lib/services/fitness-files/emailMapImage'
 import { generateMapImage } from '@/lib/services/fitness-files/generateMapImage'
 import { toImportErrorMessage } from '@/lib/services/fitness-files/importError'
@@ -205,20 +210,26 @@ export const regenerateFitnessMapsJob = createJobHandle(
 
         if (filteredCoordinates.length >= 2) {
           try {
-            const mapImageBuffer = await generateMapImage({
+            const routeMapImage = await generateMapImage({
               coordinates: filteredCoordinates,
               routeSegments: visibleSegments
             })
 
-            if (!mapImageBuffer) {
+            if (!routeMapImage) {
               throw new Error('Generated map image buffer is empty')
             }
+
+            // A ride's map carries its elevation band in the image itself, so
+            // every app that shows the post shows the profile too.
+            const mapImageBuffer = isRideActivity(activityData)
+              ? await addElevationBand(routeMapImage, activityData)
+              : routeMapImage
 
             const mapImageBytes = new Uint8Array(mapImageBuffer)
             const { altText } = getConfig()
             const isRouteDescriptionEnabled =
               privacySettings?.generateRouteDescription ?? false
-            const description =
+            const aiDescription =
               altText && isRouteDescriptionEnabled
                 ? ((await generateRouteAltText(
                     altText,
@@ -226,6 +237,12 @@ export const regenerateFitnessMapsJob = createJobHandle(
                     'image/png'
                   )) ?? undefined)
                 : undefined
+            // Without an AI description a ride's map still says what it shows:
+            // the distance and climbing, never a place.
+            const description =
+              aiDescription ??
+              buildRideRouteMapAltText(activityData) ??
+              undefined
 
             const storedMap = await saveMedia(database, actor, {
               file: new File(

@@ -1,3 +1,5 @@
+import sharp from 'sharp'
+
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
@@ -846,6 +848,89 @@ describe('processFitnessFileJob', () => {
       expect(status.attachments[0]).toMatchObject({
         name: 'Activity route map'
       })
+    })
+  })
+
+  describe('ride posts', () => {
+    const route = [
+      { lat: 51.5007, lng: -0.1246 },
+      { lat: 51.5033, lng: -0.1195 }
+    ]
+    const ride = {
+      ...defaultActivityData,
+      coordinates: route,
+      trackPoints: route,
+      activityType: 'ride',
+      rawActivityType: 'cycling',
+      totalDistanceMeters: 62_400,
+      totalDurationSeconds: 7_500,
+      movingTimeSeconds: 7_200,
+      elevationGainMeters: 540,
+      avgPower: 212,
+      avgHeartRate: 142,
+      metricPoints: Array.from({ length: 200 }, (_, index) => ({
+        distanceMeters: (index / 199) * 62_400,
+        altitude: 400 + 100 * Math.sin(index / 20)
+      }))
+    }
+
+    const runRide = async (jobId: string) => {
+      const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
+        text: ''
+      })
+      await processFitnessFileJob(database, {
+        id: jobId,
+        name: PROCESS_FITNESS_FILE_JOB_NAME,
+        data: { actorId: actor.id, statusId, fitnessFileId }
+      })
+      const status = await database.getStatus({ statusId, withReplies: false })
+      const saved = mockSaveMedia.mock.calls.find(
+        ([, , media]) => media.file.name === `${fitnessFileId}-route-map.png`
+      )
+      return { status, saved }
+    }
+
+    beforeEach(async () => {
+      mockParseFitnessFile.mockResolvedValue(ride)
+      mockGenerateMapImage.mockResolvedValue(
+        await sharp({
+          create: {
+            width: 800,
+            height: 600,
+            channels: 3,
+            background: { r: 230, g: 230, b: 230 }
+          }
+        })
+          .png()
+          .toBuffer()
+      )
+    })
+
+    it('captions the climbing, describes the map and draws the elevation band', async () => {
+      const { status, saved } = await runRide('job-ride-caption')
+
+      expect(status?.type === StatusType.enum.Note && status.text).toBe(
+        '🚴 Cycling — 62.4 km in 2:05:00 hr · 540 m climbing'
+      )
+      expect(saved?.[2]?.description).toBe(
+        'Route map of a 62.4 km ride with 540 m of climbing'
+      )
+      const image = Buffer.from(await saved![2].file.arrayBuffer())
+      const { width, height } = await sharp(image).metadata()
+      expect(width).toBe(800)
+      expect(height).toBe(600 + 128)
+    })
+
+    it('adds the averages once the owner turned them on', async () => {
+      await setPrivacyZone({ captionAverages: true })
+      try {
+        const { status } = await runRide('job-ride-caption-averages')
+        expect(status?.type === StatusType.enum.Note && status.text).toBe(
+          '🚴 Cycling — 62.4 km in 2:05:00 hr · 540 m climbing · 31.2 km/h · 212 W · 142 bpm'
+        )
+      } finally {
+        await setPrivacyZone({ captionAverages: false })
+      }
     })
   })
 

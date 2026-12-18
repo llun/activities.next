@@ -875,6 +875,7 @@ export interface FitnessRouteHeatmaps {
 export interface FitnessSettings {
   accessToken: Nullable<string>
   actorId: string
+  captionAverages: WithDefault<boolean>
   clientId: Nullable<string>
   clientSecret: Nullable<string>
   connectionError: Nullable<string>

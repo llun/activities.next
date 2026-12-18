@@ -132,6 +132,7 @@ describe('Fitness General Settings API', () => {
       expect(data.privacyHomeLongitude).toBeNull()
       expect(data.privacyHideRadiusMeters).toBe(0)
       expect(data.generateRouteDescription).toBe(false)
+      expect(data.captionAverages).toBe(false)
     })
 
     it('returns saved privacy settings when configured', async () => {
@@ -337,6 +338,80 @@ describe('Fitness General Settings API', () => {
         )
         expect(mockDb.createFitnessSettings).not.toHaveBeenCalled()
       }
+    })
+
+    it.each([
+      {
+        name: 'creates settings with the averages on',
+        existing: null,
+        value: true
+      },
+      { name: 'turns the averages on', existing: false, value: true },
+      { name: 'turns the averages off', existing: true, value: false }
+    ])('$name (captionAverages)', async ({ existing, value }) => {
+      const settings = (captionAverages: boolean) => ({
+        id: 'general-settings-id',
+        actorId: ACTOR1_ID,
+        serviceType: 'general' as const,
+        privacyLocations: [],
+        privacyHideRadiusMeters: 0,
+        generateRouteDescription: true,
+        captionAverages,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      })
+      if (existing === null) {
+        mockDb.createFitnessSettings.mockResolvedValue(settings(value))
+      } else {
+        mockDb.getFitnessSettings.mockResolvedValue(settings(existing))
+        mockDb.updateFitnessSettings.mockResolvedValue(settings(value))
+      }
+
+      const response = await POST(
+        new NextRequest('http://llun.test/api/v1/fitness/general', {
+          method: 'POST',
+          headers: { Origin: 'https://llun.test' },
+          body: JSON.stringify({ captionAverages: value })
+        }),
+        { params: Promise.resolve({}) }
+      )
+      const data = await response.json()
+
+      expect(response.status).toBe(200)
+      expect(data.captionAverages).toBe(value)
+      // Saving one switch leaves the other as it was.
+      expect(data.generateRouteDescription).toBe(true)
+      if (existing === null) {
+        expect(mockDb.createFitnessSettings).toHaveBeenCalledWith(
+          expect.objectContaining({ captionAverages: value })
+        )
+      } else {
+        const update = mockDb.updateFitnessSettings.mock.calls[0][0]
+        expect(update).toMatchObject({
+          id: 'general-settings-id',
+          captionAverages: value
+        })
+        expect(update).not.toHaveProperty('generateRouteDescription')
+      }
+    })
+
+    it.each([
+      {},
+      { captionAverages: 'yes' },
+      { captionAverages: true, other: 1 }
+    ])('refuses the post switches body %j with 422', async (body) => {
+      const response = await POST(
+        new NextRequest('http://llun.test/api/v1/fitness/general', {
+          method: 'POST',
+          headers: { Origin: 'https://llun.test' },
+          body: JSON.stringify(body)
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+      expect(response.status).toBe(422)
+      expect(mockDb.createFitnessSettings).not.toHaveBeenCalled()
+      expect(mockDb.updateFitnessSettings).not.toHaveBeenCalled()
     })
 
     it('rejects invalid generateRouteDescription type with 422', async () => {
