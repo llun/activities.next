@@ -11,7 +11,10 @@ import {
 } from '@/lib/database/domains/idempotency/types'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
-import { getAttachmentsFromMediaIds } from '@/lib/services/statuses/mediaIds'
+import {
+  getAttachmentsFromMediaIds,
+  toCanonicalMediaId
+} from '@/lib/services/statuses/mediaIds'
 import type { Actor } from '@/lib/types/domain/actor'
 import { isBlueskyStatus } from '@/lib/types/domain/status'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -500,8 +503,11 @@ export const replyToBlueskyPost = async (
   actor: Actor,
   input: ReplyToBlueskyPostInput
 ): Promise<ReplyToBlueskyPostResult> => {
-  // A media id sent twice is one image, as on any other post.
-  const mediaIds = input.mediaIds && [...new Set(input.mediaIds)]
+  // A media id sent twice, in any spelling of it, is one image, as on any
+  // other post.
+  const mediaIds = input.mediaIds && [
+    ...new Set(input.mediaIds.map(toCanonicalMediaId))
+  ]
   const result = await withReplyLock(database, actor, () =>
     writeReply(database, actor, { ...input, mediaIds })
   )

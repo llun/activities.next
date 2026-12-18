@@ -46,21 +46,30 @@ export const buildBlueskyReplyFailedEmail = ({
     blocks: [
       typeIcon('bluesky_reply_failed'),
       headline('Your reply was not posted to Bluesky'),
-      paragraph(
-        `${withFullStop(reason)} The reply was removed, and its text is below and in Notifications.`
-      ),
-      label('Your reply:'),
-      // One paragraph per line, tight within a block, so the copied text keeps
-      // both its line breaks and its blank lines.
-      ...text
-        .split(/\n\s*\n/)
-        .map((block) => block.split('\n').filter((line) => line.trim()))
-        .filter((lines) => lines.length > 0)
-        .flatMap((lines) =>
-          lines.map((line, index) =>
-            paragraph(line, { tight: index < lines.length - 1 })
-          )
-        ),
+      // A reply may be images alone: then there is no text to keep.
+      ...(text.trim()
+        ? [
+            paragraph(
+              `${withFullStop(reason)} The reply was removed, and its text is below and in Notifications.`
+            ),
+            label('Your reply:'),
+            // One paragraph per line, tight within a block, so the copied text
+            // keeps both its line breaks and its blank lines.
+            ...text
+              .split(/\n\s*\n/)
+              .map((block) => block.split('\n').filter((line) => line.trim()))
+              .filter((lines) => lines.length > 0)
+              .flatMap((lines) =>
+                lines.map((line, index) =>
+                  paragraph(line, { tight: index < lines.length - 1 })
+                )
+              )
+          ]
+        : [
+            paragraph(
+              `${withFullStop(reason)} The reply was removed. It had images and no text.`
+            )
+          ]),
       button({
         label: 'Open notifications',
         url: `${brandBaseURL(brand)}/notifications`

@@ -362,8 +362,9 @@ describe('Bluesky reply & delete service', () => {
         parentStatusId,
         // A reply of images alone is a Bluesky post too.
         text: '',
-        // An id sent twice is one image, and does not count against the ten.
-        mediaIds: [...mediaIds, mediaIds[0]],
+        // An id sent twice, in any spelling, is one image, and does not count
+        // against the ten.
+        mediaIds: [...mediaIds, mediaIds[0], `0${mediaIds[1]}`],
         sensitive: true
       })
 
