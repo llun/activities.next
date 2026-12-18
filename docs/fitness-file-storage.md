@@ -379,6 +379,11 @@ The older `/fitness-heatmap` and `/fitness-heatmaps` endpoints are compatibility
 
 - `GET /api/v1/fitness/records?range=all|year|90d` — the signed-in actor's own best power per duration and fastest run per distance, with the activity behind each. Owner only by construction; see [Best efforts and records](#best-efforts-and-records).
 
+### Zones history
+
+- `GET /api/v1/fitness/zones/history` — the signed-in actor's own dated thresholds, oldest first, each with `id`, `effectiveFrom`, the three values and `source` (`settings` or `manual`).
+- `POST /api/v1/fitness/zones/history` adds a past value (`effectiveFrom` in epoch ms, at least one of the three values, resting below max); `PATCH` and `DELETE /api/v1/fitness/zones/history/:id` edit or remove one. Owner only by construction: an id that is not one of the actor's own entries is `404`. The entry in use, a date on or after it and a date another entry has are each `422 { error }` with a sentence for the page. See [Training load](#training-load).
+
 ### Settings and Imports
 
 - `GET` and `POST /api/v1/fitness/general`

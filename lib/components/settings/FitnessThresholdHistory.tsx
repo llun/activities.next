@@ -328,7 +328,7 @@ export const FitnessThresholdHistory: FC<Props> = ({
   return (
     <Section
       title="History"
-      description="Training load uses the values that applied on each day. Every save adds a row."
+      description="Training load uses the values that applied on each day. Saving changed zones adds a row."
       actions={
         <Button
           ref={addButtonRef}
