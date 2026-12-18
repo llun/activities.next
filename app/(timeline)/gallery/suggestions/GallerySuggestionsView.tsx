@@ -92,8 +92,10 @@ const takenText = (miss: SuggestionAccuracyMiss): string =>
     ? formatGalleryDate(new Date(miss.takenAt).toISOString())
     : '—'
 
-const photoCount = (count: number): string =>
-  `${numberFormat.format(count)} ${count === 1 ? 'photo' : 'photos'}`
+const uncomparableText = (count: number): string =>
+  count === 1
+    ? "1 photo isn't in the percentages: its first suggestion or what you saved has only a common name, so it can't be compared."
+    : `${numberFormat.format(count)} photos aren't in the percentages: their first suggestion or what you saved has only a common name, so they can't be compared.`
 
 export const GallerySuggestionsView: FC<Props> = ({ data }) => (
   <div className="space-y-6">
@@ -235,7 +237,7 @@ export const GallerySuggestionsView: FC<Props> = ({ data }) => (
         <p className="text-muted-foreground text-sm">
           Counts photos where a suggestion was made and you saved a subject.
           {data.uncomparable > 0
-            ? ` ${photoCount(data.uncomparable)} with only a common name, in the first suggestion or in what you saved, can't be compared and aren't in the percentages.`
+            ? ` ${uncomparableText(data.uncomparable)}`
             : null}
         </p>
       </>

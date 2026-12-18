@@ -187,7 +187,7 @@ describe('GallerySuggestionsView', () => {
       <GallerySuggestionsView data={{ ...REPORT, uncomparable: 3 }} />
     )
     expect(
-      screen.getByText(/3 photos with only a common name/)
+      screen.getByText(/3 photos aren't in the percentages/)
     ).toBeInTheDocument()
 
     rerender(
@@ -196,6 +196,15 @@ describe('GallerySuggestionsView', () => {
       </PageHeaderSectionProvider>
     )
     expect(screen.queryByText(/only a common name/)).not.toBeInTheDocument()
+
+    rerender(
+      <PageHeaderSectionProvider>
+        <GallerySuggestionsView data={{ ...REPORT, uncomparable: 1 }} />
+      </PageHeaderSectionProvider>
+    )
+    expect(
+      screen.getByText(/1 photo isn't in the percentages: its first/)
+    ).toBeInTheDocument()
   })
 
   it('says so when no top suggestion missed', () => {
