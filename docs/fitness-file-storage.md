@@ -1405,7 +1405,8 @@ Read the applicable rules and review checks below before changing this subsystem
   zones hide part of the route, the band draws only the stretch the map shows:
   its profile and highest point come from the visible track points alone, and
   its end label is that stretch's distance, so the band never gives away the
-  height or length of what the zones hide. Both map jobs add it, so a redraw
+  height or length of what the zones hide (a recording whose track points
+  carry no altitude then gets no band). Both map jobs add it, so a redraw
   keeps it. A ride with no altitude gets the plain map, and so does one
   whose band fails to draw (logged as an error): the band never costs a post
   its map.

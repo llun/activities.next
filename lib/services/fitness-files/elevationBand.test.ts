@@ -186,6 +186,22 @@ describe('getElevationBand', () => {
       }
       expect(getElevationBand(nearHome, [home])).toBeNull()
     })
+
+    it('draws the trimmed band onto the map, and none when all is hidden', async () => {
+      const map = await blankMap()
+      const withZone = await addElevationBand(map, fromHome, [home])
+      expect((await sharp(withZone).metadata()).height).toBe(
+        600 + getElevationBandHeight(800)
+      )
+      expect(withZone.equals(await addElevationBand(map, fromHome, null))).toBe(
+        false
+      )
+      const nearHome = {
+        ...fromHome,
+        trackPoints: fromHome.trackPoints.slice(0, 5)
+      }
+      expect(await addElevationBand(map, nearHome, [home])).toBe(map)
+    })
   })
 
   it('has nothing to draw for a ride with no altitude', () => {
