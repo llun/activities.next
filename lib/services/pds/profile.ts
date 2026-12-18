@@ -35,10 +35,11 @@ import { deletePdsRecordLocked, putPdsRecordLocked } from './repo'
 export const HOSTED_PROFILE_COLLECTION = 'app.bsky.actor.profile'
 export const HOSTED_PROFILE_RKEY = 'self'
 
-// Bluesky's algorithmic opt-out: present with the flag set while the profile
-// is not discoverable here ("Suggest my profile in discovery" off), absent
-// otherwise (a missing record reads as false). Kept beside the profile record,
-// under the same singleton key.
+// Bluesky's algorithmic opt-out: written with the flag set while the profile
+// is not discoverable here ("Suggest my profile in discovery" off), and
+// removed when discovery is turned back on here; a record the person wrote
+// from a Bluesky app is otherwise left alone (a missing record reads as
+// false). Kept beside the profile record, under the same singleton key.
 export const HOSTED_VISIBILITY_COLLECTION =
   'app.bsky.actor.contentVisibilityDeclaration'
 export const HOSTED_VISIBILITY_RKEY = 'self'
@@ -221,6 +222,15 @@ export const syncHostedBlueskyProfile = async (
   if (!isPdsDomainEnabled(repo.domain)) return
   if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
 
+  // First, so a profile write that keeps failing (an image that will not
+  // upload) never holds back the opt-out or the delete only this job carries.
+  await syncHostedBlueskyVisibility(
+    database,
+    actorId,
+    repo.did,
+    discoveryOptedIn
+  )
+
   const existing = await getPdsRecordValue(database, {
     did: repo.did,
     collection: HOSTED_PROFILE_COLLECTION,
@@ -292,12 +302,6 @@ export const syncHostedBlueskyProfile = async (
       swapRecord: stored?.cid ?? null
     })
   })
-  await syncHostedBlueskyVisibility(
-    database,
-    actorId,
-    repo.did,
-    discoveryOptedIn
-  )
 }
 
 // The opt-out record, decided on the actor as read under the repo lock: put
@@ -312,17 +316,19 @@ const syncHostedBlueskyVisibility = async (
   did: string,
   discoveryOptedIn: boolean
 ) => {
-  const repo = await database.getPdsRepo({ actorId })
-  if (!repo || repo.status === 'deleted' || repo.did !== did) return
-  if (getMovedToHost(repo)) return
-  if (!isPdsDomainEnabled(repo.domain)) return
-  if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
   const target = {
     did,
     collection: HOSTED_VISIBILITY_COLLECTION,
     rkey: HOSTED_VISIBILITY_RKEY
   }
   await withPdsRepoLock(database, did, async () => {
+    // Checked under the lock, as the profile write does: a move-out or a
+    // turn-off may have committed since the caller looked.
+    const repo = await database.getPdsRepo({ actorId })
+    if (!repo || repo.status === 'deleted' || repo.did !== did) return
+    if (getMovedToHost(repo)) return
+    if (!isPdsDomainEnabled(repo.domain)) return
+    if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
     const latest = await database.getActorFromId({ id: actorId })
     if (!latest) return
     if (latest.discoverable === false) {
