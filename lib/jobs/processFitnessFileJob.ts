@@ -765,8 +765,8 @@ const processFitnessFileJobUnlocked = createJobHandle(
             width: storedMap.meta.original.width,
             height: storedMap.meta.original.height,
             // The alt text every reader gets (the web, Mastodon apps,
-            // federation, Bluesky): a ride's plain words, never the AI
-            // description, which may name a place.
+            // federation): a ride's plain words, never the AI description,
+            // which may name a place. Bluesky copies leave the map out.
             name: rideAltText ?? ROUTE_MAP_ATTACHMENT_NAME,
             isRouteMap: true,
             mediaId: storedMap.id,

@@ -1414,7 +1414,8 @@ Read the applicable rules and review checks below before changing this subsystem
   540 m of climbing" (`buildRideRouteMapAltText`): the sport, distance and
   climbing, never a place. It is the map attachment's name, which every reader
   gets as alt text (the web, the Mastodon API's `description`, federation's
-  `Document.name`, Bluesky's `alt`), even when an AI route description exists:
+  `Document.name`; a Bluesky copy leaves the map out), even when an AI route
+  description exists:
   that one, which may name a place, stays on the media row only. A post shows
   neither as a caption (`isGeneratedRouteMapName`); alt text the owner writes
   for the map does.
