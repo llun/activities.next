@@ -664,8 +664,7 @@ describe('POST /api/v1/accounts/profile', () => {
       // An unset flag already federates as false.
       expect(publishActorUpdate).not.toHaveBeenCalled()
       expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledWith({
-        actorId: mockCurrentActor.id,
-        discoveryOptedIn: false
+        actorId: mockCurrentActor.id
       })
     })
 
@@ -679,12 +678,8 @@ describe('POST /api/v1/accounts/profile', () => {
       expect(mockDatabase.updateActorWithPrevious).toHaveBeenCalledWith(
         expect.objectContaining({ discoverable: true })
       )
-      // Its own job tells the sync it may delete the Bluesky opt-out record.
+      // The Person changes, and publishActorUpdate queues the hosted sync.
       expect(publishActorUpdate).toHaveBeenCalledTimes(1)
-      expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledWith({
-        actorId: mockCurrentActor.id,
-        discoveryOptedIn: true
-      })
 
       await post({ postLineLimit: '10', returnTo: '/settings/appearance' })
       expect(

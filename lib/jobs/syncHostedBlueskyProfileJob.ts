@@ -5,10 +5,7 @@ import { SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME } from '@/lib/jobs/names'
 import { JobHandle } from '@/lib/services/queue/type'
 import { logger } from '@/lib/utils/logger'
 
-const JobData = z.object({
-  actorId: z.string(),
-  discoveryOptedIn: z.boolean().optional()
-})
+const JobData = z.object({ actorId: z.string() })
 
 // The hosted PDS modules import `@atproto/*`, which the CommonJS queue worker
 // cannot load. Hosted accounts are served by the app process, so the worker
@@ -45,8 +42,6 @@ export const syncHostedBlueskyProfileJob: JobHandle = createJobHandle(
       return
     }
 
-    await syncHostedBlueskyProfile(database, parsed.data.actorId, {
-      discoveryOptedIn: parsed.data.discoveryOptedIn === true
-    })
+    await syncHostedBlueskyProfile(database, parsed.data.actorId)
   }
 )

@@ -27,6 +27,12 @@ export interface ActorSettings {
   // outcome. Bounds how often a remote profile render re-queues the check.
   // Internal: never federated and never in the API.
   linksCheckedAt?: number
+  // Set while a Bluesky account hosted here holds the
+  // app.bsky.actor.contentVisibilityDeclaration opt-out this server wrote
+  // (because `discoverable` is false), so the hosted profile sync removes only
+  // a record of its own once discovery is back on, never one the person wrote
+  // from a Bluesky app. Internal: never federated and never in the API.
+  blueskyOptOutWrittenHere?: boolean
   // Remote actors only: the inbound `Move` this server is processing (or has
   // processed) for the actor, and when it claimed it (epoch ms). It is
   // Mastodon's `move_in_progress:<account_id>` key (set with nx for 7 days,

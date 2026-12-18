@@ -37,9 +37,9 @@ export const HOSTED_PROFILE_RKEY = 'self'
 
 // Bluesky's algorithmic opt-out: written with the flag set while the profile
 // is not discoverable here ("Suggest my profile in discovery" off), and
-// removed when discovery is turned back on here; a record the person wrote
-// from a Bluesky app is otherwise left alone (a missing record reads as
-// false). Kept beside the profile record, under the same singleton key.
+// removed once it is again if this server wrote it; a record the person wrote
+// from a Bluesky app is left alone (a missing record reads as false). Kept
+// beside the profile record, under the same singleton key.
 export const HOSTED_VISIBILITY_COLLECTION =
   'app.bsky.actor.contentVisibilityDeclaration'
 export const HOSTED_VISIBILITY_RKEY = 'self'
@@ -211,8 +211,7 @@ const resolveProfileImage = async (
  */
 export const syncHostedBlueskyProfile = async (
   database: Database,
-  actorId: string,
-  { discoveryOptedIn = false }: { discoveryOptedIn?: boolean } = {}
+  actorId: string
 ): Promise<void> => {
   const actor = await database.getActorFromId({ id: actorId })
   if (!actor) return
@@ -222,14 +221,8 @@ export const syncHostedBlueskyProfile = async (
   if (!isPdsDomainEnabled(repo.domain)) return
   if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
 
-  // First, so a profile write that keeps failing (an image that will not
-  // upload) never holds back the opt-out or the delete only this job carries.
-  await syncHostedBlueskyVisibility(
-    database,
-    actorId,
-    repo.did,
-    discoveryOptedIn
-  )
+  // First, so a profile write that keeps failing never holds back the opt-out.
+  await syncHostedBlueskyVisibility(database, actorId, repo.did)
 
   const existing = await getPdsRecordValue(database, {
     did: repo.did,
@@ -305,16 +298,16 @@ export const syncHostedBlueskyProfile = async (
 }
 
 // The opt-out record, decided on the actor as read under the repo lock: put
-// while `discoverable` is false, and deleted only by the job of the save that
-// turned discovery back on (`discoveryOptedIn`). Any other sync leaves a
-// missing or Bluesky-written record alone, so a later bio edit never removes
-// an opt-out the person set in a Bluesky app. An unchanged record commits
-// nothing, and deleting a missing one is a no-op.
+// while `discoverable` is false, and deleted once it is not, but only when
+// this server wrote it (the actor's `blueskyOptOutWrittenHere` marker, set
+// before the put and cleared after the delete). A record the person wrote from
+// a Bluesky app is never removed, and a delete that could not run (the account
+// turned off, a lost job) happens on whichever sync comes next. An unchanged
+// record commits nothing.
 const syncHostedBlueskyVisibility = async (
   database: Database,
   actorId: string,
-  did: string,
-  discoveryOptedIn: boolean
+  did: string
 ) => {
   const target = {
     did,
@@ -331,7 +324,12 @@ const syncHostedBlueskyVisibility = async (
     if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
     const latest = await database.getActorFromId({ id: actorId })
     if (!latest) return
+    const settings = await database.getActorSettings({ actorId })
+    const writtenHere = settings?.blueskyOptOutWrittenHere === true
     if (latest.discoverable === false) {
+      if (!writtenHere) {
+        await database.updateActor({ actorId, blueskyOptOutWrittenHere: true })
+      }
       await putPdsRecordLocked(database, {
         ...target,
         record: {
@@ -339,8 +337,9 @@ const syncHostedBlueskyVisibility = async (
           hideFromAlgorithmicRecommendations: true
         }
       })
-    } else if (discoveryOptedIn) {
+    } else if (writtenHere) {
       await deletePdsRecordLocked(database, target)
+      await database.updateActor({ actorId, blueskyOptOutWrittenHere: false })
     }
   })
 }

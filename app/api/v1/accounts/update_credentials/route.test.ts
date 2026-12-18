@@ -204,32 +204,26 @@ describe('PATCH /api/v1/accounts/update_credentials', () => {
     expect(publishActorUpdate).toHaveBeenCalledTimes(1)
   })
 
-  it('queues the hosted Bluesky opt-out sync when discovery crosses off and back on, and not otherwise', async () => {
-    await database.updateActor({ actorId: ACTOR1_ID, discoverable: true })
+  it('queues the hosted Bluesky opt-out sync when an unset discoverable is switched off, though the Person is unchanged', async () => {
+    const stored = await database.getActorFromId({ id: ACTOR1_ID })
+    if (!stored) throw new Error('actor not found')
+    vi.spyOn(database, 'updateActorWithPrevious').mockResolvedValueOnce({
+      before: { ...stored, discoverable: undefined },
+      after: { ...stored, discoverable: false }
+    })
+    vi.mocked(publishActorUpdate).mockClear()
     vi.mocked(enqueueHostedBlueskyProfileSync).mockClear()
-    const patch = async (value: string) => {
-      const form = new FormData()
-      form.set('discoverable', value)
-      const response = await PATCH(createRequest(form), {
-        params: Promise.resolve({})
-      })
-      expect(response.status).toBe(200)
-    }
 
-    await patch('false')
-    expect(enqueueHostedBlueskyProfileSync).toHaveBeenLastCalledWith({
-      actorId: ACTOR1_ID,
-      discoveryOptedIn: false
+    const form = new FormData()
+    form.set('discoverable', 'false')
+    const response = await PATCH(createRequest(form), {
+      params: Promise.resolve({})
     })
 
-    await patch('false')
-    expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledTimes(1)
-
-    await patch('true')
-    expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledTimes(2)
-    expect(enqueueHostedBlueskyProfileSync).toHaveBeenLastCalledWith({
-      actorId: ACTOR1_ID,
-      discoveryOptedIn: true
+    expect(response.status).toBe(200)
+    expect(publishActorUpdate).not.toHaveBeenCalled()
+    expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledWith({
+      actorId: ACTOR1_ID
     })
   })
 

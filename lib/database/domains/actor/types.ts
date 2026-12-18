@@ -136,6 +136,8 @@ export type UpdateActorParams = {
   // Mastodon `bot`/`discoverable` flags and `source.*` posting defaults.
   bot?: boolean
   discoverable?: boolean
+  // Internal marker of the hosted Bluesky opt-out record (see ActorSettings).
+  blueskyOptOutWrittenHere?: boolean
   indexable?: boolean
   hideCollections?: boolean
   attributionDomains?: string[]

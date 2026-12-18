@@ -453,18 +453,14 @@ export const updateCredentialsHandler = (
         (!before || hasFederatedProfileChange(before, updatedActor))
       ) {
         await publishActorUpdate({ actorId: currentActor.id })
-      }
-      // Its own job, so it carries whether discovery was turned back on: only
-      // then may the sync delete the Bluesky opt-out record.
-      if (
+      } else if (
         updatedActor &&
         before &&
         hasDiscoveryOptOutChange(before, updatedActor)
       ) {
-        await enqueueHostedBlueskyProfileSync({
-          actorId: currentActor.id,
-          discoveryOptedIn: updatedActor.discoverable !== false
-        })
+        // The Person is unchanged (an unset flag already federates as false),
+        // but a Bluesky account hosted here still gets its opt-out record.
+        await enqueueHostedBlueskyProfileSync({ actorId: currentActor.id })
       }
       if (updatedActor && fields !== undefined) {
         await queueProfileLinkVerification({
