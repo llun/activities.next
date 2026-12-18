@@ -112,7 +112,8 @@ const getEarlierFileSnapshot = (
 
 /**
  * The file an attachment of an edited photo may show. The url, type and size
- * come from the client (the deprecated `POST /api/v1/accounts/outbox`, a
+ * come from the client (a status written by the removed outbox route may
+ * hold them, and so may a
  * refresh that started before another save committed), so a stale one could
  * point the post at an earlier render that has been, or is about to be,
  * pruned. Only two files are taken as sent: the media's live file, and on an
@@ -164,8 +165,9 @@ const withTrustedFile = (
  * scoped to the actor's ACCOUNT — the same scope the upload routes use, so a
  * second persona on one account can attach media the first one uploaded.
  *
- * Only the id is ever trusted from the caller: `POST /api/v1/accounts/outbox`
- * accepts whole attachment objects from the client, so the file
+ * Only the id is ever trusted from the caller: attachment objects may carry
+ * client-supplied fields (the removed outbox route accepted whole objects, so
+ * stored statuses can too), so the file
  * (`withTrustedFile`), placeholder and focal point are read back from the
  * owner's media row. `metadata` is null when the id names no owned row; such
  * an attachment is returned unchanged.

@@ -71,14 +71,13 @@ import { Attachment, isFitnessAttachment } from '@/lib/types/domain/attachment'
 
 // NOTE: `mediaId` is WRITTEN here, not compared, so a bad id is an error
 // (`toAttachmentMediaId`) rather than a miss — coercing it would silently drop
-// the link rather than surface the caller's bad id. Almost every caller hands
-// over an id read back out of `medias`, but `POST /api/v1/accounts/outbox` does
-// not: its `PostBoxAttachment.id` is a bare `z.string()`. That endpoint
-// shape-checks the id against `toMediaRowId` before it writes anything, so a
-// malformed one is a 422 rather than an error raised here AFTER `createNote`
-// had committed the status row. The guard belongs at the route, not here: it is
-// the last point at which the request can be refused before a write, and
-// `createNote.ts` opens no transaction to roll one back.
+// the link rather than surface the caller's bad id. Every caller hands over an
+// id read back out of `medias` (`POST`/`PUT /api/v1/statuses` resolve
+// `media_ids` through the owner's media rows). A new caller that takes an id
+// from the client must shape-check it with `toMediaRowId` at the route, before
+// anything is written, so a malformed one is a 422 rather than an error raised
+// here AFTER `createNote` committed the status row: `createNote.ts` opens no
+// transaction to roll one back.
 const insertAttachment = async (
   db: Db,
   {
