@@ -150,6 +150,7 @@ describe('PostBox replying to a Bluesky post', () => {
         sessionActive: true,
         fullAccess: false,
         lastSyncedAt: null,
+        homePaused: false,
         syncError: null,
         crosspostByDefault: true
       },
@@ -194,6 +195,7 @@ describe('PostBox replying to a Bluesky post', () => {
       sessionActive: true,
       fullAccess: false,
       lastSyncedAt: null,
+      homePaused: false,
       syncError: null,
       crosspostByDefault: true
     })

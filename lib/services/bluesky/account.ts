@@ -38,6 +38,7 @@ import {
   readStoredBlueskySession,
   writeStoredBlueskySession
 } from './client'
+import { isBlueskyHomeIdle } from './homeOpened'
 import { createBlueskyIdentityResolver } from './identityResolver'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import { revokeBlueskyAccess, revokeBlueskyGrant } from './revoke'
@@ -267,6 +268,7 @@ export const getBlueskyAccountState = async (
           lastSyncedAt: account.lastSyncedAt
             ? new Date(account.lastSyncedAt).toISOString()
             : null,
+          homePaused: isBlueskyHomeIdle(account),
           syncError: account.syncError,
           crosspostByDefault: account.crosspostByDefault
         }

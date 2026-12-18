@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { createJobHandle } from '@/lib/jobs/createJobHandle'
 import { SYNC_BLUESKY_HOME_JOB_NAME } from '@/lib/jobs/names'
+import { isBlueskyHomeIdle } from '@/lib/services/bluesky/homeOpened'
 import { syncBlueskyHome } from '@/lib/services/bluesky/sync'
 import {
   isActorConfirmationPending,
@@ -43,6 +44,10 @@ export const syncBlueskyHomeJob: JobHandle = createJobHandle(
         return
       }
     }
-    await syncBlueskyHome(database, actor)
+    // An account whose Home has not been opened for a while keeps every part
+    // but the Home timeline; opening Home queues a full sync (homeOpened.ts).
+    await syncBlueskyHome(database, actor, {
+      home: !isBlueskyHomeIdle(account)
+    })
   }
 )

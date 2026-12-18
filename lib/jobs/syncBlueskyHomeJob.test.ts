@@ -29,7 +29,28 @@ describe('syncBlueskyHomeJob', () => {
     }
     await run(database)
     expect(database.getActorFromId).toHaveBeenCalledWith({ id: actor.id })
-    expect(syncBlueskyHome).toHaveBeenCalledWith(database, actor)
+    expect(syncBlueskyHome).toHaveBeenCalledWith(database, actor, {
+      home: true
+    })
+  })
+
+  it('leaves the Home timeline out once Home has not been opened for a week', async () => {
+    const opened = (daysAgo: number) => ({
+      actorId: actor.id,
+      homeOpenedAt: Date.now() - daysAgo * 24 * 60 * 60 * 1000
+    })
+    const database = {
+      getActorFromId: vi.fn().mockResolvedValue(actor),
+      getBlueskyAccount: vi
+        .fn()
+        .mockResolvedValueOnce(opened(8))
+        .mockResolvedValueOnce(opened(6))
+    }
+    await run(database)
+    await run(database)
+    expect(
+      vi.mocked(syncBlueskyHome).mock.calls.map((call) => call[2])
+    ).toEqual([{ home: false }, { home: true }])
   })
 
   it('skips an actor that unlinked since the job was published', async () => {

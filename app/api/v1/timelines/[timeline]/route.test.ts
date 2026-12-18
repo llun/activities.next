@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
+import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import { Timeline } from '@/lib/services/timelines/types'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
@@ -13,6 +14,10 @@ import { generatePublicId } from '@/lib/utils/publicId'
 import { urlToId } from '@/lib/utils/urlToId'
 
 import { GET } from './route'
+
+vi.mock('@/lib/services/bluesky/homeOpened', () => ({
+  noteBlueskyHomeOpened: vi.fn()
+}))
 
 // Mock auth session
 const mockGetServerSession = vi.fn()
@@ -641,6 +646,42 @@ describe('GET /api/v1/timelines/[timeline]', () => {
       })
 
       expect(response.status).toBe(401)
+    })
+  })
+
+  describe('Bluesky Home sync', () => {
+    test.each([['main'], ['home']])(
+      'notes that the %s timeline was opened',
+      async (timeline) => {
+        vi.mocked(noteBlueskyHomeOpened).mockClear()
+        mockGetServerSession.mockResolvedValue({
+          user: { email: seedActor1.email }
+        })
+
+        const response = await GET(
+          new NextRequest(`https://llun.test/api/v1/timelines/${timeline}`),
+          { params: Promise.resolve({ timeline }) }
+        )
+
+        expect(response.status).toBe(200)
+        expect(noteBlueskyHomeOpened).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ id: ACTOR1_ID })
+        )
+      }
+    )
+
+    test('does not count another timeline as opening Home', async () => {
+      vi.mocked(noteBlueskyHomeOpened).mockClear()
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor1.email }
+      })
+
+      await GET(new NextRequest('https://llun.test/api/v1/timelines/direct'), {
+        params: Promise.resolve({ timeline: 'direct' })
+      })
+
+      expect(noteBlueskyHomeOpened).not.toHaveBeenCalled()
     })
   })
 

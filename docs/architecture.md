@@ -480,6 +480,15 @@ once per interval; the sync itself also takes a per-actor lock row and skips a
 run that finds it held, so queues that ignore job ids (Cloud Tasks) and several
 instances never sync one actor twice at once. A process that never runs
 `instrumentation.ts` does not sync Bluesky Homes except right after linking.
+The Home timeline walk pauses once `bluesky_accounts.homeOpenedAt` is seven
+days old (`lib/services/bluesky/homeOpened.ts`); notifications, own posts and
+the profile keep syncing. Opening Home (the web page, or
+`GET /api/v1/timelines/home`) records `homeOpenedAt` at most once an hour, and
+an open that ends a pause queues a `SyncBlueskyHomeJob` at once to catch up
+(with a queue that runs jobs inline, or while a paused run still holds the
+actor's lock, the next sweep catches up instead).
+Linking counts as opening, and Settings › Other networks says when the Home
+sync is paused.
 
 **Who owns a hosted Bluesky account.** A hosted repo's owner is the Bluesky
 actor row of its DID (`https://bsky.app/profile/<did>`), which carries the

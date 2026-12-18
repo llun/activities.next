@@ -47,6 +47,7 @@ const account: BlueskyLinkedAccount = {
   sessionActive: true,
   fullAccess: false,
   lastSyncedAt: null,
+  homePaused: false,
   syncError: null,
   crosspostByDefault: true
 }
@@ -206,6 +207,20 @@ describe('BlueskyAccountForm', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(
       'delete the app password you used in Bluesky’s settings'
     )
+  })
+
+  it('says Home sync is paused until Home is opened again', () => {
+    show(linkedState({ homePaused: true }))
+    expect(
+      screen.getByText(
+        'Paused: Home has not been opened here for a week. Opening Home catches up.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('says nothing about a pause while Home is in use', () => {
+    show(linkedState())
+    expect(screen.queryByText(/^Paused:/)).not.toBeInTheDocument()
   })
 
   it('warns when Bluesky ended the stored session', () => {

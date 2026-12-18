@@ -256,7 +256,8 @@ CREATE TABLE public.bluesky_accounts (
     "lastSyncedAt" timestamp with time zone,
     "syncError" text,
     "notificationsSeenAt" timestamp with time zone,
-    "crosspostByDefault" boolean DEFAULT true NOT NULL
+    "crosspostByDefault" boolean DEFAULT true NOT NULL,
+    "homeOpenedAt" timestamp with time zone
 );
 
 CREATE TABLE public.bluesky_crossposts (

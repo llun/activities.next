@@ -868,6 +868,26 @@ describe('syncBlueskyHome', () => {
     )
   })
 
+  it('leaves the Home timeline alone with home: false, and still syncs the rest', async () => {
+    await database.updateBlueskyAccountSync({
+      actorId: actor.id,
+      lastSyncedAt: 1_000
+    })
+
+    await syncBlueskyHome(database, actor, { home: false })
+
+    expect(get).not.toHaveBeenCalledWith(
+      'app.bsky.feed.getTimeline',
+      expect.anything()
+    )
+    expect(syncBlueskyNotifications).toHaveBeenCalledTimes(1)
+    // The Home timeline was not synced, so its time stays.
+    expect(await account()).toMatchObject({
+      lastSyncedAt: 1_000,
+      syncError: null
+    })
+  })
+
   it('syncs Bluesky notifications after a successful Home sync inside the same lock', async () => {
     const lockKey = `bluesky-sync:${crypto.createHash('sha256').update(actor.id).digest('hex')}`
     get.mockResolvedValueOnce({ feed: [] })
