@@ -1187,8 +1187,8 @@ export const createNoteFromUserInput = async ({
         })
 
         // The file, placeholder and focal point are read back from the owner's
-        // own media rows, so an attachment never points at a render a later
-        // save of an edited photo may prune.
+        // own media rows, so an attachment takes the photo's live render rather
+        // than whatever file the caller passed in.
         const ownedAttachments = await resolveOwnedAttachments({
           database,
           currentActor,

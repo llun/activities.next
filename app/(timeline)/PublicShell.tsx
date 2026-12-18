@@ -1,6 +1,5 @@
 import { FC, ReactNode } from 'react'
 
-import { Modal } from '@/app/Modal'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { cn } from '@/lib/utils'
 
@@ -59,6 +58,5 @@ export const PublicShell: FC<PublicShellProps> = ({
         the contentinfo landmark; main keeps flex-1 to pin it to the bottom on
         short pages. */}
     {footer ? <PublicFooter /> : null}
-    <Modal />
   </div>
 )

@@ -20,7 +20,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 // Bump whenever the parser output, sample mapping, or rounding changes so
 // cached rows written by an older version are treated as cache misses and
-// re-derived on the next read or `backfillFitnessRouteData` run.
+// re-derived on the next read.
 // v2: no-GPS metric samples are cached at `MAX_CACHED_ROUTE_SAMPLE_POINTS`
 // (cut to `MAX_ROUTE_SAMPLE_POINTS` when served), like route samples, so the
 // Compare page's `?detail=streams` gets indoor files at full detail too.

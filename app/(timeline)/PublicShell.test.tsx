@@ -30,10 +30,6 @@ vi.mock('./PublicFooter', () => ({
   PublicFooter: () => <footer data-testid="public-footer" />
 }))
 
-vi.mock('@/app/Modal', () => ({
-  Modal: () => null
-}))
-
 vi.mock('@/lib/config', () => ({
   getBaseURL: () => 'https://canonical.example'
 }))

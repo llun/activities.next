@@ -72,8 +72,6 @@ lib/database/kysely/dialect.test.ts
 lib/database/domains/gallery/galleryMediaFacets.test.ts
 lib/services/gallery/galleryMediaFacets.test.ts
 app/api/v1/gallery/media/facets/route.test.ts
-scripts/maintenance/backfillGifvMetadata.test.ts
-scripts/maintenance/backfillMissingLikeActors.test.ts
 scripts/maintenance/mediaEditReferences.test.ts
 scripts/mock/createMockFitnessCalendarData.checksum.test.ts
 lib/database/scriptDatabase.test.ts
