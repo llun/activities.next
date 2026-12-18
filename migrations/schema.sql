@@ -945,7 +945,8 @@ CREATE TABLE public.fitness_threshold_history (
     "maxHeartRate" integer,
     "restingHeartRate" integer,
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    source character varying(16)
 );
 
 CREATE TABLE public.followed_tags (

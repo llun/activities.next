@@ -127,6 +127,8 @@ Files stored before best efforts existed are backfilled with `scripts/fitness/ba
 
 **Dated thresholds.** `fitness_threshold_history` keeps the FTP, max and resting heart rate from an `effectiveFrom` instant on, unique per actor and instant. A zones save (`POST /api/v1/fitness/general`) records its values, unless they equal the entry already in effect, before writing the settings, so a failed history write fails the save with nothing changed. Every other save, after its own write, records the zones it reads back when they differ from the entry in effect, so a zones save whose settings write failed (or that raced it) is put right from that save on; until then activities are scored with the entry that save left. A failure there is logged and retried by the next save. The first entry for an athlete who set zones before the history existed is those earlier values, dated from the epoch, so activities before the first change keep them. `thresholdsAt` picks the latest entry that started on or before the activity, the earliest entry for an older activity, and the current settings when there is no history.
 
+**Zones → History.** The Zones page lists the entries newest first under the zones form (`FitnessThresholdHistory`, `/api/v1/fitness/zones/history`, owner-only, no actor parameter). The newest entry is "In use now" and changes only through the zones form; the athlete can add a past value or edit or remove an older one (`savePastFitnessThresholds`, `deleteFitnessThresholds`), which sets `source` to `'manual'` ("Added by hand"; NULL is a zones-form save). A past value must start before the entry in use and on an instant no other entry has (a race on the unique index answers the same); its date is the start of the picked day in the viewer's zone, or 0 when left empty, and an edit that keeps the day keeps the entry's own instant. The oldest row reads "Before <next date>", since `thresholdsAt` also scores everything before it with it. Adding one with no history first records the current settings from now, so the entry in use is always the settings; a first value from now on is refused before anything is written.
+
 **When rows are written and go.** `processFitnessFileJob` writes the row right after the best efforts, from the same cached payload, and a reprocess replaces it (or removes it when the file no longer has power or heart rate). Like the best efforts, a failed write is logged and never fails the import; a reprocess or `scripts/fitness/backfillFitnessTrainingLoad.ts` (see [Maintenance](maintenance.md#backfillfitnesstrainingloadts)) writes it again. Deleting a file or its post deletes the row in the same transaction as the best efforts. Reads count only countable activities on the actor's own posts, like the Records page, and are the owner's alone.
 
 ### Route heatmap tile pyramid
@@ -369,6 +371,11 @@ The `POST /api/v1/accounts/:id/fitness-route-heatmap` body takes an optional `re
 ### Records
 
 - `GET /api/v1/fitness/records?range=all|year|90d` — the signed-in actor's own best power per duration and fastest run per distance, with the activity behind each. Owner only by construction; see [Best efforts and records](#best-efforts-and-records).
+
+### Zones history
+
+- `GET /api/v1/fitness/zones/history` — the signed-in actor's own dated thresholds, oldest first, each with `id`, `effectiveFrom`, the three values and `source` (`settings` or `manual`).
+- `POST /api/v1/fitness/zones/history` adds a past value (`effectiveFrom` in epoch ms, at least one of the three values, resting below max); `PATCH` and `DELETE /api/v1/fitness/zones/history/:id` edit or remove one. Owner only by construction: an id that is not one of the actor's own entries is `404`. The entry in use, a date on or after it and a date another entry has are each `422 { error }` with a sentence for the page. See [Training load](#training-load).
 
 ### Settings and Imports
 

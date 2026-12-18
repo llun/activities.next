@@ -63,6 +63,7 @@ export * from './client/fitnessHeatmaps'
 export * from './client/fitnessImports'
 export * from './client/fitnessPlannedRoutes'
 export * from './client/fitnessRecords'
+export * from './client/fitnessThresholdHistory'
 export * from './client/strava'
 export * from './client/wahoo'
 

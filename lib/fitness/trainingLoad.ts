@@ -58,6 +58,18 @@ export interface DatedTrainingThresholds extends TrainingThresholds {
   effectiveFrom: number
 }
 
+/**
+ * Where a dated entry came from: the zones form when it saved, or the athlete
+ * by hand (a past value added or edited in Zones → History).
+ */
+export type TrainingThresholdsSource = 'settings' | 'manual'
+
+/** One dated entry, as Zones → History lists it. */
+export interface TrainingThresholdsEntry extends DatedTrainingThresholds {
+  id: string
+  source: TrainingThresholdsSource
+}
+
 export type TrainingLoadSource = 'power' | 'heart_rate'
 
 export interface TrainingLoad {

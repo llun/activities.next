@@ -1,12 +1,14 @@
 import {
-  databaseBeforeAll,
-  getTestDatabaseTable
+  type TestDatabaseTable,
+  databaseBeforeAll
 } from '@/lib/database/testUtils'
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { withStaleFirstRead } from '@/lib/database/testing/staleRead'
 import type { Database } from '@/lib/database/types'
 import type { TrainingLoadInputs } from '@/lib/fitness/trainingLoad'
 import { seedDatabase } from '@/lib/stub/database'
 
-import { parseHeartRateHistogram } from './queries'
+import { fitnessTrainingLoadQueries, parseHeartRateHistogram } from './queries'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -21,7 +23,10 @@ const INPUTS: TrainingLoadInputs = {
 }
 
 describe('FitnessTrainingLoadDatabase', () => {
-  const table = getTestDatabaseTable()
+  const testDb = createTestDatabase()
+  const table: TestDatabaseTable = [
+    [testDb.backend, testDb.database, testDb.prepare]
+  ]
 
   beforeAll(async () => {
     await databaseBeforeAll(table)
@@ -384,6 +389,257 @@ describe('FitnessTrainingLoadDatabase', () => {
       expect(
         await database.getFitnessThresholdHistory({ actorId: empty })
       ).toEqual([])
+    })
+
+    describe('past values', () => {
+      const values = {
+        functionalThresholdPower: 250,
+        maxHeartRate: 186,
+        restingHeartRate: 52
+      }
+
+      it('records the settings from now before the first past value', async () => {
+        const actorId = await createActor(database)
+        const result = await database.savePastFitnessThresholds({
+          actorId,
+          effectiveFrom: 1000,
+          ...values,
+          functionalThresholdPower: 230,
+          current: values,
+          now: 9000
+        })
+        expect(result).toMatchObject({
+          ok: true,
+          entry: { effectiveFrom: 1000, source: 'manual' }
+        })
+
+        const entries = await database.getFitnessThresholdHistoryEntries({
+          actorId
+        })
+        expect(entries).toEqual([
+          {
+            id: expect.any(String),
+            effectiveFrom: 1000,
+            ...values,
+            functionalThresholdPower: 230,
+            source: 'manual'
+          },
+          {
+            id: expect.any(String),
+            effectiveFrom: 9000,
+            ...values,
+            source: 'settings'
+          }
+        ])
+        // The training load reads both the same way.
+        expect(await database.getFitnessThresholdHistory({ actorId })).toEqual(
+          entries.map(({ id: _id, source: _source, ...rest }) => rest)
+        )
+      })
+
+      it('records empty settings too, so the past value never becomes the one in use', async () => {
+        const actorId = await createActor(database)
+        await database.savePastFitnessThresholds({
+          actorId,
+          effectiveFrom: 1000,
+          ...values,
+          current: null,
+          now: 9000
+        })
+        const entries = await database.getFitnessThresholdHistoryEntries({
+          actorId
+        })
+        expect(entries.map((entry) => entry.effectiveFrom)).toEqual([
+          1000, 9000
+        ])
+        expect(entries[1]).toMatchObject({
+          functionalThresholdPower: null,
+          maxHeartRate: null,
+          restingHeartRate: null
+        })
+      })
+
+      it('refuses a first value from now on and writes nothing', async () => {
+        const actorId = await createActor(database)
+        expect(
+          await database.savePastFitnessThresholds({
+            actorId,
+            effectiveFrom: 9000,
+            ...values,
+            current: values,
+            now: 9000
+          })
+        ).toEqual({ ok: false, error: 'not_before_current' })
+        expect(
+          await database.getFitnessThresholdHistoryEntries({ actorId })
+        ).toEqual([])
+      })
+
+      it('edits and removes a past entry but never the one in use', async () => {
+        const actorId = await createActor(database)
+        await database.recordFitnessThresholds({
+          actorId,
+          effectiveFrom: 5000,
+          ...values,
+          previous: { ...values, functionalThresholdPower: 240 }
+        })
+        const [epoch, inUse] = await database.getFitnessThresholdHistoryEntries(
+          { actorId }
+        )
+        expect(epoch).toMatchObject({ effectiveFrom: 0, source: 'settings' })
+
+        expect(
+          await database.savePastFitnessThresholds({
+            actorId,
+            id: epoch.id,
+            effectiveFrom: 2000,
+            ...values,
+            functionalThresholdPower: 235,
+            current: values,
+            now: 9000
+          })
+        ).toEqual({
+          ok: true,
+          entry: {
+            id: epoch.id,
+            effectiveFrom: 2000,
+            ...values,
+            functionalThresholdPower: 235,
+            source: 'manual'
+          }
+        })
+
+        expect(
+          await database.savePastFitnessThresholds({
+            actorId,
+            id: inUse.id,
+            effectiveFrom: 1000,
+            ...values,
+            current: values,
+            now: 9000
+          })
+        ).toEqual({ ok: false, error: 'in_use' })
+        expect(
+          await database.deleteFitnessThresholds({ actorId, id: inUse.id })
+        ).toEqual({ ok: false, error: 'in_use' })
+
+        expect(
+          await database.deleteFitnessThresholds({ actorId, id: epoch.id })
+        ).toEqual({ ok: true })
+        expect(
+          await database.getFitnessThresholdHistoryEntries({ actorId })
+        ).toEqual([inUse])
+      })
+
+      it('refuses a date on or after the one in use, or one another entry has', async () => {
+        const actorId = await createActor(database)
+        await database.recordFitnessThresholds({
+          actorId,
+          effectiveFrom: 5000,
+          ...values,
+          previous: { ...values, functionalThresholdPower: 240 }
+        })
+        const save = (effectiveFrom: number, id?: string) =>
+          database.savePastFitnessThresholds({
+            actorId,
+            id,
+            effectiveFrom,
+            ...values,
+            current: values,
+            now: 9000
+          })
+
+        expect(await save(5000)).toEqual({
+          ok: false,
+          error: 'not_before_current'
+        })
+        expect(await save(6000)).toEqual({
+          ok: false,
+          error: 'not_before_current'
+        })
+        expect(await save(0)).toEqual({ ok: false, error: 'date_taken' })
+
+        const added = await save(3000)
+        if (!added.ok) throw new Error('expected the past value to save')
+        // Keeping its own date is not a clash.
+        expect(await save(3000, added.entry.id)).toMatchObject({ ok: true })
+        expect(await save(0, added.entry.id)).toEqual({
+          ok: false,
+          error: 'date_taken'
+        })
+      })
+
+      it('answers date_taken, not an error, when another save takes the instant after the check', async () => {
+        const actorId = await createActor(database)
+        await database.recordFitnessThresholds({
+          actorId,
+          effectiveFrom: 5000,
+          ...values,
+          previous: { ...values, functionalThresholdPower: 240 }
+        })
+        const params = {
+          actorId,
+          effectiveFrom: 3000,
+          ...values,
+          current: values,
+          now: 9000
+        }
+        await expect(
+          database.savePastFitnessThresholds(params)
+        ).resolves.toMatchObject({ ok: true })
+        // The check does not see that save, as if it landed just after the
+        // check ran: the unique index stops this one.
+        const racing = withStaleFirstRead(
+          testDb.db,
+          'fitness_threshold_history',
+          (rows) => rows.filter((row) => row.source !== 'manual')
+        )
+
+        await expect(
+          fitnessTrainingLoadQueries.savePastFitnessThresholds(racing, params)
+        ).resolves.toEqual({ ok: false, error: 'date_taken' })
+        await expect(
+          database.getFitnessThresholdHistoryEntries({ actorId })
+        ).resolves.toHaveLength(3)
+      })
+
+      it('finds no entry of another actor', async () => {
+        const owner = await createActor(database)
+        const other = await createActor(database)
+        await database.recordFitnessThresholds({
+          actorId: owner,
+          effectiveFrom: 5000,
+          ...values,
+          previous: { ...values, functionalThresholdPower: 240 }
+        })
+        const [epoch] = await database.getFitnessThresholdHistoryEntries({
+          actorId: owner
+        })
+
+        expect(
+          await database.deleteFitnessThresholds({
+            actorId: other,
+            id: epoch.id
+          })
+        ).toEqual({ ok: false, error: 'not_found' })
+        expect(
+          await database.savePastFitnessThresholds({
+            actorId: other,
+            id: epoch.id,
+            effectiveFrom: 1000,
+            ...values,
+            current: values,
+            now: 9000
+          })
+        ).toEqual({ ok: false, error: 'not_found' })
+        // Asking with an id records nothing for the other actor either.
+        expect(
+          await database.getFitnessThresholdHistoryEntries({ actorId: other })
+        ).toEqual([])
+        expect(
+          await database.getFitnessThresholdHistoryEntries({ actorId: owner })
+        ).toHaveLength(2)
+      })
     })
   })
 })

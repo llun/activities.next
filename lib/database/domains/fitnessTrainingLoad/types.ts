@@ -1,7 +1,8 @@
 import type {
   DatedTrainingThresholds,
   TrainingLoadInputs,
-  TrainingThresholds
+  TrainingThresholds,
+  TrainingThresholdsEntry
 } from '@/lib/fitness/trainingLoad'
 
 export interface ReplaceFitnessFileLoadParams {
@@ -42,6 +43,36 @@ export interface RecordFitnessThresholdsParams extends TrainingThresholds {
   previous?: TrainingThresholds | null
 }
 
+export interface SavePastFitnessThresholdsParams extends TrainingThresholds {
+  actorId: string
+  /** The entry to change; a new entry when left out. */
+  id?: string
+  /** When the values start to apply (epoch ms). */
+  effectiveFrom: number
+  /**
+   * The zones settings now. With no history yet they are recorded first, from
+   * `now`, so the entry in use stays the settings and the past value goes
+   * before it.
+   */
+  current: Partial<TrainingThresholds> | null
+  now: number
+}
+
+/**
+ * `in_use`: the entry is the one in use now, which only the zones form
+ * changes. `not_before_current`: a past value must start before it.
+ * `date_taken`: another entry already starts then.
+ */
+export type PastFitnessThresholdsError =
+  'not_found' | 'in_use' | 'not_before_current' | 'date_taken'
+
+export type SavePastFitnessThresholdsResult =
+  | { ok: true; entry: TrainingThresholdsEntry }
+  | { ok: false; error: PastFitnessThresholdsError }
+
+export type DeleteFitnessThresholdsResult =
+  { ok: true } | { ok: false; error: 'not_found' | 'in_use' }
+
 export interface FitnessTrainingLoadDatabase {
   /**
    * Rewrites one file's load inputs. A file with no power and no heart rate
@@ -69,4 +100,20 @@ export interface FitnessTrainingLoadDatabase {
   recordFitnessThresholds(
     params: RecordFitnessThresholdsParams
   ): Promise<boolean>
+  /** The actor's dated entries with their ids and sources, oldest first. */
+  getFitnessThresholdHistoryEntries(params: {
+    actorId: string
+  }): Promise<TrainingThresholdsEntry[]>
+  /**
+   * Adds a past entry, or changes one that is not in use now, marking it as
+   * set by hand. The entry in use now (the latest) is never changed here.
+   */
+  savePastFitnessThresholds(
+    params: SavePastFitnessThresholdsParams
+  ): Promise<SavePastFitnessThresholdsResult>
+  /** Removes an entry that is not in use now. */
+  deleteFitnessThresholds(params: {
+    actorId: string
+    id: string
+  }): Promise<DeleteFitnessThresholdsResult>
 }

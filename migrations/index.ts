@@ -52,6 +52,7 @@ import * as addBlueskyReplyWrites from './20261207200000_add_bluesky_reply_write
 import * as addBlueskyPostEdits from './20261216100154_add_bluesky_post_edits'
 import * as addFitnessTrainingLoad from './20261218100000_add_fitness_training_load'
 import * as addBlueskyHomeOpenedAt from './20261218140000_add_bluesky_home_opened_at'
+import * as addFitnessThresholdHistorySource from './20261218150000_add_fitness_threshold_history_source'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -116,5 +117,7 @@ export const migrations: MigrationRegistry = {
   '20261207200000_add_bluesky_reply_writes': addBlueskyReplyWrites,
   '20261216100154_add_bluesky_post_edits': addBlueskyPostEdits,
   '20261218100000_add_fitness_training_load': addFitnessTrainingLoad,
-  '20261218140000_add_bluesky_home_opened_at': addBlueskyHomeOpenedAt
+  '20261218140000_add_bluesky_home_opened_at': addBlueskyHomeOpenedAt,
+  '20261218150000_add_fitness_threshold_history_source':
+    addFitnessThresholdHistorySource
 } satisfies Record<MigrationName, MigrationModule>
