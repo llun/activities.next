@@ -306,6 +306,21 @@ const uploadPendingImages = async (
   return images
 }
 
+// How many images `record` carries in an images or gallery embed; undefined
+// for a record with neither, or none to read.
+const recordImageCount = (
+  record: Record<string, unknown> | undefined
+): number | undefined => {
+  const embed = isRecord(record?.embed) ? record.embed : null
+  const list =
+    embed?.$type === 'app.bsky.embed.images'
+      ? embed.images
+      : embed?.$type === 'app.bsky.embed.gallery'
+        ? embed.items
+        : undefined
+  return Array.isArray(list) ? list.length : undefined
+}
+
 // A PDS that does not know an embed refuses the record with a 400 (a
 // duplicate rkey is handled by createOrRecoverPostRecord before this).
 const isRecordRefusal = (error: unknown): boolean =>
@@ -325,9 +340,10 @@ const writeToPds = async (
   if (!attemptId) return
 
   let cid: string
-  // How many images the written record carries, when the PDS refused the
-  // gallery and took the first ones only.
-  let imageCount: number | undefined
+  // The record on Bluesky now: the one sent, or the one an earlier attempt
+  // wrote when this one adopts it (a gallery's fallback, perhaps). The reply
+  // here keeps only as many images as it carries.
+  let written: Record<string, unknown> | undefined
   // Set once the write itself is about to be sent, for the check below.
   let target:
     | { agent: BlueskyAgent; rkey: string; record: Record<string, unknown> }
@@ -364,25 +380,25 @@ const writeToPds = async (
     uploadingImages = false
     const withImages = (list: CrosspostImage[]) =>
       list.length > 0 ? { ...record, embed: buildImagesEmbed(list) } : record
-    try {
-      ;({ cid } = await createOrRecoverPostRecord(
+    const send = async (sent: Record<string, unknown>) => {
+      const result = await createOrRecoverPostRecord(
         agent,
         at.rkey,
-        withImages(images),
+        sent,
         collision
-      ))
+      )
+      return { cid: result.cid, written: result.value ?? sent }
+    }
+    try {
+      ;({ cid, written } = await send(withImages(images)))
     } catch (error) {
       // An older PDS may not know a gallery: its first images go instead.
       if (images.length <= MAX_CROSSPOST_IMAGES || !isRecordRefusal(error)) {
         throw error
       }
-      ;({ cid } = await createOrRecoverPostRecord(
-        agent,
-        at.rkey,
-        withImages(images.slice(0, MAX_CROSSPOST_IMAGES)),
-        collision
+      ;({ cid, written } = await send(
+        withImages(images.slice(0, MAX_CROSSPOST_IMAGES))
       ))
-      imageCount = MAX_CROSSPOST_IMAGES
     }
   } catch (error) {
     const permanent = isPermanentWriteFailure(error)
@@ -415,11 +431,13 @@ const writeToPds = async (
       return
     }
     cid = found.cid
+    written = found.value
   }
 
   // Outside the try above: the record is on Bluesky now, so a failure here
   // must never remove the reply. The claim is released and the job retried,
   // and the retry adopts the record already written.
+  const imageCount = recordImageCount(written)
   let posted: boolean
   try {
     posted = await database.markBlueskyReplyWritePosted({

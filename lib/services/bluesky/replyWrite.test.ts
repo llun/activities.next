@@ -355,7 +355,7 @@ describe('Bluesky reply write job', () => {
 
         await postPendingBlueskyReply(database, statusId)
 
-        expect(marked.mock.calls[0][0]).not.toHaveProperty('imageCount')
+        expect(marked.mock.calls[0][0]).toMatchObject({ imageCount: 2 })
         marked.mockRestore()
         expect(uploadBlob).toHaveBeenCalledTimes(2)
         expect(readStoredImage).toHaveBeenCalledWith(
@@ -433,6 +433,49 @@ describe('Bluesky reply write job', () => {
           { state: 'failed', error: BLUESKY_REPLY_IMAGE_MISSING_MESSAGE }
         )
         expect(await failedNotifications()).toHaveLength(1)
+      })
+
+      it('keeps four images when it adopts the fallback an earlier attempt wrote', async () => {
+        const ids: string[] = []
+        for (let index = 0; index < 6; index++) {
+          ids.push(await createImage(40 + index))
+        }
+        const buffer = await png()
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        const { statusId, uri, text } = await pendingWithImages(ids)
+        // The gallery's rkey is taken: an earlier attempt's four-image
+        // fallback landed and its answer was lost.
+        post.mockRejectedValueOnce(
+          new BlueskyRequestError(
+            'com.atproto.repo.createRecord',
+            400,
+            'InvalidSwap'
+          )
+        )
+        get.mockResolvedValueOnce({
+          uri,
+          cid: cid('f'),
+          value: {
+            ...recordFor(text),
+            embed: {
+              $type: 'app.bsky.embed.images',
+              images: Array.from({ length: 4 }, () => ({ alt: '' }))
+            }
+          }
+        })
+        const marked = vi.spyOn(database, 'markBlueskyReplyWritePosted')
+
+        await postPendingBlueskyReply(database, statusId)
+
+        expect(createCalls()).toHaveLength(1)
+        expect(marked).toHaveBeenCalledWith(
+          expect.objectContaining({ statusId, imageCount: 4 })
+        )
+        marked.mockRestore()
+        expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
       })
 
       it('adopts a reply an earlier attempt wrote although an image can no longer be read', async () => {
