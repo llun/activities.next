@@ -18,6 +18,7 @@ import {
   getActorSettings,
   getActorsFromIds,
   getActorsScheduledForDeletion,
+  getLocalAccountActorIds,
   getNotificationPolicy,
   isCurrentActorFollowing
 } from '@/lib/database/domains/actor/lookups'
@@ -38,6 +39,7 @@ import {
   markActorMoveVerified,
   markActorProfileFieldsVerified,
   scheduleActorDeletion,
+  setActorFollowersSyncBackoff,
   startActorDeletion,
   updateActor,
   updateActorAliases,
@@ -70,6 +72,8 @@ export const actorQueries = {
   updateRemoteActorHandle,
   claimActorMove,
   clearActorMove,
+  setActorFollowersSyncBackoff,
+  getLocalAccountActorIds,
   markActorMoveVerified,
   markActorMoveQueued,
   markActorProfileFieldsVerified,

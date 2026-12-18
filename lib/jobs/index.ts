@@ -93,6 +93,7 @@ import {
   SEND_UNDO_FOLLOW_JOB_NAME,
   SEND_UPDATE_ACTOR_JOB_NAME,
   SEND_UPDATE_NOTE_JOB_NAME,
+  SYNCHRONIZE_FOLLOWERS_JOB_NAME,
   SYNC_BLUESKY_HOME_JOB_NAME,
   SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME,
   UPDATE_ACTOR_JOB_NAME,
@@ -129,6 +130,7 @@ import { sendUpdateActorJob } from './sendUpdateActorJob'
 import { sendUpdateNoteJob } from './sendUpdateNoteJob'
 import { syncBlueskyHomeJob } from './syncBlueskyHomeJob'
 import { syncHostedBlueskyProfileJob } from './syncHostedBlueskyProfileJob'
+import { synchronizeFollowersJob } from './synchronizeFollowersJob'
 import { updateActorJob } from './updateActorJob'
 import { updateNoteJob } from './updateNoteJob'
 import { updatePollJob } from './updatePollJob'
@@ -299,6 +301,9 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [DELIVER_ACTIVITY_JOB_NAME]() {
     return deliverActivityJob
+  },
+  get [SYNCHRONIZE_FOLLOWERS_JOB_NAME]() {
+    return synchronizeFollowersJob
   },
   get [RESOLVE_MEDIA_SUBJECT_JOB_NAME]() {
     return resolveMediaSubjectJob

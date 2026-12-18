@@ -100,6 +100,13 @@ export type MarkActorProfileFieldsVerifiedParams = {
   // When the check ran; stored as `linksCheckedAt` even if `values` is empty.
   checkedAt: number
 }
+export type GetLocalAccountActorIdsParams = { ids: string[] }
+export type SetActorFollowersSyncBackoffParams = {
+  actorId: string
+  // The header digest the backoff is for; another digest is not held back.
+  digest: string
+  until: number
+}
 export type ClaimActorMoveParams = {
   actorId: string
   // The inbound Move activity (job message id) claiming the actor.
@@ -306,6 +313,11 @@ export interface ActorDatabase {
   // Atomically claims the actor for one inbound Move (Mastodon's nx key):
   // false when a different activity claimed it within `windowMs`.
   claimActorMove(params: ClaimActorMoveParams): Promise<boolean>
+  // FEP-8fcf: hold back synchronizations of a remote sender for one header
+  // digest (stored in the actor's settings JSON).
+  setActorFollowersSyncBackoff(
+    params: SetActorFollowersSyncBackoffParams
+  ): Promise<void>
   // Releases the claim, only when `activityId` still holds it and it is not
   // verified.
   clearActorMove(params: ClearActorMoveParams): Promise<void>
@@ -336,6 +348,10 @@ export interface ActorDatabase {
   getActorSettings(
     params: GetActorSettingsParams
   ): Promise<ActorSettings | undefined>
+  // The ids among `ids` that are local, account-owned actors.
+  getLocalAccountActorIds(
+    params: GetLocalAccountActorIdsParams
+  ): Promise<string[]>
   // Notification policy is persisted on actor settings. getNotificationPolicy
   // always resolves a full policy (Mastodon defaults applied for missing keys).
   getNotificationPolicy(

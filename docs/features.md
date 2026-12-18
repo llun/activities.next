@@ -8,6 +8,7 @@ The features Activity.next ships today. Most lines link to the documentation tha
 
 - ✅ **ActivityPub federation** — Send and receive activities with other Fediverse servers ([Architecture](architecture.md#activitypub-federation))
 - ✅ **Notes** — Create, receive, edit, and delete posts, each with a declared language (any ISO 639-1 language, searchable in the composer's Post options) and a "Sensitive media" switch, both starting from your Settings defaults and federated as `contentMap` and `sensitive` ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions), [Architecture](architecture.md#client-component-patterns))
+- ✅ **Followers synchronization (FEP-8fcf)** — Follower lists repair themselves after a lost Undo, as on Mastodon, without a wrong, partial or empty answer ever removing a follow ([Mastodon API](mastodon-api-compatibility.md#agents-activitypub-json-ld))
 - ✅ **Profile federation** — Profile edits, deletions, moves and aliases federate as `Update(Person)`, `Delete(actor)` and `Move`, and the "mark media as sensitive" flag travels with notes ([Architecture: profile & deletion](architecture.md#actor-profile--deletion-federation), [migration](architecture.md#account-migration-move))
 - ✅ **Account migration (outgoing)** — Move your followers to another account, or leave a redirect pointer behind ([Architecture](architecture.md#account-migration-move))
 - ✅ **Handle rename (in place)** — Rename your account without changing its links, and keep old handles resolving forever ([Architecture](architecture.md#handle-rename))

@@ -21,12 +21,13 @@ import type {
   GetActorSettingsParams,
   GetActorsFromIdsParams,
   GetActorsScheduledForDeletionParams,
+  GetLocalAccountActorIdsParams,
   IsCurrentActorFollowingParams
 } from '@/lib/database/domains/actor/types'
 import { getActorIdFromHandle } from '@/lib/database/domains/actorHandle/queries'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { timestampValue } from '@/lib/database/kysely/dialect'
-import { getWhereInBatchSize } from '@/lib/database/kysely/inList'
+import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import {
   findActorRowByUsernameExact,
   findActorRowByUsernameFolded
@@ -150,6 +151,28 @@ export const getActorFromUsername = async (
   if (ledgerActorId) return getActorFromId(db, { id: ledgerActorId })
   const foldedRow = await findActorRowByUsernameFolded(db, { username, domain })
   return foldedRow ? toActorWithAccount(db, asSQLActor(foldedRow)) : null
+}
+
+// Which of the ids are local actors owned by an account (never the headless
+// federation signer, never a Bluesky row): one id-only query per batch, so a
+// long remote list costs a few round trips, not one lookup per id.
+export const getLocalAccountActorIds = async (
+  db: Db,
+  { ids }: GetLocalAccountActorIdsParams
+): Promise<string[]> => {
+  const unique = [...new Set(ids)]
+  const found: string[] = []
+  for (const chunk of chunkArray(unique, getWhereInBatchSize(db))) {
+    const rows = await db
+      .selectFrom('actors')
+      .select('id')
+      .where('id', 'in', chunk)
+      .where('accountId', 'is not', null)
+      .where(isLocalActor)
+      .execute()
+    for (const row of rows) if (row.id) found.push(row.id)
+  }
+  return found
 }
 
 export const getActorsFromIds = async (

@@ -21,6 +21,7 @@ import type {
   MarkActorMoveVerifiedParams,
   MarkActorProfileFieldsVerifiedParams,
   ScheduleActorDeletionParams,
+  SetActorFollowersSyncBackoffParams,
   StartActorDeletionParams,
   UpdateActorAliasesParams,
   UpdateActorAliasesResult,
@@ -597,6 +598,36 @@ export const markActorProfileFieldsVerified = async (
           ...settings,
           ...(changed ? { fields } : null),
           linksCheckedAt: checkedAt
+        })
+      })
+      .where('id', '=', actorId)
+      .execute()
+  })
+}
+
+export const setActorFollowersSyncBackoff = async (
+  db: Db,
+  { actorId, digest, until }: SetActorFollowersSyncBackoffParams
+): Promise<void> => {
+  await inTransaction(db, async (trx) => {
+    const row = await forUpdate(
+      trx,
+      trx
+        .selectFrom('actors')
+        .select('settings')
+        .where('id', '=', actorId)
+        .limit(1)
+    ).executeTakeFirst()
+    if (!row) return
+    const settings = getCompatibleJSON<ActorSettings>(
+      row.settings as string | ActorSettings
+    )
+    await trx
+      .updateTable('actors')
+      .set({
+        settings: JSON.stringify({
+          ...settings,
+          followersSyncBackoff: { digest, until }
         })
       })
       .where('id', '=', actorId)

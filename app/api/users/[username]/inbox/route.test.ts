@@ -13,6 +13,7 @@ import {
 } from './route.testUtils'
 
 const mockPublish = vi.fn()
+const mockScheduleFollowersSync = vi.fn()
 const mockCanFederateWithDomain = vi.fn()
 const mockAcceptRelayRequest = vi.fn()
 const mockRejectRelayRequest = vi.fn()
@@ -62,6 +63,11 @@ const { mockLogger } = vi.hoisted(() => ({
 
 vi.mock('@/lib/utils/logger', () => ({
   logger: mockLogger
+}))
+
+vi.mock('@/lib/services/federation/followersSync/inbound', () => ({
+  scheduleFollowersSync: (...params: unknown[]) =>
+    mockScheduleFollowersSync(...params)
 }))
 
 vi.mock('@/lib/services/queue', () => ({
@@ -296,6 +302,42 @@ describe('POST /api/users/[username]/inbox', () => {
     expect(mockCreateFollower).not.toHaveBeenCalled()
   })
 
+  it('hands the verified sender to the followers synchronization hook', async () => {
+    const request = createFollowRequest()
+
+    const response = await POST(request, {
+      params: Promise.resolve({ username: 'llun' })
+    })
+
+    expect(response.status).toBe(202)
+    expect(mockScheduleFollowersSync).toHaveBeenCalledWith(request, {
+      database: mockDatabase,
+      verifiedSenderActorId: 'https://remote.test/users/alice'
+    })
+  })
+
+  it('hands the signer, not the activity actor, to the hook on a forwarded delivery', async () => {
+    mockForwarded = true
+    mockActivityBody = {
+      id: 'https://author.test/users/bob/statuses/1/activity',
+      type: 'Create',
+      actor: 'https://author.test/users/bob',
+      object: {
+        id: 'https://author.test/users/bob/statuses/1',
+        type: 'Note',
+        attributedTo: 'https://author.test/users/bob'
+      }
+    }
+    const request = createFollowRequest()
+
+    await POST(request, { params: Promise.resolve({ username: 'llun' }) })
+
+    expect(mockScheduleFollowersSync).toHaveBeenCalledWith(request, {
+      database: mockDatabase,
+      verifiedSenderActorId: 'https://remote.test/users/alice'
+    })
+  })
+
   it('rejects requests before processing when sender verification fails', async () => {
     mockVerifyAllows.mockResolvedValue(false)
 
@@ -306,6 +348,7 @@ describe('POST /api/users/[username]/inbox', () => {
     expect(response.status).toBe(401)
     expect(mockCanFederateWithDomain).not.toHaveBeenCalled()
     expect(mockCreateFollower).not.toHaveBeenCalled()
+    expect(mockScheduleFollowersSync).not.toHaveBeenCalled()
   })
 
   it('processes verified actor inbox requests', async () => {

@@ -9,6 +9,7 @@ import {
 import type {
   CreateFollowParams,
   GetAcceptedFollowTargetActorIdsParams,
+  GetAcceptedFollowerIdsParams,
   GetAcceptedOrRequestedFollowParams,
   GetAcceptedOrRequestedFollowsWithDomainParams,
   GetFollowFromIdParams,
@@ -412,6 +413,29 @@ export const getFollowersInbox = async (
   return Array.from(inboxes)
 }
 
+// Accepted followers' ids, for the FEP-8fcf followers digest and partial
+// collection (lib/services/federation/followersSync). The outbound digest
+// groups every follower by host in memory (one query per activity rather than
+// one per inbox); a reader that wants one host passes `actorHost` so the
+// database does the filtering.
+export const getAcceptedFollowerIds = async (
+  db: Db,
+  { targetActorId, actorHost }: GetAcceptedFollowerIdsParams
+): Promise<string[]> => {
+  let query = db
+    .selectFrom('follows')
+    .select('actorId')
+    .where('targetActorId', '=', targetActorId)
+    .where('status', '=', FollowStatus.enum.Accepted)
+  if (actorHost !== undefined) query = query.where('actorHost', '=', actorHost)
+  const rows = await query.execute()
+  const ids = new Set<string>()
+  for (const row of rows) {
+    if (row.actorId) ids.add(row.actorId)
+  }
+  return Array.from(ids)
+}
+
 export const updateFollowStatus = async (
   db: Db,
   { followId, status }: UpdateFollowStatusParams
@@ -694,6 +718,7 @@ export const followQueries = {
   getAcceptedOrRequestedFollowsWithDomain,
   getAcceptedFollowTargetActorIds,
   getFollowersInbox,
+  getAcceptedFollowerIds,
   updateFollowStatus,
   getFollowing,
   getFollowers,

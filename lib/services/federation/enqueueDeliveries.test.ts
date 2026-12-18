@@ -6,6 +6,7 @@ import {
   enqueueDeliveries,
   getDeliveryJobId
 } from '@/lib/services/federation/enqueueDeliveries'
+import { computeFollowersDigest } from '@/lib/services/federation/followersSync/digest'
 import { setupRecordingTracer } from '@/lib/testing/recordingTracer'
 import { logger } from '@/lib/utils/logger'
 import { withSpan } from '@/lib/utils/trace'
@@ -270,5 +271,83 @@ describe('enqueueDeliveries', () => {
       'enqueueDeliveries: failed to read unavailable inboxes, proceeding without filter'
     )
     errorSpy.mockRestore()
+  })
+
+  describe('FEP-8fcf Collection-Synchronization', () => {
+    const actorId = 'https://llun.test/users/actor1'
+    const activity = {
+      id: 'https://llun.test/statuses/3',
+      type: 'Create',
+      // Followers-only: the one visibility the header goes with.
+      to: [`${actorId}/followers`],
+      cc: []
+    }
+    const getAcceptedFollowerIds = vi.fn()
+    const getActorSettings = vi
+      .fn()
+      .mockResolvedValue({ followersUrl: `${actorId}/followers` })
+    const database = {
+      getUnavailableInboxes,
+      getAcceptedFollowerIds,
+      getActorSettings
+    } as unknown as Database
+
+    it('puts the header for each inbox host in the delivery job data', async () => {
+      getAcceptedFollowerIds.mockResolvedValue([
+        'https://one.example/users/a',
+        'https://one.example/users/b'
+      ])
+
+      await enqueueDeliveries({
+        database,
+        parentMessageId: 'parent-sync',
+        actorId,
+        activity,
+        inboxes: ['https://one.example/inbox', 'https://two.example/inbox']
+      })
+
+      expect(getAcceptedFollowerIds).toHaveBeenCalledTimes(1)
+      const header = `collectionId="${actorId}/followers", url="${actorId}/followers_synchronization", digest="${computeFollowersDigest(['https://one.example/users/a', 'https://one.example/users/b'])}"`
+      expect(publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            inbox: 'https://one.example/inbox',
+            actorId,
+            activity,
+            collectionSynchronization: header
+          }
+        })
+      )
+      expect(publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { inbox: 'https://two.example/inbox', actorId, activity }
+        })
+      )
+    })
+
+    it('still delivers, without the header, when the followers cannot be read', async () => {
+      const warnSpy = vi.spyOn(logger, 'warn')
+      getAcceptedFollowerIds.mockRejectedValue(new Error('followers failed'))
+
+      await enqueueDeliveries({
+        database,
+        parentMessageId: 'parent-sync-failed',
+        actorId,
+        activity,
+        inboxes: ['https://one.example/inbox']
+      })
+
+      expect(publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { inbox: 'https://one.example/inbox', actorId, activity }
+        })
+      )
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          err: expect.objectContaining({ message: 'followers failed' })
+        })
+      )
+      warnSpy.mockRestore()
+    })
   })
 })
