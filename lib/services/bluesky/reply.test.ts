@@ -395,6 +395,14 @@ describe('Bluesky reply & delete service', () => {
           url: 'https://social.example/api/v1/files/medias/8.png'
         })
       ])
+      // Linked to their media rows, so a media delete sees the reply uses them.
+      const linked = await testDb.db
+        .selectFrom('attachments')
+        .select('mediaId')
+        .where('statusId', '=', statusId)
+        .orderBy('createdAt')
+        .execute()
+      expect(linked.map((row) => String(row.mediaId))).toEqual(mediaIds)
       expect(post).not.toHaveBeenCalled()
     })
 

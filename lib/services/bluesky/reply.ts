@@ -445,8 +445,10 @@ const writeReply = async (
       replyToStatusId: parentAt
         ? blueskyPostId(parentAt.did, parentAt.rkey)
         : parentStatus.id,
-      // The author sees the images from here until Bluesky's copy is read.
+      // Shown from this server, as a cross-posted post's are, and linked to
+      // their media rows so deleting one the reply uses is refused.
       attachments: images.map((image) => ({
+        mediaId: image.id,
         url: image.url,
         thumbnailUrl: image.posterUrl ?? null,
         mediaType: image.mediaType,

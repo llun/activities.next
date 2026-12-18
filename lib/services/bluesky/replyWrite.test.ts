@@ -351,8 +351,12 @@ describe('Bluesky reply write job', () => {
         const { statusId } = await pendingWithImages(ids)
         answerCreate()
 
+        const marked = vi.spyOn(database, 'markBlueskyReplyWritePosted')
+
         await postPendingBlueskyReply(database, statusId)
 
+        expect(marked.mock.calls[0][0]).not.toHaveProperty('imageCount')
+        marked.mockRestore()
         expect(uploadBlob).toHaveBeenCalledTimes(2)
         expect(readStoredImage).toHaveBeenCalledWith(
           database,
@@ -392,9 +396,15 @@ describe('Bluesky reply write job', () => {
           )
         )
         answerCreate()
+        const marked = vi.spyOn(database, 'markBlueskyReplyWritePosted')
 
         await postPendingBlueskyReply(database, statusId)
 
+        // The reply here keeps the four images Bluesky's copy carries.
+        expect(marked).toHaveBeenCalledWith(
+          expect.objectContaining({ statusId, imageCount: 4 })
+        )
+        marked.mockRestore()
         expect(createCalls()[0][1].record.embed).toMatchObject({
           $type: 'app.bsky.embed.gallery',
           items: expect.arrayContaining([

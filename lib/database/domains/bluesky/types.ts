@@ -24,6 +24,9 @@ export type BlueskyPostAttachment = {
   width?: number
   height?: number
   description?: string
+  // The author's own media row the image is read from: set only on a reply
+  // written from here, so a media delete sees the reply uses it.
+  mediaId?: string
 }
 
 export type UpsertBlueskyPostParams = {
@@ -219,6 +222,10 @@ export interface BlueskyDatabase {
     statusId: string
     attemptId: string
     cid: string
+    // The images Bluesky's copy carries, when fewer than the reply was stored
+    // with (a PDS that refused the gallery took the first ones): the rest are
+    // removed here too.
+    imageCount?: number
   }): Promise<boolean>
   /** Marks the write failed and removes its stored reply. */
   failBlueskyReplyWrite(params: {

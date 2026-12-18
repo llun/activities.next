@@ -450,6 +450,12 @@ export const uploadCrosspostImages = async (
     images.push(uploaded)
     if (index < MAX_CROSSPOST_IMAGES) firstImages.push(uploaded)
   }
+  // Few enough for an images embed: only the post's first four may go, so an
+  // edit pairs their alt texts by position (an image that could not be read
+  // must not let a fifth take its place).
+  if (images.length <= MAX_CROSSPOST_IMAGES) {
+    return { images: firstImages, firstImages, hasDroppedMedia }
+  }
   return { images, firstImages, hasDroppedMedia }
 }
 

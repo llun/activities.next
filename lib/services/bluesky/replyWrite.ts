@@ -325,6 +325,9 @@ const writeToPds = async (
   if (!attemptId) return
 
   let cid: string
+  // How many images the written record carries, when the PDS refused the
+  // gallery and took the first ones only.
+  let imageCount: number | undefined
   // Set once the write itself is about to be sent, for the check below.
   let target:
     | { agent: BlueskyAgent; rkey: string; record: Record<string, unknown> }
@@ -379,6 +382,7 @@ const writeToPds = async (
         withImages(images.slice(0, MAX_CROSSPOST_IMAGES)),
         collision
       ))
+      imageCount = MAX_CROSSPOST_IMAGES
     }
   } catch (error) {
     const permanent = isPermanentWriteFailure(error)
@@ -421,7 +425,8 @@ const writeToPds = async (
     posted = await database.markBlueskyReplyWritePosted({
       statusId: write.statusId,
       attemptId,
-      cid
+      cid,
+      ...(imageCount !== undefined ? { imageCount } : {})
     })
   } catch (error) {
     await database

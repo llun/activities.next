@@ -524,6 +524,35 @@ describe('Bluesky cross-post', () => {
       )
     })
 
+    it('sends only the post’s first four images when one cannot go and four or fewer are left', async () => {
+      const status = await createNote({ text: 'Five, one skipped' })
+      for (let index = 0; index < 5; index++) {
+        // The second image is not the status actor's, so it is skipped.
+        await createImageAttachment({
+          status,
+          index,
+          ...(index === 1 ? { by: unlinked } : {})
+        })
+      }
+      await claim(status)
+      vi.mocked(readStoredImage).mockResolvedValue({
+        buffer: png,
+        mimeType: 'image/png'
+      } as Awaited<ReturnType<typeof readStoredImage>>)
+      answerCreate('3kfourskip')
+
+      await crosspostStatus(database, status.id)
+
+      const record = createdRecord()
+      expect(record.embed.$type).toBe('app.bsky.embed.images')
+      // Images 1, 3 and 4 of the post, never the fifth in the fourth place,
+      // so an edit can pair alt texts by position.
+      expect(
+        record.embed.images.map((image: { alt: string }) => image.alt)
+      ).toEqual(['alt 0', 'alt 2', 'alt 3'])
+      expect(record.text).toBe(`Five, one skipped\n\n${status.url}`)
+    })
+
     it('skips an image the status actor does not own, a pending upload and a route map', async () => {
       const status = await createNote({ text: 'Mixed' })
       // Owned by another actor: the media row is not the status actor's.
