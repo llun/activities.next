@@ -22,6 +22,7 @@ import {
   LOCAL_HANDLE_REDIRECT_PATH_HEADER,
   LOCAL_HANDLE_REDIRECT_SEARCH_HEADER
 } from '@/lib/utils/http-headers/localHandleRedirect'
+import { getRssFeedRewrite } from '@/lib/utils/rssFeedPaths'
 
 // Next buffers the body of every non-GET/HEAD request the proxy runs on, so the
 // proxy and the route handler can both read it, and caps that buffer at
@@ -277,6 +278,14 @@ const VALID_AUTH_PAGES = new Set([
   '/auth/two-factor'
 ])
 
+// An Accept naming any of these is an ActivityPub (or JSON) client: the
+// actor and status negotiation below serves it the JSON document.
+const ACTIVITY_PUB_CONTENT_TYPES = [
+  'application/activity+json',
+  'application/ld+json',
+  'application/json'
+]
+
 const isRewrittenApiRoute = (pathname: string): boolean => {
   return pathname === '/inbox' || pathname.startsWith('/users/')
 }
@@ -297,7 +306,8 @@ const isDocumentRequest = (pathname: string): boolean =>
   !isXrpcPath(pathname) &&
   !OAUTH_API_PATHS.has(pathname) &&
   !isRewrittenApiRoute(pathname) &&
-  pathname !== '/sw.js'
+  pathname !== '/sw.js' &&
+  getRssFeedRewrite(pathname) === null
 
 // The Web Share Target POST (app/manifest.ts). `public/sw.js` answers it on the
 // device; before the worker is installed it reaches app/%5Fshare-target. A
@@ -428,15 +438,36 @@ export async function proxy(request: NextRequest) {
     }
 
     const acceptValue = request.headers.get('Accept')
+    const acceptsActivityPub =
+      acceptValue !== null &&
+      acceptContainsContentTypes(acceptValue, ACTIVITY_PUB_CONTENT_TYPES)
 
-    if (
-      acceptValue &&
-      acceptContainsContentTypes(acceptValue, [
-        'application/activity+json',
-        'application/ld+json',
-        'application/json'
-      ])
-    ) {
+    // The public RSS feeds (`/@user.rss`, `/users/user.rss`,
+    // `/@user/fitness.rss`, `/tags/tag.rss`) go to their route handlers ahead
+    // of the ActivityPub negotiation below (whose actor pattern would
+    // otherwise read `user.rss` as a username) and of the handle rewrite onto
+    // `/@user.rss@host`. The handler resolves the actor on the request's own
+    // domain, so this needs no host.
+    //
+    // A profile feed address is also the canonical id (`/users/river.rss`) and
+    // handle of an actor named `river.rss`, which a legacy row may hold (new
+    // names may not end in `.rss`, see localUsernameSchema). Remote servers
+    // dereference that id with an ActivityPub Accept, so such a request is not
+    // a feed: it falls through to the negotiation below and the `/users/*`
+    // rewrite and is served the actor document.
+    const rssFeed = getRssFeedRewrite(pathname)
+    if (rssFeed && !(rssFeed.collidesWithActor && acceptsActivityPub)) {
+      const feedUrl = request.nextUrl.clone()
+      feedUrl.pathname = rssFeed.path
+      feedUrl.search = ''
+      return withSecurityHeaders(
+        NextResponse.rewrite(feedUrl, forwardedRequestInit(request, nonce)),
+        request,
+        nonce
+      )
+    }
+
+    if (acceptsActivityPub) {
       // Actor route. The character class is the permissive historical one —
       // legacy usernames may start with `.` or `-` — and only the dot
       // segments `.` and `..` are refused: a rewrite to `/api/users/.` or

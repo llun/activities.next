@@ -100,4 +100,24 @@ describe('EditOwnedProfileButton', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Network down')
     expect(assign).not.toHaveBeenCalled()
   })
+
+  it('ends its button row with the trailing action, the Alert under both', async () => {
+    vi.mocked(switchActor).mockResolvedValue(false)
+    render(
+      <EditOwnedProfileButton
+        actorId="actor-2"
+        handle="@side@x.test"
+        trailingAction={<a href="https://x.test/@side.rss">RSS feed</a>}
+      />
+    )
+    const row = screen.getByRole('button', {
+      name: 'Edit profile'
+    }).parentElement
+    expect(row).toContainElement(screen.getByRole('link', { name: 'RSS feed' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(row).not.toContainElement(alert)
+  })
 })

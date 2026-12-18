@@ -119,6 +119,26 @@ describe('localUsernameSchema', () => {
     expect(result.success && result.data).toBe(normalizeUsername(username))
   })
 
+  // `/@river.rss` is the feed address of `river`, so a name ending in `.rss`
+  // would lose its profile page to that feed.
+  it.each(['river.rss', 'River.RSS', 'a.b.Rss'])(
+    'rejects %s, whose profile address is a feed address',
+    (username) => {
+      const result = parse(username)
+      expect(result.success).toBe(false)
+      expect(!result.success && result.error.issues[0].message).toBe(
+        'Username must not end with .rss, which is a feed address'
+      )
+    }
+  )
+
+  it.each(['rss', 'river_rss', 'river.rssx', 'rss.river'])(
+    'accepts %s, which is no feed address',
+    (username) => {
+      expect(parse(username).success).toBe(true)
+    }
+  )
+
   it('accepts a name at the length limit and rejects one past it', () => {
     expect(parse('a'.repeat(LOCAL_USERNAME_MAX_LENGTH)).success).toBe(true)
     expect(parse('a'.repeat(LOCAL_USERNAME_MAX_LENGTH + 1)).success).toBe(false)

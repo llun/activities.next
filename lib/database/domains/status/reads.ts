@@ -230,6 +230,7 @@ export const getActorStatuses = async (
     followersAudience,
     includeHostedBluesky = false,
     onlyMedia = false,
+    onlyFitness = false,
     excludeReplies = false,
     excludeReblogs = false,
     tagged,
@@ -284,6 +285,19 @@ export const getActorStatuses = async (
           .selectFrom('attachments')
           .select(sql.lit(1).as('one'))
           .whereRef('attachments.statusId', '=', 'statuses.id')
+      )
+    )
+  }
+
+  if (onlyFitness) {
+    query = query.where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('fitness_files')
+          .select(sql.lit(1).as('one'))
+          .whereRef('fitness_files.statusId', '=', 'statuses.id')
+          .where('fitness_files.deletedAt', 'is', null)
+          .where('fitness_files.processingStatus', '=', 'completed')
       )
     )
   }

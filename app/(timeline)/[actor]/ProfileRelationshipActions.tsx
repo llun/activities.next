@@ -52,6 +52,12 @@ interface ProfileRelationshipActionsProps {
    * the report dialog offers to send that server a copy.
    */
   reportForwardDomain?: string
+  /**
+   * A control that ends the button row for every visitor, signed in or not
+   * (the profile's RSS link). Inside the row, so the reason and notice column
+   * below still spans the whole row.
+   */
+  trailingAction?: ReactNode
 }
 
 export { isBlockedRelationship }
@@ -79,7 +85,8 @@ export const ProfileRelationshipActions: FC<
   relationship,
   targetMoved,
   followDisabledReason,
-  reportForwardDomain
+  reportForwardDomain,
+  trailingAction
 }) => {
   // A refused follow, and a sent report: one Alert under the whole row, so
   // the row of buttons never breaks around a message.
@@ -114,7 +121,8 @@ export const ProfileRelationshipActions: FC<
   // server the way Mastodon offers — unless the profile moved.
   if (!isLoggedIn) {
     // A Bluesky account is followed from Bluesky, not from a fediverse server.
-    if (isBlueskyId(targetActorId)) return null
+    const bluesky = isBlueskyId(targetActorId)
+    if (bluesky && !trailingAction) return null
     return (
       <div
         className={cn(
@@ -122,7 +130,7 @@ export const ProfileRelationshipActions: FC<
           className
         )}
       >
-        {targetMoved ? (
+        {bluesky ? null : targetMoved ? (
           <FollowTurnedOff />
         ) : (
           <RemoteFollowDialog
@@ -130,6 +138,7 @@ export const ProfileRelationshipActions: FC<
             localSignIn={localSignIn}
           />
         )}
+        {trailingAction}
       </div>
     )
   }
@@ -204,6 +213,7 @@ export const ProfileRelationshipActions: FC<
           }
         />
       ) : null}
+      {trailingAction}
     </div>
   )
   // The reason or the message sits under the whole row, ending where the row

@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
@@ -12,7 +13,7 @@ import { getMastodonFeaturedTag } from '@/lib/services/mastodon/getMastodonFeatu
 import { Actor } from '@/lib/types/activitypub'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
-import Page from './page'
+import Page, { generateMetadata } from './page'
 
 const mockDatabase = {
   getFeaturedTags: vi.fn().mockResolvedValue([]),
@@ -28,6 +29,16 @@ vi.mock('@/lib/config', () => ({
     mediaStorage: null
   }),
   getBaseURL: () => 'https://llun.social'
+}))
+
+const mockGetProfileFeedUrl = vi.hoisted(() =>
+  vi.fn<(username: string, domain: string) => Promise<string | null>>()
+)
+
+// The feed lookup reads the database's actor row; these suites mock only
+// what the page itself reads, so it answers null unless a case sets it.
+vi.mock('@/app/(timeline)/[actor]/(profile)/profileFeed', () => ({
+  getProfileFeedUrl: mockGetProfileFeedUrl
 }))
 
 vi.mock('@/app/(timeline)/[actor]/(profile)/localSignIn', () => ({
@@ -86,9 +97,9 @@ vi.mock('@/app/(timeline)/[actor]/ProfileHeaderImage', () => ({
 
 const mockRelationshipActionsProps = vi.fn()
 vi.mock('@/app/(timeline)/[actor]/ProfileRelationshipActions', () => ({
-  ProfileRelationshipActions: (props: unknown) => {
+  ProfileRelationshipActions: (props: { trailingAction?: ReactNode }) => {
     mockRelationshipActionsProps(props)
-    return <div data-testid="relationship-actions" />
+    return <div data-testid="relationship-actions">{props.trailingAction}</div>
   }
 }))
 
@@ -102,10 +113,17 @@ vi.mock('@/lib/types/domain/actor', async (importOriginal) => ({
 }))
 
 vi.mock('@/app/(timeline)/[actor]/EditOwnedProfileButton', () => ({
-  EditOwnedProfileButton: (props: { actorId: string; handle: string }) => (
-    <button data-testid="edit-owned" data-actor-id={props.actorId}>
-      {props.handle}
-    </button>
+  EditOwnedProfileButton: (props: {
+    actorId: string
+    handle: string
+    trailingAction?: ReactNode
+  }) => (
+    <div data-testid="edit-owned-row">
+      <button data-testid="edit-owned" data-actor-id={props.actorId}>
+        {props.handle}
+      </button>
+      {props.trailingAction}
+    </div>
   )
 }))
 
@@ -1185,5 +1203,149 @@ describe('[actor] page badges and featured tags', () => {
       'href',
       '/tags/birds'
     )
+  })
+})
+
+describe('[actor] page RSS feed', () => {
+  const localProfile = (isInternalAccount = true) => ({
+    person: {
+      id: 'https://llun.social/users/river',
+      type: 'Person',
+      preferredUsername: 'river',
+      name: 'River',
+      summary: ''
+    } as unknown as Actor,
+    profileFields: [],
+    statuses: [],
+    statusesCount: 0,
+    statusPagination: { nextPageUrl: null, prevPageUrl: null },
+    attachments: [],
+    followingCount: 0,
+    followersCount: 0,
+    isInternalAccount,
+    hasFitnessData: false,
+    gallerySubviews: [],
+    isPixelfed: false
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetServerAuthSession.mockResolvedValue(null)
+    mockGetActorFromSession.mockResolvedValue(null)
+    mockIsLocalFederationDomain.mockResolvedValue(true)
+    mockDatabase.getFeaturedTags.mockResolvedValue([])
+    mockGetProfileFeedUrl.mockResolvedValue('https://llun.social/@river.rss')
+  })
+
+  const renderPage = async () =>
+    render(
+      await Page({ params: Promise.resolve({ actor: '@river@llun.social' }) })
+    )
+
+  it.each([
+    { viewer: 'a signed-out visitor', session: null },
+    {
+      viewer: 'a signed-in visitor',
+      session: { user: { email: 'viewer@llun.social' } }
+    }
+  ])('shows the feed icon to $viewer', async ({ session }) => {
+    mockGetServerAuthSession.mockResolvedValue(session as never)
+    mockGetProfileData.mockResolvedValue(localProfile())
+
+    await renderPage()
+
+    const link = screen.getByRole('link', { name: 'RSS feed' })
+    expect(link).toHaveAttribute('href', 'https://llun.social/@river.rss')
+    expect(link).toHaveAttribute('type', 'application/rss+xml')
+    expect(mockGetProfileFeedUrl).toHaveBeenCalledWith('river', 'llun.social')
+    // Inside the actions' own button row, so their reason and notice column
+    // keeps spanning under every button.
+    expect(screen.getByTestId('relationship-actions')).toContainElement(link)
+  })
+
+  it('puts the feed icon beside Edit profile on the own profile', async () => {
+    mockGetServerAuthSession.mockResolvedValue({
+      user: { email: 'river@llun.social' }
+    } as never)
+    mockGetActorFromSession.mockResolvedValue({
+      id: 'https://llun.social/users/river',
+      account: { id: 'account-1' }
+    } as never)
+    mockGetProfileData.mockResolvedValue(localProfile())
+
+    await renderPage()
+
+    const edit = screen.getByRole('link', { name: 'Edit profile' })
+    const link = screen.getByRole('link', { name: 'RSS feed' })
+    expect(edit.parentElement).toContainElement(link)
+  })
+
+  it('passes the feed icon into the owned-profile row', async () => {
+    mockGetServerAuthSession.mockResolvedValue({
+      user: { email: 'river@llun.social' }
+    } as never)
+    mockGetActorFromSession.mockResolvedValue({
+      id: 'https://llun.social/users/main',
+      account: { id: 'account-1' }
+    } as never)
+    mockDatabase.getActorsForAccount.mockResolvedValue([
+      { id: 'https://llun.social/users/main' },
+      { id: 'https://llun.social/users/river' }
+    ])
+    mockGetProfileData.mockResolvedValue(localProfile())
+
+    await renderPage()
+
+    expect(screen.getByTestId('edit-owned-row')).toContainElement(
+      screen.getByRole('link', { name: 'RSS feed' })
+    )
+  })
+
+  it('shows no icon for a profile without a feed', async () => {
+    mockGetProfileFeedUrl.mockResolvedValue(null)
+    mockGetProfileData.mockResolvedValue(localProfile())
+
+    await renderPage()
+
+    expect(screen.queryByRole('link', { name: 'RSS feed' })).toBeNull()
+  })
+
+  it('never looks a feed up for a remote profile', async () => {
+    mockGetProfileData.mockResolvedValue(localProfile(false))
+
+    await renderPage()
+
+    expect(screen.queryByRole('link', { name: 'RSS feed' })).toBeNull()
+    expect(mockGetProfileFeedUrl).not.toHaveBeenCalled()
+  })
+
+  it('announces the feed in the page head', async () => {
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ actor: '@river@llun.social' })
+    })
+
+    expect(metadata).toEqual({
+      title: '@river@llun.social',
+      alternates: {
+        types: {
+          'application/rss+xml': [
+            {
+              url: 'https://llun.social/@river.rss',
+              title: '@river@llun.social (RSS)'
+            }
+          ]
+        }
+      }
+    })
+  })
+
+  it('announces nothing for a profile without a feed', async () => {
+    mockGetProfileFeedUrl.mockResolvedValue(null)
+
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ actor: '@river@llun.social' })
+    })
+
+    expect(metadata).toEqual({ title: '@river@llun.social' })
   })
 })

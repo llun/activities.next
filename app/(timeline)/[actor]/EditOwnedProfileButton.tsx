@@ -1,6 +1,6 @@
 'use client'
 
-import { FC, useState } from 'react'
+import { FC, ReactNode, useState } from 'react'
 
 import { switchActor } from '@/lib/client'
 import { setActiveOfflineSession } from '@/lib/client/offline'
@@ -10,6 +10,11 @@ import { Button } from '@/lib/components/ui/button'
 interface Props {
   actorId: string
   handle: string
+  /**
+   * A control that ends the button row (the profile's RSS link), so the error
+   * below still spans the whole row.
+   */
+  trailingAction?: ReactNode
 }
 
 /**
@@ -18,7 +23,11 @@ interface Props {
  * switcher does, then loads the editor with a full navigation (the new actor
  * has to be read from the cookie) and `?switched=1` for its notice.
  */
-export const EditOwnedProfileButton: FC<Props> = ({ actorId, handle }) => {
+export const EditOwnedProfileButton: FC<Props> = ({
+  actorId,
+  handle,
+  trailingAction
+}) => {
   const [isSwitching, setIsSwitching] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -49,15 +58,18 @@ export const EditOwnedProfileButton: FC<Props> = ({ actorId, handle }) => {
 
   return (
     <div className="flex shrink-0 flex-col gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        className="shrink-0"
-        disabled={isSwitching}
-        onClick={onClick}
-      >
-        Edit profile
-      </Button>
+      <div className="flex shrink-0 gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="shrink-0"
+          disabled={isSwitching}
+          onClick={onClick}
+        >
+          Edit profile
+        </Button>
+        {trailingAction}
+      </div>
       {error ? <Alert title={error} /> : null}
     </div>
   )

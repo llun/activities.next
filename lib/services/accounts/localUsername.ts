@@ -91,3 +91,12 @@ export const localUsernameSchema = z
   .refine((username) => !isFederationSigningActorUsername(username), {
     message: 'Username is reserved'
   })
+  // `/@<name>.rss` and `/users/<name>.rss` are the RSS feed addresses
+  // (`lib/utils/rssFeedPaths.ts`), so `river.rss` would share them with the
+  // feed of `river`: a browser asking for the profile of `river.rss` gets that
+  // feed instead. Checked after the fold, so `River.RSS` is refused too.
+  // Existing rows keep their name; the proxy still serves their actor
+  // document to an ActivityPub Accept.
+  .refine((username) => !username.endsWith('.rss'), {
+    message: 'Username must not end with .rss, which is a feed address'
+  })
