@@ -17,7 +17,10 @@ import { getBaseURL, getConfig } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { FETCH_REMOTE_STATUS_JOB_NAME } from '@/lib/jobs/names'
-import { loadBlueskyThreadForStatus } from '@/lib/services/bluesky/thread'
+import {
+  loadBlueskyThreadForStatus,
+  restoreBlueskyPost
+} from '@/lib/services/bluesky/thread'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
@@ -290,12 +293,30 @@ const Page: FC<Props> = async ({ params }) => {
 
   const { actor, status: statusParam } = await params
   const currentTime = Date.now()
-  const resolvedStatus = await resolveStatusFromPath({
-    database,
-    actorParam: actor,
-    statusParam,
-    currentActorId: currentActor?.id
-  })
+  const resolveStatus = () =>
+    resolveStatusFromPath({
+      database,
+      actorParam: actor,
+      statusParam,
+      currentActorId: currentActor?.id
+    })
+  let resolvedStatus = await resolveStatus()
+  // A Bluesky post pruned for age (bluesky/prune.ts) is fetched again for a
+  // viewer with a linked account.
+  if (
+    resolvedStatus &&
+    !resolvedStatus.status &&
+    currentActor &&
+    resolvedStatus.fullStatusId &&
+    isBlueskyId(resolvedStatus.fullStatusId) &&
+    (await restoreBlueskyPost(
+      database,
+      currentActor,
+      resolvedStatus.fullStatusId
+    ))
+  ) {
+    resolvedStatus = await resolveStatus()
+  }
   if (!resolvedStatus) return notFound()
 
   const { fullStatusId, isStatusHash, pathActor } = resolvedStatus

@@ -6,6 +6,7 @@ import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expir
 import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
 import { sweepBlueskyPostEdits } from '@/lib/services/bluesky/postEdit'
+import { pruneOldBlueskyPosts } from '@/lib/services/bluesky/prune'
 import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
 import {
   pruneDeletedPdsRepos,
@@ -177,6 +178,14 @@ export const runActorDeletionSweepSteps = async (
   } catch (error) {
     logger.error({
       message: 'Bluesky reply write sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  try {
+    await pruneOldBlueskyPosts(database)
+  } catch (error) {
+    logger.error({
+      message: 'Old Bluesky post prune failed',
       err: toLoggableError(error)
     })
   }

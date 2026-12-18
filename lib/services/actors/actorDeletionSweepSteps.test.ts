@@ -5,6 +5,7 @@ import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
 import { runActorDeletionSweepSteps } from '@/lib/services/actors/actorDeletion'
 import { sweepBlueskyPostEdits } from '@/lib/services/bluesky/postEdit'
+import { pruneOldBlueskyPosts } from '@/lib/services/bluesky/prune'
 import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
 import { getQueue } from '@/lib/services/queue'
 import { purgeExpiredQueueJobs } from '@/lib/services/queue/retention'
@@ -19,6 +20,9 @@ vi.mock('@/lib/services/accountArchive/reaper', () => ({
 }))
 vi.mock('@/lib/services/accountImport/reaper', () => ({
   sweepStuckAccountImports: vi.fn()
+}))
+vi.mock('@/lib/services/bluesky/prune', () => ({
+  pruneOldBlueskyPosts: vi.fn()
 }))
 vi.mock('@/lib/services/bluesky/postEdit', () => ({
   sweepBlueskyPostEdits: vi.fn()
@@ -54,6 +58,7 @@ describe('runActorDeletionSweepSteps', () => {
     vi.mocked(purgeExpiredQueueJobs).mockResolvedValue(undefined)
     vi.mocked(sweepBlueskyReplyWrites).mockResolvedValue(undefined)
     vi.mocked(sweepBlueskyPostEdits).mockResolvedValue(undefined)
+    vi.mocked(pruneOldBlueskyPosts).mockResolvedValue(0)
   })
 
   it('runs the Bluesky reply write sweep on every pass', async () => {
@@ -67,6 +72,12 @@ describe('runActorDeletionSweepSteps', () => {
 
     expect(sweepBlueskyPostEdits).toHaveBeenCalledWith(database)
     expect(logger.error).not.toHaveBeenCalled()
+  })
+
+  it('prunes old unused Bluesky posts on every pass', async () => {
+    await runActorDeletionSweepSteps(database)
+
+    expect(pruneOldBlueskyPosts).toHaveBeenCalledWith(database)
   })
 
   it('runs the queue retention on every pass', async () => {

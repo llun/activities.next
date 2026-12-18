@@ -1,6 +1,9 @@
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
-import { getPublicPostThread } from '@/lib/services/bluesky/appview'
+import {
+  getPublicPostThread,
+  getPublicPosts
+} from '@/lib/services/bluesky/appview'
 import {
   blueskyPostId,
   parseBlueskyPostView,
@@ -9,7 +12,8 @@ import {
 import {
   BLUESKY_THREAD_VIEWER_RATE_LIMIT,
   loadBlueskyThread,
-  loadBlueskyThreadForStatus
+  loadBlueskyThreadForStatus,
+  restoreBlueskyPost
 } from '@/lib/services/bluesky/thread'
 import { getStatusContext } from '@/lib/services/statuses/getStatusContext'
 import { storeBlueskyPairThread } from '@/lib/stub/blueskyPairThread'
@@ -17,7 +21,8 @@ import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
 
 vi.mock('@/lib/services/bluesky/appview', () => ({
-  getPublicPostThread: vi.fn()
+  getPublicPostThread: vi.fn(),
+  getPublicPosts: vi.fn()
 }))
 
 const did = (name: string) => `did:plc:${name.padEnd(24, 'a')}`
@@ -110,6 +115,7 @@ describe('loadBlueskyThread', () => {
 
   beforeEach(async () => {
     vi.mocked(getPublicPostThread).mockReset()
+    vi.mocked(getPublicPosts).mockReset()
     await database.deleteRateLimits({
       keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
       before: Date.now() + 24 * 60 * 60 * 1000
@@ -511,6 +517,52 @@ describe('loadBlueskyThread', () => {
       }
       await loadBlueskyThread(database, second, blueskyId)
       expect(getPublicPostThread).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('restoreBlueskyPost', () => {
+    it('stores a pruned post again for a viewer with a linked account', async () => {
+      const view = postView('dora', 'pruned1')
+      const statusId = blueskyPostId(did('dora'), 'pruned1')
+      vi.mocked(getPublicPosts).mockResolvedValue([view])
+
+      expect(await restoreBlueskyPost(database, linkedViewer, statusId)).toBe(
+        true
+      )
+
+      expect(getPublicPosts).toHaveBeenCalledWith([view.uri])
+      expect(await database.getStatus({ statusId })).toBeTruthy()
+      // Stored now: no second read.
+      expect(await restoreBlueskyPost(database, linkedViewer, statusId)).toBe(
+        true
+      )
+      expect(getPublicPosts).toHaveBeenCalledTimes(1)
+    })
+
+    it('reads nothing for a viewer without a linked account, or a post Bluesky does not return', async () => {
+      const statusId = blueskyPostId(did('dora'), 'pruned2')
+
+      expect(await restoreBlueskyPost(database, unlinkedViewer, statusId)).toBe(
+        false
+      )
+      expect(getPublicPosts).not.toHaveBeenCalled()
+
+      vi.mocked(getPublicPosts).mockResolvedValue([])
+      expect(await restoreBlueskyPost(database, linkedViewer, statusId)).toBe(
+        false
+      )
+      expect(await database.getStatus({ statusId })).toBeFalsy()
+    })
+
+    it('does nothing for an id that is not a Bluesky post', async () => {
+      expect(
+        await restoreBlueskyPost(
+          database,
+          linkedViewer,
+          `https://${TEST_DOMAIN}/users/linked/statuses/1`
+        )
+      ).toBe(false)
+      expect(getPublicPosts).not.toHaveBeenCalled()
     })
   })
 })

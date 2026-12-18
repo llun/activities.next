@@ -2,6 +2,7 @@
 // `network = 'bluesky'` (lib/services/bluesky/records.ts builds their ids),
 // the at:// record behind each post, and the follows an actor made on
 // Bluesky.
+import type { PrunableBlueskyPostCursor } from '@/lib/database/domains/bluesky/prune'
 import type { CreateQueueJobParams } from '@/lib/database/domains/queueJob/types'
 import type { BlueskyLabel } from '@/lib/utils/blueskyLabels'
 
@@ -331,6 +332,28 @@ export interface BlueskyDatabase {
   getStaleBlueskyPostUris(params: {
     posts: { uri: string; cid: string }[]
   }): Promise<string[]>
+  /**
+   * Up to `limit` stored Bluesky posts stored and posted before `before`
+   * that nothing here points at directly, oldest stored first, after `after`
+   * (bluesky/prune.ts).
+   */
+  getUnreferencedBlueskyPosts(params: {
+    before: number
+    limit: number
+    after?: PrunableBlueskyPostCursor
+  }): Promise<PrunableBlueskyPostCursor[]>
+  /** The ones of `statusIds` not in a thread someone here posted in. */
+  filterBlueskyPostsOutsideOwnThreads(params: {
+    statusIds: string[]
+  }): Promise<string[]>
+  /**
+   * Deletes those of `statusIds` that are still unreferenced and older than
+   * `before`, with their records. Returns how many were deleted.
+   */
+  deleteUnreferencedBlueskyPosts(params: {
+    statusIds: string[]
+    before: number
+  }): Promise<number>
   /** `uris`, in order, less the stored and the tombstoned ones. */
   getUnstoredBlueskyPostUris(params: { uris: string[] }): Promise<string[]>
   /**
