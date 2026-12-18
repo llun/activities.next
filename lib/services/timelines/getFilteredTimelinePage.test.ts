@@ -970,3 +970,47 @@ describe('getFilteredTimelinePage', () => {
     })
   })
 })
+
+describe('getFilteredTimelinePage Home filters', () => {
+  const boost = {
+    ...createStatus('home-boost'),
+    type: StatusType.enum.Announce,
+    originalStatus: createStatus('home-boosted')
+  } as Status
+  const post = { ...createStatus('home-post'), to: [], cc: [] } as Status
+
+  const run = async (timeline: Timeline) => {
+    const database = {
+      getTimeline: vi.fn(async () => [boost, post]),
+      getBlockRelations: vi.fn(async () => []),
+      getMuteRelations: vi.fn(async () => []),
+      getActorDomainBlocks: vi.fn(async () => []),
+      getModerationStatesForActors: vi.fn(async () => new Map()),
+      getHomeTimelineStatusIds: vi.fn(
+        async ({ statusIds }: { statusIds: string[] }) => statusIds
+      ),
+      getSelfReplyStatusIds: vi.fn(async () => [])
+    } as unknown as Database
+    const page = await getFilteredTimelinePage({
+      database,
+      timeline,
+      actorId: readerActorId,
+      homeExcludes: {
+        direct: false,
+        reblogs: true,
+        quotes: false,
+        replies: false
+      }
+    })
+    return page.statuses.map((status) => status.id)
+  }
+
+  it('applies exclude_* to the Home feeds', async () => {
+    expect(await run(Timeline.HOME)).toEqual([post.id])
+    expect(await run(Timeline.MAIN)).toEqual([post.id])
+  })
+
+  it('ignores exclude_* on the other feeds', async () => {
+    expect(await run(Timeline.DIRECT)).toEqual([boost.id, post.id])
+  })
+})

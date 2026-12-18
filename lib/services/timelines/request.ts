@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { Database } from '@/lib/database/types'
+import type { HomeExcludeOptions } from '@/lib/services/timelines/homeExcludeFilter'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import { isPublicId } from '@/lib/utils/publicId'
@@ -44,8 +45,22 @@ export interface ParsedTimelineQuery {
   onlyMedia: boolean
 }
 
-const isTruthyParam = (value: string | undefined): boolean =>
+const isTruthyParam = (value: string | undefined | null): boolean =>
   value === 'true' || value === '1'
+
+/**
+ * Mastodon 5.0's Home filters (`exclude_direct`, `exclude_reblogs`,
+ * `exclude_quotes`, `exclude_replies`), each true for `true` or `1` like the
+ * other boolean timeline params.
+ */
+export const parseHomeExcludes = (
+  searchParams: URLSearchParams
+): HomeExcludeOptions => ({
+  direct: isTruthyParam(searchParams.get('exclude_direct')),
+  reblogs: isTruthyParam(searchParams.get('exclude_reblogs')),
+  quotes: isTruthyParam(searchParams.get('exclude_quotes')),
+  replies: isTruthyParam(searchParams.get('exclude_replies'))
+})
 
 export type ParseTimelineQueryResult =
   { ok: true; query: ParsedTimelineQuery } | { ok: false }

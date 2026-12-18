@@ -14,7 +14,9 @@ import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuse
 import { TimelineFormat } from '@/lib/services/timelines/const'
 import { getFilteredTimelinePage } from '@/lib/services/timelines/getFilteredTimelinePage'
 import { getTimelineContext } from '@/lib/services/timelines/getTimelineContext'
+import { getReadingExcludes } from '@/lib/services/timelines/homeExcludeFilter'
 import {
+  parseHomeExcludes,
   parseTimelineQuery,
   resolveTimelineCursors,
   timelineErrorBoundary
@@ -130,7 +132,15 @@ export const GET = traceApiRoute(
             format === TimelineFormat.enum.activities_next &&
             timeline === Timeline.MAIN
               ? parseTimelineNetwork(url.searchParams.get('network'))
-              : undefined
+              : undefined,
+          homeExcludes: {
+            ...parseHomeExcludes(url.searchParams),
+            // The web Home follows the viewer's Reading switches (own posts on,
+            // own boosts off by default); Mastodon apps keep their own.
+            ...(format === TimelineFormat.enum.activities_next
+              ? getReadingExcludes(currentActor)
+              : null)
+          }
         })
       if (format === TimelineFormat.enum.activities_next) {
         const context = await getTimelineContext({

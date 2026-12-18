@@ -79,6 +79,10 @@ export interface ActorSettings {
   readingExpandMedia?: 'default' | 'show_all' | 'hide_all'
   readingExpandSpoilers?: boolean
   readingAutoplayGifs?: boolean
+  // Web-only Home and feed display (Mastodon 5.0's appearance settings).
+  readingShowOwnPosts?: boolean
+  readingShowOwnBoosts?: boolean
+  readingShowCounts?: boolean
   emailNotifications?: {
     follow_request?: boolean
     follow?: boolean

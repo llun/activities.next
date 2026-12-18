@@ -164,6 +164,7 @@ export const GET = traceApiRoute(
             ? sanitizeNavHidden(actorSettings.navHidden)
             : undefined,
           readingAutoplayGifs: actorSettings?.readingAutoplayGifs ?? false,
+          readingShowCounts: actorSettings?.readingShowCounts ?? true,
           readingExpandMedia: actorSettings?.readingExpandMedia ?? 'default',
           postLineLimit: actorSettings?.postLineLimit,
           readingGroupBoosts: settingsWithOptional?.readingGroupBoosts ?? true,

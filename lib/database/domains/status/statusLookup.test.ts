@@ -425,6 +425,50 @@ describe('StatusDatabase lookups', () => {
           })
         ).resolves.toBeNull()
       })
+
+      it('finds the replies to their own author by parent id or url', async () => {
+        const base = `${remoteActorId}/statuses/self-reply`
+        const note = (name: string, extra: { url?: string; reply?: string }) =>
+          database.createNote({
+            id: `${base}-${name}`,
+            url: extra.url ?? `${base}-${name}`,
+            actorId: remoteActorId,
+            to: [ACTIVITY_STREAM_PUBLIC],
+            cc: [],
+            text: name,
+            reply: extra.reply
+          })
+        const othersParent = `${localActorId}/statuses/self-reply-others`
+        await database.createNote({
+          id: othersParent,
+          url: othersParent,
+          actorId: localActorId,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          text: 'not theirs'
+        })
+        await note('parent', { url: 'https://thread-step.test/@remote/1' })
+        await note('by-id', { reply: `${base}-parent` })
+        await note('by-url', { reply: 'https://thread-step.test/@remote/1' })
+        await note('to-other', { reply: othersParent })
+        await note('to-missing', { reply: `${base}-gone` })
+        await note('root', {})
+
+        const found = await database.getSelfReplyStatusIds({
+          statusIds: [
+            `${base}-by-id`,
+            `${base}-by-url`,
+            `${base}-to-other`,
+            `${base}-to-missing`,
+            `${base}-root`,
+            `${base}-unknown`
+          ]
+        })
+        expect(found.sort()).toEqual([`${base}-by-id`, `${base}-by-url`].sort())
+        await expect(
+          database.getSelfReplyStatusIds({ statusIds: [] })
+        ).resolves.toEqual([])
+      })
     })
 
     describe('getStatusesByIds', () => {

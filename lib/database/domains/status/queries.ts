@@ -34,6 +34,7 @@ import {
   getActorAnnounceStatus,
   getActorAnnouncedStatusId,
   getActorStatusFromPathSegment,
+  getSelfReplyStatusIds,
   getStatusFromPublicId,
   getStatusFromUrl,
   getStatusFromUrlHash,
@@ -133,6 +134,7 @@ export const createStatusQueries = (
     getStatusFromUrlHash(db, hydrationFor(db), params),
   getStatusIdByPublicId,
   getStatusThreadStep,
+  getSelfReplyStatusIds,
   getStatusIdsByPublicIds,
   getStatusFromPublicId: (db: Db, params: GetStatusFromPublicIdParams) =>
     getStatusFromPublicId(db, hydrationFor(db), params),

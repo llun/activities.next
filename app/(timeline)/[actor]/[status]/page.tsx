@@ -12,6 +12,7 @@ import {
   MOBILE_INSET_STACK_CLASS,
   POST_LIST_FRAME_CLASS
 } from '@/lib/components/posts/feedLayout'
+import { AlwaysShowCounts } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { getBaseURL, getConfig } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
@@ -784,28 +785,32 @@ const Page: FC<Props> = async ({ params }) => {
               !currentActorProfile && MOBILE_INSET_CARD_FRAME_CLASS
             )}
           >
-            <StatusBox
-              host={host}
-              mapProvider={mapProvider}
-              currentTime={currentTime}
-              currentActor={currentActorProfile}
-              status={cleanJson(prepareStatusForWeb(status, host))}
-              variant="detail"
-              isMediaUploadEnabled={Boolean(mediaStorage)}
-              replies={prepareStatusesForWeb(replies, host).map((reply) =>
-                cleanJson(reply)
-              )}
-              ancestors={prepareStatusesForWeb(ancestors, host).map((item) =>
-                cleanJson(item)
-              )}
-              hasMoreAncestors={hasMoreAncestors}
-              hasMoreDescendants={hasMoreDescendants}
-              fitnessFiles={fitnessFiles}
-              statusPath={getStatusDetailPath(status)}
-              personalRecordDurations={personalRecordDurations}
-              initialRouteData={initialRouteData}
-              trainingZones={trainingZones}
-            />
+            {/* An activity's own page always shows its counts, like a post's
+                own page (StatusThread), whatever the Reading switch says. */}
+            <AlwaysShowCounts>
+              <StatusBox
+                host={host}
+                mapProvider={mapProvider}
+                currentTime={currentTime}
+                currentActor={currentActorProfile}
+                status={cleanJson(prepareStatusForWeb(status, host))}
+                variant="detail"
+                isMediaUploadEnabled={Boolean(mediaStorage)}
+                replies={prepareStatusesForWeb(replies, host).map((reply) =>
+                  cleanJson(reply)
+                )}
+                ancestors={prepareStatusesForWeb(ancestors, host).map((item) =>
+                  cleanJson(item)
+                )}
+                hasMoreAncestors={hasMoreAncestors}
+                hasMoreDescendants={hasMoreDescendants}
+                fitnessFiles={fitnessFiles}
+                statusPath={getStatusDetailPath(status)}
+                personalRecordDurations={personalRecordDurations}
+                initialRouteData={initialRouteData}
+                trainingZones={trainingZones}
+              />
+            </AlwaysShowCounts>
           </div>
 
           {!currentActorProfile ? (

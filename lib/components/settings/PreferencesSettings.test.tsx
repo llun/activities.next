@@ -30,7 +30,10 @@ const initialPreferences: PreferencesInput = {
   language: 'en',
   expandMedia: 'default',
   expandSpoilers: false,
-  autoplayGifs: false
+  autoplayGifs: false,
+  showOwnPosts: true,
+  showOwnBoosts: false,
+  showCounts: true
 }
 
 describe('PreferencesSettings', () => {
@@ -148,6 +151,43 @@ describe('PreferencesSettings', () => {
 
     expect(await screen.findByText('Saved')).toBeInTheDocument()
     expect(screen.getByTestId('context-val').textContent).toBe('true')
+  })
+
+  it('shows the Home and count switches with Mastodon’s defaults and saves them', async () => {
+    const Consumer = () => {
+      const { showCounts } = usePlaybackPreferences()
+      return <div data-testid="counts-val">{String(showCounts)}</div>
+    }
+    render(
+      <PlaybackPreferencesProvider actorId="act-1">
+        <Consumer />
+        <PreferencesSettings initialPreferences={initialPreferences} />
+      </PlaybackPreferencesProvider>
+    )
+
+    expect(screen.getByLabelText('Show my own posts in Home')).toBeChecked()
+    expect(
+      screen.getByLabelText('Show my own reposts in Home')
+    ).not.toBeChecked()
+    expect(
+      screen.getByLabelText('Show interaction counts in feeds')
+    ).toBeChecked()
+
+    fireEvent.click(screen.getByLabelText('Show my own reposts in Home'))
+    fireEvent.click(screen.getByLabelText('Show interaction counts in feeds'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(mockUpdatePreferences).toHaveBeenCalledWith(
+        expect.objectContaining({
+          showOwnPosts: true,
+          showOwnBoosts: true,
+          showCounts: false
+        })
+      )
+    )
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(screen.getByTestId('counts-val').textContent).toBe('false')
   })
 
   it('updates the post covers’ media display when it is saved', async () => {

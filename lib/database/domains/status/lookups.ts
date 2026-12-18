@@ -1,6 +1,10 @@
+import { sql } from 'kysely'
+
+import { sameActorReplyParentMatches } from '@/lib/database/domains/status/replyParent'
 import type {
   GetActorAnnouncedStatusIdParams,
   GetActorStatusFromPathSegmentParams,
+  GetSelfReplyStatusIdsParams,
   GetStatusFromPublicIdParams,
   GetStatusFromUrlHashParams,
   GetStatusFromUrlParams,
@@ -248,4 +252,39 @@ export const getActorAnnounceStatus = async (
 
   if (!row) return null
   return hydration.hydrateStatusRow(row)
+}
+
+export const getSelfReplyStatusIds = async (
+  db: Db,
+  { statusIds }: GetSelfReplyStatusIdsParams
+): Promise<string[]> => {
+  const ids = [...new Set(statusIds)]
+  const batchSize = getWhereInBatchSize(db)
+  const found: string[] = []
+  for (let start = 0; start < ids.length; start += batchSize) {
+    const chunk = ids.slice(start, start + batchSize)
+    const rows = await db
+      .selectFrom('statuses as child')
+      .select('child.id as id')
+      .where('child.id', 'in', chunk)
+      .where((eb) =>
+        eb.or(
+          sameActorReplyParentMatches({
+            parent: 'reply_parent',
+            child: 'child',
+            actorId: sql.ref<string>('child.actorId')
+          }).map((match) =>
+            eb.exists(
+              eb
+                .selectFrom('statuses as reply_parent')
+                .select(sql.lit(1).as('one'))
+                .where(match)
+            )
+          )
+        )
+      )
+      .execute()
+    for (const row of rows) found.push(row.id)
+  }
+  return found
 }

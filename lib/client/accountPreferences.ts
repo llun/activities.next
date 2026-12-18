@@ -11,6 +11,11 @@ export interface PreferencesInput {
   expandMedia: 'default' | 'show_all' | 'hide_all'
   expandSpoilers: boolean
   autoplayGifs: boolean
+  // The web Home and feed display switches (Mastodon 5.0's appearance
+  // settings), saved with the reading preferences.
+  showOwnPosts: boolean
+  showOwnBoosts: boolean
+  showCounts: boolean
 }
 
 // Persists posting defaults and reading preferences. Posting defaults go to
@@ -47,7 +52,10 @@ export const updatePreferences = async (
     body: JSON.stringify({
       readingExpandMedia: preferences.expandMedia,
       readingExpandSpoilers: preferences.expandSpoilers,
-      readingAutoplayGifs: preferences.autoplayGifs
+      readingAutoplayGifs: preferences.autoplayGifs,
+      readingShowOwnPosts: preferences.showOwnPosts,
+      readingShowOwnBoosts: preferences.showOwnBoosts,
+      readingShowCounts: preferences.showCounts
     })
   })
   return readingResponse.ok

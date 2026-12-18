@@ -13,7 +13,10 @@ const ReadingPreferencesRequest = z
   .object({
     readingExpandMedia: z.enum(['default', 'show_all', 'hide_all']).optional(),
     readingExpandSpoilers: z.boolean().optional(),
-    readingAutoplayGifs: z.boolean().optional()
+    readingAutoplayGifs: z.boolean().optional(),
+    readingShowOwnPosts: z.boolean().optional(),
+    readingShowOwnBoosts: z.boolean().optional(),
+    readingShowCounts: z.boolean().optional()
   })
   // Require at least one known key so an empty (or unknown-only) body doesn't
   // trigger a no-op updateActor write.

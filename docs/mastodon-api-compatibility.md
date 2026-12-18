@@ -271,6 +271,26 @@ product or security decision, not a gap to be closed.
   (`/api/v1/trends/tags`) and statuses (`/api/v1/trends/statuses`) are fully
   implemented.
 
+- **Home takes Mastodon 5.0's filters.** `GET /api/v1/timelines/home` (and
+  `main`) reads `exclude_direct`, `exclude_reblogs`, `exclude_quotes` and
+  `exclude_replies` (`true` or `1`), applied to each batch before the
+  viewer's blocks, mutes and filters (`lib/services/timelines/homeExcludeFilter.ts`),
+  so a page still fills to `limit`. Each looks at the entry itself: a boost
+  is only a reblog, whatever it boosts. `exclude_replies` keeps a reply to
+  the author's own post (a thread), as on account statuses; a reply whose
+  parent is not stored here is left out. The other feeds ignore them.
+  `api_versions.mastodon` stays 7: version 10 promises Collections, which
+  are not served here. The web Home (`format=activities_next`) also follows
+  the viewer's Reading switches in Settings › Posting & reading, Mastodon
+  5.0's appearance settings: Show my own posts in Home (`readingShowOwnPosts`,
+  on) and Show my own reposts in Home (`readingShowOwnBoosts`, off), applied
+  the same way (`getReadingExcludes`, used by the timeline route and the Home
+  page's first page alike); Mastodon apps keep their own Home. Show interaction counts in
+  feeds (`readingShowCounts`, on) hides the reply, boost and like numbers on
+  the web's action buttons, never the buttons; a post's own page
+  (`StatusThread`, and the activity page's `StatusBox`, both wrapped in
+  `AlwaysShowCounts`) always shows them.
+
 - **Home shows a post and its Bluesky copy once.** While a fediverse post and
   its Bluesky copy are a grouped pair (the author still holds the DID it was
   posted to, `getBlueskyPostPairs`), the one mixed Home (the web's All view and

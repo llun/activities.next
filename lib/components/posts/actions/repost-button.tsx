@@ -11,6 +11,7 @@ import {
   useDismissingError,
   useIsOffline
 } from '@/lib/components/posts/actions/actionButtonShared'
+import { usePlaybackPreferences } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import { StatusType, getOriginalStatus } from '@/lib/types/domain/statusHelpers'
@@ -38,6 +39,7 @@ export const RepostButton: FC<RepostButtonProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false)
   const [error, setError] = useDismissingError()
   const offline = useIsOffline()
+  const { showCounts } = usePlaybackPreferences()
 
   useEffect(() => {
     setRepostedStatusId(mainStatus.actorAnnounceStatusId)
@@ -46,12 +48,15 @@ export const RepostButton: FC<RepostButtonProps> = ({
 
   if (!currentActor) return null
   // The stored count, moved by the viewer's own repost or undo since load.
-  const repostCount = Math.max(
-    0,
-    (mainStatus.totalShares ?? 0) +
-      (repostedStatusId !== null ? 1 : 0) -
-      (mainStatus.actorAnnounceStatusId !== null ? 1 : 0)
-  )
+  // The Reading switch hides the number, never the button.
+  const repostCount = showCounts
+    ? Math.max(
+        0,
+        (mainStatus.totalShares ?? 0) +
+          (repostedStatusId !== null ? 1 : 0) -
+          (mainStatus.actorAnnounceStatusId !== null ? 1 : 0)
+      )
+    : 0
   const baseLabel = targetLabel
     ? `${repostedStatusId ? 'Undo repost of' : 'Repost'} ${targetLabel}`
     : repostedStatusId

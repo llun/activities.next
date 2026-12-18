@@ -1023,7 +1023,8 @@ instead of left orphaned, and the phase fails for its own reason. The settings o
 reads only this server's own export. Its actor-settings allowlist is
 `defaultPrivacy`, `defaultSensitive`, `defaultLanguage`, `defaultQuotePolicy`,
 `postLineLimit`, `readingExpandMedia`, `readingExpandSpoilers`,
-`readingAutoplayGifs`, `notificationPolicy`, `showMedia`,
+`readingAutoplayGifs`, `readingShowOwnPosts`, `readingShowOwnBoosts`,
+`readingShowCounts`, `notificationPolicy`, `showMedia`,
 `showMediaReplies`, `showFeatured`, `discoverable`, `indexable`,
 `hideCollections` and `manuallyApprovesFollowers`. Its gallery-settings
 allowlist is `autoDescribe`, `allowEmptyDescription`, `subjectHashtags`,

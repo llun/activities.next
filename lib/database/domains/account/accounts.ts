@@ -436,6 +436,15 @@ export const getActorsForAccount = async (
       ...(settings.readingAutoplayGifs !== undefined
         ? { readingAutoplayGifs: settings.readingAutoplayGifs }
         : null),
+      ...(settings.readingShowOwnPosts !== undefined
+        ? { readingShowOwnPosts: settings.readingShowOwnPosts }
+        : null),
+      ...(settings.readingShowOwnBoosts !== undefined
+        ? { readingShowOwnBoosts: settings.readingShowOwnBoosts }
+        : null),
+      ...(settings.readingShowCounts !== undefined
+        ? { readingShowCounts: settings.readingShowCounts }
+        : null),
       followersUrl: settings.followersUrl,
       inboxUrl: settings.inboxUrl,
       sharedInboxUrl: settings.sharedInboxUrl,

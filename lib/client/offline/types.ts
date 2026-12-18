@@ -76,6 +76,8 @@ export interface ClientBootstrapSnapshot {
   navOrder?: NavItemId[]
   navHidden?: NavItemId[]
   readingAutoplayGifs: boolean
+  // Absent from an older cached copy; read it as true.
+  readingShowCounts?: boolean
   // Absent from an older cached copy; read it as 'default'.
   readingExpandMedia?: MediaDisplay
   postLineLimit?: PostLineLimit

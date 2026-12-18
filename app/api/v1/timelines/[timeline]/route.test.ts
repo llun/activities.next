@@ -1029,4 +1029,84 @@ describe('GET /api/v1/timelines/[timeline]', () => {
       expect(mastodon.length).toBe(activityPub.length + 1)
     })
   })
+
+  describe('Reading switches on the web Home', () => {
+    const boostId = `${ACTOR1_ID}/statuses/own-boost-reading`
+    const readRaw = async (query: string) => {
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor1.email }
+      })
+      const response = await GET(
+        new NextRequest(`https://llun.test/api/v1/timelines/main?${query}`),
+        { params: Promise.resolve({ timeline: 'main' }) }
+      )
+      expect(response.status).toBe(200)
+      return response.json()
+    }
+    const read = async (query: string) =>
+      ((await readRaw(query)).statuses as { id: string }[]).map(
+        (status) => status.id
+      )
+
+    beforeAll(async () => {
+      const original = await database.createNote({
+        id: `${EXTERNAL_ACTOR1}/statuses/boosted-by-actor1`,
+        url: `${EXTERNAL_ACTOR1}/statuses/boosted-by-actor1`,
+        actorId: EXTERNAL_ACTOR1,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        text: 'Boosted by actor1'
+      })
+      await database.createAnnounce({
+        id: boostId,
+        actorId: ACTOR1_ID,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        originalStatusId: original.id
+      })
+      const boost = await database.getStatus({ statusId: boostId })
+      if (!boost) throw new Error('Boost not stored')
+      await database.createTimelineStatus({
+        actorId: ACTOR1_ID,
+        status: boost,
+        timeline: Timeline.MAIN
+      })
+    })
+
+    afterAll(async () => {
+      await database.updateActor({
+        actorId: ACTOR1_ID,
+        readingShowOwnPosts: true,
+        readingShowOwnBoosts: false
+      })
+    })
+
+    test('hides the viewer’s own boosts by default, for the web only', async () => {
+      const web = await read('format=activities_next')
+      expect(web).not.toContain(boostId)
+      expect(web).toContain(`${ACTOR1_ID}/statuses/timeline-post-1`)
+      // Mastodon apps keep their own Home.
+      const mastodon = (await readRaw('')) as {
+        reblog: { uri: string } | null
+      }[]
+      expect(
+        mastodon.some(
+          (status) =>
+            status.reblog?.uri ===
+            `${EXTERNAL_ACTOR1}/statuses/boosted-by-actor1`
+        )
+      ).toBe(true)
+    })
+
+    test('shows own boosts once the switch is on, and hides own posts once that switch is off', async () => {
+      await database.updateActor({
+        actorId: ACTOR1_ID,
+        readingShowOwnBoosts: true,
+        readingShowOwnPosts: false
+      })
+      const ids = await read('format=activities_next')
+      expect(ids).toContain(boostId)
+      expect(ids).not.toContain(`${ACTOR1_ID}/statuses/timeline-post-1`)
+    })
+  })
 })
