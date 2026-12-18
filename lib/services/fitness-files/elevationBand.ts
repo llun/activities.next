@@ -5,7 +5,14 @@ import {
   formatCaptionDistance,
   getCaptionClimbingMeters
 } from '@/lib/services/fitness-files/activityCaption'
-import type { FitnessActivityData } from '@/lib/services/fitness-files/activityData'
+import {
+  type FitnessActivityData,
+  haversineDistanceMeters
+} from '@/lib/services/fitness-files/activityData'
+import {
+  type FitnessPrivacyLocation,
+  getPrivacyVisibleRange
+} from '@/lib/services/fitness-files/privacy'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -75,11 +82,66 @@ const downsampleProfile = (
     }))
 }
 
-// Every recorded point of the profile, in distance order, before it is
-// thinned for drawing.
-const getRecordedProfile = (
-  data: FitnessActivityData
+type PrivacyLocations = FitnessPrivacyLocation | FitnessPrivacyLocation[] | null
+
+// The visible stretch of a route its privacy zones trim, measured from its own
+// first point. Only track points carry a position, so only they can say what
+// a zone hides; the samples and series cannot, and are not read.
+const getVisibleTrackProfile = (
+  data: FitnessActivityData,
+  first: number,
+  last: number
 ): ElevationProfilePoint[] => {
+  const visible = data.trackPoints.slice(first, last + 1)
+  const points: ElevationProfilePoint[] = []
+  let distance = 0
+  visible.forEach((point, index) => {
+    if (index > 0) {
+      distance += haversineDistanceMeters(visible[index - 1], point)
+    }
+    const altitude = point.altitudeMeters ?? point.altitude
+    if (finite(altitude)) {
+      points.push({ distanceMeters: distance, altitudeMeters: altitude })
+    }
+  })
+  return points
+}
+
+// Every recorded point of the profile, in distance order, before it is
+// thinned for drawing. With privacy zones that trim the route, only the
+// stretch the map shows: the band must not draw the climb out of a hidden
+// home, or name its altitude as the highest point.
+const getRecordedProfile = (
+  data: FitnessActivityData,
+  privacyLocations: PrivacyLocations = null
+): { points: ElevationProfilePoint[]; trimmed: boolean } => {
+  const range = getPrivacyVisibleRange(data.trackPoints, privacyLocations)
+  const trimmed =
+    data.trackPoints.length > 0 &&
+    (!range ||
+      range.firstVisibleIndex > 0 ||
+      range.lastVisibleIndex < data.trackPoints.length - 1)
+  if (trimmed) {
+    const points = range
+      ? getVisibleTrackProfile(
+          data,
+          range.firstVisibleIndex,
+          range.lastVisibleIndex
+        )
+      : []
+    return {
+      points:
+        points.length >= 2 &&
+        points[points.length - 1].distanceMeters > points[0].distanceMeters
+          ? points
+          : [],
+      trimmed
+    }
+  }
+  return { points: getFullProfile(data), trimmed }
+}
+
+const getFullProfile = (data: FitnessActivityData): ElevationProfilePoint[] => {
   let points = fromSamples(data.metricPoints ?? [], data.totalDistanceMeters)
   if (points.length < 2) {
     points = fromSamples(
@@ -117,7 +179,7 @@ const getRecordedProfile = (
  */
 export const getElevationProfile = (
   data: FitnessActivityData
-): ElevationProfilePoint[] => downsampleProfile(getRecordedProfile(data))
+): ElevationProfilePoint[] => downsampleProfile(getFullProfile(data))
 
 // A stroke font for the band's labels, drawn as paths so the image needs no
 // font on the server (the container image ships none). Each glyph sits in a
@@ -213,12 +275,14 @@ export interface ElevationBandLabels {
 export const getElevationBandLabels = (
   data: FitnessActivityData,
   profile: ElevationProfilePoint[],
-  highestMeters = Math.max(...profile.map((point) => point.altitudeMeters))
+  highestMeters = Math.max(...profile.map((point) => point.altitudeMeters)),
+  { trimmed = false }: { trimmed?: boolean } = {}
 ): ElevationBandLabels => {
   const highest = Math.round(highestMeters)
   const climbing = getCaptionClimbingMeters(data)
+  // A trimmed route ends where the map ends, not where the ride did.
   const end =
-    data.totalDistanceMeters > 0
+    !trimmed && data.totalDistanceMeters > 0
       ? data.totalDistanceMeters
       : profile[profile.length - 1].distanceMeters
   return {
@@ -309,10 +373,11 @@ export const getElevationBandHeight = (width: number) =>
  */
 export const addElevationBand = async (
   mapImage: Buffer,
-  data: FitnessActivityData
+  data: FitnessActivityData,
+  privacyLocations: PrivacyLocations
 ): Promise<Buffer> => {
   try {
-    return await drawElevationBand(mapImage, data)
+    return await drawElevationBand(mapImage, data, privacyLocations)
   } catch (error) {
     logger.error({
       message: 'Failed to draw the elevation band; keeping the plain map',
@@ -327,9 +392,13 @@ export const addElevationBand = async (
  * ride has no altitude profile.
  */
 export const getElevationBand = (
-  data: FitnessActivityData
+  data: FitnessActivityData,
+  privacyLocations: PrivacyLocations = null
 ): { profile: ElevationProfilePoint[]; labels: ElevationBandLabels } | null => {
-  const recorded = getRecordedProfile(data)
+  const { points: recorded, trimmed } = getRecordedProfile(
+    data,
+    privacyLocations
+  )
   const profile = downsampleProfile(recorded)
   if (profile.length < 2) return null
   return {
@@ -344,16 +413,18 @@ export const getElevationBand = (
       recorded.reduce(
         (highest, point) => Math.max(highest, point.altitudeMeters),
         -Infinity
-      )
+      ),
+      { trimmed }
     )
   }
 }
 
 const drawElevationBand = async (
   mapImage: Buffer,
-  data: FitnessActivityData
+  data: FitnessActivityData,
+  privacyLocations: PrivacyLocations
 ): Promise<Buffer> => {
-  const band = getElevationBand(data)
+  const band = getElevationBand(data, privacyLocations)
   if (!band) return mapImage
 
   const { width, height } = await sharp(mapImage).metadata()

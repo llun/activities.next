@@ -1401,8 +1401,12 @@ Read the applicable rules and review checks below before changing this subsystem
   table rather than SVG text, because the production image has no fonts for
   librsvg to render text with; a label needing a character the table lacks
   needs that glyph added. The highest point is read from every recorded
-  sample, before the profile is thinned for drawing. Both map jobs add it, so a
-  redraw keeps it. A ride with no altitude gets the plain map, and so does one
+  sample, before the profile is thinned for drawing. When the owner's privacy
+  zones hide part of the route, the band draws only the stretch the map shows:
+  its profile and highest point come from the visible track points alone, and
+  its end label is that stretch's distance, so the band never gives away the
+  height or length of what the zones hide. Both map jobs add it, so a redraw
+  keeps it. A ride with no altitude gets the plain map, and so does one
   whose band fails to draw (logged as an error): the band never costs a post
   its map.
 - **A ride's map always has alt text** — with no AI route description, its

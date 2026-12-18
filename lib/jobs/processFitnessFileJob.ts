@@ -717,7 +717,11 @@ const processFitnessFileJobUnlocked = createJobHandle(
           // A ride's map carries its elevation band in the image itself, so
           // every app that shows the post shows the profile too.
           const mapImageBuffer = isRideActivity(activityData)
-            ? await addElevationBand(routeMapImage, activityData)
+            ? await addElevationBand(
+                routeMapImage,
+                activityData,
+                privacyLocation
+              )
             : routeMapImage
 
           const mapImageBytes = new Uint8Array(mapImageBuffer)

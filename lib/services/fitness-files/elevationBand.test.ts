@@ -146,6 +146,48 @@ describe('getElevationBand', () => {
     expect(getElevationBand(data)?.labels.middle).toBe('max -3 m')
   })
 
+  describe('with a privacy zone at home', () => {
+    // 100 track points heading north from home, about 111 m apart. Home sits
+    // on a 600 m hill; the ride drops to 300 m within a kilometre and then
+    // rolls between 300 and 350 m.
+    const fromHome = hillyRide({
+      trackPoints: Array.from({ length: 100 }, (_, index) => ({
+        lat: 46 + index * 0.001,
+        lng: 14,
+        altitudeMeters:
+          index <= 10 ? 600 - index * 30 : 300 + 50 * Math.abs(Math.sin(index))
+      }))
+    })
+    const home = { lat: 46, lng: 14, radiusMeters: 1000 as const }
+
+    it('draws only the stretch the map shows, from its own start', () => {
+      const band = getElevationBand(fromHome, [home])
+      expect(band?.labels.middle).toMatch(/^↑ 540 m · max 3[0-5]\d m$/)
+      expect(band?.labels.start).toBe('0 km')
+      // The visible stretch, not the ride's 62.4 km.
+      expect(band?.labels.end).toMatch(/^(9|10)\.\d km$/)
+      expect(band?.profile[0].distanceMeters).toBe(0)
+      expect(
+        Math.max(...(band?.profile ?? []).map((p) => p.altitudeMeters))
+      ).toBeLessThan(400)
+    })
+
+    it('reads the whole recording when no zone touches the route', () => {
+      const far = { lat: 10, lng: 10, radiusMeters: 1000 as const }
+      expect(getElevationBand(fromHome, [far])?.labels).toEqual(
+        getElevationBand(fromHome)?.labels
+      )
+    })
+
+    it('draws nothing when the zones hide the whole route', () => {
+      const nearHome = {
+        ...fromHome,
+        trackPoints: fromHome.trackPoints.slice(0, 5)
+      }
+      expect(getElevationBand(nearHome, [home])).toBeNull()
+    })
+  })
+
   it('has nothing to draw for a ride with no altitude', () => {
     expect(getElevationBand(hillyRide({ metricPoints: [] }))).toBeNull()
   })
@@ -180,7 +222,7 @@ describe('renderElevationBandSvg', () => {
 
 describe('addElevationBand', () => {
   it('adds the band under the map without covering it', async () => {
-    const output = await addElevationBand(await blankMap(), hillyRide())
+    const output = await addElevationBand(await blankMap(), hillyRide(), null)
     const { width, height } = await sharp(output).metadata()
     expect(width).toBe(800)
     expect(height).toBe(600 + getElevationBandHeight(800))
@@ -214,7 +256,9 @@ describe('addElevationBand', () => {
     const errorLog = vi.spyOn(logger, 'error').mockImplementation(() => {})
     try {
       const notAnImage = Buffer.from('not an image')
-      expect(await addElevationBand(notAnImage, hillyRide())).toBe(notAnImage)
+      expect(await addElevationBand(notAnImage, hillyRide(), null)).toBe(
+        notAnImage
+      )
       expect(errorLog).toHaveBeenCalledWith(
         expect.objectContaining({ err: expect.anything() })
       )
@@ -225,8 +269,8 @@ describe('addElevationBand', () => {
 
   it('returns the map unchanged when the ride has no altitude', async () => {
     const map = await blankMap()
-    expect(await addElevationBand(map, hillyRide({ metricPoints: [] }))).toBe(
-      map
-    )
+    expect(
+      await addElevationBand(map, hillyRide({ metricPoints: [] }), null)
+    ).toBe(map)
   })
 })

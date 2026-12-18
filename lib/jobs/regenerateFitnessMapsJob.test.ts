@@ -9,6 +9,7 @@ import {
 import { regenerateFitnessMapsJob } from '@/lib/jobs/regenerateFitnessMapsJob'
 import { generateRouteAltText } from '@/lib/services/altText/openai'
 import { getFitnessFile } from '@/lib/services/fitness-files'
+import { addElevationBand } from '@/lib/services/fitness-files/elevationBand'
 import { generateMapImage } from '@/lib/services/fitness-files/generateMapImage'
 import { parseFitnessFile } from '@/lib/services/fitness-files/parseFitnessFile'
 import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
@@ -39,6 +40,14 @@ vi.mock('@/lib/services/fitness-files/parseFitnessFile', async () => ({
   parseFitnessFile: vi.fn(),
   isParseableFitnessFileType: vi.fn().mockReturnValue(true)
 }))
+
+vi.mock('@/lib/services/fitness-files/elevationBand', async (original) => {
+  const actual =
+    await original<
+      typeof import('@/lib/services/fitness-files/elevationBand')
+    >()
+  return { ...actual, addElevationBand: vi.fn(actual.addElevationBand) }
+})
 
 vi.mock('@/lib/services/fitness-files/generateMapImage', async () => ({
   generateMapImage: vi.fn()
@@ -457,18 +466,16 @@ describe('regenerateFitnessMapsJob', () => {
 
   const redrawRecording = async (
     jobId: string,
-    activityType: 'ride' | 'run'
+    activityType: 'ride' | 'run',
+    route = [
+      { lat: 37.78, lng: -122.42 },
+      { lat: 37.79, lng: -122.41 }
+    ]
   ) => {
     const { fitnessFileId } = await setupStatusWithOldMap()
     mockParseFitnessFile.mockResolvedValueOnce({
-      coordinates: [
-        { lat: 37.78, lng: -122.42 },
-        { lat: 37.79, lng: -122.41 }
-      ],
-      trackPoints: [
-        { lat: 37.78, lng: -122.42 },
-        { lat: 37.79, lng: -122.41 }
-      ],
+      coordinates: route,
+      trackPoints: route,
       totalDistanceMeters: 62_400,
       totalDurationSeconds: 7_500,
       elevationGainMeters: 540,
@@ -520,6 +527,53 @@ describe('regenerateFitnessMapsJob', () => {
       description: undefined,
       height: 600
     })
+  })
+
+  it('draws the band only for the stretch the privacy zones leave', async () => {
+    const general = await database.getFitnessSettings({
+      actorId: actor.id,
+      serviceType: 'general'
+    })
+    const settingsId =
+      general?.id ??
+      (
+        await database.createFitnessSettings({
+          actorId: actor.id,
+          serviceType: 'general'
+        })
+      ).id
+    await database.updateFitnessSettings({
+      id: settingsId,
+      privacyHomeLatitude: 37.78,
+      privacyHomeLongitude: -122.42,
+      privacyHideRadiusMeters: 100
+    })
+    try {
+      await redrawRecording('job-regenerate-ride-privacy', 'ride', [
+        { lat: 37.78, lng: -122.42 },
+        { lat: 37.79, lng: -122.41 },
+        { lat: 37.8, lng: -122.4 },
+        { lat: 37.81, lng: -122.39 }
+      ])
+      expect(vi.mocked(addElevationBand)).toHaveBeenLastCalledWith(
+        expect.any(Buffer),
+        expect.objectContaining({ activityType: 'ride' }),
+        [
+          expect.objectContaining({
+            lat: 37.78,
+            lng: -122.42,
+            radiusMeters: 100
+          })
+        ]
+      )
+    } finally {
+      await database.updateFitnessSettings({
+        id: settingsId,
+        privacyHomeLatitude: null,
+        privacyHomeLongitude: null,
+        privacyHideRadiusMeters: 0
+      })
+    }
   })
 
   it('keeps the AI route description of a ride over the plain one', async () => {

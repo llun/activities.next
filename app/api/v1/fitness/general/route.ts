@@ -109,7 +109,8 @@ const FitnessGeneralSettingsLegacyRequest = z.object({
   privacyHomeLatitude: z.number().min(-90).max(90).nullable(),
   privacyHomeLongitude: z.number().min(-180).max(180).nullable(),
   privacyHideRadiusMeters: PrivacyRadiusSchema,
-  generateRouteDescription: z.boolean().optional()
+  generateRouteDescription: z.boolean().optional(),
+  captionAverages: z.boolean().optional()
 })
 
 const FitnessGeneralSettingsListRequest = z.object({
@@ -122,7 +123,8 @@ const FitnessGeneralSettingsListRequest = z.object({
       })
     )
     .max(25),
-  generateRouteDescription: z.boolean().optional()
+  generateRouteDescription: z.boolean().optional(),
+  captionAverages: z.boolean().optional()
 })
 
 type FitnessGeneralSettingsRequest =
@@ -250,6 +252,20 @@ type NormalizedSettingsPayload =
       zones?: z.infer<typeof FitnessGeneralSettingsZonesRequest>
     }
 
+// The post switches may ride along with any privacy save, so every shape
+// carries them through rather than dropping one it did not expect.
+const toPostOptions = (parsed: {
+  generateRouteDescription?: boolean
+  captionAverages?: boolean
+}) => ({
+  ...(parsed.generateRouteDescription !== undefined
+    ? { generateRouteDescription: parsed.generateRouteDescription }
+    : {}),
+  ...(parsed.captionAverages !== undefined
+    ? { captionAverages: parsed.captionAverages }
+    : {})
+})
+
 const toSettingsPayload = (
   parsed: FitnessGeneralSettingsRequest
 ): NormalizedSettingsPayload => {
@@ -270,9 +286,7 @@ const toSettingsPayload = (
       privacyHideRadiusMeters: sanitizePrivacyRadiusMeters(
         firstLocation?.hideRadiusMeters
       ),
-      ...(parsed.generateRouteDescription !== undefined
-        ? { generateRouteDescription: parsed.generateRouteDescription }
-        : {})
+      ...toPostOptions(parsed)
     }
   }
 
@@ -313,20 +327,11 @@ const toSettingsPayload = (
       privacyHomeLatitude: parsed.privacyHomeLatitude,
       privacyHomeLongitude: parsed.privacyHomeLongitude,
       privacyHideRadiusMeters: parsed.privacyHideRadiusMeters,
-      ...(parsed.generateRouteDescription !== undefined
-        ? { generateRouteDescription: parsed.generateRouteDescription }
-        : {})
+      ...toPostOptions(parsed)
     }
   }
 
-  return {
-    ...(parsed.generateRouteDescription !== undefined
-      ? { generateRouteDescription: parsed.generateRouteDescription }
-      : {}),
-    ...(parsed.captionAverages !== undefined
-      ? { captionAverages: parsed.captionAverages }
-      : {})
-  }
+  return toPostOptions(parsed)
 }
 
 export const GET = traceApiRoute(

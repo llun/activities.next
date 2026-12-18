@@ -8,6 +8,7 @@ import {
 } from '@/lib/jobs/names'
 import { processFitnessFileJob } from '@/lib/jobs/processFitnessFileJob'
 import { generateRouteAltText } from '@/lib/services/altText/openai'
+import { addElevationBand } from '@/lib/services/fitness-files/elevationBand'
 import { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/services/fitness-files/mapAttachments'
 import { isRetriableFitnessFile } from '@/lib/services/fitness-files/retryImports'
 import { getQueue } from '@/lib/services/queue'
@@ -48,6 +49,14 @@ vi.mock('@/lib/services/fitness-files/parseFitnessFile', async () => ({
   parseFitnessFile: vi.fn(),
   isParseableFitnessFileType: vi.fn().mockReturnValue(true)
 }))
+
+vi.mock('@/lib/services/fitness-files/elevationBand', async (original) => {
+  const actual =
+    await original<
+      typeof import('@/lib/services/fitness-files/elevationBand')
+    >()
+  return { ...actual, addElevationBand: vi.fn(actual.addElevationBand) }
+})
 
 vi.mock('@/lib/services/fitness-files/generateMapImage', async () => ({
   generateMapImage: vi.fn()
@@ -930,6 +939,45 @@ describe('processFitnessFileJob', () => {
         )
       } finally {
         await setPrivacyZone({ captionAverages: false })
+      }
+    })
+
+    it('draws the band only for the stretch the privacy zones leave', async () => {
+      // Two more points past the zone, so the map still has a line to draw.
+      const longer = [
+        ...route,
+        { lat: 51.506, lng: -0.1145 },
+        { lat: 51.5087, lng: -0.1095 }
+      ]
+      mockParseFitnessFile.mockResolvedValue({
+        ...ride,
+        coordinates: longer,
+        trackPoints: longer
+      })
+      await setPrivacyZone({
+        privacyHomeLatitude: route[0].lat,
+        privacyHomeLongitude: route[0].lng,
+        privacyHideRadiusMeters: 100
+      })
+      try {
+        await runRide('job-ride-band-privacy')
+        expect(vi.mocked(addElevationBand)).toHaveBeenLastCalledWith(
+          expect.any(Buffer),
+          expect.objectContaining({ activityType: 'ride' }),
+          [
+            expect.objectContaining({
+              lat: route[0].lat,
+              lng: route[0].lng,
+              radiusMeters: 100
+            })
+          ]
+        )
+      } finally {
+        await setPrivacyZone({
+          privacyHomeLatitude: null,
+          privacyHomeLongitude: null,
+          privacyHideRadiusMeters: 0
+        })
       }
     })
 

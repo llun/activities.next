@@ -396,6 +396,57 @@ describe('Fitness General Settings API', () => {
     })
 
     it.each([
+      {
+        name: 'a privacy list save',
+        body: {
+          privacyLocations: [
+            { latitude: 46.05, longitude: 14.5, hideRadiusMeters: 200 }
+          ]
+        }
+      },
+      {
+        name: 'a home location save',
+        body: {
+          privacyHomeLatitude: 46.05,
+          privacyHomeLongitude: 14.5,
+          privacyHideRadiusMeters: 200
+        }
+      }
+    ])('keeps the averages switch sent with $name', async ({ body }) => {
+      const settings = {
+        id: 'general-settings-id',
+        actorId: ACTOR1_ID,
+        serviceType: 'general' as const,
+        privacyLocations: [],
+        privacyHideRadiusMeters: 0,
+        generateRouteDescription: false,
+        captionAverages: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      }
+      mockDb.getFitnessSettings.mockResolvedValue(settings)
+      mockDb.updateFitnessSettings.mockResolvedValue({
+        ...settings,
+        captionAverages: true
+      })
+
+      const response = await POST(
+        new NextRequest('http://llun.test/api/v1/fitness/general', {
+          method: 'POST',
+          headers: { Origin: 'https://llun.test' },
+          body: JSON.stringify({ ...body, captionAverages: true })
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+      expect(response.status).toBe(200)
+      expect(mockDb.updateFitnessSettings.mock.calls[0][0]).toMatchObject({
+        id: 'general-settings-id',
+        captionAverages: true
+      })
+    })
+
+    it.each([
       {},
       { captionAverages: 'yes' },
       { captionAverages: true, other: 1 }
