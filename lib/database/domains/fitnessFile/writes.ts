@@ -174,6 +174,11 @@ export const deleteFitnessFile = async (
       .deleteFrom('fitness_best_efforts')
       .where('fitnessFileId', '=', id)
       .execute()
+    // And its training load, so it stops adding to fitness and fatigue.
+    await trx
+      .deleteFrom('fitness_file_loads')
+      .where('fitnessFileId', '=', id)
+      .execute()
 
     if (accountId) {
       await decreaseCounterValue(

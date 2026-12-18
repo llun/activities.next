@@ -1,0 +1,306 @@
+import crypto from 'crypto'
+
+import type {
+  GetFitnessFileLoadsParams,
+  RecordFitnessThresholdsParams,
+  ReplaceFitnessFileLoadParams,
+  StoredFitnessFileLoad
+} from '@/lib/database/domains/fitnessTrainingLoad/types'
+import { type Db, inTransaction } from '@/lib/database/kysely'
+import { countableActivity } from '@/lib/database/kysely/countableActivity'
+import { forShare, timestampValue } from '@/lib/database/kysely/dialect'
+import type {
+  DatedTrainingThresholds,
+  HeartRateHistogram,
+  TrainingThresholds
+} from '@/lib/fitness/trainingLoad'
+
+const toNumberOrNull = (value: unknown): number | null => {
+  if (value === null || value === undefined) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
+ * The stored histogram, or null for anything that is not a list of
+ * `[bpm, seconds]` pairs of finite numbers.
+ */
+export const parseHeartRateHistogram = (
+  value: unknown
+): HeartRateHistogram | null => {
+  if (typeof value !== 'string' || value.length === 0) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) return null
+  const pairs: HeartRateHistogram = []
+  for (const entry of parsed) {
+    if (
+      !Array.isArray(entry) ||
+      entry.length !== 2 ||
+      !Number.isFinite(entry[0]) ||
+      !Number.isFinite(entry[1])
+    ) {
+      return null
+    }
+    pairs.push([entry[0], entry[1]])
+  }
+  return pairs
+}
+
+export const replaceFitnessFileLoad = (
+  db: Db,
+  {
+    fitnessFileId,
+    actorId,
+    statusId,
+    activityType,
+    activityDate,
+    inputs
+  }: ReplaceFitnessFileLoadParams
+): Promise<void> =>
+  inTransaction(db, async (trx) => {
+    const parentFile = await forShare(
+      trx,
+      trx
+        .selectFrom('fitness_files')
+        .select('id')
+        .where('id', '=', fitnessFileId)
+        .where('deletedAt', 'is', null)
+        // A file whose post was deleted mid-processing has left it: its load
+        // would be an orphan the post's deletion already cleared.
+        .where('statusId', '=', statusId)
+        .limit(1)
+    ).executeTakeFirst()
+    if (!parentFile) {
+      throw new Error(
+        `Cannot store training load for a missing or deleted fitness file, or one no longer on its post: ${fitnessFileId}`
+      )
+    }
+
+    if (inputs.normalizedPower === null && inputs.heartRateHistogram === null) {
+      await trx
+        .deleteFrom('fitness_file_loads')
+        .where('fitnessFileId', '=', fitnessFileId)
+        .execute()
+      return
+    }
+
+    // An upsert, not delete-then-insert: the backfill does not take the
+    // actor's import lock, so it can race a reprocess of the same file, and two
+    // inserts after two empty deletes would collide on the primary key.
+    const values = {
+      actorId,
+      statusId,
+      activityType,
+      activityDate: new Date(activityDate),
+      powerSeconds: inputs.powerSeconds,
+      normalizedPower: inputs.normalizedPower,
+      heartRateSeconds: inputs.heartRateSeconds,
+      heartRateHistogram: inputs.heartRateHistogram
+        ? JSON.stringify(inputs.heartRateHistogram)
+        : null
+    }
+    await trx
+      .insertInto('fitness_file_loads')
+      .values({ fitnessFileId, ...values, createdAt: new Date() })
+      .onConflict((oc) => oc.column('fitnessFileId').doUpdateSet(values))
+      .execute()
+  })
+
+export const getFitnessFileLoadIds = async (
+  db: Db,
+  { fitnessFileIds }: { fitnessFileIds: string[] }
+): Promise<string[]> => {
+  if (fitnessFileIds.length === 0) return []
+  const rows = await db
+    .selectFrom('fitness_file_loads')
+    .select('fitnessFileId')
+    .where('fitnessFileId', 'in', fitnessFileIds)
+    .execute()
+  return rows.map((row) => row.fitnessFileId)
+}
+
+/**
+ * Countable activities only (primary, completed, not deleted: the rule every
+ * fitness rollup uses), joined through the file's current `statusId` to a post
+ * that exists and is the actor's own, as the Records page reads them.
+ */
+export const getFitnessFileLoads = async (
+  db: Db,
+  { actorId, since, until }: GetFitnessFileLoadsParams
+): Promise<StoredFitnessFileLoad[]> => {
+  const rows = await db
+    .selectFrom('fitness_file_loads')
+    .innerJoin(
+      'fitness_files',
+      'fitness_files.id',
+      'fitness_file_loads.fitnessFileId'
+    )
+    .innerJoin('statuses', 'statuses.id', 'fitness_files.statusId')
+    .select([
+      'fitness_file_loads.fitnessFileId',
+      'fitness_file_loads.activityType',
+      'fitness_file_loads.activityDate',
+      'fitness_file_loads.powerSeconds',
+      'fitness_file_loads.normalizedPower',
+      'fitness_file_loads.heartRateSeconds',
+      'fitness_file_loads.heartRateHistogram',
+      'fitness_files.statusId'
+    ])
+    .where('fitness_file_loads.actorId', '=', actorId)
+    .$if(typeof since === 'number', (qb) =>
+      qb.where(
+        'fitness_file_loads.activityDate',
+        '>=',
+        timestampValue(since as number)
+      )
+    )
+    .$if(typeof until === 'number', (qb) =>
+      qb.where(
+        'fitness_file_loads.activityDate',
+        '<',
+        timestampValue(until as number)
+      )
+    )
+    .where('fitness_files.actorId', '=', actorId)
+    .where('statuses.actorId', '=', actorId)
+    .where((eb) => countableActivity(eb))
+    .orderBy('fitness_file_loads.activityDate', 'asc')
+    .orderBy('fitness_file_loads.fitnessFileId', 'asc')
+    .execute()
+
+  return rows.flatMap((row) =>
+    row.statusId
+      ? [
+          {
+            fitnessFileId: row.fitnessFileId,
+            statusId: row.statusId,
+            activityType: row.activityType ?? null,
+            activityDate: Number(row.activityDate),
+            powerSeconds: toNumberOrNull(row.powerSeconds),
+            normalizedPower: toNumberOrNull(row.normalizedPower),
+            heartRateSeconds: toNumberOrNull(row.heartRateSeconds),
+            heartRateHistogram: parseHeartRateHistogram(row.heartRateHistogram)
+          }
+        ]
+      : []
+  )
+}
+
+export const getFitnessThresholdHistory = async (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<DatedTrainingThresholds[]> => {
+  const rows = await db
+    .selectFrom('fitness_threshold_history')
+    .select([
+      'effectiveFrom',
+      'functionalThresholdPower',
+      'maxHeartRate',
+      'restingHeartRate'
+    ])
+    .where('actorId', '=', actorId)
+    .orderBy('effectiveFrom', 'asc')
+    .execute()
+  return rows.map((row) => ({
+    effectiveFrom: Number(row.effectiveFrom),
+    functionalThresholdPower: toNumberOrNull(row.functionalThresholdPower),
+    maxHeartRate: toNumberOrNull(row.maxHeartRate),
+    restingHeartRate: toNumberOrNull(row.restingHeartRate)
+  }))
+}
+
+const sameThresholds = (
+  row: {
+    functionalThresholdPower: unknown
+    maxHeartRate: unknown
+    restingHeartRate: unknown
+  },
+  values: TrainingThresholds
+): boolean =>
+  toNumberOrNull(row.functionalThresholdPower) ===
+    values.functionalThresholdPower &&
+  toNumberOrNull(row.maxHeartRate) === values.maxHeartRate &&
+  toNumberOrNull(row.restingHeartRate) === values.restingHeartRate
+
+const hasAnyThreshold = (values: TrainingThresholds): boolean =>
+  values.functionalThresholdPower !== null ||
+  values.maxHeartRate !== null ||
+  values.restingHeartRate !== null
+
+export const recordFitnessThresholds = (
+  db: Db,
+  {
+    actorId,
+    effectiveFrom,
+    previous,
+    ...thresholds
+  }: RecordFitnessThresholdsParams
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    const insert = (from: Date, values: TrainingThresholds) => {
+      const now = new Date()
+      const row = { ...values, updatedAt: now }
+      return trx
+        .insertInto('fitness_threshold_history')
+        .values({
+          id: crypto.randomUUID(),
+          actorId,
+          effectiveFrom: from,
+          ...row,
+          createdAt: now
+        })
+        .onConflict((oc) =>
+          oc.columns(['actorId', 'effectiveFrom']).doUpdateSet(row)
+        )
+        .execute()
+    }
+
+    const inEffect = await trx
+      .selectFrom('fitness_threshold_history')
+      .select(['functionalThresholdPower', 'maxHeartRate', 'restingHeartRate'])
+      .where('actorId', '=', actorId)
+      .where('effectiveFrom', '<=', timestampValue(effectiveFrom))
+      .orderBy('effectiveFrom', 'desc')
+      .limit(1)
+      .executeTakeFirst()
+    if (inEffect) {
+      if (sameThresholds(inEffect, thresholds)) return false
+      await insert(new Date(effectiveFrom), thresholds)
+      return true
+    }
+
+    const anyEntry = await trx
+      .selectFrom('fitness_threshold_history')
+      .select('id')
+      .where('actorId', '=', actorId)
+      .limit(1)
+      .executeTakeFirst()
+    if (!anyEntry) {
+      // The first entry. The values being replaced have applied for as long
+      // as anyone knows, so they are kept from the epoch on: without them
+      // every activity before today would take the new values. With no history
+      // the current settings already apply everywhere, so nothing changes
+      // and nothing is written when the save keeps them.
+      if (previous && hasAnyThreshold(previous)) {
+        if (sameThresholds(previous, thresholds)) return false
+        await insert(new Date(0), previous)
+      } else if (!hasAnyThreshold(thresholds)) {
+        return false
+      }
+    }
+    await insert(new Date(effectiveFrom), thresholds)
+    return true
+  })
+
+export const fitnessTrainingLoadQueries = {
+  replaceFitnessFileLoad,
+  getFitnessFileLoadIds,
+  getFitnessFileLoads,
+  getFitnessThresholdHistory,
+  recordFitnessThresholds
+}

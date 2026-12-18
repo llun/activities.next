@@ -531,6 +531,9 @@ const expectedAfterDeletion = (
   dump = withTable(dump, 'fitness_best_efforts', (rows) =>
     rows.filter((row) => !unlinkedFiles.has(row.fitnessFileId as string))
   )
+  dump = withTable(dump, 'fitness_file_loads', (rows) =>
+    rows.filter((row) => !unlinkedFiles.has(row.fitnessFileId as string))
+  )
   dump = withTable(dump, 'fitness_files', (rows) =>
     rows.map((row) =>
       gone.has(row.statusId as string) ? { ...row, statusId: null } : row
@@ -754,6 +757,19 @@ const seedThread = async () => {
         key: 5,
         value: 900,
         activityDate: at,
+        createdAt: at
+      })
+      .execute()
+    await db()
+      .insertInto('fitness_file_loads')
+      .values({
+        fitnessFileId: id,
+        actorId: statusId === root ? author : neighbourActor,
+        statusId,
+        activityType: 'ride',
+        activityDate: at,
+        powerSeconds: 3600,
+        normalizedPower: 250,
         createdAt: at
       })
       .execute()
@@ -1493,6 +1509,10 @@ const STATEMENTS: StatementNames = [
     /^delete from "fitness_best_efforts" where "fitnessFileId" in \(select "id" from "fitness_files"/,
     () => 'delete best efforts'
   ],
+  [
+    /^delete from "fitness_file_loads" where "fitnessFileId" in \(select "id" from "fitness_files"/,
+    () => 'delete training loads'
+  ],
   [/^update "fitness_files" set "statusId" = /, () => 'unlink fitness files'],
   [/^delete from "statuses" where "id" in/, () => 'delete statuses'],
   [
@@ -1591,6 +1611,7 @@ describe('statements', () => {
     'tombstone wahoo by status',
     'tombstone wahoo by file',
     'delete best efforts',
+    'delete training loads',
     'unlink fitness files',
     'delete statuses',
     'lock actors',

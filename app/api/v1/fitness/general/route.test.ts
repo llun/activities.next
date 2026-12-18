@@ -28,6 +28,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'recordFitnessThresholds'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -48,7 +49,10 @@ describe('Fitness General Settings API', () => {
     updateFitnessSettings: vi.fn(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
-    getActorFromId: vi.fn()
+    getActorFromId: vi.fn(),
+    // Every save dates the thresholds; route.zones.test.ts covers what it
+    // records.
+    recordFitnessThresholds: vi.fn()
   }
 
   beforeAll(async () => {

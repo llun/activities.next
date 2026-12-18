@@ -858,6 +858,15 @@ NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id h
 NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id https://your-domain.tld/users/username --force
 ```
 
+#### backfillFitnessTrainingLoad.ts
+
+Fills `fitness_file_loads` (normalized power and seconds at each heart rate, which the training load is computed from; see [Training load](fitness-file-storage.md#training-load)) for an actor's completed primary fitness files, the same way: from the cached route data, parsing a file with no cache row once. It skips files that already have a row, `--force` recomputes them, and `--dry-run` previews without writing.
+
+```bash
+NODE_ENV=production ./scripts/fitness/backfillFitnessTrainingLoad.ts --actor-id https://your-domain.tld/users/username --dry-run
+NODE_ENV=production ./scripts/fitness/backfillFitnessTrainingLoad.ts --actor-id https://your-domain.tld/users/username
+```
+
 #### backfillFitnessDevices.ts
 
 `scripts/fitness/backfillFitnessDevices.ts` links an actor's already-stored

@@ -683,6 +683,44 @@ const seedFitnessFile = async (actorId: string, statusId: string) => {
       updatedAt: at
     })
     .execute()
+  return id
+}
+
+// A file's training load inputs and the actor's dated thresholds: heart
+// rates and FTP, which must not outlive the account where FKs are off.
+const seedTrainingLoad = async (
+  actorId: string,
+  statusId: string,
+  fitnessFileId: string
+) => {
+  await db()
+    .insertInto('fitness_file_loads')
+    .values({
+      fitnessFileId,
+      actorId,
+      statusId,
+      activityType: 'ride',
+      activityDate: at,
+      normalizedPower: 200,
+      powerSeconds: 3600,
+      heartRateHistogram: JSON.stringify([[140, 3600]]),
+      heartRateSeconds: 3600,
+      createdAt: at
+    })
+    .execute()
+  await db()
+    .insertInto('fitness_threshold_history')
+    .values({
+      id: randomUUID(),
+      actorId,
+      effectiveFrom: at,
+      functionalThresholdPower: 250,
+      maxHeartRate: 186,
+      restingHeartRate: 50,
+      createdAt: at,
+      updatedAt: at
+    })
+    .execute()
 }
 
 const seedPin = (actorId: string, statusId: string) =>
@@ -730,6 +768,8 @@ const OWN_TABLES = [
   'bookmarks',
   'bookmark_folders',
   'fitness_planned_routes',
+  'fitness_file_loads',
+  'fitness_threshold_history',
   'markers',
   'idempotency_keys',
   'poll_answers',
@@ -926,9 +966,9 @@ const seedWorld = async () => {
   await seedPin(T, post)
   await seedPin(n1.id, post)
   await seedPin(n1.id, n1Post)
-  await seedFitnessFile(T, post)
+  await seedTrainingLoad(T, post, await seedFitnessFile(T, post))
   await seedFitnessFile(n1.id, post)
-  await seedFitnessFile(n1.id, n1Post)
+  await seedTrainingLoad(n1.id, n1Post, await seedFitnessFile(n1.id, n1Post))
   await db()
     .insertInto('status_quotes')
     .values(
@@ -1478,6 +1518,8 @@ describe('statements', () => {
       'delete bookmarks by actorId',
       'delete bookmark_folders by actorId',
       'delete fitness_planned_routes by actorId',
+      'delete fitness_file_loads by actorId',
+      'delete fitness_threshold_history by actorId',
       'delete markers by actorId',
       'select bluesky_profile_merges by apActorId',
       // A moderated profile's suspension and silence are carried over to the
