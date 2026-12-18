@@ -2,6 +2,8 @@ import { type ExpressionBuilder, type Selectable } from 'kysely'
 
 import {
   type CreateNotificationParams,
+  type GetLocalPollVoterIdsParams,
+  type GetLocalReblogActorIdsParams,
   type GetNotificationFromFollowIdParams,
   type GetNotificationRequestParams,
   type GetNotificationRequestsParams,
@@ -21,6 +23,7 @@ import { timestampValue } from '@/lib/database/kysely/dialect'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
 import { toEpochMilliseconds } from '@/lib/database/kysely/normalize'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { generatePublicId } from '@/lib/utils/publicId'
 
 const NOTIFICATION_GROUP_MAX_ROWS = 1000
@@ -556,6 +559,86 @@ export const getNotificationFromFollowId = async (
   return toNotification(row)
 }
 
+// The local accounts that reposted statusId: the recipients of an `update`
+// notification when it is edited (Mastodon notifies `reblogged_by_accounts`
+// that are local). Legacy Announce rows carry the original's id in `content`
+// with no originalStatusId, so both spellings count.
+export const getLocalReblogActorIds = async (
+  db: Db,
+  { statusId }: GetLocalReblogActorIdsParams
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('statuses')
+    .innerJoin('actors', 'actors.id', 'statuses.actorId')
+    .select('statuses.actorId')
+    .distinct()
+    .where('statuses.type', '=', 'Announce')
+    .where((eb) =>
+      eb.or([
+        eb('statuses.originalStatusId', '=', statusId),
+        eb.and([
+          eb('statuses.originalStatusId', 'is', null),
+          eb('statuses.content', '=', statusId)
+        ])
+      ])
+    )
+    .where(isLocalActor)
+    .execute()
+  return rows.flatMap((row) => (row.actorId ? [row.actorId] : []))
+}
+
+// The local accounts that voted in the poll statusId: the recipients of its
+// `poll` notification when it ends.
+export const getLocalPollVoterIds = async (
+  db: Db,
+  { statusId }: GetLocalPollVoterIdsParams
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('poll_answers')
+    .innerJoin('actors', 'actors.id', 'poll_answers.actorId')
+    .select('poll_answers.actorId')
+    .distinct()
+    .where('poll_answers.statusId', '=', statusId)
+    .where(isLocalActor)
+    .execute()
+  return rows.map((row) => row.actorId)
+}
+
+// One profile per admin account to notify about a new report: the account's
+// default profile, or its oldest when it has none (or the default is gone),
+// so an admin with several profiles gets one notification and one email. A
+// disabled account and a suspended or deleting profile get none.
+export const getAdminNotificationActorIds = async (
+  db: Db
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('actors')
+    .innerJoin('accounts', 'accounts.id', 'actors.accountId')
+    .select([
+      'actors.id as actorId',
+      'accounts.id as accountId',
+      'accounts.defaultActorId'
+    ])
+    .where('accounts.role', '=', 'admin')
+    .where('accounts.disabledAt', 'is', null)
+    .where('actors.suspendedAt', 'is', null)
+    .where('actors.deletionStatus', 'is', null)
+    .where(isLocalActor)
+    .orderBy('actors.createdAt', 'asc')
+    .orderBy('actors.id', 'asc')
+    .execute()
+  const chosen = new Map<string, string>()
+  for (const row of rows) {
+    if (!row.accountId || !row.actorId) continue
+    if (row.defaultActorId === row.actorId) {
+      chosen.set(row.accountId, row.actorId)
+    } else if (!chosen.has(row.accountId)) {
+      chosen.set(row.accountId, row.actorId)
+    }
+  }
+  return [...chosen.values()]
+}
+
 // The facade getSQLDatabase binds with bindDb().
 export const notificationQueries = {
   createNotification,
@@ -570,5 +653,8 @@ export const notificationQueries = {
   getNotificationsForGroupKey,
   dismissNotificationGroup,
   deleteNotification,
-  getNotificationFromFollowId
+  getNotificationFromFollowId,
+  getLocalReblogActorIds,
+  getLocalPollVoterIds,
+  getAdminNotificationActorIds
 }

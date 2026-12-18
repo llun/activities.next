@@ -16,6 +16,18 @@ const base: GroupedNotification = {
 }
 
 describe('getNotificationGroup', () => {
+  it('names the report of an admin.report group for the envelope to attach', () => {
+    const result = getNotificationGroup({
+      ...base,
+      type: 'admin_report',
+      statusId: undefined,
+      groupKey: 'report:report-1'
+    })
+    expect(result.group.type).toBe('admin.report')
+    expect(result.reportId).toBe('report-1')
+    expect(getNotificationGroup(base).reportId).toBeUndefined()
+  })
+
   it('maps a grouped notification to a Mastodon NotificationGroup', () => {
     const { group } = getNotificationGroup({
       ...base,

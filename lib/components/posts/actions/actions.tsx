@@ -1,6 +1,7 @@
 import { Bookmark, SmilePlus } from 'lucide-react'
 import { FC } from 'react'
 
+import { getActorIdMention } from '@/lib/components/posts/actor'
 import { PostProps } from '@/lib/components/posts/post'
 import { ReactionState } from '@/lib/components/posts/useReactionState'
 import type { Status } from '@/lib/types/domain/status'
@@ -254,6 +255,18 @@ export const Actions: FC<Props> = ({
         // The compact row's "React to post" item mounts the lazy picker.
         onMenuOpen={isCompact ? preloadReactionPicker : undefined}
         viewerId={currentActor.id}
+        repostedBy={
+          status.type === StatusType.enum.Announce &&
+          status.actorId !== currentActor.id
+            ? {
+                actorId: status.actorId,
+                name:
+                  status.actor?.name ||
+                  status.actor?.username ||
+                  getActorIdMention(status.actorId)
+              }
+            : undefined
+        }
         isBookmarked={bookmark.isBookmarked}
         onReply={onReply}
         onEdit={onEdit}

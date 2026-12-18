@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { AdminReportNotice } from '@/app/(timeline)/notifications/adminReport'
 import type { BlueskyEditNotShown } from '@/app/(timeline)/notifications/blueskyEditNotShown'
 import type { FailedBlueskyReply } from '@/app/(timeline)/notifications/failedBlueskyReply'
 import type {
@@ -30,6 +31,7 @@ interface NotificationWithData extends GroupedNotification {
   followBackStatus?: FollowBackStatus
   failedBlueskyReply?: FailedBlueskyReply
   blueskyEditNotShown?: BlueskyEditNotShown
+  adminReport?: AdminReportNotice
 }
 
 interface Props {

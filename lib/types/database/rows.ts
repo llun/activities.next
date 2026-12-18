@@ -108,6 +108,10 @@ export interface ActorSettings {
     gear_service_due?: boolean
     bluesky_reply_failed?: boolean
     bluesky_edit_not_shown?: boolean
+    status?: boolean
+    poll?: boolean
+    update?: boolean
+    admin_report?: boolean
   }
   pushNotifications?: {
     follow_request?: boolean
@@ -123,6 +127,10 @@ export interface ActorSettings {
     gear_service_due?: boolean
     bluesky_reply_failed?: boolean
     bluesky_edit_not_shown?: boolean
+    status?: boolean
+    poll?: boolean
+    update?: boolean
+    admin_report?: boolean
   }
   // Mastodon notification policy. Each value is 'accept' | 'filter' | 'drop'.
   // Structurally compatible with NotificationPolicy in database/operations.ts

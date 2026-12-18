@@ -779,6 +779,7 @@ describe('getFilteredTimelinePage', () => {
         getTimeline: vi.fn(async () => [boost2, boost1]),
         getBlockRelations: vi.fn(async () => []),
         getMuteRelations: vi.fn(async () => []),
+        getReblogHiddenTargetActorIds: vi.fn(async () => []),
         getActorDomainBlocks: vi.fn(async () => []),
         getModerationStatesForActors: vi.fn(async () => new Map()),
         updateAttachmentPlayback: vi.fn().mockResolvedValue(true)
@@ -973,17 +974,28 @@ describe('getFilteredTimelinePage', () => {
 
 describe('getFilteredTimelinePage Home filters', () => {
   const boost = {
-    ...createStatus('home-boost'),
+    ...createStatus('home-boost', 'https://other.test/users/reposter'),
     type: StatusType.enum.Announce,
     originalStatus: createStatus('home-boosted')
   } as Status
   const post = { ...createStatus('home-post'), to: [], cc: [] } as Status
 
-  const run = async (timeline: Timeline) => {
+  let hiddenReposters: string[] = []
+
+  const run = async (
+    timeline: Timeline,
+    homeExcludes = {
+      direct: false,
+      reblogs: true,
+      quotes: false,
+      replies: false
+    }
+  ) => {
     const database = {
       getTimeline: vi.fn(async () => [boost, post]),
       getBlockRelations: vi.fn(async () => []),
       getMuteRelations: vi.fn(async () => []),
+      getReblogHiddenTargetActorIds: vi.fn(async () => hiddenReposters),
       getActorDomainBlocks: vi.fn(async () => []),
       getModerationStatesForActors: vi.fn(async () => new Map()),
       getHomeTimelineStatusIds: vi.fn(
@@ -995,15 +1007,14 @@ describe('getFilteredTimelinePage Home filters', () => {
       database,
       timeline,
       actorId: readerActorId,
-      homeExcludes: {
-        direct: false,
-        reblogs: true,
-        quotes: false,
-        replies: false
-      }
+      homeExcludes
     })
     return page.statuses.map((status) => status.id)
   }
+
+  afterEach(() => {
+    hiddenReposters = []
+  })
 
   it('applies exclude_* to the Home feeds', async () => {
     expect(await run(Timeline.HOME)).toEqual([post.id])
@@ -1012,5 +1023,19 @@ describe('getFilteredTimelinePage Home filters', () => {
 
   it('ignores exclude_* on the other feeds', async () => {
     expect(await run(Timeline.DIRECT)).toEqual([boost.id, post.id])
+  })
+
+  const noExcludes = {
+    direct: false,
+    reblogs: false,
+    quotes: false,
+    replies: false
+  }
+
+  it('drops reposts by accounts followed with reposts hidden on Home only', async () => {
+    hiddenReposters = [boost.actorId]
+    expect(await run(Timeline.MAIN, noExcludes)).toEqual([post.id])
+    expect(await run(Timeline.HOME, noExcludes)).toEqual([post.id])
+    expect(await run(Timeline.DIRECT, noExcludes)).toEqual([boost.id, post.id])
   })
 })

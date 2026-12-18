@@ -6,6 +6,7 @@ import {
 } from '@/lib/services/filters/applyFilters'
 import { FilterRecordWithStatusPublicIds } from '@/lib/services/mastodon/getMastodonFilter'
 import { enrichStatusesAttachments } from '@/lib/services/medias/animationMetadata'
+import { filterHiddenReposts } from '@/lib/services/timelines/hiddenRepostFilter'
 import {
   HomeExcludeOptions,
   applyHomeExcludes,
@@ -270,11 +271,16 @@ export const getFilteredTimelinePage = async ({
     limit,
     filterContext,
     surface,
+    // Home drops the reposts of accounts followed with reposts hidden, then
+    // applies Mastodon 5.0's Home filters when the request sets any.
     dropStatuses:
-      (timeline === Timeline.MAIN || timeline === Timeline.HOME) &&
-      homeExcludes &&
-      hasHomeExcludes(homeExcludes)
-        ? (statuses) => applyHomeExcludes(database, homeExcludes, statuses)
+      timeline === Timeline.MAIN || timeline === Timeline.HOME
+        ? async (statuses) => {
+            const shown = await filterHiddenReposts(database, actorId, statuses)
+            return homeExcludes && hasHomeExcludes(homeExcludes)
+              ? applyHomeExcludes(database, homeExcludes, shown)
+              : shown
+          }
         : undefined,
     // Only the one mixed Home groups pairs: a network view shows its own copy.
     feedMemberIds:

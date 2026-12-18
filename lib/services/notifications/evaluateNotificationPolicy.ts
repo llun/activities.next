@@ -37,6 +37,16 @@ export const addAcceptedSenders = async (
   })
 }
 
+// Mastodon's NotifyService NON_FILTERABLE_TYPES: kinds the recipient asked
+// for (post alerts), took part in (a poll) or holds a role for (a report), so
+// the notification policy never routes them to requests or drops them.
+// Blocks and mutes still apply (createNotificationWithPolicy).
+const NON_FILTERABLE_TYPES: ReadonlySet<NotificationType> = new Set([
+  'status',
+  'poll',
+  'admin_report'
+])
+
 // Mastodon treats accounts younger than 30 days as "new".
 const NEW_ACCOUNT_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
@@ -84,6 +94,7 @@ export const evaluateNotificationPolicy = async (
 ): Promise<NotificationPolicyValue> => {
   // Notifications from yourself (e.g. activity imports) are never filtered.
   if (sourceActorId === actorId) return 'accept'
+  if (NON_FILTERABLE_TYPES.has(type)) return 'accept'
 
   // Senders the user has explicitly accepted always bypass all policy dimensions.
   if (await isAcceptedSender(database, actorId, sourceActorId)) return 'accept'

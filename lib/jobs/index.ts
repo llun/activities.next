@@ -65,6 +65,7 @@ import {
   MOVE_ACTOR_JOB_NAME,
   MOVE_FOLLOWER_JOB_NAME,
   MOVE_RELATIONSHIPS_JOB_NAME,
+  NOTIFY_POLL_ENDED_JOB_NAME,
   POST_BLUESKY_REPLY_JOB_NAME,
   PROCESS_FITNESS_FILE_JOB_NAME,
   PROCESS_FORWARDED_ACTIVITY_JOB_NAME,
@@ -101,6 +102,7 @@ import {
   UPDATE_POLL_JOB_NAME,
   VERIFY_PROFILE_LINKS_JOB_NAME
 } from './names'
+import { notifyPollEndedJob } from './notifyPollEndedJob'
 import { postBlueskyReplyJob } from './postBlueskyReplyJob'
 import { processFitnessFileJob } from './processFitnessFileJob'
 import { processForwardedActivityJob } from './processForwardedActivityJob'
@@ -340,5 +342,8 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [RUN_MAINTENANCE_SWEEP_JOB_NAME]() {
     return runMaintenanceSweepJob
+  },
+  get [NOTIFY_POLL_ENDED_JOB_NAME]() {
+    return notifyPollEndedJob
   }
 }

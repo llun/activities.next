@@ -92,4 +92,52 @@ describe('/settings/notifications', () => {
       }
     ])
   })
+
+  const rowsFor = async (role: string | null) => {
+    vi.mocked(getActorFromSession).mockResolvedValue({
+      ...storedActor('llun'),
+      account: { ...account, role }
+    } as unknown as Awaited<ReturnType<typeof getActorFromSession>>)
+    const element = (await Page({
+      searchParams: Promise.resolve({})
+    })) as ReactElement
+    return (
+      element.props as {
+        notificationTypes: { key: string; label: string; description: string }[]
+      }
+    ).notificationTypes
+  }
+
+  it('lists the post alert, ended poll and edit rows for everyone', async () => {
+    const rows = await rowsFor(null)
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        {
+          key: 'status',
+          label: 'New posts',
+          description: 'Someone you turned on post alerts for has posted.'
+        },
+        {
+          key: 'poll',
+          label: 'Polls ended',
+          description: 'A poll you voted in or created has closed.'
+        },
+        {
+          key: 'update',
+          label: 'Edits',
+          description: 'A post you reposted was edited.'
+        }
+      ])
+    )
+    expect(rows.map((row) => row.key)).not.toContain('admin_report')
+  })
+
+  it('adds New reports for an admin', async () => {
+    const rows = await rowsFor('admin')
+    expect(rows[rows.length - 1]).toEqual({
+      key: 'admin_report',
+      label: 'New reports',
+      description: 'Someone filed a report. Admins only.'
+    })
+  })
 })

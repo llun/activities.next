@@ -3,6 +3,7 @@ import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
+import { notifyStatusUpdate } from '@/lib/services/notifications/notifyStatusUpdate'
 import { queuePollCloseUpdate } from '@/lib/services/polls/queuePollCloseUpdate'
 import { getQueue } from '@/lib/services/queue'
 import { addStatusToTimelines } from '@/lib/services/timelines'
@@ -144,6 +145,13 @@ export const updatePollFromUserInput = async ({
     ) {
       await queuePollCloseUpdate(updatedStatus)
     }
+    // The local accounts that reposted the poll hear of the edit (Mastodon's
+    // `update`).
+    await notifyStatusUpdate({
+      database,
+      statusId,
+      sourceActor: currentActor
+    })
 
     return updatedStatus
   })

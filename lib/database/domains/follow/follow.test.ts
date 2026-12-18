@@ -997,5 +997,64 @@ describe('FollowDatabase', () => {
         ).resolves.toHaveLength(2)
       })
     })
+    describe('post alerts and hidden reposts', () => {
+      it('lists the local accepted followers with post alerts on', async () => {
+        const target = await createLocalActor()
+        const alerted = await createLocalActor()
+        const quiet = await createLocalActor()
+        const pending = await createLocalActor()
+        const follow = (
+          actorId: string,
+          status: FollowStatus,
+          notify: boolean
+        ) =>
+          database.createFollow({
+            actorId,
+            targetActorId: target,
+            inbox: `${actorId}/inbox`,
+            sharedInbox: TEST_SHARED_INBOX,
+            status,
+            notify
+          })
+        await follow(alerted, FollowStatus.enum.Accepted, true)
+        await follow(quiet, FollowStatus.enum.Accepted, false)
+        await follow(pending, FollowStatus.enum.Requested, true)
+        // A remote follower's alerts are its own server's.
+        await follow(
+          'https://remote.test/users/far',
+          FollowStatus.enum.Accepted,
+          true
+        )
+
+        expect(
+          await database.getPostAlertFollowerIds({ targetActorId: target })
+        ).toEqual([alerted])
+      })
+
+      it('lists the followed accounts whose reposts are hidden', async () => {
+        const actorId = await createLocalActor()
+        const hidden = await createLocalActor()
+        const shown = await createLocalActor()
+        for (const [targetActorId, reblogs] of [
+          [hidden, false],
+          [shown, true]
+        ] as const) {
+          await database.createFollow({
+            actorId,
+            targetActorId,
+            inbox: `${actorId}/inbox`,
+            sharedInbox: TEST_SHARED_INBOX,
+            status: FollowStatus.enum.Accepted,
+            reblogs
+          })
+        }
+        expect(
+          await database.getReblogHiddenTargetActorIds({
+            actorId,
+            targetActorIds: [hidden, shown, hidden]
+          })
+        ).toEqual([hidden])
+      })
+    })
   })
 })

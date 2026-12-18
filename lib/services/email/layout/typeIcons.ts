@@ -34,6 +34,10 @@ export type EmailIconType = Extract<
   | 'gear_service_due'
   | 'bluesky_reply_failed'
   | 'bluesky_edit_not_shown'
+  | 'status'
+  | 'poll'
+  | 'update'
+  | 'admin_report'
 >
 
 export const EMAIL_ICON_TYPES: Record<EmailIconType, EmailIconTone> = {
@@ -46,7 +50,11 @@ export const EMAIL_ICON_TYPES: Record<EmailIconType, EmailIconTone> = {
   activity_import: 'primary',
   gear_service_due: 'primary',
   bluesky_reply_failed: 'warning',
-  bluesky_edit_not_shown: 'warning'
+  bluesky_edit_not_shown: 'warning',
+  status: 'primary',
+  poll: 'info',
+  update: 'success',
+  admin_report: 'destructive'
 }
 
 // File names avoid the protocol's words: a repost email must not carry
@@ -64,7 +72,11 @@ const EMAIL_ICON_FILES: Record<EmailIconType, string> = {
   bluesky_reply_failed: 'bluesky-reply-failed',
   // The same glyph as a reply Bluesky did not take; a kept edit is that kind of
   // notice too.
-  bluesky_edit_not_shown: 'bluesky-reply-failed'
+  bluesky_edit_not_shown: 'bluesky-reply-failed',
+  status: 'new-post',
+  poll: 'poll',
+  update: 'edit',
+  admin_report: 'report'
 }
 
 /**

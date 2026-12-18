@@ -97,9 +97,11 @@ vi.mock('@/app/(timeline)/[actor]/ProfileHeaderImage', () => ({
 
 const mockRelationshipActionsProps = vi.fn()
 vi.mock('@/app/(timeline)/[actor]/ProfileRelationshipActions', () => ({
-  ProfileRelationshipActions: (props: { trailingAction?: ReactNode }) => {
+  ProfileRelationshipActions: (props: { feedUrl?: string | null }) => {
     mockRelationshipActionsProps(props)
-    return <div data-testid="relationship-actions">{props.trailingAction}</div>
+    return (
+      <div data-testid="relationship-actions" data-feed-url={props.feedUrl} />
+    )
   }
 }))
 
@@ -1248,19 +1250,19 @@ describe('[actor] page RSS feed', () => {
       viewer: 'a signed-in visitor',
       session: { user: { email: 'viewer@llun.social' } }
     }
-  ])('shows the feed icon to $viewer', async ({ session }) => {
+  ])('hands the feed to the actions for $viewer', async ({ session }) => {
     mockGetServerAuthSession.mockResolvedValue(session as never)
     mockGetProfileData.mockResolvedValue(localProfile())
 
     await renderPage()
 
-    const link = screen.getByRole('link', { name: 'RSS feed' })
-    expect(link).toHaveAttribute('href', 'https://llun.social/@river.rss')
-    expect(link).toHaveAttribute('type', 'application/rss+xml')
+    // The actions show it: an icon for a signed-out visitor, a ⋯ menu item
+    // for a signed-in one (ProfileRelationshipActions' own tests).
+    expect(screen.getByTestId('relationship-actions')).toHaveAttribute(
+      'data-feed-url',
+      'https://llun.social/@river.rss'
+    )
     expect(mockGetProfileFeedUrl).toHaveBeenCalledWith('river', 'llun.social')
-    // Inside the actions' own button row, so their reason and notice column
-    // keeps spanning under every button.
-    expect(screen.getByTestId('relationship-actions')).toContainElement(link)
   })
 
   it('puts the feed icon beside Edit profile on the own profile', async () => {

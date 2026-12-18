@@ -15,9 +15,11 @@ import { groupNotifications } from '@/lib/services/notifications/groupNotificati
 import { prepareStatusForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import type { NotificationType } from '@/lib/types/database/operations'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 
 import { NotificationFailuresProvider } from './NotificationFailures'
 import { NotificationsList } from './NotificationsList'
+import { resolveAdminReport } from './adminReport'
 import { resolveBlueskyEditNotShown } from './blueskyEditNotShown'
 import { MarkAllReadButton } from './components/MarkAllReadButton'
 import {
@@ -79,6 +81,12 @@ const Page = async ({ searchParams }: Props) => {
 
   // Group notifications by groupKey
   const groupedNotifications = groupNotifications(notifications)
+  // A report row names the report only while the viewer is still an admin.
+  const isAdmin = groupedNotifications.some(
+    (notification) => notification.type === 'admin_report'
+  )
+    ? Boolean(await getAdminFromSession(database, session))
+    : false
 
   // Transform to include account and status data
   const notificationsWithData = await Promise.all(
@@ -123,6 +131,11 @@ const Page = async ({ searchParams }: Props) => {
         notification,
         actor.id
       )
+      const adminReport = await resolveAdminReport(
+        database,
+        notification,
+        isAdmin
+      )
 
       return {
         ...notification,
@@ -131,7 +144,8 @@ const Page = async ({ searchParams }: Props) => {
         followRequestStatus,
         followBackStatus,
         failedBlueskyReply,
-        blueskyEditNotShown
+        blueskyEditNotShown,
+        adminReport
       }
     })
   )
