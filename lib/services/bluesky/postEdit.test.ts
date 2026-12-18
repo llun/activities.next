@@ -1049,6 +1049,45 @@ describe('Bluesky post edit job', () => {
         values: [{ val: 'graphic-media' }]
       })
     })
+
+    it('keeps the alt text of a gallery copy in step', async () => {
+      const { status, uri } = await crossposted()
+      const indexes = [1, 2, 3, 4, 5, 6]
+      for (const index of indexes) {
+        await database.createAttachment({
+          actorId: actor.id,
+          statusId: status.id,
+          mediaType: 'image/png',
+          url: `https://${TEST_DOMAIN}/files/photo-${index}.png`,
+          width: 4,
+          height: 2,
+          name: `new alt ${index}`,
+          createdAt: Date.now() + index
+        })
+      }
+      await claim(status, uri)
+      const item = (index: number) => ({
+        $type: 'app.bsky.embed.gallery#image',
+        image: { $type: 'blob', ref: { $link: cid(String(index)) } },
+        alt: `old alt ${index}`,
+        aspectRatio: { width: 4, height: 2 }
+      })
+      answerGetRecord({
+        ...oldRecord(),
+        embed: { $type: 'app.bsky.embed.gallery', items: indexes.map(item) }
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      const record = putCalls()[0]?.[1].record
+      expect(record.embed.$type).toBe('app.bsky.embed.gallery')
+      expect(record.embed.images).toBeUndefined()
+      expect(record.embed.items).toEqual(
+        indexes.map((index) => ({ ...item(index), alt: `new alt ${index}` }))
+      )
+    })
   })
 
   describe('sweepBlueskyPostEdits', () => {

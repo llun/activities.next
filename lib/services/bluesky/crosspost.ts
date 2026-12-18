@@ -425,24 +425,32 @@ export const uploadCrosspostImages = async (
   agent: BlueskyAgent,
   actor: Actor,
   attachments: PostStatus['attachments']
-): Promise<{ images: CrosspostImage[]; hasDroppedMedia: boolean }> => {
+): Promise<{
+  images: CrosspostImage[]
+  // The uploaded images among the post's first four: what a copy of four
+  // images carries. Never filled from later images when an early one failed,
+  // so an edit can pair alt texts with the post's first images by position.
+  firstImages: CrosspostImage[]
+  hasDroppedMedia: boolean
+}> => {
   const imageAttachments = attachments.filter(isCrosspostImage)
   let hasDroppedMedia =
     imageAttachments.length > MAX_CROSSPOST_GALLERY_ITEMS ||
     attachments.length > imageAttachments.length
   const images: CrosspostImage[] = []
-  for (const attachment of imageAttachments.slice(
-    0,
-    MAX_CROSSPOST_GALLERY_ITEMS
-  )) {
+  const firstImages: CrosspostImage[] = []
+  for (const [index, attachment] of imageAttachments
+    .slice(0, MAX_CROSSPOST_GALLERY_ITEMS)
+    .entries()) {
     const uploaded = await uploadImage(database, agent, actor, attachment)
     if (!uploaded) {
       hasDroppedMedia = true
       continue
     }
     images.push(uploaded)
+    if (index < MAX_CROSSPOST_IMAGES) firstImages.push(uploaded)
   }
-  return { images, hasDroppedMedia }
+  return { images, firstImages, hasDroppedMedia }
 }
 
 const assembleRecord = async (
@@ -519,9 +527,10 @@ const buildRecord = async (
   fallback: (() => Promise<Record<string, unknown>>) | null
 }> => {
   const hasContentWarning = Boolean(status.summary?.trim())
-  const { images, hasDroppedMedia } = hasContentWarning
+  const { images, firstImages, hasDroppedMedia } = hasContentWarning
     ? {
         images: [],
+        firstImages: [],
         hasDroppedMedia: status.attachments.length > 0
       }
     : await uploadCrosspostImages(database, agent, actor, status.attachments)
@@ -543,7 +552,7 @@ const buildRecord = async (
             actor,
             status,
             replyRefs,
-            images.slice(0, MAX_CROSSPOST_IMAGES),
+            firstImages,
             true
           )
       : null

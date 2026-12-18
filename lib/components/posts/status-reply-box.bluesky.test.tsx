@@ -138,7 +138,10 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
     })
 
     render(
-      <InstanceLimitsProvider maxStatusCharacters={500}>
+      <InstanceLimitsProvider
+        maxStatusCharacters={500}
+        maxMediaAttachments={20}
+      >
         <StatusReplyBox
           profile={viewerProfile}
           replyStatus={blueskyStatus}
@@ -162,9 +165,9 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
         name: /Content warnings are not supported on Bluesky replies/i
       })
     ).toBeDisabled()
-    // Images are taken, up to Bluesky's ten.
+    // Images are taken, up to Bluesky's ten even when the server allows more.
     expect(
-      screen.getByRole('button', { name: /^Add media \(0\// })
+      screen.getByRole('button', { name: /^Add media \(0\/10\)/ })
     ).toBeEnabled()
 
     fireEvent.change(textarea, { target: { value: 'x'.repeat(302) } })

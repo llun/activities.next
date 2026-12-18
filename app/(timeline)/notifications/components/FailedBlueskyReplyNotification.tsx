@@ -27,18 +27,27 @@ export const FailedBlueskyReplyNotification: FC<Props> = ({ reply }) => {
       {reply.reason && (
         <p className="text-sm text-muted-foreground">{reply.reason}</p>
       )}
-      <blockquote className="line-clamp-6 whitespace-pre-wrap break-words rounded-lg border bg-muted/40 p-2.5 text-sm leading-snug text-foreground">
-        {reply.text}
-      </blockquote>
-      <Button
-        type="button"
-        variant="link"
-        size="sm"
-        className="h-auto p-0 text-sm"
-        onClick={() => void copy(reply.text)}
-      >
-        {copied ? 'Copied' : 'Copy text'}
-      </Button>
+      {reply.text.trim() ? (
+        <>
+          <blockquote className="line-clamp-6 whitespace-pre-wrap break-words rounded-lg border bg-muted/40 p-2.5 text-sm leading-snug text-foreground">
+            {reply.text}
+          </blockquote>
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-sm"
+            onClick={() => void copy(reply.text)}
+          >
+            {copied ? 'Copied' : 'Copy text'}
+          </Button>
+        </>
+      ) : (
+        // A reply may be images alone: there is no text to quote or copy.
+        <p className="text-sm text-muted-foreground">
+          This reply had images and no text.
+        </p>
+      )}
     </div>
   )
 }

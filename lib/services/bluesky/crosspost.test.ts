@@ -488,6 +488,42 @@ describe('Bluesky cross-post', () => {
       ).toEqual(expect.objectContaining({ state: 'posted' }))
     })
 
+    it('falls back to the post’s first four images only, never filling in from later ones', async () => {
+      const status = await createNote({ text: 'Old PDS, one skipped' })
+      for (let index = 0; index < 6; index++) {
+        // The second image is not the status actor's, so it is skipped.
+        await createImageAttachment({
+          status,
+          index,
+          ...(index === 1 ? { by: unlinked } : {})
+        })
+      }
+      await claim(status)
+      vi.mocked(readStoredImage).mockResolvedValue({
+        buffer: png,
+        mimeType: 'image/png'
+      } as Awaited<ReturnType<typeof readStoredImage>>)
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.repo.createRecord',
+          400,
+          'InvalidRecord'
+        )
+      )
+      answerCreate('3kfallbackskip')
+
+      await crosspostStatus(database, status.id)
+
+      const gallery = createdRecord(0).embed.items
+      expect(gallery).toHaveLength(5)
+      // Images 1, 3 and 4 of the post: the fifth is not moved up into the
+      // fourth place, so an edit can pair alt texts by position.
+      const fallback = createdRecord(1).embed.images
+      expect(fallback.map((image: { alt: string }) => image.alt)).toEqual(
+        gallery.slice(0, 3).map((item: { alt: string }) => item.alt)
+      )
+    })
+
     it('skips an image the status actor does not own, a pending upload and a route map', async () => {
       const status = await createNote({ text: 'Mixed' })
       // Owned by another actor: the media row is not the status actor's.

@@ -329,6 +329,10 @@ const writeToPds = async (
   let target:
     | { agent: BlueskyAgent; rkey: string; record: Record<string, unknown> }
     | undefined
+  // Images are uploaded before every write, retries too: an image that can no
+  // longer be read on a retry says nothing about whether an earlier attempt's
+  // write landed.
+  let uploadingImages = false
   try {
     if (!(await isBlueskyAllowed(database))) {
       throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
@@ -347,12 +351,14 @@ const writeToPds = async (
     target = { agent, rkey: at.rkey, record }
     const collision = () =>
       new BlueskyActionError(BLUESKY_REPLY_COLLISION_MESSAGE)
+    uploadingImages = true
     const images = await uploadPendingImages(
       database,
       agent,
       write.actorId,
       record
     )
+    uploadingImages = false
     const withImages = (list: CrosspostImage[]) =>
       list.length > 0 ? { ...record, embed: buildImagesEmbed(list) } : record
     try {
@@ -383,11 +389,14 @@ const writeToPds = async (
       })
       throw error
     }
-    // About to give up. An unreadable answer, or a transient failure on the
-    // last attempt, may hide a write that landed: adopt the record if the PDS
-    // holds it rather than tell its author the reply was not posted.
+    // About to give up. An unreadable answer, a transient failure on the last
+    // attempt, or an image that failed before a retry's write may hide a write
+    // that landed: adopt the record if the PDS holds it rather than tell its
+    // author the reply was not posted.
     const mayHaveLanded =
-      !permanent || error instanceof BlueskyUnexpectedAnswerError
+      !permanent ||
+      error instanceof BlueskyUnexpectedAnswerError ||
+      uploadingImages
     const found =
       target && mayHaveLanded
         ? await findOwnPostRecord(target.agent, target.rkey, target.record)

@@ -500,8 +500,10 @@ export const replyToBlueskyPost = async (
   actor: Actor,
   input: ReplyToBlueskyPostInput
 ): Promise<ReplyToBlueskyPostResult> => {
+  // A media id sent twice is one image, as on any other post.
+  const mediaIds = input.mediaIds && [...new Set(input.mediaIds)]
   const result = await withReplyLock(database, actor, () =>
-    writeReply(database, actor, input)
+    writeReply(database, actor, { ...input, mediaIds })
   )
   // Queued once the lock is released: a queue that runs jobs inline (no queue
   // configured) runs the write here, and the job takes the same lock. A replay

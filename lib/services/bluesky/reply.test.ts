@@ -350,25 +350,27 @@ describe('Bluesky reply & delete service', () => {
       expect(publish).not.toHaveBeenCalled()
     })
 
-    it('stores images for the job to upload, shows them to the author and labels a sensitive reply', async () => {
-      vi.mocked(getAttachmentsFromMediaIds).mockResolvedValueOnce([
-        uploadedImage('7'),
-        uploadedImage('8')
-      ])
+    it('stores up to ten images for the job to upload, shows them to the author and labels a sensitive reply', async () => {
+      // Ten is the limit, so ten is still taken.
+      const mediaIds = Array.from({ length: 10 }, (_, index) => `${index + 7}`)
+      vi.mocked(getAttachmentsFromMediaIds).mockResolvedValueOnce(
+        mediaIds.map(uploadedImage)
+      )
       mockParent()
 
       const result = await replyToBlueskyPost(database, actor, {
         parentStatusId,
         // A reply of images alone is a Bluesky post too.
         text: '',
-        mediaIds: ['7', '8'],
+        // An id sent twice is one image, and does not count against the ten.
+        mediaIds: [...mediaIds, mediaIds[0]],
         sensitive: true
       })
 
       const { statusId, record } = await readWrite(result)
       expect(record.embed).toEqual({
         $type: PENDING_REPLY_IMAGES_TYPE,
-        mediaIds: ['7', '8']
+        mediaIds
       })
       expect(record.labels).toEqual({
         $type: 'com.atproto.label.defs#selfLabels',
@@ -379,7 +381,10 @@ describe('Bluesky reply & delete service', () => {
         currentActorId: actor.id,
         withReplies: false
       })
-      expect(stored && 'attachments' in stored && stored.attachments).toEqual([
+      const attachments =
+        stored && 'attachments' in stored ? stored.attachments : []
+      expect(attachments).toHaveLength(10)
+      expect(attachments.slice(0, 2)).toEqual([
         expect.objectContaining({
           url: 'https://social.example/api/v1/files/medias/7.png',
           mediaType: 'image/png',

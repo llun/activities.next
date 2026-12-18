@@ -424,6 +424,31 @@ describe('Bluesky reply write job', () => {
         )
         expect(await failedNotifications()).toHaveLength(1)
       })
+
+      it('adopts a reply an earlier attempt wrote although an image can no longer be read', async () => {
+        const id = await createImage(31)
+        vi.mocked(readStoredImage).mockResolvedValue(null)
+        const { statusId, rkey, uri, text } = await pendingWithImages([id])
+        get.mockResolvedValueOnce({
+          uri,
+          cid: cid('e'),
+          value: recordFor(text)
+        })
+
+        await postPendingBlueskyReply(database, statusId)
+
+        expect(get).toHaveBeenCalledWith('com.atproto.repo.getRecord', {
+          repo: OWN_DID,
+          collection: 'app.bsky.feed.post',
+          rkey
+        })
+        expect(createCalls()).toHaveLength(0)
+        expect(
+          await database.getBlueskyRecordByStatusId({ statusId })
+        ).toMatchObject({ cid: cid('e') })
+        expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
+        expect(await failedNotifications()).toHaveLength(0)
+      })
     })
 
     it('still finishes when the AppView cannot be read yet', async () => {
