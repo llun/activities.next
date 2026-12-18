@@ -135,10 +135,7 @@ export const getBroaderSaveRank = (
   if (rank) return SPECIES_OR_LOWER_RANKS.has(rank) ? null : rank.toLowerCase()
   const scientificName = toSpeciesWords(saved.subjectScientificName)
   if (scientificName.length > 0) {
-    return scientificName.length === 1 ||
-      OPEN_NAME_MARKERS.has(scientificName[1])
-      ? 'broader'
-      : null
+    return isAboveSpeciesName(scientificName) ? 'broader' : null
   }
   if (
     !normalizeKey(saved.subjectTaxonKey) &&
@@ -158,11 +155,9 @@ const OPEN_NAME_MARKERS: ReadonlySet<string> = new Set([
   'spp'
 ])
 
-// A hybrid sign or an uncertain identification: the name is only the same
-// species when it is the same name.
+// An uncertain identification: the name is only the same species when it is
+// the same name.
 const QUALIFIER_MARKERS: ReadonlySet<string> = new Set([
-  'x',
-  '×',
   'cf.',
   'cf',
   'aff.',
@@ -172,18 +167,30 @@ const QUALIFIER_MARKERS: ReadonlySet<string> = new Set([
 const SPECIFIC_EPITHET = /^[a-z][a-z-]*$/
 
 // A scientific name's words, lower case, with a bracketed subgenus
-// ("Aedes (Stegomyia) aegypti") left out.
+// ("Aedes (Stegomyia) aegypti") and a hybrid sign ("Mentha × piperita",
+// "Mentha x piperita", "Mentha ×piperita") left out, as GBIF's canonical
+// names leave them.
 const toSpeciesWords = (value: string | null | undefined): string[] => {
   const name = normalizeName(value)
     .replace(/\([^)]*\)/g, ' ')
+    .replace(/(^|\s)[x×](?=\s)/g, ' ')
+    .replace(/×/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   return name ? name.split(' ') : []
 }
 
+// A save with no rank names more than a species when its name is one word, an
+// open name ("Turdus sp."), or a genus with its author ("Turdus L."): its
+// second word is no epithet. "Turdus cf. merula" is still a species.
+const isAboveSpeciesName = (words: string[]): boolean =>
+  words.length === 1 ||
+  OPEN_NAME_MARKERS.has(words[1]) ||
+  (!SPECIFIC_EPITHET.test(words[1]) && !QUALIFIER_MARKERS.has(words[1]))
+
 // The species a name stands for: genus and epithet, so a subspecies ("Parus
 // major major") or a name with its author compares as its species. A name
-// with a hybrid sign, a qualifier or no plain epithet stays whole.
+// with a qualifier or no plain epithet stays whole.
 const speciesOf = (words: string[]): string =>
   words.length >= 2 &&
   SPECIFIC_EPITHET.test(words[1]) &&

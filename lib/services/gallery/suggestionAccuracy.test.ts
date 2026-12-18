@@ -161,6 +161,15 @@ describe('compareSpecies', () => {
     subjectTaxonRank: null
   })
 
+  it('reads one hybrid however its sign is written', () => {
+    expect(
+      compareSpecies(name('Mentha x piperita'), save('Mentha × piperita'))
+    ).toBe('same')
+    expect(
+      compareSpecies(name('Mentha ×piperita'), save('Mentha piperita'))
+    ).toBe('same')
+  })
+
   it('keeps hybrids and uncertain names whole', () => {
     expect(
       compareSpecies(name('Mentha x piperita'), save('Mentha x villosa'))
@@ -292,6 +301,31 @@ describe('getBroaderSaveRank', () => {
         saved({ subjectName: 'Thrushes', subjectScientificName: 'Turdus spp' })
       )
     ).toBe('broader')
+  })
+
+  it('reads a genus written another way as broader, but not an uncertain species', () => {
+    for (const scientificName of [
+      'Turdus spec.',
+      'Turdus indet.',
+      'Turdus L.'
+    ]) {
+      expect(
+        getBroaderSaveRank(
+          saved({
+            subjectName: 'Thrushes',
+            subjectScientificName: scientificName
+          })
+        )
+      ).toBe('broader')
+    }
+    expect(
+      getBroaderSaveRank(
+        saved({
+          subjectName: 'Blackbird',
+          subjectScientificName: 'Turdus cf. merula'
+        })
+      )
+    ).toBeNull()
   })
 
   it('reads a bare group pick as a group', () => {
