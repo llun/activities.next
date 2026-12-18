@@ -55,11 +55,10 @@ const getCspDirectiveSources = (directiveName: string) => {
 }
 
 describe('next config security hardening', () => {
-  it('sets the CSP directives when no Mapbox token is configured', () => {
+  it('sets the CSP directives when Apple Maps is not configured', () => {
     withEnv(
       {
-        NODE_ENV: 'production',
-        ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: undefined
+        NODE_ENV: 'production'
       },
       () => {
         const headers = getSecurityHeaders()
@@ -78,7 +77,7 @@ describe('next config security hardening', () => {
         expect(csp?.value).toContain(
           'frame-src https://www.youtube-nocookie.com'
         )
-        // No Mapbox token → the keyless MapLibre + OpenFreeMap map provider is
+        // No Apple Maps credentials → the keyless MapLibre + OpenFreeMap map provider is
         // allowed instead (jsDelivr for the script/style, OpenFreeMap for the
         // tiles), so the region picker still shows a real interactive map.
         // The photo editor's subject model is on by default: its WebAssembly
@@ -120,8 +119,7 @@ describe('next config security hardening', () => {
   it('sets the non-CSP security headers', () => {
     withEnv(
       {
-        NODE_ENV: 'production',
-        ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: undefined
+        NODE_ENV: 'production'
       },
       () => {
         const headers = getSecurityHeaders()
@@ -154,8 +152,7 @@ describe('next config security hardening', () => {
   it('allows development websocket connections for Next and HMR', () => {
     withEnv(
       {
-        NODE_ENV: 'development',
-        ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: undefined
+        NODE_ENV: 'development'
       },
       () => {
         const scriptSources = getCspDirectiveSources('script-src')
@@ -172,29 +169,33 @@ describe('next config security hardening', () => {
     )
   })
 
-  it('allows Mapbox browser sources when a public fitness Mapbox token is configured', () => {
-    withEnv({ ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: 'pk.test-token' }, () => {
-      const scriptSources = getCspDirectiveSources('script-src')
-      const styleSources = getCspDirectiveSources('style-src')
-      const connectSources = getCspDirectiveSources('connect-src')
-
-      expect(scriptSources).toContain('https://api.mapbox.com')
-      expect(styleSources).toContain('https://api.mapbox.com')
-      expect(connectSources).toEqual(
-        expect.arrayContaining([
-          'https://api.mapbox.com',
-          'https://events.mapbox.com',
-          'https://*.tiles.mapbox.com'
-        ])
-      )
-    })
+  it('ignores a leftover Mapbox token and provider, keeping the keyless sources', () => {
+    withEnv(
+      {
+        ACTIVITIES_FITNESS_MAP_PROVIDER: 'mapbox',
+        ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: 'pk.test-token'
+      },
+      () => {
+        expect(getCspDirectiveSources('script-src')).toContain(
+          'https://cdn.jsdelivr.net'
+        )
+        expect(getCspDirectiveSources('connect-src')).toContain(
+          'https://tiles.openfreemap.org'
+        )
+        expect(getCspDirectiveSources('script-src')).not.toContain(
+          'https://api.mapbox.com'
+        )
+        expect(getCspDirectiveSources('connect-src')).not.toContain(
+          'https://api.mapbox.com'
+        )
+      }
+    )
   })
 
   it('allows Apple MapKit JS browser sources when the Apple map provider is configured', () => {
     withEnv(
       {
         NODE_ENV: 'production',
-        ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: undefined,
         ACTIVITIES_FITNESS_MAP_PROVIDER: 'apple',
         ACTIVITIES_FITNESS_APPLE_MAPS_TEAM_ID: 'TEAM123456',
         ACTIVITIES_FITNESS_APPLE_MAPS_KEY_ID: 'KEY1234567',
@@ -258,7 +259,6 @@ describe('next config security hardening', () => {
       withEnv(
         {
           NODE_ENV: 'production',
-          ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: undefined,
           ACTIVITIES_PHOTO_MASK_MODEL_BASE_URL: value
         },
         () => {
@@ -281,7 +281,6 @@ describe('next config security hardening', () => {
     withEnv(
       {
         NODE_ENV: 'production',
-        ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: undefined,
         ACTIVITIES_PHOTO_MASK_MODEL_BASE_URL:
           'https://models.example.com/slimsam/'
       },

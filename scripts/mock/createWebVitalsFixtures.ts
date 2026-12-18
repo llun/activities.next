@@ -766,7 +766,7 @@ export const checkFixtureTarget = ({
   }
   if (mapProviderType !== 'osm') {
     throw new Error(
-      `Refusing to run: map provider is "${mapProviderType}", expected osm (unset ACTIVITIES_FITNESS_MAP_PROVIDER and the Mapbox/Apple Maps credentials)`
+      `Refusing to run: map provider is "${mapProviderType}", expected osm (unset ACTIVITIES_FITNESS_MAP_PROVIDER and the Apple Maps credentials)`
     )
   }
   return {

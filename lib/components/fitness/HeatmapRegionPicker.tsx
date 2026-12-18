@@ -258,16 +258,13 @@ const RectComposer: FC<RectComposerProps> = ({
       ? 'Area is too small — each side must span at least 0.01°.'
       : 'Top-left must be north-west of bottom-right.'
 
-  // Apple renders through MapKit JS (a separate draw surface); Mapbox when a
-  // token is configured; otherwise the keyless MapLibre + OpenFreeMap provider.
+  // Apple renders through MapKit JS (a separate draw surface); otherwise the keyless MapLibre + OpenFreeMap provider.
   // Either way a new area starts at the user's location. Keyed on the
   // descriptor's fields (not its object identity) so an inline prop literal
   // doesn't recreate the map on every parent render.
   // A theme change redraws the map on the matching basemap.
   const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
-  const providerAccessToken =
-    mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const glProvider = useMemo(() => {
     if (mapProvider.type === 'apple') return null
     const options = buildGlProviderOptions(mapProvider, 'outdoors', {
@@ -279,7 +276,7 @@ const RectComposer: FC<RectComposerProps> = ({
       providerLabel: options.label,
       customAttribution: options.customAttribution
     }
-  }, [providerType, providerAccessToken, isDark])
+  }, [providerType, isDark])
 
   return (
     <div className="rounded-lg border bg-background p-3">

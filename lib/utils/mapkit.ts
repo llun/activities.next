@@ -2,7 +2,7 @@ import { getAppleMapsToken } from '@/lib/client'
 
 // Apple MapKit JS loader for the Apple fitness map provider.
 //
-// Mirrors lib/utils/maplibre.ts and lib/utils/mapbox.ts: a singleton promise that
+// Mirrors lib/utils/maplibre.ts: a singleton promise that
 // injects Apple's CDN script once and resolves the `mapkit` global so callers can
 // render maps without bundling the SDK.
 //
@@ -45,9 +45,9 @@ import { getAppleMapsToken } from '@/lib/client'
 // rather than tracking Apple's floating `6.x.x` alias. Unlike the MapLibre bundle
 // there is no Subresource Integrity hash here: Apple publishes NO SRI hashes for
 // `mapkit.core.js` (and the file behind a version URL can be re-published), so an
-// `integrity` attribute cannot be maintained. The Mapbox GL loader is likewise
-// SRI-less today. Pinning the version plus the `https://cdn.apple-mapkit.com`
-// CSP allowance in lib/utils/http-headers/csp.ts is the protection we have.
+// `integrity` attribute cannot be maintained. Pinning the version plus the
+// `https://cdn.apple-mapkit.com` CSP allowance in lib/utils/http-headers/csp.ts
+// is the protection we have.
 const MAPKIT_VERSION = '6.0.114'
 const MAPKIT_JS_SRC = `https://cdn.apple-mapkit.com/mk/${MAPKIT_VERSION}/mapkit.core.js`
 // MapKit JS v5+ splits the SDK into libraries loaded on demand; the map itself

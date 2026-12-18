@@ -236,26 +236,15 @@ describe('GET /api/v1/fitness/apple-maps-token', () => {
     ])
   })
 
-  it.each([
-    { description: 'osm provider', provider: { type: 'osm' } },
-    {
-      description: 'mapbox provider',
-      provider: { type: 'mapbox', accessToken: 'pk.token' }
-    }
-  ] satisfies { description: string; provider: MapProviderConfig }[])(
-    'returns 404 for $description',
-    async ({ provider }) => {
-      state.mapProvider = provider
+  it('returns 404 for the osm provider', async () => {
+    state.mapProvider = { type: 'osm' }
 
-      const response = await GET(
-        new NextRequest(
-          'https://maps.llun.test/api/v1/fitness/apple-maps-token'
-        ),
-        params
-      )
-      expect(response.status).toBe(404)
-    }
-  )
+    const response = await GET(
+      new NextRequest('https://maps.llun.test/api/v1/fitness/apple-maps-token'),
+      params
+    )
+    expect(response.status).toBe(404)
+  })
 
   it('returns 500 when the configured private key cannot be imported', async () => {
     state.mapProvider = {

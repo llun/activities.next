@@ -3,10 +3,7 @@ import sharp from 'sharp'
 import { getMapProviderConfig } from '@/lib/config/mapProvider'
 import { ROUTE_COLOR } from '@/lib/fitness/routeColor'
 import { fetchAppleSnapshot } from '@/lib/services/fitness-files/appleMapsSnapshot'
-import { downsamplePrivacySegments } from '@/lib/services/fitness-files/privacy'
-import type { PrivacySegment } from '@/lib/services/fitness-files/privacy'
 import { logger } from '@/lib/utils/logger'
-import { readResponseArrayBufferWithLimit } from '@/lib/utils/streamLimit'
 
 import type { FitnessCoordinate } from './mapUtils'
 import {
@@ -31,12 +28,6 @@ const DEFAULT_HEIGHT = 600
 const APPLE_SNAPSHOT_WIDTH = 640
 const APPLE_SNAPSHOT_HEIGHT = 480
 const APPLE_SNAPSHOT_SCALE = 2
-// A rendered map is a few hundred kilobytes; the cap only stops a broken
-// provider from buffering an unbounded body, and the deadline bounds a
-// provider that accepts the connection and then stalls.
-const MAPBOX_TIMEOUT_MS = 10_000
-const MAPBOX_MAX_BYTES = 4 * 1024 * 1024
-
 const flattenRouteSegments = (routeSegments: FitnessCoordinate[][]) => {
   return routeSegments.flat()
 }
@@ -60,83 +51,6 @@ const normalizeRouteSegments = ({
   }
 
   return []
-}
-
-const downsampleRouteSegments = (
-  routeSegments: FitnessCoordinate[][],
-  maxPoints = 250
-): FitnessCoordinate[][] => {
-  const privacySegments: Array<
-    PrivacySegment<FitnessCoordinate & { isHiddenByPrivacy: boolean }>
-  > = routeSegments.map((segment) => ({
-    isHiddenByPrivacy: false,
-    points: segment.map((coordinate) => ({
-      ...coordinate,
-      isHiddenByPrivacy: false
-    }))
-  }))
-
-  return downsamplePrivacySegments(privacySegments, maxPoints, {
-    minimumPointsPerSegment: 2
-  })
-    .map((segment) =>
-      segment.points.map((coordinate) => ({
-        lat: coordinate.lat,
-        lng: coordinate.lng
-      }))
-    )
-    .filter((segment) => segment.length >= 2)
-}
-
-const buildMapboxUrl = ({
-  routeSegments,
-  width,
-  height,
-  accessToken
-}: {
-  routeSegments: FitnessCoordinate[][]
-  width: number
-  height: number
-  accessToken: string
-}) => {
-  const sampledSegments = downsampleRouteSegments(routeSegments)
-  if (sampledSegments.length === 0) {
-    throw new Error('No route segments remain after downsampling')
-  }
-
-  const geometry =
-    sampledSegments.length > 1
-      ? {
-          type: 'MultiLineString',
-          coordinates: sampledSegments.map((segment) =>
-            segment.map((coordinate) => [coordinate.lng, coordinate.lat])
-          )
-        }
-      : {
-          type: 'LineString',
-          coordinates: sampledSegments[0].map((coordinate) => [
-            coordinate.lng,
-            coordinate.lat
-          ])
-        }
-
-  const geoJson = {
-    type: 'Feature',
-    properties: {
-      stroke: ROUTE_COLOR,
-      'stroke-width': 4,
-      'stroke-opacity': 0.9
-    },
-    geometry
-  }
-
-  const encodedGeoJson = encodeURIComponent(JSON.stringify(geoJson))
-
-  return (
-    `https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/static/` +
-    `geojson(${encodedGeoJson})/auto/${width}x${height}` +
-    `?padding=48&access_token=${encodeURIComponent(accessToken)}`
-  )
 }
 
 const renderOsmMap = async ({
@@ -291,39 +205,6 @@ export const generateMapImage = async ({
       } catch (error) {
         logger.warn({
           message: 'Apple Maps snapshot rendering failed; using OSM fallback',
-          error: (error as Error).message
-        })
-      }
-      break
-    }
-    case 'mapbox': {
-      try {
-        const response = await fetch(
-          buildMapboxUrl({
-            routeSegments: normalizedRouteSegments,
-            width,
-            height,
-            accessToken: mapProvider.accessToken
-          }),
-          { signal: AbortSignal.timeout(MAPBOX_TIMEOUT_MS) }
-        )
-
-        if (!response.ok) {
-          throw new Error(
-            `Mapbox request failed with status ${response.status}`
-          )
-        }
-
-        return Buffer.from(
-          await readResponseArrayBufferWithLimit(
-            response,
-            MAPBOX_MAX_BYTES,
-            'Mapbox map image'
-          )
-        )
-      } catch (error) {
-        logger.warn({
-          message: 'Mapbox map rendering failed; using OSM fallback',
           error: (error as Error).message
         })
       }

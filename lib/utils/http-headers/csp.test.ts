@@ -89,7 +89,7 @@ describe('getContentSecurityPolicy map providers', () => {
   const getEmbedDirectiveSources = (name: string) =>
     getSourcesFrom(getEmbedContentSecurityPolicy(), name)
 
-  it('allows the keyless MapLibre + OpenFreeMap sources when no Mapbox token is set', () => {
+  it('allows the keyless MapLibre + OpenFreeMap sources when Apple Maps is not configured', () => {
     resetContentSecurityPolicyCacheForTests()
 
     expect(getDirectiveSources('script-src')).toContain(
@@ -104,33 +104,23 @@ describe('getContentSecurityPolicy map providers', () => {
     expect(getDirectiveSources('img-src')).toContain(
       'https://tiles.openfreemap.org'
     )
-    // The Mapbox origins stay out of the policy when no token is configured.
-    expect(getDirectiveSources('connect-src')).not.toContain(
-      'https://api.mapbox.com'
-    )
+    expect(getContentSecurityPolicy()).not.toContain('mapbox.com')
   })
 
-  it('allows Mapbox (and not the free-map fallback) when a public token is set', () => {
-    process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'pk.test-token'
-    resetContentSecurityPolicyCacheForTests()
-
-    expect(getDirectiveSources('script-src')).toContain(
-      'https://api.mapbox.com'
-    )
-    expect(getDirectiveSources('connect-src')).toContain(
-      'https://api.mapbox.com'
-    )
-    // The keyless fallback origins are omitted once Mapbox is configured.
-    expect(getDirectiveSources('script-src')).not.toContain(
-      'https://cdn.jsdelivr.net'
-    )
-    expect(getDirectiveSources('connect-src')).not.toContain(
-      'https://tiles.openfreemap.org'
-    )
-  })
-
-  it('falls back to the keyless free-map sources for a server-only Mapbox token', () => {
-    process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'sk.secret-token'
+  it.each([
+    [
+      'a leftover Mapbox token',
+      { ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: 'pk.test-token' }
+    ],
+    [
+      'the removed mapbox provider',
+      {
+        ACTIVITIES_FITNESS_MAP_PROVIDER: 'mapbox',
+        ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN: 'sk.secret-token'
+      }
+    ]
+  ])('falls back to the keyless free-map sources with %s', (_label, env) => {
+    Object.assign(process.env, env)
     resetContentSecurityPolicyCacheForTests()
 
     expect(getDirectiveSources('script-src')).toContain(
@@ -167,7 +157,6 @@ describe('getContentSecurityPolicy map providers', () => {
       ])
       // The other providers' origins stay out of the policy.
       expect(getSources('script-src')).not.toContain('https://cdn.jsdelivr.net')
-      expect(getSources('connect-src')).not.toContain('https://api.mapbox.com')
     }
 
     // No map provider adds a framing source: the only origin this app frames

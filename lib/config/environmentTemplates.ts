@@ -117,15 +117,6 @@ const MEDIA_STORAGE_S3_FIELDS: EnvTemplateField[] = [
   }
 ]
 
-const FITNESS_MAPBOX_FIELDS: EnvTemplateField[] = [
-  {
-    name: 'ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN',
-    label: 'Access token',
-    placeholder: 'pk.eyJ1Ijoi…',
-    secret: true
-  }
-]
-
 const FITNESS_APPLE_MAPS_FIELDS: EnvTemplateField[] = [
   {
     name: 'ACTIVITIES_FITNESS_APPLE_MAPS_TEAM_ID',
@@ -177,19 +168,13 @@ export const ENV_TEMPLATE_AREAS: EnvTemplateArea[] = [
     blurb: 'Powers activity route maps and heatmaps.',
     selectorLabel: 'Map provider',
     selectorName: 'ACTIVITIES_FITNESS_MAP_PROVIDER',
-    defaultChoice: 'mapbox',
+    defaultChoice: 'osm',
     choices: [
       {
         value: 'osm',
         label: 'OpenStreetMap — no key needed',
         fields: [],
         note: 'OpenStreetMap needs no credentials — this one line is the whole block.'
-      },
-      {
-        value: 'mapbox',
-        label: 'Mapbox',
-        fields: FITNESS_MAPBOX_FIELDS,
-        note: 'Only a public pk.* token reaches browser maps; a secret sk.* token stays server-side and the browser falls back to OpenStreetMap.'
       },
       {
         value: 'apple',

@@ -4,7 +4,7 @@ import { loadMapKitModule } from '@/lib/utils/mapkit'
  * Structural view of the Apple MapKit JS surface the fitness map components
  * drive. MapKit is loaded from Apple's CDN at runtime (never bundled), so there
  * are no upstream types to import — this models only the members we call, the
- * same way the GL components model the Mapbox GL / MapLibre GL surface.
+ * same way the GL components model the MapLibre GL surface.
  */
 
 /** Short provider name shown on the badge of every Apple-rendered map. */

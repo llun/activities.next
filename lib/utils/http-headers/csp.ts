@@ -4,12 +4,6 @@ import { getSecurityHeaderConfig } from '@/lib/config/securityHeaders'
 
 import { type SecurityHeader, getStaticSecurityHeaders } from './static'
 
-const MAPBOX_CSP_SOURCES = [
-  'https://api.mapbox.com',
-  'https://events.mapbox.com',
-  'https://*.tiles.mapbox.com'
-]
-
 // Apple MapKit JS: the loader script and its stylesheet are served from Apple's
 // CDN, while the tiles, glyphs, and service endpoints live on the wildcard
 // `*.apple-mapkit.com` origins. MapKit renders through a WebAssembly module in a
@@ -18,8 +12,8 @@ const MAPBOX_CSP_SOURCES = [
 const APPLE_MAPKIT_CDN_CSP_SOURCES = ['https://cdn.apple-mapkit.com']
 const APPLE_MAPKIT_CSP_SOURCES = ['https://*.apple-mapkit.com']
 
-// Free, keyless map provider for the heatmap region picker when no Mapbox token
-// is configured: MapLibre GL JS is loaded from jsDelivr and renders OpenFreeMap's
+// Free, keyless map provider for the GL maps when Apple Maps is not
+// configured: MapLibre GL JS is loaded from jsDelivr and renders OpenFreeMap's
 // public vector tiles (see lib/utils/maplibre.ts). The script/style come from the
 // CDN; the style JSON, vector tiles, glyphs, and sprite are fetched from (and the
 // sprite image is loaded from) the OpenFreeMap origin.
@@ -169,13 +163,12 @@ const buildContentSecurityPolicy = (
     getStorageEndpoint(fitnessStorage)
   )
   // The browser-facing map provider decides which map origins the page needs.
-  // `getPublicMapProvider` already resolves the fallbacks (a server-only `sk.`
-  // Mapbox token or incomplete Apple credentials degrade to keyless OSM), so the
-  // three branches below are mutually exclusive.
+  // `getPublicMapProvider` already resolves the fallbacks (incomplete Apple
+  // credentials degrade to keyless OSM), so the two branches below are mutually
+  // exclusive.
   const mapProvider = getPublicMapProvider().type
-  const allowMapboxSources = mapProvider === 'mapbox'
   const allowAppleMapSources = mapProvider === 'apple'
-  // Without a browser-usable Mapbox/Apple provider the maps fall back to the
+  // Without a browser-usable Apple provider the maps fall back to the
   // keyless MapLibre + OpenFreeMap stack, so allow those origins instead.
   const allowFreeMapSources = mapProvider === 'osm'
   // The photo editor's subject model (SlimSAM on onnxruntime-web): the
@@ -201,7 +194,6 @@ const buildContentSecurityPolicy = (
   const connectSources = Array.from(
     new Set([
       "'self'",
-      ...(allowMapboxSources ? MAPBOX_CSP_SOURCES : []),
       ...(allowFreeMapSources ? OPENFREEMAP_CSP_SOURCES : []),
       ...(allowAppleMapSources ? APPLE_MAPKIT_CSP_SOURCES : []),
       ...(mediaStorageSource ? [mediaStorageSource] : []),
@@ -247,7 +239,6 @@ const buildContentSecurityPolicy = (
       "'self'",
       ...(nonce ? [`'nonce-${nonce}'`, "'strict-dynamic'"] : []),
       ...(isDevelopment() ? ["'unsafe-eval'"] : []),
-      ...(allowMapboxSources ? ['https://api.mapbox.com'] : []),
       ...(allowFreeMapSources ? MAPLIBRE_CDN_CSP_SOURCES : []),
       ...(allowAppleMapSources
         ? [...APPLE_MAPKIT_CDN_CSP_SOURCES, "'wasm-unsafe-eval'"]
@@ -258,7 +249,6 @@ const buildContentSecurityPolicy = (
   const styleSources = [
     "'self'",
     "'unsafe-inline'",
-    ...(allowMapboxSources ? ['https://api.mapbox.com'] : []),
     ...(allowFreeMapSources ? MAPLIBRE_CDN_CSP_SOURCES : []),
     ...(allowAppleMapSources ? APPLE_MAPKIT_CDN_CSP_SOURCES : [])
   ].join(' ')

@@ -83,15 +83,15 @@ type MapGeoJSONFeatureCollection =
   | MapFeatureCollection<MapPointGeometry>
   | MapFeatureCollection<MapLineStringGeometry, RouteLineProperties>
 
-interface MapboxGeoJSONSource {
+interface GlGeoJSONSource {
   setData: (data: MapGeoJSONFeatureCollection) => void
 }
 
-interface MapboxLngLatBounds {
-  extend: (lngLat: [number, number]) => MapboxLngLatBounds
+interface GlLngLatBounds {
+  extend: (lngLat: [number, number]) => GlLngLatBounds
 }
 
-interface MapboxViewBounds {
+interface GlViewBounds {
   getWest: () => number
   getSouth: () => number
   getEast: () => number
@@ -106,11 +106,11 @@ interface MapboxViewBounds {
  * listener returns, so it is a trap to hold on to, and a layer-scoped handler
  * only fires when the pointer really is over that layer anyway.
  */
-interface MapboxLayerMouseEvent {
+interface GlLayerMouseEvent {
   point: { x: number; y: number }
 }
 
-interface MapboxMap {
+interface GlMap {
   addSource: (id: string, source: Record<string, unknown>) => void
   addLayer: (layer: Record<string, unknown>) => void
   once: (event: 'load' | 'idle', listener: () => void) => void
@@ -121,32 +121,32 @@ interface MapboxMap {
   on: (
     event: 'mousemove' | 'mouseleave' | 'click',
     layerId: string,
-    listener: (event: MapboxLayerMouseEvent) => void
+    listener: (event: GlLayerMouseEvent) => void
   ) => void
   getCanvas: () => HTMLCanvasElement
   getSource: (id: string) => unknown
   getZoom: () => number
-  getBounds: () => MapboxViewBounds
+  getBounds: () => GlViewBounds
   fitBounds: (
-    bounds: MapboxLngLatBounds,
+    bounds: GlLngLatBounds,
     options: { padding: number; maxZoom: number; duration: number }
   ) => void
   setMinZoom: (zoom: number) => void
-  setMaxBounds: (bounds: MapboxLngLatBounds) => void
+  setMaxBounds: (bounds: GlLngLatBounds) => void
   zoomIn: (options?: { duration?: number }) => void
   zoomOut: (options?: { duration?: number }) => void
   resize: () => void
   remove: () => void
 }
 
-// The Mapbox GL / MapLibre GL surface this panel drives — both libraries expose
+// The MapLibre GL surface this panel drives — both libraries expose
 // the same `Map` + `LngLatBounds` constructors, so one code path renders either.
-interface MapboxModule {
-  Map: new (options: Record<string, unknown>) => MapboxMap
+interface GlModule {
+  Map: new (options: Record<string, unknown>) => GlMap
   LngLatBounds: new (
     sw: [number, number],
     ne: [number, number]
-  ) => MapboxLngLatBounds
+  ) => GlLngLatBounds
 }
 
 export const MAP_ROUTE_SOURCE_ID = 'activity-route'
@@ -300,7 +300,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   onOpenMap
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
-  const mapRef = useRef<MapboxMap | null>(null)
+  const mapRef = useRef<GlMap | null>(null)
   const [mapLoadError, setMapLoadError] = useState<string | null>(null)
   // The interactive map has drawn its first framed view, so the route image
   // laid over it can fade out; then it is taken away.
@@ -349,8 +349,6 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   // A theme change redraws the map on the matching basemap.
   const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
-  const providerAccessToken =
-    mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const glProvider = useMemo(
     () =>
       mapProvider.type === 'apple'
@@ -358,7 +356,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
         : buildGlProviderOptions(mapProvider, 'outdoors', {
             dark: isDark
           }),
-    [providerType, providerAccessToken, isDark]
+    [providerType, isDark]
   )
 
   // Every provider now renders a real, interactive map — the pre-generated
@@ -463,15 +461,15 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
 
     const initializeMap = async () => {
       try {
-        const mapbox = (await glProvider.loadModule()) as MapboxModule
+        const maplibre = (await glProvider.loadModule()) as GlModule
         if (cancelled || !mapContainerRef.current) return
 
         setMapLoadError(null)
 
-        const map = new mapbox.Map({
+        const map = new maplibre.Map({
           container: mapContainerRef.current,
           attributionControl: false,
-          // style (and, for Mapbox, accessToken) come from the resolved provider.
+          // style comes from the resolved provider.
           ...glProvider.mapOptions
         })
 
@@ -576,7 +574,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
             }
           })
 
-          const showPrivacyHint = (event: MapboxLayerMouseEvent) => {
+          const showPrivacyHint = (event: GlLayerMouseEvent) => {
             window.clearTimeout(privacyHintTimeoutRef.current)
             privacyHintTimeoutRef.current = undefined
             setPrivacyHintPoint({ x: event.point.x, y: event.point.y })
@@ -647,7 +645,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
           const routeBoundsCoordinates = getRouteBoundsCoordinates(
             routeSamplesForBounds
           )
-          const routeBounds = new mapbox.LngLatBounds(
+          const routeBounds = new maplibre.LngLatBounds(
             [routeBoundsCoordinates.west, routeBoundsCoordinates.south],
             [routeBoundsCoordinates.east, routeBoundsCoordinates.north]
           )
@@ -679,7 +677,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
           // until the view fits inside them, cutting the route off.
           const fittedView = map.getBounds()
           map.setMaxBounds(
-            new mapbox.LngLatBounds(
+            new maplibre.LngLatBounds(
               [
                 clampLongitude(routeBoundsCoordinates.west - lngPadding),
                 clampLatitude(routeBoundsCoordinates.south - latPadding)
@@ -743,7 +741,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
     if (!map) return
 
     const source = map.getSource(MAP_ACTIVE_POINT_SOURCE_ID) as
-      MapboxGeoJSONSource | undefined
+      GlGeoJSONSource | undefined
     if (!source) return
 
     if (!activeSample) {
@@ -774,7 +772,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   useEffect(() => {
     if (!shouldRenderInteractiveMap) return
     const source = mapRef.current?.getSource(MAP_SELECTION_SOURCE_ID) as
-      MapboxGeoJSONSource | undefined
+      GlGeoJSONSource | undefined
     source?.setData(selectionFeatureCollection)
   }, [selectionFeatureCollection, shouldRenderInteractiveMap])
 

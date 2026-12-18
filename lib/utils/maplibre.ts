@@ -1,13 +1,12 @@
 // MapLibre GL JS loader for the keyless, free map provider.
 //
-// Mirrors lib/utils/mapbox.ts but loads the open-source MapLibre GL build from a
-// pinned CDN and renders OpenFreeMap's keyless vector tiles. Used by the heatmap
-// region picker when no Mapbox access token is configured, so the picker still
-// shows a real interactive map without any API key.
+// Loads the open-source MapLibre GL build from a pinned CDN and renders
+// OpenFreeMap's keyless vector tiles. Used by the GL maps whenever Apple Maps is
+// not configured, so they still show a real interactive map without any API key.
 //
 // The matching Content-Security-Policy allowances (the jsDelivr script/style
 // origin and the OpenFreeMap tile origin) live in lib/utils/http-headers/csp.ts
-// and are only emitted when no Mapbox token is configured.
+// and are only emitted when Apple Maps is not configured.
 const MAPLIBRE_VERSION = '4.7.1'
 const MAPLIBRE_JS_SRC = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js`
 const MAPLIBRE_CSS_HREF = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css`

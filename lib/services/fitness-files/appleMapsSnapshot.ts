@@ -6,9 +6,8 @@ import { encodePolyline } from '@/lib/utils/polyline'
 import { readResponseArrayBufferWithLimit } from '@/lib/utils/streamLimit'
 
 // Apple Web Snapshots endpoint. The full URL carries the team/key identifiers
-// and an ES256 signature, so it MUST only ever be fetched server-side (same
-// caution as buildMapboxStaticUrl) — never hand a signed snapshot URL to the
-// browser.
+// and an ES256 signature, so it MUST only ever be fetched server-side — never
+// hand a signed snapshot URL to the browser.
 const SNAPSHOT_HOST = 'https://snapshot.apple-mapkit.com'
 const SNAPSHOT_PATH = '/api/v1/snapshot'
 
@@ -42,7 +41,7 @@ const OVERLAY_MAX_POINTS = 120
 // server-only and must not reach into the client component tree.
 const SNAPSHOT_MAP_TYPE = 'mutedStandard'
 // The route colour as the 6-digit hex Apple's `strokeColor` takes (no `#`):
-// the same orange the Mapbox and OSM renderers and the interactive maps draw
+// the same orange the OSM renderer and the interactive maps draw
 // routes in, so a route reads the same in the activity-import email whichever
 // map provider the instance uses.
 const ROUTE_COLOR_HEX = ROUTE_COLOR.slice(1).toLowerCase()

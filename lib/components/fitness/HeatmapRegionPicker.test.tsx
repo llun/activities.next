@@ -10,7 +10,6 @@ import {
   within
 } from '@testing-library/react'
 
-import { loadMapboxModule } from '@/lib/utils/mapbox'
 import { loadMapKitModule } from '@/lib/utils/mapkit'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
@@ -23,10 +22,7 @@ import {
 
 // The interactive map loaders never resolve here, so the composer stays on the
 // "Loading map…" state and the coordinate fields drive the box deterministically
-// (no real CDN/Mapbox/MapLibre script is injected in jsdom).
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn(() => new Promise(() => {}))
-}))
+// (no real CDN/MapLibre script is injected in jsdom).
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(() => new Promise(() => {})),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
@@ -37,9 +33,6 @@ vi.mock('@/lib/utils/mapkit', () => ({
   loadMapKitModule: vi.fn(() => new Promise(() => {}))
 }))
 
-const mockLoadMapboxModule = loadMapboxModule as jest.MockedFunction<
-  typeof loadMapboxModule
->
 const mockLoadMaplibreModule = loadMaplibreModule as jest.MockedFunction<
   typeof loadMaplibreModule
 >
@@ -144,12 +137,10 @@ describe('HeatmapRegionPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: /Draw area on map/i }))
 
     expect(mockLoadMaplibreModule).toHaveBeenCalled()
-    expect(mockLoadMapboxModule).not.toHaveBeenCalled()
   })
 
   // The picker builds the map's attribution control by hand, which drops
-  // MapLibre's own credit unless it is handed over: the MapLibre map gets it and
-  // Mapbox, which has none, does not.
+  // MapLibre's own credit unless it is handed over: the MapLibre map gets it.
   describe('attribution credit', () => {
     const createGl = () => {
       const AttributionControl = vi.fn(
@@ -211,24 +202,6 @@ describe('HeatmapRegionPicker', () => {
         document.documentElement.classList.remove('dark')
       }
     })
-
-    it('adds no library credit to the Mapbox map', async () => {
-      const { gl, AttributionControl } = createGl()
-      mockLoadMapboxModule.mockImplementationOnce(() => Promise.resolve(gl))
-      render(
-        <HeatmapRegionPicker
-          value={[]}
-          onChange={vi.fn()}
-          mapProvider={{ type: 'mapbox', accessToken: 'pk.test-token' }}
-        />
-      )
-      fireEvent.click(screen.getByRole('button', { name: /Draw area on map/i }))
-
-      await waitFor(() => expect(AttributionControl).toHaveBeenCalledTimes(1))
-      expect(
-        AttributionControl.mock.calls[0][0].customAttribution
-      ).toBeUndefined()
-    })
   })
 
   it('renders the MapKit draw surface for the Apple provider', () => {
@@ -242,24 +215,9 @@ describe('HeatmapRegionPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: /Draw area on map/i }))
 
     // MapKit never resolves in jsdom, so the sibling stays on its loading state —
-    // and neither GL engine is loaded.
+    // and the GL engine is not loaded.
     expect(mockLoadMapKitModule).toHaveBeenCalled()
     expect(screen.getByText(/Loading map/i)).toBeInTheDocument()
-    expect(mockLoadMaplibreModule).not.toHaveBeenCalled()
-    expect(mockLoadMapboxModule).not.toHaveBeenCalled()
-  })
-
-  it('uses Mapbox when a public token is provided', () => {
-    render(
-      <HeatmapRegionPicker
-        value={[]}
-        onChange={vi.fn()}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test-token' }}
-      />
-    )
-    fireEvent.click(screen.getByRole('button', { name: /Draw area on map/i }))
-
-    expect(mockLoadMapboxModule).toHaveBeenCalled()
     expect(mockLoadMaplibreModule).not.toHaveBeenCalled()
   })
 

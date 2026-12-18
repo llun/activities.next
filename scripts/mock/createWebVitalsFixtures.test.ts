@@ -218,7 +218,7 @@ describe('checkFixtureTarget', () => {
       'inside ACTIVITIES_MEDIA_STORAGE_PATH'
     ],
     ['non-inline queue', { queueRunsInline: false }, 'job queue'],
-    ['non-osm map provider', { mapProviderType: 'mapbox' }, 'expected osm']
+    ['non-osm map provider', { mapProviderType: 'apple' }, 'expected osm']
   ])('refuses %s', (_name, override, message) => {
     expect(() => checkFixtureTarget({ ...valid, ...override })).toThrow(message)
   })

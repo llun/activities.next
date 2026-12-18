@@ -1,6 +1,6 @@
 /**
  * The DOM marker both gallery map engines draw: a round thumbnail with a white
- * ring and, for a cluster, a count badge. MapLibre / Mapbox take it as a
+ * ring and, for a cluster, a count badge. MapLibre takes it as a
  * `Marker` element and MapKit as the element of a custom annotation, so the
  * look lives here once.
  *

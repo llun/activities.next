@@ -17,7 +17,6 @@ const SECURITY_HEADER_ENV_KEYS = [
   'ACTIVITIES_FITNESS_STORAGE_REGION',
   'ACTIVITIES_FITNESS_STORAGE_HOSTNAME',
   'ACTIVITIES_FITNESS_STORAGE_ENDPOINT',
-  'ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN',
   'ACTIVITIES_PHOTO_MASK_MODEL_BASE_URL'
 ]
 
@@ -81,7 +80,6 @@ describe('getSecurityHeaderConfig', () => {
     process.env.ACTIVITIES_FITNESS_STORAGE_HOSTNAME = 'env-fitness.example.com'
     process.env.ACTIVITIES_FITNESS_STORAGE_ENDPOINT =
       'https://env-fitness-storage.example.com'
-    process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'pk.env-mapbox'
 
     expect(getSecurityHeaderConfig()).toEqual({
       allowMediaDomains: ['env-images.example.com'],
@@ -95,8 +93,7 @@ describe('getSecurityHeaderConfig', () => {
         bucket: 'env-fitness-bucket',
         region: 'us-east-1',
         hostname: 'env-fitness.example.com',
-        endpoint: 'https://env-fitness-storage.example.com',
-        mapboxAccessToken: 'pk.env-mapbox'
+        endpoint: 'https://env-fitness-storage.example.com'
       },
       photoEditorModelOrigins: DEFAULT_MODEL_ORIGINS
     })

@@ -41,8 +41,7 @@ const pngTile = async () =>
 
 // Match on the parsed hostname rather than a substring of the whole URL: an
 // `includes('mapbox.com')` style check also matches `evil.com/?x=mapbox.com`,
-// so it both misroutes the fetch mock and trips CodeQL's
-// js/incomplete-url-substring-sanitization rule.
+// which trips CodeQL's js/incomplete-url-substring-sanitization rule.
 const hostnameOf = (url: unknown) => new URL(String(url)).hostname
 
 describe('generateMapImage', () => {
@@ -107,103 +106,6 @@ describe('generateMapImage', () => {
     expect(requestedUrls.length).toBeGreaterThan(1)
   })
 
-  it('uses Mapbox static API when the Mapbox provider is selected', async () => {
-    const mapboxBuffer = Buffer.from('mapbox-image-binary')
-
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'test-mapbox-token'
-    })
-
-    global.fetch = vi.fn().mockResolvedValue(
-      new Response(mapboxBuffer, {
-        status: 200,
-        headers: { 'Content-Type': 'image/png' }
-      })
-    ) as unknown as typeof fetch
-
-    const result = await generateMapImage({ coordinates })
-
-    expect(result).toEqual(mapboxBuffer)
-    expect(global.fetch).toHaveBeenCalledTimes(1)
-    expect((global.fetch as jest.Mock).mock.calls[0][0]).toContain('mapbox.com')
-  })
-
-  // A provider that accepts the connection and then stalls must not hold the
-  // request open forever, so the Mapbox fetch carries a deadline.
-  it('passes an abort signal to the Mapbox request', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'test-mapbox-token'
-    })
-
-    global.fetch = vi.fn().mockResolvedValue(
-      new Response(Buffer.from('mapbox-image-binary'), {
-        status: 200,
-        headers: { 'Content-Type': 'image/png' }
-      })
-    ) as unknown as typeof fetch
-
-    await generateMapImage({ coordinates })
-
-    const init = (global.fetch as jest.Mock).mock.calls[0][1] as RequestInit
-    expect(init.signal).toBeInstanceOf(AbortSignal)
-  })
-
-  // A rendered map is a few hundred kilobytes; a body over the cap is refused
-  // rather than buffered, so the OSM fallback renders instead.
-  it('falls back to OSM when the Mapbox body exceeds the byte cap', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'test-mapbox-token'
-    })
-
-    const tileBuffer = await pngTile()
-    global.fetch = vi.fn().mockImplementation(async (url: string) => {
-      if (hostnameOf(url) === 'api.mapbox.com') {
-        return new Response(Buffer.from('mapbox-image-binary'), {
-          status: 200,
-          headers: {
-            'Content-Type': 'image/png',
-            'Content-Length': String(5 * 1024 * 1024)
-          }
-        })
-      }
-      return new Response(Buffer.from(tileBuffer), {
-        status: 200,
-        headers: { 'Content-Type': 'image/png' }
-      })
-    }) as unknown as typeof fetch
-
-    const result = await generateMapImage({ coordinates })
-
-    expect(result).toBeDefined()
-    expect(result?.length).toBeGreaterThan(0)
-    expect(result?.toString()).not.toBe('mapbox-image-binary')
-  })
-
-  it('falls back to OSM tiles when the Mapbox request fails', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'test-mapbox-token'
-    })
-
-    const tileBuffer = await pngTile()
-    global.fetch = vi.fn().mockImplementation(async (url: string) => {
-      if (hostnameOf(url) === 'api.mapbox.com') {
-        return new Response('nope', { status: 401 })
-      }
-      return new Response(Buffer.from(tileBuffer), {
-        status: 200,
-        headers: { 'Content-Type': 'image/png' }
-      })
-    }) as unknown as typeof fetch
-
-    const result = await generateMapImage({ coordinates })
-
-    expect(result?.length).toBeGreaterThan(0)
-  })
-
   it('renders OSM map tiles for the keyless OpenStreetMap provider', async () => {
     mockGetMapProviderConfig.mockReturnValue({ type: 'osm' })
 
@@ -247,70 +149,5 @@ describe('generateMapImage', () => {
     expect(
       requestedUrls.every((url) => hostnameOf(url) !== 'api.mapbox.com')
     ).toBe(true)
-  })
-
-  it('caps mapbox route geometry point count for heavily segmented routes', async () => {
-    const mapboxBuffer = Buffer.from('mapbox-image-binary')
-
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'test-mapbox-token'
-    })
-
-    global.fetch = vi.fn().mockResolvedValue(
-      new Response(mapboxBuffer, {
-        status: 200,
-        headers: {
-          'Content-Type': 'image/png'
-        }
-      })
-    ) as unknown as typeof fetch
-
-    const routeSegments = Array.from({ length: 700 }, (_, index) => {
-      const lat = 52.1 + index * 0.0002
-      const lng = 5.1 + index * 0.0002
-
-      return [
-        { lat, lng },
-        { lat: lat + 0.00008, lng: lng + 0.00008 }
-      ]
-    })
-
-    await generateMapImage({
-      coordinates: routeSegments.flat(),
-      routeSegments
-    })
-
-    const requestUrl = String((global.fetch as jest.Mock).mock.calls[0][0])
-    const geoJsonStart = requestUrl.indexOf('geojson(')
-    const geoJsonEnd = requestUrl.indexOf(')/auto/')
-    const encodedGeoJson = requestUrl.slice(geoJsonStart + 8, geoJsonEnd)
-    const parsedGeoJson = JSON.parse(decodeURIComponent(encodedGeoJson)) as {
-      geometry:
-        | {
-            type: 'LineString'
-            coordinates: number[][]
-          }
-        | {
-            type: 'MultiLineString'
-            coordinates: number[][][]
-          }
-    }
-
-    const totalPoints =
-      parsedGeoJson.geometry.type === 'LineString'
-        ? parsedGeoJson.geometry.coordinates.length
-        : parsedGeoJson.geometry.coordinates.reduce((sum, segment) => {
-            return sum + segment.length
-          }, 0)
-
-    expect(totalPoints).toBeLessThanOrEqual(250)
-    if (parsedGeoJson.geometry.type === 'MultiLineString') {
-      expect(
-        parsedGeoJson.geometry.coordinates.every((segment) => {
-          return segment.length >= 2
-        })
-      ).toBe(true)
-    }
   })
 })

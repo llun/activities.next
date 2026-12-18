@@ -93,7 +93,7 @@ Two layers set the browser-facing security headers, and their keys are disjoint:
 bytes with Web Crypto (`crypto.getRandomValues`, Edge-safe) and base64-encodes
 them. The nonce goes into `script-src` as `'nonce-<value>'` alongside
 `'strict-dynamic'`, and `'unsafe-inline'` is gone from `script-src` entirely.
-The existing host sources (Mapbox, jsDelivr, Apple MapKit) stay as the CSP2
+The existing host sources (jsDelivr, Apple MapKit) stay as the CSP2
 fallback: a browser that does not understand `'strict-dynamic'` ignores it and
 falls back to the allowlist, while a CSP3 browser ignores the allowlist and
 trusts only the nonce and scripts the nonce-tagged scripts create. `style-src`
@@ -1115,8 +1115,7 @@ Four surfaces read the pyramid:
   it falls through to the keyless SVG renderer it also shades each stroke by its
   visit count and colours it along the heat ramp the interactive map paints with
   (`HEAT_COUNT_COLOR_STOPS`, from its orange stop to its yellow one — never red);
-  the Apple and Mapbox renderers draw at one flat opacity, and the Mapbox overlay
-  in the ramp's orange. `?format=png`
+  the Apple renderer draws at one flat opacity. `?format=png`
   rasterizes that keyless fallback instead of serving SVG — which is what the
   public share page's `og:image` asks for, since no link-preview crawler renders
   SVG. It is opt-in, so an existing embed keeps the scalable image; any other
@@ -1127,8 +1126,7 @@ answer — any variant, and anything belonging to an actor whose pyramid has not
 completed a build (which is decided when the row is read, not when it was built) — and it is
 what the static image falls back to when a basemap renderer cannot draw tile
 geometry: tile geometry is one run per way per tile where the blob is roughly
-one polyline per activity, and both Apple (a hard overlay ceiling) and Mapbox (a
-URL-length budget) are built for the latter shape. Each renderer is offered the
+one polyline per activity, and Apple (a hard overlay ceiling) is built for the latter shape. Each renderer is offered the
 tiles first and the blob second and decides for itself.
 
 Future work: adding an activity could extend the pyramid incrementally at

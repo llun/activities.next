@@ -58,10 +58,6 @@ vi.mock('@/lib/client', () => ({
   updateFitnessFileGear: vi.fn()
 }))
 
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn()
-}))
-
 // The keyless GL loader never resolves here, so the interactive map stays in its
 // initializing state (no real MapLibre script is injected in jsdom).
 vi.mock('@/lib/utils/maplibre', () => ({
@@ -691,7 +687,7 @@ describe('FitnessStatusDetail', () => {
     // The GL module loads, but the style/tiles never do, so `load` never fires.
     // Without the load watchdog the panel would sit on an empty container.
     const map = { on: vi.fn(), once: vi.fn(), remove: vi.fn() }
-    // Must be a plain function, not an arrow: the component calls `new mapbox.Map()`
+    // Must be a plain function, not an arrow: the component calls `new maplibre.Map()`
     // and an arrow implementation is not constructible (it would throw and take the
     // catch branch, masking whether the watchdog actually fired).
     const MapConstructor = vi.fn(function MapStub() {

@@ -85,69 +85,24 @@ describe('MapProvider config', () => {
       })
     })
 
-    it('resolves mapbox when the provider is mapbox and a token is set', () => {
-      process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = 'mapbox'
-      process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'sk.secret-token'
-
-      expect(getMapProviderConfig()).toEqual({
-        type: 'mapbox',
-        accessToken: 'sk.secret-token'
-      })
-    })
-
-    it('falls back to osm when the provider is mapbox but no token is set', () => {
-      process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = 'mapbox'
+    it.each([
+      ['the removed mapbox provider with a token', 'mapbox', 'pk.public-token'],
+      ['the removed mapbox provider without a token', 'mapbox', undefined],
+      ['a stray token and an unset provider', undefined, 'pk.public-token'],
+      ['a stray token and an unknown provider', 'martian-maps', 'sk.secret'],
+      ['an osm provider and a stray token', 'osm', 'pk.public-token'],
+      ['an unset provider', undefined, undefined],
+      ['an unknown provider', 'martian-maps', undefined]
+    ])('falls back to osm with %s', (_label, providerValue, token) => {
+      if (providerValue !== undefined) {
+        process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = providerValue
+      }
+      if (token !== undefined) {
+        process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = token
+      }
 
       expect(getMapProviderConfig()).toEqual({ type: 'osm' })
-    })
-
-    it('resolves osm when the provider is osm regardless of a stray token', () => {
-      process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = 'osm'
-      process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'pk.public-token'
-
-      expect(getMapProviderConfig()).toEqual({ type: 'osm' })
-    })
-
-    it.each([
-      ['unset provider', undefined],
-      ['unknown provider', 'martian-maps']
-    ])(
-      'infers mapbox from the legacy token with %s',
-      (_label, providerValue) => {
-        if (providerValue !== undefined) {
-          process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = providerValue
-        }
-        process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'pk.public-token'
-
-        expect(getMapProviderConfig()).toEqual({
-          type: 'mapbox',
-          accessToken: 'pk.public-token'
-        })
-      }
-    )
-
-    it.each([
-      ['unset provider', undefined],
-      ['unknown provider', 'martian-maps']
-    ])(
-      'infers osm from the missing legacy token with %s',
-      (_label, providerValue) => {
-        if (providerValue !== undefined) {
-          process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = providerValue
-        }
-
-        expect(getMapProviderConfig()).toEqual({ type: 'osm' })
-      }
-    )
-
-    it('trims surrounding whitespace on the mapbox token', () => {
-      process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = 'mapbox'
-      process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = '  pk.token  '
-
-      expect(getMapProviderConfig()).toEqual({
-        type: 'mapbox',
-        accessToken: 'pk.token'
-      })
+      expect(getPublicMapProvider()).toEqual({ type: 'osm' })
     })
   })
 
@@ -156,23 +111,6 @@ describe('MapProvider config', () => {
       Object.assign(process.env, APPLE_ENV)
 
       expect(getPublicMapProvider()).toEqual({ type: 'apple' })
-    })
-
-    it('exposes a public pk. mapbox token to the browser', () => {
-      process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = 'mapbox'
-      process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'pk.public-token'
-
-      expect(getPublicMapProvider()).toEqual({
-        type: 'mapbox',
-        accessToken: 'pk.public-token'
-      })
-    })
-
-    it('downgrades a secret sk. mapbox token to keyless osm', () => {
-      process.env.ACTIVITIES_FITNESS_MAP_PROVIDER = 'mapbox'
-      process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN = 'sk.secret-token'
-
-      expect(getPublicMapProvider()).toEqual({ type: 'osm' })
     })
 
     it('returns osm for the osm provider', () => {

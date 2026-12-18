@@ -16,10 +16,7 @@ import { loadMaplibreModule } from '@/lib/utils/maplibre'
 import { FitnessPrivacyLocationSettings } from './FitnessPrivacyLocationSettings'
 
 // The GL loaders never resolve here, so the picker stays in its initializing
-// state (no real CDN/Mapbox/MapLibre script is injected in jsdom).
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn(() => new Promise(() => {}))
-}))
+// state (no real CDN/MapLibre script is injected in jsdom).
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(() => new Promise(() => {})),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
