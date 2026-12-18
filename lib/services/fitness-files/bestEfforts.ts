@@ -1,6 +1,8 @@
 import type { FitnessBestEffortValue } from '@/lib/database/domains/fitnessBestEffort/types'
 import type { Database } from '@/lib/database/types'
 import {
+  POWER_CURVE_DURATIONS,
+  RIDE_EFFORT_DISTANCES,
   computeBestEfforts,
   computeDistanceEfforts,
   estimateSampleSeconds,
@@ -12,7 +14,10 @@ import type {
   PreParsedRouteDataPayload,
   PreParsedRouteSample
 } from '@/lib/services/fitness-files/fileRouteDataCache'
-import { isRunActivity } from '@/lib/services/fitness-files/sportTypes'
+import {
+  getGearKindForActivityType,
+  isRunActivity
+} from '@/lib/services/fitness-files/sportTypes'
 
 /**
  * Elapsed time and cumulative distance per point, read through the same
@@ -32,9 +37,10 @@ export const toEffortTimeline = (payload: PreParsedRouteDataPayload) => {
 }
 
 /**
- * Every best effort one activity holds: the best average power for each of
- * the activity page's durations, timed exactly as that page times them, and
- * for a run the fastest time over each record distance.
+ * Every best effort one activity holds: the best average power for each
+ * duration of the Records page's power curve (the activity page's durations
+ * among them), timed exactly as that page times them; for a run the fastest
+ * time over each record distance, and for a ride over 40 and 100 km.
  */
 export const computeFitnessBestEfforts = ({
   payload,
@@ -56,7 +62,11 @@ export const computeFitnessBestEfforts = ({
       power.length,
       resolveRecordingSeconds({ timeline, durationSeconds, movingTimeSeconds })
     )
-    for (const effort of computeBestEfforts(power, sampleSeconds)) {
+    for (const effort of computeBestEfforts(
+      power,
+      sampleSeconds,
+      POWER_CURVE_DURATIONS
+    )) {
       efforts.push({
         kind: 'power',
         key: effort.durationSeconds,
@@ -69,6 +79,19 @@ export const computeFitnessBestEfforts = ({
     for (const effort of computeDistanceEfforts(timeline)) {
       efforts.push({
         kind: 'distance',
+        key: effort.distanceMeters,
+        value: effort.seconds
+      })
+    }
+  }
+
+  if (getGearKindForActivityType(activityType ?? null) === 'bike') {
+    for (const effort of computeDistanceEfforts(
+      timeline,
+      RIDE_EFFORT_DISTANCES
+    )) {
+      efforts.push({
+        kind: 'ride',
         key: effort.distanceMeters,
         value: effort.seconds
       })

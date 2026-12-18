@@ -23,6 +23,9 @@ vi.mock('@/lib/config', () => ({
 type MockDatabase = Pick<
   Database,
   | 'getFitnessPersonalRecords'
+  | 'getFitnessPowerCurve'
+  | 'getFitnessActivityTotals'
+  | 'getFitnessSettings'
   | 'getStatusesByIds'
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
@@ -41,6 +44,9 @@ vi.mock('next/headers', () => ({
 describe('GET /api/v1/fitness/records', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
     getFitnessPersonalRecords: vi.fn(),
+    getFitnessPowerCurve: vi.fn(),
+    getFitnessActivityTotals: vi.fn(),
+    getFitnessSettings: vi.fn(),
     getStatusesByIds: vi.fn(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
@@ -83,6 +89,9 @@ describe('GET /api/v1/fitness/records', () => {
     mockDb.getActorsForAccount.mockResolvedValue([mockActor])
     mockDb.getActorFromId.mockResolvedValue(mockActor)
     mockDb.getFitnessPersonalRecords.mockResolvedValue([])
+    mockDb.getFitnessPowerCurve.mockResolvedValue([])
+    mockDb.getFitnessActivityTotals.mockResolvedValue([])
+    mockDb.getFitnessSettings.mockResolvedValue(null)
     mockDb.getStatusesByIds.mockResolvedValue([])
   })
 
@@ -121,7 +130,8 @@ describe('GET /api/v1/fitness/records', () => {
       expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledTimes(1)
       expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledWith({
         actorId: ACTOR1_ID,
-        since: NOW - 90 * 24 * 60 * 60 * 1000
+        since: NOW - 90 * 24 * 60 * 60 * 1000,
+        until: null
       })
       expect(body.range).toBe('90d')
       expect(body.power).toHaveLength(5)
@@ -134,9 +144,22 @@ describe('GET /api/v1/fitness/records', () => {
       expect(response.status).toBe(200)
       expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledWith({
         actorId: ACTOR1_ID,
-        since: Date.UTC(2026, 0, 1)
+        since: Date.UTC(2026, 0, 1),
+        until: null
       })
       expect((await response.json()).range).toBe('year')
+    })
+
+    it('reads a calendar year up to the next 1 January', async () => {
+      const response = await get('?range=2025')
+
+      expect(response.status).toBe(200)
+      expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledWith({
+        actorId: ACTOR1_ID,
+        since: Date.UTC(2025, 0, 1),
+        until: Date.UTC(2026, 0, 1)
+      })
+      expect((await response.json()).range).toBe('2025')
     })
   })
 
@@ -150,7 +173,8 @@ describe('GET /api/v1/fitness/records', () => {
     expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledTimes(1)
     expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledWith({
       actorId: ACTOR1_ID,
-      since: null
+      since: null,
+      until: null
     })
   })
 
@@ -158,9 +182,19 @@ describe('GET /api/v1/fitness/records', () => {
     await get()
     expect(mockDb.getFitnessPersonalRecords).toHaveBeenCalledWith({
       actorId: ACTOR1_ID,
-      since: null
+      since: null,
+      until: null
     })
   })
+
+  it.each(['week', '1969', '20255', '2025.5'])(
+    'refuses the range %s',
+    async (range) => {
+      const response = await get(`?range=${range}`)
+      expect(response.status).toBe(400)
+      expect(mockDb.getFitnessPersonalRecords).not.toHaveBeenCalled()
+    }
+  )
 
   it('refuses an unknown range', async () => {
     const response = await get('?range=week')

@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
-import { FITNESS_RECORDS_RANGES } from '@/lib/fitness/bestEfforts'
+import {
+  type FitnessRecordsRange,
+  isFitnessRecordsRange
+} from '@/lib/fitness/bestEfforts'
 import { getFitnessRecords } from '@/lib/services/fitness-files/personalRecords'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import {
@@ -11,7 +14,11 @@ import {
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const RecordsQuery = z.object({
-  range: z.enum(FITNESS_RECORDS_RANGES).default('all')
+  range: z
+    .string()
+    .refine(isFitnessRecordsRange)
+    .default('all')
+    .transform((value) => value as FitnessRecordsRange)
 })
 
 /**

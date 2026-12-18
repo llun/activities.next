@@ -1,10 +1,13 @@
-export type FitnessBestEffortKind = 'power' | 'distance'
+/** Power for any activity, `distance` for runs, `ride` for rides. */
+export type FitnessBestEffortKind = 'power' | 'distance' | 'ride'
 
-/** One best effort: `key` is seconds (power) or metres (distance). */
+/**
+ * One best effort: `key` is seconds (power) or metres (`distance`, `ride`).
+ */
 export interface FitnessBestEffortValue {
   kind: FitnessBestEffortKind
   key: number
-  /** Watts for power, elapsed seconds for distance. */
+  /** Watts for power, elapsed seconds for a distance. */
   value: number
 }
 
@@ -39,6 +42,29 @@ export interface GetFitnessPersonalRecordsParams {
   actorId: string
   /** Only activities on or after this instant (epoch ms); all time when unset. */
   since?: number | null
+  /** Only activities before this instant (epoch ms); no end when unset. */
+  until?: number | null
+}
+
+/** The best watts the actor held for one duration over a range. */
+export interface FitnessPowerCurveRow {
+  seconds: number
+  watts: number
+}
+
+/**
+ * One countable activity's totals, for the records that read a whole
+ * activity (the longest ride, the most climbing) rather than a best effort.
+ */
+export interface FitnessActivityTotals {
+  fitnessFileId: string
+  statusId: string
+  activityType: string | null
+  activityDate: number
+  totalDistanceMeters: number | null
+  elevationGainMeters: number | null
+  description: string | null
+  fileName: string
 }
 
 export interface FitnessBestEffortDatabase {
@@ -51,4 +77,10 @@ export interface FitnessBestEffortDatabase {
   getFitnessPersonalRecords(
     params: GetFitnessPersonalRecordsParams
   ): Promise<FitnessPersonalRecord[]>
+  getFitnessPowerCurve(
+    params: GetFitnessPersonalRecordsParams
+  ): Promise<FitnessPowerCurveRow[]>
+  getFitnessActivityTotals(
+    params: GetFitnessPersonalRecordsParams
+  ): Promise<FitnessActivityTotals[]>
 }

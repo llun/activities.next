@@ -306,5 +306,121 @@ describe('FitnessBestEffortDatabase', () => {
         expect.objectContaining({ key: 21097.5, value: 5400.5 })
       ])
     })
+
+    it('reads the power curve: the best watts per duration over a range, countable activities only', async () => {
+      const actorId = await createActor(database)
+      const other = await createActor(database)
+      await createActivity({
+        actorId,
+        activityDate: Date.UTC(2025, 5, 1),
+        efforts: [power(1, 900), power(1200, 250)]
+      })
+      await createActivity({
+        actorId,
+        activityDate: Date.UTC(2026, 5, 1),
+        efforts: [power(1, 850), power(1200, 260), distance(5000, 1300)]
+      })
+      // A secondary recording and someone else's ride never count.
+      await createActivity({
+        actorId,
+        activityDate: Date.UTC(2026, 6, 1),
+        efforts: [power(1, 2000)],
+        primary: false
+      })
+      await createActivity({
+        actorId: other,
+        activityDate: Date.UTC(2026, 6, 1),
+        efforts: [power(1200, 400)]
+      })
+
+      expect(await database.getFitnessPowerCurve({ actorId })).toEqual([
+        { seconds: 1, watts: 900 },
+        { seconds: 1200, watts: 260 }
+      ])
+      expect(
+        await database.getFitnessPowerCurve({
+          actorId,
+          since: Date.UTC(2025, 0, 1),
+          until: Date.UTC(2026, 0, 1)
+        })
+      ).toEqual([
+        { seconds: 1, watts: 900 },
+        { seconds: 1200, watts: 250 }
+      ])
+    })
+
+    it('reads the fastest ride per distance, and a range’s end', async () => {
+      const actorId = await createActor(database)
+      const ride = (key: number, value: number): FitnessBestEffortValue => ({
+        kind: 'ride',
+        key,
+        value
+      })
+      await createActivity({
+        actorId,
+        activityDate: Date.UTC(2025, 5, 1),
+        efforts: [ride(40000, 4000)]
+      })
+      await createActivity({
+        actorId,
+        activityDate: Date.UTC(2026, 5, 1),
+        efforts: [ride(40000, 4500)]
+      })
+
+      const all = await database.getFitnessPersonalRecords({ actorId })
+      expect(all).toEqual([
+        expect.objectContaining({ kind: 'ride', key: 40000, value: 4000 })
+      ])
+      const lastYear = await database.getFitnessPersonalRecords({
+        actorId,
+        since: Date.UTC(2026, 0, 1),
+        until: Date.UTC(2027, 0, 1)
+      })
+      expect(lastYear).toEqual([
+        expect.objectContaining({ kind: 'ride', key: 40000, value: 4500 })
+      ])
+    })
+
+    it('lists the actor’s countable activities with their totals and start dates', async () => {
+      const actorId = await createActor(database)
+      const { fitnessFileId, statusId } = await createActivity({
+        actorId,
+        activityDate: Date.UTC(2026, 5, 1),
+        efforts: []
+      })
+      await database.updateFitnessFileActivityData(fitnessFileId, {
+        activityType: 'cycling',
+        totalDistanceMeters: 142_600,
+        elevationGainMeters: 2140,
+        activityStartTime: new Date(Date.UTC(2026, 7, 9, 6))
+      })
+      const secondary = await createActivity({
+        actorId,
+        activityDate: Date.UTC(2026, 5, 1),
+        efforts: [],
+        primary: false
+      })
+      await database.updateFitnessFileActivityData(secondary.fitnessFileId, {
+        activityType: 'cycling',
+        totalDistanceMeters: 300_000
+      })
+
+      expect(await database.getFitnessActivityTotals({ actorId })).toEqual([
+        expect.objectContaining({
+          fitnessFileId,
+          statusId,
+          activityType: 'cycling',
+          activityDate: Date.UTC(2026, 7, 9, 6),
+          totalDistanceMeters: 142_600,
+          elevationGainMeters: 2140
+        })
+      ])
+      expect(
+        await database.getFitnessActivityTotals({
+          actorId,
+          until: Date.UTC(2026, 0, 1)
+        })
+      ).toEqual([])
+    })
   })
 })

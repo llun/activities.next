@@ -25,8 +25,25 @@ export interface DistanceEffort {
 /** The durations the Best efforts strip shows. */
 export const BEST_EFFORT_DURATIONS = [5, 60, 300, 1200, 3600]
 
+/**
+ * The durations the Records page's power curve plots, from a sprint to a long
+ * day. Stored for every file with power; it holds every duration of
+ * {@link BEST_EFFORT_DURATIONS}, so the Best power list and the PR badges read
+ * the same rows.
+ */
+export const POWER_CURVE_DURATIONS = [
+  1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900,
+  1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 18000
+]
+
 /** 1 km, 5 km, 10 km, a half and a full marathon. */
 export const RUN_EFFORT_DISTANCES = [1000, 5000, 10000, 21097.5, 42195]
+
+/** The ride distances the Records page times: 40 km and 100 km. */
+export const RIDE_EFFORT_DISTANCES = [40000, 100000]
+
+/** The share of a 20-minute best that estimates an FTP. */
+export const FTP_FROM_TWENTY_MINUTES = 0.95
 
 export const median = (values: number[]): number | null => {
   if (values.length === 0) return null
@@ -227,9 +244,24 @@ export const computeDistanceEfforts = (
   })
 }
 
-/** What `GET /api/v1/fitness/records` covers: all time, this year, 90 days. */
+/**
+ * What `GET /api/v1/fitness/records` covers: all time, the last 90 days, or
+ * one calendar year (UTC) given as its number. `year` is the current year,
+ * kept for callers from before the years were listed.
+ */
 export const FITNESS_RECORDS_RANGES = ['all', 'year', '90d'] as const
-export type FitnessRecordsRange = (typeof FITNESS_RECORDS_RANGES)[number]
+export type FitnessRecordsRange =
+  (typeof FITNESS_RECORDS_RANGES)[number] | `${number}`
+
+/** A calendar year as a range, e.g. `2025`; years before 1970 are refused. */
+export const isFitnessRecordsYear = (value: string): boolean =>
+  /^\d{4}$/.test(value) && Number(value) >= 1970
+
+export const isFitnessRecordsRange = (
+  value: string
+): value is FitnessRecordsRange =>
+  (FITNESS_RECORDS_RANGES as readonly string[]).includes(value) ||
+  isFitnessRecordsYear(value)
 
 /** The activity that holds a record, as the Records page links it. */
 export interface FitnessRecordActivity {
@@ -249,8 +281,41 @@ export interface FitnessRecordEntry {
   activity: FitnessRecordActivity | null
 }
 
+/** One point of a power curve: the best watts held for `seconds`. */
+export interface PowerCurvePoint {
+  seconds: number
+  watts: number
+}
+
+/** An FTP worked out from the range's 20-minute best. */
+export interface FtpEstimate {
+  watts: number
+  /** The 20-minute best it comes from, and the activity that holds it. */
+  twentyMinutes: FitnessRecordEntry
+}
+
 export interface FitnessRecords {
   range: FitnessRecordsRange
+  /** The calendar years (UTC) the actor has activities in, newest first. */
+  years: number[]
   power: FitnessRecordEntry[]
   distance: FitnessRecordEntry[]
+  /** The longest ride and the one with the most climbing (metres). */
+  rideLongest: FitnessRecordEntry
+  rideClimbing: FitnessRecordEntry
+  /** The fastest ride over each of {@link RIDE_EFFORT_DISTANCES} (seconds). */
+  rideDistance: FitnessRecordEntry[]
+  /** The range's power curve, and the all-time one to compare it with. */
+  powerCurve: PowerCurvePoint[]
+  allTimePowerCurve: PowerCurvePoint[]
+  ftpEstimate: FtpEstimate | null
+  /**
+   * The training zones in use today (all null when none is set), so "Use as
+   * my FTP" can save the estimate beside the heart rates it keeps.
+   */
+  zones: {
+    functionalThresholdPower: number | null
+    maxHeartRate: number | null
+    restingHeartRate: number | null
+  }
 }
