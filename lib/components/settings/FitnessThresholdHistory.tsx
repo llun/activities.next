@@ -516,7 +516,9 @@ export const FitnessThresholdHistory: FC<Props> = ({
         destructive
         onCancel={() => setConfirmingRemove(false)}
         onConfirm={handleRemove}
-        returnFocusRef={addButtonRef}
+        // Cancel keeps the form open: focus goes back to Remove, as usual.
+        // Confirm closes the form with the dialog: focus goes to Add.
+        returnFocusRef={editing ? undefined : addButtonRef}
       />
     </Section>
   )

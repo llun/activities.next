@@ -259,7 +259,7 @@ describe('FitnessThresholdHistory', () => {
     expect(oldest[0]).toMatch(/^Before .*2026$/)
   })
 
-  it('will not add a value from today on with no history yet', () => {
+  it('will not add a value from tomorrow on with no history yet', () => {
     render(<FitnessThresholdHistory initialEntries={[]} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a past value' }))
@@ -289,6 +289,23 @@ describe('FitnessThresholdHistory', () => {
         screen.getByRole('button', { name: 'Add a past value' })
       ).toHaveFocus()
     )
+  })
+
+  it('returns focus to Remove when the remove dialog is cancelled', async () => {
+    render(<FitnessThresholdHistory initialEntries={[EPOCH, HAND, NOW]} />)
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0])
+    const remove = screen.getByRole('button', { name: 'Remove' })
+    remove.focus()
+    fireEvent.click(remove)
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Cancel'
+      })
+    )
+
+    await waitFor(() => expect(remove).toHaveFocus())
+    expect(mockDelete).not.toHaveBeenCalled()
   })
 
   it('reads the list again when the zones form saves', async () => {

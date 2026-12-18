@@ -564,6 +564,30 @@ describe('FitnessTrainingLoadDatabase', () => {
         })
       })
 
+      it('answers date_taken, not an error, for two saves of one instant at once', async () => {
+        const actorId = await createActor(database)
+        await database.recordFitnessThresholds({
+          actorId,
+          effectiveFrom: 5000,
+          ...values,
+          previous: { ...values, functionalThresholdPower: 240 }
+        })
+        const save = () =>
+          database.savePastFitnessThresholds({
+            actorId,
+            effectiveFrom: 3000,
+            ...values,
+            current: values,
+            now: 9000
+          })
+
+        const results = await Promise.all([save(), save()])
+        expect(results.filter((result) => result.ok)).toHaveLength(1)
+        expect(results.filter((result) => !result.ok)).toEqual([
+          { ok: false, error: 'date_taken' }
+        ])
+      })
+
       it('finds no entry of another actor', async () => {
         const owner = await createActor(database)
         const other = await createActor(database)
