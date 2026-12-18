@@ -42,16 +42,21 @@ describe('FitnessFatigueChart', () => {
     const fills = Array.from(container.querySelectorAll('rect'))
       .map((rect) => rect.getAttribute('class'))
       .filter((name) => name?.startsWith('fill-') && !name.includes('/'))
-    expect(fills).toEqual(
-      expect.arrayContaining([
-        'fill-info',
-        'fill-muted-foreground',
-        'fill-success',
-        'fill-destructive'
-      ])
-    )
-    for (const band of ['Fresh', 'Neutral', 'Productive', 'Overreaching']) {
-      expect(screen.getByText(band)).toBeInTheDocument()
+    // Forms 12, -2, -20 and -40: one day in each band, in date order.
+    expect(fills).toEqual([
+      'fill-info',
+      'fill-muted-foreground',
+      'fill-success',
+      'fill-destructive'
+    ])
+    for (const [band, swatch] of [
+      ['Fresh', 'bg-info'],
+      ['Neutral', 'bg-muted-foreground'],
+      ['Productive', 'bg-success'],
+      ['Overreaching', 'bg-destructive']
+    ]) {
+      const item = screen.getByText(band).closest('li')
+      expect(item?.querySelector('span')).toHaveClass(swatch)
     }
   })
 })
@@ -83,6 +88,36 @@ describe('WeeklyVolumeChart', () => {
     expect(
       within(container).getByText('Hours per week · last 2 weeks')
     ).toBeInTheDocument()
+  })
+
+  it('gives walk and other their own colours, in the stacking order', () => {
+    const { container } = render(
+      <WeeklyVolumeChart
+        weeks={[
+          {
+            weekStart: '2026-11-30',
+            seconds: { ride: 3600, run: 1800, walk: 1200, other: 600 }
+          }
+        ]}
+      />
+    )
+    const weeks = container.querySelectorAll('svg g')
+    const bars = Array.from(weeks[weeks.length - 1].querySelectorAll('rect'))
+    expect(bars.map((bar) => bar.getAttribute('class'))).toEqual([
+      'fill-primary',
+      'fill-success',
+      'fill-chart-2',
+      'fill-muted-foreground/50'
+    ])
+    for (const [sport, swatch] of [
+      ['Ride', 'bg-primary'],
+      ['Run', 'bg-success'],
+      ['Walk', 'bg-chart-2'],
+      ['Other', 'bg-muted-foreground/50']
+    ]) {
+      const item = screen.getByText(sport).closest('li')
+      expect(item?.querySelector('span')).toHaveClass(swatch)
+    }
   })
 })
 
