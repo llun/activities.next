@@ -18,8 +18,8 @@ const REPORT: SuggestionAccuracyReport = {
   noSuggestion: 5,
   uncomparable: 0,
   scored: 43,
-  topRight: 31,
-  top3Right: 37,
+  topRight: 29,
+  top3Right: 39,
   thresholdPercent: 60,
   groups: [
     { category: 'bird', photos: 31, topRight: 22, top3Right: 28 },
@@ -96,9 +96,9 @@ describe('GallerySuggestionsView', () => {
         ?.closest('dl')
         ?.querySelector('dd')?.textContent
 
-    // 31 / 43 and 37 / 43, not over the 48 checked.
-    expect(value('Top suggestion right')).toBe('72%')
-    expect(value('Right in top 3')).toBe('86%')
+    // 29 / 43 and 39 / 43, not over the 48 checked.
+    expect(value('Top suggestion right')).toBe('67%')
+    expect(value('Right in top 3')).toBe('91%')
     expect(value('Photos checked')).toBe('48')
     expect(value('No suggestion')).toBe('5')
   })
