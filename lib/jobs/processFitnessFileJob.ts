@@ -35,6 +35,7 @@ import {
   getVisibleSegments
 } from '@/lib/services/fitness-files/privacy'
 import { normalizeActivityTypeToSportKey } from '@/lib/services/fitness-files/sportTypes'
+import { saveFitnessFileLoad } from '@/lib/services/fitness-files/trainingLoad'
 import { linkFitnessFileDeviceGear } from '@/lib/services/fitness-gears/resolveDeviceGear'
 import { evaluateGearServiceReminders } from '@/lib/services/fitness-gears/serviceReminders'
 import { saveMedia, saveMediaImageRendition } from '@/lib/services/medias'
@@ -616,6 +617,32 @@ const processFitnessFileJobUnlocked = createJobHandle(
       } catch (error) {
         logger.warn({
           message: 'Failed to store the fitness file best efforts',
+          actorId,
+          statusId,
+          fitnessFileId,
+          err: toLoggableError(error)
+        })
+      }
+
+      // The load inputs for the training chart (normalized power, seconds at
+      // each heart rate), rewritten on every run like the best efforts and
+      // best-effort the same way: a failure leaves this activity out of
+      // fitness and fatigue until `scripts/fitness/backfillFitnessTrainingLoad.ts`
+      // or the next reprocess writes them.
+      try {
+        await saveFitnessFileLoad(database, {
+          fitnessFileId,
+          actorId,
+          statusId,
+          activityType: activityData.activityType,
+          activityDate:
+            activityData.startTime?.getTime() ?? fitnessFile.createdAt,
+          movingTimeSeconds: activityData.movingTimeSeconds,
+          payload: routeDataPayload
+        })
+      } catch (error) {
+        logger.warn({
+          message: 'Failed to store the fitness file training load',
           actorId,
           statusId,
           fitnessFileId,

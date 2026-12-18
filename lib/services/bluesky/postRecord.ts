@@ -2,6 +2,8 @@
 // cross-posts (crosspost.ts) and queued replies (replyWrite.ts). A retry after
 // a lost answer finds the record already there and adopts it, so the same
 // post is never written twice.
+import { isRecord } from '@/lib/utils/typeGuards'
+
 import {
   type BlueskyAgent,
   BlueskyRequestError,
@@ -65,6 +67,17 @@ const matchesRecoveredRecord = (
   isOwnBlueskyPostRecord(value, expected.createdAt)
 
 /**
+ * A post record this server wrote, and, when it was adopted rather than
+ * written by this call, the record the PDS holds (what an earlier attempt
+ * sent, which may differ from this one's, such as a gallery's fallback).
+ */
+export type WrittenPostRecord = {
+  uri: string
+  cid: string
+  value?: Record<string, unknown>
+}
+
+/**
  * Creates the record under `rkey`, or adopts it when a previous attempt
  * already wrote it. A different record under that rkey (one this server did
  * not write) is never adopted: `collisionError()` is thrown instead.
@@ -74,7 +87,7 @@ export const createOrRecoverPostRecord = async (
   rkey: string,
   record: Record<string, unknown>,
   collisionError: () => Error
-): Promise<{ uri: string; cid: string }> => {
+): Promise<WrittenPostRecord> => {
   let nsid = 'com.atproto.repo.createRecord'
   let answer: { uri?: unknown; cid?: unknown; value?: unknown } | undefined
   let recovered = false
@@ -117,7 +130,9 @@ export const createOrRecoverPostRecord = async (
   if (recovered && !matchesRecoveredRecord(answer?.value, record)) {
     throw collisionError()
   }
-  return ref
+  return recovered && isRecord(answer?.value)
+    ? { ...ref, value: answer.value }
+    : ref
 }
 
 // The record's uri and cid when the PDS answer names this account's post
@@ -153,7 +168,7 @@ export const findOwnPostRecord = async (
   agent: BlueskyAgent,
   rkey: string,
   record: Record<string, unknown>
-): Promise<{ uri: string; cid: string } | null> => {
+): Promise<WrittenPostRecord | null> => {
   try {
     const answer = await agent.get<{
       uri?: unknown
@@ -165,7 +180,8 @@ export const findOwnPostRecord = async (
       rkey
     })
     const ref = toPostRef(agent, rkey, answer)
-    return ref && matchesRecoveredRecord(answer?.value, record) ? ref : null
+    if (!ref || !matchesRecoveredRecord(answer?.value, record)) return null
+    return isRecord(answer?.value) ? { ...ref, value: answer.value } : ref
   } catch {
     return null
   }

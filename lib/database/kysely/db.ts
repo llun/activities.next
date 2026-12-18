@@ -661,6 +661,19 @@ export interface FitnessBestEfforts {
   value: number
 }
 
+export interface FitnessFileLoads {
+  activityDate: Timestamp
+  activityType: Nullable<string>
+  actorId: string
+  createdAt: WithDefault<Timestamp>
+  fitnessFileId: string
+  heartRateHistogram: Nullable<string>
+  heartRateSeconds: Nullable<number>
+  normalizedPower: Nullable<number>
+  powerSeconds: Nullable<number>
+  statusId: string
+}
+
 export interface FitnessFileRouteData {
   actorId: string
   createdAt: WithDefault<Timestamp>
@@ -891,6 +904,17 @@ export interface FitnessSettings {
   wahooWebhookToken: Nullable<string>
   wahooWebhookTokenHash: Nullable<string>
   webhookToken: Nullable<string>
+}
+
+export interface FitnessThresholdHistory {
+  actorId: string
+  createdAt: WithDefault<Timestamp>
+  effectiveFrom: Timestamp
+  functionalThresholdPower: Nullable<number>
+  id: string
+  maxHeartRate: Nullable<number>
+  restingHeartRate: Nullable<number>
+  updatedAt: WithDefault<Timestamp>
 }
 
 export interface FollowedTags {
@@ -1889,6 +1913,7 @@ export interface DB {
   filter_statuses: FilterStatuses
   filters: Filters
   fitness_best_efforts: FitnessBestEfforts
+  fitness_file_loads: FitnessFileLoads
   fitness_file_route_data: FitnessFileRouteData
   fitness_file_routes: FitnessFileRoutes
   fitness_files: FitnessFiles
@@ -1902,6 +1927,7 @@ export interface DB {
   fitness_route_heatmap_tiles: FitnessRouteHeatmapTiles
   fitness_route_heatmaps: FitnessRouteHeatmaps
   fitness_settings: FitnessSettings
+  fitness_threshold_history: FitnessThresholdHistory
   followed_tags: FollowedTags
   follows: Follows
   gallery_album_items: GalleryAlbumItems

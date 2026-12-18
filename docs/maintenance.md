@@ -455,7 +455,7 @@ A self-hoster upgrading from a release older than the change a script covers run
 
 - `scripts/maintenance/backfillMediaSortAt.ts` fills `medias.sortAt` for rows that a build older than the `20261024160234_add_media_sort_at` migration inserted while it rolled out.
 - `scripts/maintenance/backfillMissingLikeActors.ts` and `scripts/maintenance/backfillGifvMetadata.ts` fill missing like actors and GIF-video metadata on stored rows.
-- `scripts/fitness/backfillFitnessMovingTime.ts`, `backfillFitnessSummaryMetrics.ts`, `backfillFitnessRouteData.ts`, `backfillFitnessBestEfforts.ts` and `backfillFitnessDevices.ts` fill moving time, summary metrics, pre-parsed route data, best efforts and device gear links on already-stored fitness files.
+- `scripts/fitness/backfillFitnessMovingTime.ts`, `backfillFitnessSummaryMetrics.ts`, `backfillFitnessRouteData.ts` and `backfillFitnessDevices.ts` fill moving time, summary metrics, pre-parsed route data and device gear links on already-stored fitness files.
 - `scripts/fitness/normalizeFitnessActivityTypes.ts` collapses stored `activityType` values to the canonical activity types; rebuild the route heatmaps afterwards with `recreateFitnessRouteHeatmaps.ts`.
 - `scripts/fitness/repairStravaActivityFiles.ts` re-fetches the full Strava streams of old activity files.
 
@@ -817,6 +817,28 @@ NODE_ENV=production ./scripts/fitness/recreateFitnessRouteHeatmaps.ts --actor-id
 ```
 
 It soft-deletes the actor's heatmap rows and queues a generation job per variant and region, each rebuilding its own row on its own clock. Only the all-activities/all-time row also rebuilds that actor's **tile pyramid** — what the interactive maps and the share image draw street-level detail from — so a rebuild is heavier than the queued-job count suggests. While that pyramid is `generating` rather than `completed`, nothing serves tiles at all: a row already rebuilt draws its stored geometry, and street-level detail returns only once the build stamps itself completed. A row soft-deleted and not yet rebuilt has nothing to serve, and deleting it also clears its share token, so a previously shared heatmap stays unshared after the rebuild until its owner shares it again.
+
+#### backfillFitnessBestEfforts.ts
+
+Fills `fitness_best_efforts` (the per-activity best power and, for runs, fastest distances behind Fitness › Records and the PR badge) for an actor's completed primary fitness files, from the cached route data; a file with no cache row is parsed from storage and its cache row written on the way. It pages through files 200 at a time and skips files that already have efforts, so an interrupted run can be resumed; `--force` recomputes them, and `--dry-run` previews without writing. Secondary recordings are skipped: a recording made primary is reprocessed, which computes them.
+
+```bash
+# Preview, then backfill
+NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id https://your-domain.tld/users/username --dry-run
+NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id https://your-domain.tld/users/username
+
+# Recompute files that already have efforts
+NODE_ENV=production ./scripts/fitness/backfillFitnessBestEfforts.ts --actor-id https://your-domain.tld/users/username --force
+```
+
+#### backfillFitnessTrainingLoad.ts
+
+Fills `fitness_file_loads` (normalized power and seconds at each heart rate, which the training load is computed from; see [Training load](fitness-file-storage.md#training-load)) for an actor's completed primary fitness files, the same way: from the cached route data, parsing a file with no cache row once. It skips files that already have a row, `--force` recomputes them, and `--dry-run` previews without writing.
+
+```bash
+NODE_ENV=production ./scripts/fitness/backfillFitnessTrainingLoad.ts --actor-id https://your-domain.tld/users/username --dry-run
+NODE_ENV=production ./scripts/fitness/backfillFitnessTrainingLoad.ts --actor-id https://your-domain.tld/users/username
+```
 
 #### importFitnessGear.ts
 

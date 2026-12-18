@@ -11,6 +11,10 @@ import {
 } from '@/lib/database/domains/idempotency/types'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
+import {
+  getAttachmentsFromMediaIds,
+  toCanonicalMediaId
+} from '@/lib/services/statuses/mediaIds'
 import type { Actor } from '@/lib/types/domain/actor'
 import { isBlueskyStatus } from '@/lib/types/domain/status'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -36,6 +40,7 @@ import {
   getBlueskyAgent
 } from './agent'
 import { getPublicProfiles } from './appview'
+import { GRAPHIC_MEDIA_LABEL, MAX_CROSSPOST_GALLERY_ITEMS } from './crosspost'
 import {
   type FediverseMention,
   prepareFediverseMentions,
@@ -55,6 +60,7 @@ import {
 import { withReplyLock } from './replyLock'
 import {
   BLUESKY_REPLY_REFUSED_MESSAGE,
+  PENDING_REPLY_IMAGES_TYPE,
   enqueueBlueskyReplyWrite,
   readPublicPostByUri
 } from './replyWrite'
@@ -98,7 +104,9 @@ const NOT_LINKED_DELETE =
   'Link a Bluesky account in Settings › Other networks to delete Bluesky posts.'
 const VISIBILITY_REFUSED =
   'Replies to Bluesky posts are public: Bluesky has no followers-only or direct posts.'
-const MEDIA_REFUSED = 'Images in Bluesky replies are not supported yet.'
+const TOO_MANY_IMAGES_REFUSED = `A Bluesky reply takes at most ${MAX_CROSSPOST_GALLERY_ITEMS} images.`
+const ONLY_IMAGES_REFUSED = 'A Bluesky reply takes images only.'
+const MEDIA_NOT_FOUND = 'An image in this reply could not be found.'
 const POLL_REFUSED = 'Polls in Bluesky replies are not supported.'
 const SPOILER_REFUSED = 'Content warnings are not supported on Bluesky replies.'
 const EMPTY_TEXT_REFUSED = 'Reply text cannot be empty.'
@@ -151,8 +159,9 @@ const validateReplyInput = (
   ) {
     throw new BlueskyActionError(VISIBILITY_REFUSED)
   }
-  if (input.mediaIds && input.mediaIds.length > 0) {
-    throw new BlueskyActionError(MEDIA_REFUSED)
+  const mediaCount = input.mediaIds?.length ?? 0
+  if (mediaCount > MAX_CROSSPOST_GALLERY_ITEMS) {
+    throw new BlueskyActionError(TOO_MANY_IMAGES_REFUSED)
   }
   if (input.poll) {
     throw new BlueskyActionError(POLL_REFUSED)
@@ -160,7 +169,8 @@ const validateReplyInput = (
   if (input.spoilerText && input.spoilerText.trim().length > 0) {
     throw new BlueskyActionError(SPOILER_REFUSED)
   }
-  if (!normalizedText || normalizedText.trim().length === 0) {
+  // Bluesky takes a post of images alone.
+  if (mediaCount === 0 && normalizedText.trim().length === 0) {
     throw new BlueskyActionError(EMPTY_TEXT_REFUSED)
   }
   if (isTooLongForBluesky(normalizedText)) {
@@ -260,6 +270,29 @@ export const buildBlueskyPostText = async (
   return { text, facets: await buildBlueskyFacets(text, prepared) }
 }
 
+// The reply's images: the actor's own uploaded media rows, images only.
+const readReplyImages = async (
+  database: Database,
+  actor: Actor,
+  mediaIds: string[]
+) => {
+  if (mediaIds.length === 0) return []
+  const attachments = await getAttachmentsFromMediaIds(
+    database,
+    actor,
+    mediaIds
+  )
+  if (!attachments) throw new BlueskyActionError(MEDIA_NOT_FOUND)
+  if (
+    attachments.some(
+      (attachment) => !attachment.mediaType.toLowerCase().startsWith('image/')
+    )
+  ) {
+    throw new BlueskyActionError(ONLY_IMAGES_REFUSED)
+  }
+  return attachments
+}
+
 const writeReply = async (
   database: Database,
   actor: Actor,
@@ -325,6 +358,8 @@ const writeReply = async (
     throw new BlueskyActionError('Record not found', 404)
   }
 
+  const images = await readReplyImages(database, actor, input.mediaIds ?? [])
+
   const actorDigest = crypto.createHash('sha256').update(actor.id).digest('hex')
   const budget = await database.consumeRateLimit({
     key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-reply:${actorDigest}`,
@@ -361,11 +396,29 @@ const writeReply = async (
   )
   const createdAt = new Date().toISOString()
   const language = input.language?.trim()
+  const isSensitive = Boolean(input.sensitive) && images.length > 0
   const record: Record<string, unknown> = {
     $type: POST_COLLECTION,
     text,
     ...(facets.length > 0 ? { facets } : {}),
     reply: { root, parent },
+    // The job uploads the images and puts their embed here (replyWrite.ts).
+    ...(images.length > 0
+      ? {
+          embed: {
+            $type: PENDING_REPLY_IMAGES_TYPE,
+            mediaIds: images.map((image) => image.id)
+          }
+        }
+      : {}),
+    ...(isSensitive
+      ? {
+          labels: {
+            $type: 'com.atproto.label.defs#selfLabels',
+            values: [{ val: GRAPHIC_MEDIA_LABEL }]
+          }
+        }
+      : {}),
     createdAt,
     ...(language ? { langs: [language] } : {})
   }
@@ -392,7 +445,18 @@ const writeReply = async (
       replyToStatusId: parentAt
         ? blueskyPostId(parentAt.did, parentAt.rkey)
         : parentStatus.id,
-      attachments: [],
+      // Shown from this server, as a cross-posted post's are, and linked to
+      // their media rows so deleting one the reply uses is refused.
+      attachments: images.map((image) => ({
+        mediaId: image.id,
+        url: image.url,
+        thumbnailUrl: image.posterUrl ?? null,
+        mediaType: image.mediaType,
+        ...(image.width ? { width: image.width } : {}),
+        ...(image.height ? { height: image.height } : {}),
+        ...(image.name ? { description: image.name } : {})
+      })),
+      ...(isSensitive ? { sensitive: true } : {}),
       labels: []
     },
     write: {
@@ -441,8 +505,13 @@ export const replyToBlueskyPost = async (
   actor: Actor,
   input: ReplyToBlueskyPostInput
 ): Promise<ReplyToBlueskyPostResult> => {
+  // A media id sent twice, in any spelling of it, is one image, as on any
+  // other post.
+  const mediaIds = input.mediaIds && [
+    ...new Set(input.mediaIds.map(toCanonicalMediaId))
+  ]
   const result = await withReplyLock(database, actor, () =>
-    writeReply(database, actor, input)
+    writeReply(database, actor, { ...input, mediaIds })
   )
   // Queued once the lock is released: a queue that runs jobs inline (no queue
   // configured) runs the write here, and the job takes the same lock. A replay

@@ -624,6 +624,7 @@ export const upsertBlueskyPost = async (
           width: attachment.width,
           height: attachment.height,
           name: attachment.description,
+          ...(attachment.mediaId ? { mediaId: attachment.mediaId } : {}),
           // Attachments read back by createdAt then a random id: keep the
           // post's image order, as createNote does.
           createdAt: createdAt + index

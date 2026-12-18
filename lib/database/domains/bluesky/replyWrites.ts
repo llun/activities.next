@@ -142,8 +142,14 @@ export const markBlueskyReplyWritePosted = async (
   {
     statusId,
     attemptId,
-    cid
-  }: { statusId: string; attemptId: string; cid: string }
+    cid,
+    imageCount
+  }: {
+    statusId: string
+    attemptId: string
+    cid: string
+    imageCount?: number
+  }
 ): Promise<boolean> => {
   const posted = await inTransaction(db, async (trx) => {
     const result = await trx
@@ -167,6 +173,20 @@ export const markBlueskyReplyWritePosted = async (
       .where('statusId', '=', statusId)
       .where('cid', '=', '')
       .execute()
+    // Bluesky's copy took only the first images: the reply here shows those.
+    if (imageCount !== undefined) {
+      const attachments = await trx
+        .selectFrom('attachments')
+        .select('id')
+        .where('statusId', '=', statusId)
+        .orderBy('createdAt')
+        .orderBy('id')
+        .execute()
+      const removed = attachments.slice(imageCount).map(({ id }) => id)
+      if (removed.length > 0) {
+        await trx.deleteFrom('attachments').where('id', 'in', removed).execute()
+      }
+    }
     // On Bluesky it is public: so it is here now, like any Bluesky post.
     await trx
       .deleteFrom('recipients')

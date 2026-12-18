@@ -371,6 +371,28 @@ export const POST = traceApiRoute(
         serviceType: 'general'
       })
 
+      // Every change of the zones is dated, so the training chart scores a
+      // past activity with the FTP and heart rates that applied then. A zones
+      // save records its values before writing them: if that fails the save
+      // fails and nothing changed, so a retry is complete; if the settings
+      // write fails instead, the next save puts the entry right (below).
+      const thresholdsBefore = {
+        functionalThresholdPower: existing?.functionalThresholdPower ?? null,
+        maxHeartRate: existing?.maxHeartRate ?? null,
+        restingHeartRate: existing?.restingHeartRate ?? null
+      }
+      if (normalized.zones) {
+        await database.recordFitnessThresholds({
+          actorId: currentActor.id,
+          effectiveFrom: Date.now(),
+          functionalThresholdPower:
+            normalized.zones.functionalThresholdPower ?? null,
+          maxHeartRate: normalized.zones.maxHeartRate ?? null,
+          restingHeartRate: normalized.zones.restingHeartRate ?? null,
+          previous: existing ? thresholdsBefore : null
+        })
+      }
+
       const saved = existing
         ? await database.updateFitnessSettings({
             id: existing.id,
@@ -403,6 +425,32 @@ export const POST = traceApiRoute(
 
       if (!saved) {
         return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
+      }
+
+      // Any other save leaves the zones as they are, and only puts the history
+      // right, from now on, when it no longer matches them (a zones save whose
+      // settings write failed). It dates the zones it reads back after its own
+      // write, not the ones read before it. A zones save caught between its two
+      // writes can still be dated over until the next save; the two writes
+      // are not one transaction. A failure here is logged, not the save's: the
+      // next save tries again.
+      if (!normalized.zones) {
+        try {
+          await database.recordFitnessThresholds({
+            actorId: currentActor.id,
+            effectiveFrom: Date.now(),
+            functionalThresholdPower: saved.functionalThresholdPower ?? null,
+            maxHeartRate: saved.maxHeartRate ?? null,
+            restingHeartRate: saved.restingHeartRate ?? null,
+            previous: existing ? thresholdsBefore : null
+          })
+        } catch (error) {
+          logger.error({
+            message: 'Failed to put the fitness threshold history right',
+            actorId: currentActor.id,
+            err: toLoggableError(error)
+          })
+        }
       }
 
       return apiResponse({

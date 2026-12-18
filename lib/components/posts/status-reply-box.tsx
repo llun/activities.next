@@ -83,10 +83,12 @@ import {
 } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
 import {
+  BLUESKY_MAX_POST_IMAGES,
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
   BLUESKY_REPLY_LOCKING_MESSAGES,
   BLUESKY_TOO_LONG_MESSAGE,
-  getBlueskyReplyLengthState
+  getBlueskyReplyLengthState,
+  isBlueskyReplyAttachment
 } from '@/lib/utils/blueskyText'
 import {
   MastodonVisibility,
@@ -329,10 +331,16 @@ export const StatusReplyBox: FC<Props> = ({
   const isInstanceLimitError =
     Boolean(blueskyLengthError) && !isBlueskyLimitWarning
   const hasContent =
-    text.trim().length > 0 ||
-    (!isBlueskyReply && postExtension.attachments.length > 0)
+    text.trim().length > 0 || postExtension.attachments.length > 0
+  // Media a Bluesky reply cannot carry: anything but images.
   const hasBlueskyAttachments =
-    isBlueskyReply && postExtension.attachments.length > 0
+    isBlueskyReply &&
+    postExtension.attachments.some(
+      (attachment) => !isBlueskyReplyAttachment(attachment)
+    )
+  const mediaCap = isBlueskyReply
+    ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
+    : maxMediaAttachments
   const withinLengthLimits = blueskyLengthState
     ? blueskyLengthState.withinLimits
     : text.length <= maxStatusCharacters
@@ -589,13 +597,15 @@ export const StatusReplyBox: FC<Props> = ({
     if (!allowPost || (isBlueskyReply && draftLockedRef.current)) {
       return
     }
-    // A Bluesky reply restored from a draft that carries attachments must not
-    // upload or silently drop them: keep the draft and attachments until the
-    // user removes them.
+    // A Bluesky reply carrying media other than images (say, restored from a
+    // draft) must not upload or silently drop it: keep the draft and its
+    // attachments until the user removes them.
     if (
       isBlueskyReply &&
-      (postExtension.attachments.length > 0 ||
-        postExtensionRef.current.attachments.length > 0)
+      [
+        ...postExtension.attachments,
+        ...postExtensionRef.current.attachments
+      ].some((attachment) => !isBlueskyReplyAttachment(attachment))
     ) {
       return
     }
@@ -742,7 +752,7 @@ export const StatusReplyBox: FC<Props> = ({
         inReplyToId: replyStatus.id,
         visibility: isBlueskyReply ? 'public' : inheritedVisibility,
         language: inheritedLanguage,
-        attachments: isBlueskyReply ? [] : attachments,
+        attachments,
         blueskyCrosspost,
         idempotencyKey: submitIdempotencyRef.current.key
       })
@@ -1170,20 +1180,16 @@ export const StatusReplyBox: FC<Props> = ({
                 isMediaUploadEnabled={isMediaUploadEnabled}
                 attachments={postExtension.attachments}
                 disabled={isPosting || draftLocked}
-                disabledReason={
-                  isBlueskyReply
-                    ? 'Images in Bluesky replies are not supported yet.'
-                    : undefined
-                }
+                imagesOnly={isBlueskyReply}
+                maxAttachments={mediaCap}
                 onAddAttachment={(attachment) => {
                   // A batch that settles after submit began or the draft
                   // locked would change the retried payload, and its key.
                   if (
-                    isBlueskyReply ||
+                    (isBlueskyReply && !isBlueskyReplyAttachment(attachment)) ||
                     isSubmittingRef.current ||
                     draftLockedRef.current ||
-                    postExtensionRef.current.attachments.length >=
-                      maxMediaAttachments
+                    postExtensionRef.current.attachments.length >= mediaCap
                   ) {
                     if (attachment.url.startsWith('blob:')) {
                       URL.revokeObjectURL(attachment.url)
@@ -1200,7 +1206,7 @@ export const StatusReplyBox: FC<Props> = ({
                       attachment
                     ]
                   }
-                  dispatch(addAttachment(attachment, maxMediaAttachments))
+                  dispatch(addAttachment(attachment, mediaCap))
                   if (attachment.file) {
                     composerDraft.attachBlob(
                       attachment.id,

@@ -60,6 +60,23 @@ describe('FailedBlueskyReplyNotification', () => {
     ).toBeInTheDocument()
   })
 
+  it('offers nothing to copy for a reply of images alone', () => {
+    render(
+      <FailedBlueskyReplyNotification
+        reply={{
+          text: '',
+          reason: 'An image in this reply could not be read.'
+        }}
+      />
+    )
+
+    expect(
+      screen.getByText('This reply had images and no text.')
+    ).toBeInTheDocument()
+    expect(document.querySelector('blockquote')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
   it('says the text is gone when there is no reply data', () => {
     render(<FailedBlueskyReplyNotification />)
 
