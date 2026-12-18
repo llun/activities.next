@@ -6,6 +6,7 @@ import { startActorDeletionSweep } from '@/lib/services/actors/actorDeletion'
 import { startBlueskySyncSweep } from '@/lib/services/bluesky/syncSweep'
 import { startServedDomainRefresher } from '@/lib/services/domains/servedDomainSnapshot'
 import { startDatabaseQueueRunner } from '@/lib/services/queue/databaseRunner'
+import { withQueueRuntime } from '@/lib/testing/withQueueRuntime'
 import { logger } from '@/lib/utils/logger'
 
 vi.mock('@/lib/config', () => ({
@@ -70,9 +71,30 @@ describe('register', () => {
     }
   })
 
+  it('starts the database queue runner when no queue is configured', async () => {
+    mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
+
+    await withQueueRuntime({ vercel: false }, () => register())
+
+    expect(startDatabaseQueueRunner).toHaveBeenCalledWith(database, {
+      pollIntervalMs: 1000
+    })
+    expect(startActorDeletionSweep).toHaveBeenCalledWith(database)
+  })
+
+  // Vercel with no queue configured keeps running jobs inline.
+  it('starts no queue runner on Vercel when no queue is configured', async () => {
+    mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
+
+    await withQueueRuntime({ vercel: true }, () => register())
+
+    expect(startDatabaseQueueRunner).not.toHaveBeenCalled()
+    expect(startActorDeletionSweep).toHaveBeenCalledWith(database)
+  })
+
   it('starts the actor deletion sweep under the in-process queue', async () => {
     // The sweep is the only thing that carries out a delayed actor deletion
-    // when no real queue is configured.
+    // under the in-process queue (tests, or Vercel with no queue configured).
     mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
 
     await register()

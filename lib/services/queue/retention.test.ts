@@ -1,6 +1,7 @@
 import { getConfig } from '@/lib/config'
 import type { Database } from '@/lib/database/types'
 import { purgeExpiredQueueJobs } from '@/lib/services/queue/retention'
+import { withQueueRuntime } from '@/lib/testing/withQueueRuntime'
 
 vi.mock('@/lib/config')
 
@@ -43,6 +44,25 @@ describe('purgeExpiredQueueJobs', () => {
     const database = makeDatabase()
 
     await purgeExpiredQueueJobs(database as unknown as Database, now)
+
+    expect(database.purgeStaleQueueJobs).toHaveBeenCalledWith({
+      olderThan: new Date(now - 15 * day),
+      limit: 500,
+      failedOnly: true
+    })
+  })
+
+  it('keeps pending rows under the default database queue (no queue configured)', async () => {
+    const config = getConfig()
+    vi.mocked(getConfig).mockReturnValueOnce({
+      ...config,
+      queue: undefined
+    } as ReturnType<typeof getConfig>)
+    const database = makeDatabase()
+
+    await withQueueRuntime({ vercel: false }, () =>
+      purgeExpiredQueueJobs(database as unknown as Database, now)
+    )
 
     expect(database.purgeStaleQueueJobs).toHaveBeenCalledWith({
       olderThan: new Date(now - 15 * day),

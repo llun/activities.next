@@ -348,10 +348,10 @@ On follow accept, `acceptFollowRequest` enqueues `FollowTimelineBackfillJob`. Fi
 
 Long-running operations (sending activities to remote servers, processing file uploads) are dispatched to a background queue. Supported backends:
 
-- **Database Queue (Transactional Outbox)** — Built-in resilient queue stored in `queue_jobs` table (`ACTIVITIES_QUEUE_TYPE=database`). Executes jobs asynchronously with polynomial backoff retries and dead-letter queue persistence.
-- **Upstash QStash** — Managed HTTP-based message queue (recommended for production)
+- **Database Queue (Transactional Outbox)** — Built-in resilient queue stored in `queue_jobs` table, the default when `ACTIVITIES_QUEUE_TYPE` is unset (or `database`). Executes jobs asynchronously in the app process's runner with polynomial backoff retries and dead-letter queue persistence.
+- **Upstash QStash** — Managed HTTP-based message queue (for serverless hosts)
 - **Google Cloud Tasks** — Managed HTTP-based task queue with OIDC verification and dead-letter queue support
-- **Synchronous** — Jobs execute inline (default, suitable for small instances and local development)
+- **Inline (`NoQueue`, also called the in-process queue in these docs and the code)** — Jobs execute inside the request that publishes them and delayed jobs are dropped. Used only by the test suite and, with no queue configured, on Vercel, where an in-process runner would not run between requests. `getEffectiveQueueConfig` (`lib/config/queue.ts`) makes this choice for `getQueue()`, `instrumentation.ts`, the queue retention and the admin System page.
 
 Wahoo cloud synchronization requires an asynchronous durable backend. The authenticated settings API is `/api/v1/fitness/wahoo`; the OAuth routes are `/api/v1/settings/fitness/wahoo/authorize` and `/api/v1/settings/fitness/wahoo/callback`. Wahoo posts workout-summary events to the exact trailing-slash URL `/api/v1/webhooks/wahoo/`. `next.config.ts` skips the framework's automatic trailing-slash redirect and restores the ordinary slash-removal redirects through explicit rules, except for this exact webhook path, so its POST reaches the handler without a redirect. The handler binds the configured token to the authorized Wahoo user; an active Wahoo user and webhook-token pair can bind to only one local connection. It records an idempotent `wahoo_imports` row before dispatching `ImportWahooActivityJob`. Date-range backfill uses `/api/v1/fitness/wahoo/history` and `ImportWahooHistoryJob`; failed individual workouts are listed and retried through `/api/v1/fitness/wahoo/imports`. The history and workout rows remain durable across queue retries, and the shared `fitness-import:<actorId>` lock coordinates Wahoo with Strava post creation and primary-file map processing. History polling, cancellation, and retry share the `wahoo-history-start:<actorId>` lock so a poll cannot finalize a scan between retrying failed items.
 
@@ -410,7 +410,7 @@ Instance administrators can inspect terminally failed tasks, view formatted payl
 
 - **Database Queue (`ACTIVITIES_QUEUE_TYPE=database`)**:
   - Tasks are persisted directly into the `queue_jobs` table in the database.
-  - Processed asynchronously by the in-process runner (bootstrapped via `instrumentation.ts` when configured) or by a standalone worker process (`scripts/maintenance/runQueueWorker.ts`).
+  - Processed asynchronously by the in-process runner (started by `instrumentation.ts` whenever the database queue is in use, the default) or, optionally, by a standalone worker process (`scripts/maintenance/runQueueWorker.ts`).
   - The standalone worker handles `SIGINT` and `SIGTERM` through one idempotent shutdown operation: it drains the runner, then closes the database within a shared 30-second deadline. Repeated signals do not bypass the drain. A failed or expired shutdown exits unsuccessfully, leaving any unfinished processing claim reclaimable by the queue's stalled-job recovery.
   - Workers atomically claim batches of due jobs (`pending` -> `processing`) using unique UUID ownership tokens (`claim_token`). Completion, retry, and failure settlement require matching the active token.
   - Operational note: Old workers must be drained before a mixed-version rollout to ensure claims are settled with compatible token parameters. Claim tokens protect against concurrent or stale queue state transitions, but do not promise exactly-once external effects.
@@ -452,7 +452,7 @@ that is no longer `scheduled` (cancelled), does nothing before
 `deletionScheduledAt` (re-queuing itself with the remaining delay when the queue
 can), and discards a job whose `scheduledAt` no longer matches (cancelled, then
 scheduled again). A process that never runs `instrumentation.ts` (a serverless
-deployment on the in-process queue) has no sweep, so delayed deletions need a
+deployment on the inline queue) has no sweep, so delayed deletions need a
 real queue there. With `ACTIVITIES_MAINTENANCE_SCHEDULE=external` neither this
 sweep nor the Bluesky one below is started: an outside scheduler publishes
 `RunMaintenanceSweepJob` instead (see
@@ -2517,7 +2517,7 @@ legacy shape left to copy.
   A post-commit delete publication failure must not skip the route's media cleanup.
   Log the failure with its stack. Remote copies can reconcile on their next fetch,
   which returns 404; this is not a guarantee that every remote copy will fetch again.
-  With the default in-process queue, follower-inbox lookup and fan-out happen
+  With the inline queue (`NoQueue`), follower-inbox lookup and fan-out happen
   inside `publish`, so those operations can throw after the local unboost commits.
 - Per-inbox HTTP/network errors under `NoQueue` never reach that catch because
   `enqueueDeliveries` swallows inline `DELIVER_ACTIVITY` failures (`queue.runsInline`);

@@ -1,11 +1,17 @@
 import fs from 'fs'
 import path from 'path'
 
+import { withQueueRuntime } from '@/lib/testing/withQueueRuntime'
+import { logger } from '@/lib/utils/logger'
+
 import {
+  DEFAULT_QUEUE_CONFIG,
   DatabaseQueueConfig,
   QStashConfig,
   QueueConfig,
-  getQueueConfig
+  getEffectiveQueueConfig,
+  getQueueConfig,
+  resetQueueConfigWarningForTests
 } from './queue'
 
 const databaseMock = vi.fn()
@@ -234,11 +240,31 @@ describe('Queue config', () => {
       expect(config).toBeNull()
     })
 
-    it('returns null for unknown queue type', () => {
+    it('returns null for unknown queue type and warns once', () => {
+      resetQueueConfigWarningForTests()
+      const warn = vi.spyOn(logger, 'warn')
       process.env.ACTIVITIES_QUEUE_TYPE = 'unknown'
 
-      const config = getQueueConfig()
-      expect(config).toBeNull()
+      expect(getQueueConfig()).toBeNull()
+      expect(getQueueConfig()).toBeNull()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('Unknown ACTIVITIES_QUEUE_TYPE'),
+          queueType: 'unknown'
+        })
+      )
+      warn.mockRestore()
+    })
+
+    it('does not warn when no queue type is set', () => {
+      resetQueueConfigWarningForTests()
+      const warn = vi.spyOn(logger, 'warn')
+      process.env.ACTIVITIES_QUEUE_URL = 'https://example.com/queue'
+
+      expect(getQueueConfig()).toBeNull()
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
     })
 
     it('returns database config when queue type is database', () => {
@@ -332,6 +358,68 @@ describe('Queue config', () => {
         expect(config.queue.project).toBe('firebase-project-fallback')
         expect(config.queue.maxRetries).toBe(5)
       }
+    })
+  })
+
+  describe('getEffectiveQueueConfig', () => {
+    it('defaults to the database queue with the env path defaults', () => {
+      expect(DEFAULT_QUEUE_CONFIG).toEqual({
+        type: 'database',
+        maxRetries: 16,
+        pollIntervalMs: 1000
+      })
+    })
+
+    it('uses the database queue when no queue is configured', () => {
+      expect(getQueueConfig()).toBeNull()
+      withQueueRuntime({ vercel: false }, () => {
+        expect(getEffectiveQueueConfig(getQueueConfig()?.queue)).toEqual(
+          DEFAULT_QUEUE_CONFIG
+        )
+        expect(getEffectiveQueueConfig(undefined)).toEqual(DEFAULT_QUEUE_CONFIG)
+      })
+    })
+
+    it('uses the database queue for an unknown queue type', () => {
+      process.env.ACTIVITIES_QUEUE_TYPE = 'redis'
+      const configured = getQueueConfig()?.queue
+
+      withQueueRuntime({ vercel: false }, () => {
+        expect(getEffectiveQueueConfig(configured)).toEqual(
+          DEFAULT_QUEUE_CONFIG
+        )
+      })
+    })
+
+    it('keeps a configured queue', () => {
+      const qstash = QueueConfig.parse({
+        type: 'qstash',
+        url: 'https://qstash.example.com',
+        token: 'token',
+        currentSigningKey: 'k1',
+        nextSigningKey: 'k2'
+      })
+
+      expect(getEffectiveQueueConfig(qstash)).toBe(qstash)
+      withQueueRuntime({ vercel: true }, () => {
+        expect(getEffectiveQueueConfig(qstash)).toBe(qstash)
+      })
+    })
+
+    it('runs jobs inline under tests when no queue is configured', () => {
+      // Vitest sets both VITEST and NODE_ENV=test.
+      expect(process.env.VITEST).toBeTruthy()
+      expect(getEffectiveQueueConfig(undefined)).toBeNull()
+      withQueueRuntime({ vercel: false }, () => {
+        ;(process.env as Record<string, string>).NODE_ENV = 'test'
+        expect(getEffectiveQueueConfig(undefined)).toBeNull()
+      })
+    })
+
+    it('runs jobs inline on Vercel when no queue is configured', () => {
+      withQueueRuntime({ vercel: true }, () => {
+        expect(getEffectiveQueueConfig(undefined)).toBeNull()
+      })
     })
   })
 })

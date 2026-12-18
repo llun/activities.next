@@ -2,6 +2,7 @@
 import { loadEnvConfig } from '@next/env'
 
 import { getConfig } from '@/lib/config'
+import { getEffectiveQueueConfig } from '@/lib/config/queue'
 import { getDatabase, getKysely } from '@/lib/database'
 import { startServedDomainRefresher } from '@/lib/services/domains/servedDomainSnapshot'
 import { startDatabaseQueueRunner } from '@/lib/services/queue/databaseRunner'
@@ -20,9 +21,9 @@ async function runQueueWorker() {
     process.exit(1)
   }
 
-  const config = getConfig()
+  const queue = getEffectiveQueueConfig(getConfig().queue)
   const pollIntervalMs =
-    config.queue?.type === 'database' ? config.queue.pollIntervalMs : 1000
+    queue?.type === 'database' ? (queue.pollIntervalMs ?? 1000) : 1000
 
   console.log(
     `Starting database queue worker (poll interval: ${pollIntervalMs}ms)...`

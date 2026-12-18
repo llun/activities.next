@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { logger } from '@/lib/utils/logger'
+
 import { matcher } from './utils'
 
 export const DatabaseQueueConfig = z.object({
@@ -39,6 +41,70 @@ export const QueueConfig = z.discriminatedUnion('type', [
 ])
 export type QueueConfig = z.infer<typeof QueueConfig>
 
+// The queue a server with no `ACTIVITIES_QUEUE_TYPE` runs: the database queue
+// with the same defaults as `ACTIVITIES_QUEUE_TYPE=database`, drained by the
+// in-process runner `instrumentation.ts` starts (see getEffectiveQueueConfig).
+export const DEFAULT_QUEUE_CONFIG: DatabaseQueueConfig = {
+  type: 'database',
+  maxRetries: 16,
+  pollIntervalMs: 1000
+}
+
+const isTestRuntime = () =>
+  Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test'
+
+// Vercel sets `VERCEL` in every build and function environment.
+const isVercelRuntime = () => Boolean(process.env.VERCEL)
+
+/**
+ * The queue the server actually uses, from the configured one (`getConfig()
+ * .queue`, which holds only what `ACTIVITIES_QUEUE_*` sets). `null` means the
+ * in-process `NoQueue`: jobs run inline and delayed jobs are dropped.
+ *
+ * - A configured queue is always used.
+ * - Under tests (Vitest, `NODE_ENV=test`) nothing configured keeps `NoQueue`,
+ *   so tests run jobs inline as they always have.
+ * - On Vercel nothing configured keeps `NoQueue` too (see below).
+ * - Everywhere else nothing configured is the database queue
+ *   (DEFAULT_QUEUE_CONFIG).
+ *
+ * getQueue(), instrumentation.ts (the runner start), the queue retention and
+ * the admin System page all decide through this, so they agree.
+ */
+export const getEffectiveQueueConfig = (
+  configured: QueueConfig | null | undefined
+): QueueConfig | null => {
+  if (configured) return configured
+  if (isTestRuntime()) return null
+  // Vercel with no queue configured keeps running jobs inline (the owner's
+  // pick): a serverless function freezes between requests, so
+  // an in-process database runner would barely run and jobs would stall in
+  // queue_jobs. Keep running them inline there (the behaviour before the
+  // database queue became the default); delayed jobs need QStash or Cloud
+  // Tasks on such a host.
+  if (isVercelRuntime()) return null
+  return DEFAULT_QUEUE_CONFIG
+}
+
+let didWarnAboutUnknownQueueType = false
+
+const warnAboutUnknownQueueType = (type: string) => {
+  if (didWarnAboutUnknownQueueType) return
+  didWarnAboutUnknownQueueType = true
+  logger.warn({
+    message:
+      'Unknown ACTIVITIES_QUEUE_TYPE; using the default queue (database, or in-process on Vercel). Valid values: database, qstash, cloudtasks.',
+    queueType: type
+  })
+}
+
+export const resetQueueConfigWarningForTests = () => {
+  didWarnAboutUnknownQueueType = false
+}
+
+// The queue `ACTIVITIES_QUEUE_*` configures, or null when none is (no
+// `ACTIVITIES_QUEUE_TYPE`, or an unknown one, which warns once). What runs when
+// it is null is getEffectiveQueueConfig's choice.
 export const getQueueConfig = (): { queue: QueueConfig } | null => {
   const hasEnvironmentQueue = matcher('ACTIVITIES_QUEUE_')
   if (!hasEnvironmentQueue) return null
@@ -51,10 +117,12 @@ export const getQueueConfig = (): { queue: QueueConfig } | null => {
       return {
         queue: {
           type: 'database',
-          maxRetries: maxRetriesStr ? parseInt(maxRetriesStr, 10) : 16,
+          maxRetries: maxRetriesStr
+            ? parseInt(maxRetriesStr, 10)
+            : DEFAULT_QUEUE_CONFIG.maxRetries,
           pollIntervalMs: pollIntervalMsStr
             ? parseInt(pollIntervalMsStr, 10)
-            : 1000
+            : DEFAULT_QUEUE_CONFIG.pollIntervalMs
         }
       }
     }
@@ -93,7 +161,10 @@ export const getQueueConfig = (): { queue: QueueConfig } | null => {
         }
       }
     }
-    default:
+    default: {
+      const type = process.env.ACTIVITIES_QUEUE_TYPE
+      if (type) warnAboutUnknownQueueType(type)
       return null
+    }
   }
 }

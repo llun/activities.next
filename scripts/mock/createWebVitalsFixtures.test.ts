@@ -171,12 +171,11 @@ describe('checkFixtureTarget', () => {
     host: 'localhost:3210',
     mediaStorage: { type: 'fs', path: '/data/storage' },
     fitnessStorage: { type: 'fs', path: '/data/storage/fitness' },
-    queueRunsInline: true,
     mapProviderType: 'osm',
     fileExists: () => true
   }
 
-  it('accepts a local, loopback, inline, OSM target', () => {
+  it('accepts a local, loopback, OSM target with no queue configured', () => {
     expect(checkFixtureTarget(valid)).toEqual({
       filename: '/data/vitals.sqlite3',
       storage: '/data/storage',
@@ -217,7 +216,8 @@ describe('checkFixtureTarget', () => {
       { fitnessStorage: { type: 'fs', path: '/elsewhere/fitness' } },
       'inside ACTIVITIES_MEDIA_STORAGE_PATH'
     ],
-    ['non-inline queue', { queueRunsInline: false }, 'job queue'],
+    ['database queue', { configuredQueueType: 'database' }, 'job queue'],
+    ['qstash queue', { configuredQueueType: 'qstash' }, 'job queue'],
     ['non-osm map provider', { mapProviderType: 'apple' }, 'expected osm']
   ])('refuses %s', (_name, override, message) => {
     expect(() => checkFixtureTarget({ ...valid, ...override })).toThrow(message)

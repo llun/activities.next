@@ -97,7 +97,7 @@ or runs in a degraded-but-fine mode until you configure it:
 | ------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Media uploads      | Disabled                      | [Setup Guide → Media Storage](setup.md#media-storage-optional)                                                                              |
 | Email verification | Disabled                      | [Setup Guide → Email](setup.md#email-configuration-optional)                                                                                |
-| Background jobs    | Run synchronously             | [Setup Guide → Queue](setup.md#queue-configuration-optional)                                                                                |
+| Background jobs    | Database queue in the app     | [Setup Guide → Queue](setup.md#queue-configuration-optional)                                                                                |
 | Push notifications | Disabled                      | [Setup Guide → Push Notifications](setup.md#push-notifications-optional)                                                                    |
 | Federation         | Needs a public domain + HTTPS | [Setup Guide → Starting the Application](setup.md#starting-the-application) (local testing: [tunnels](#optional-federation-from-localhost)) |
 

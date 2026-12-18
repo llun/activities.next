@@ -44,7 +44,8 @@
  * real OpenStreetMap tile requests go out over the network. Other
  * HTTP clients are NOT intercepted; the target guard instead refuses every
  * configuration that would send this script's traffic elsewhere (non-OSM map
- * provider, non-local storage, non-inline queue, non-loopback host). The
+ * provider, non-local storage, a configured job queue, non-loopback host), and
+ * the script forces the in-process queue so every job runs here. The
  * running app server is NOT affected: it never fetches tiles at request time
  * (the map image is stored).
  * The browser-side basemap (tiles.openfreemap.org) is out of scope here; the
@@ -93,7 +94,7 @@ import {
 } from '@/lib/services/fitness-files'
 import { saveMedia } from '@/lib/services/medias'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
-import { getQueue } from '@/lib/services/queue'
+import { forceInlineQueueForTooling } from '@/lib/services/queue'
 import { addStatusToTimelines } from '@/lib/services/timelines'
 import { Actor, getMention } from '@/lib/types/domain/actor'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
@@ -687,7 +688,8 @@ export interface FixtureTargetInput {
   host: string
   mediaStorage?: { type?: string; path?: string } | null
   fitnessStorage?: { type?: string; path?: string } | null
-  queueRunsInline: boolean
+  /** The queue `ACTIVITIES_QUEUE_TYPE` configures, if any. */
+  configuredQueueType?: string
   mapProviderType: string
   fileExists?: (file: string) => boolean
 }
@@ -702,7 +704,7 @@ export const checkFixtureTarget = ({
   host,
   mediaStorage,
   fitnessStorage,
-  queueRunsInline,
+  configuredQueueType,
   mapProviderType,
   fileExists = fs.existsSync
 }: FixtureTargetInput): {
@@ -759,9 +761,9 @@ export const checkFixtureTarget = ({
       'Refusing to run: the fitness storage path must be inside ACTIVITIES_MEDIA_STORAGE_PATH'
     )
   }
-  if (!queueRunsInline) {
+  if (configuredQueueType) {
     throw new Error(
-      'Refusing to run: a real job queue is configured; unset ACTIVITIES_QUEUE_* so jobs run inline'
+      `Refusing to run: a job queue is configured (${configuredQueueType}); unset ACTIVITIES_QUEUE_* so jobs run inline in this script`
     )
   }
   if (mapProviderType !== 'osm') {
@@ -797,7 +799,7 @@ const assertLocalFixtureTarget = () => {
       type?: string
       path?: string
     } | null,
-    queueRunsInline: getQueue().runsInline,
+    configuredQueueType: config.queue?.type,
     mapProviderType: getMapProviderConfig().type
   })
 }
@@ -885,6 +887,10 @@ const requireActor = async (
 async function main() {
   const options = parseCliOptions(process.argv.slice(2))
   const { filename, storage, fitnessPath } = assertLocalFixtureTarget()
+  // With no queue configured the server would use the database queue; the
+  // fixtures need every job (the route map render above all) to run here, under
+  // the offline tile fetch, so force the in-process queue for this process.
+  forceInlineQueueForTooling()
   const config = getConfig()
   const domain = config.host
   const database = getDatabase()

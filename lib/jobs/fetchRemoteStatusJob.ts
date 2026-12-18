@@ -58,7 +58,7 @@ const MAX_REPLY_NOTES = 500
 // reach `MAX_REPLY_NOTES` before hitting it.
 const MAX_FETCH_WORK = 5000
 
-// `firstPageOnly` runs inline with a page render under the default NoQueue, and
+// `firstPageOnly` runs inline with a page render under the inline NoQueue, and
 // the page is a single request a remote server's collection can stall. The
 // 5000/500 budgets above are far too generous for that: an opening page of
 // thousands of unfetchable item URLs would pin the request for as long as the

@@ -319,7 +319,7 @@ describe('parseOpenGraphMetadata', () => {
   // htmlToDOM is quadratic in nesting depth, so the fetch's byte cap bounds
   // transfer but not CPU: a 1 MiB page of nested divs was measured blocking the
   // event loop for ~9 SECONDS of synchronous, non-cancellable work — which on
-  // the default in-process queue happens inside the request that created the
+  // the inline queue (NoQueue) happens inside the request that created the
   // status. Parsing only <head> removes the entire class of hostile <body>
   // payloads; the same page now parses in single-digit milliseconds.
   it('is not slowed down by a deeply nested body', () => {

@@ -95,7 +95,7 @@ export const handleQuoteResponse = async ({
     // write committed but its publish failed, a replayed Accept no longer heals
     // it. Keeping the publish would be worse — it hands that same actor a
     // fan-out amplifier, one replay delivering an Update to every recipient of
-    // our note, inline under the default in-process queue.
+    // our note, inline under the in-process NoQueue.
     if (edge.state !== 'pending') return true
 
     const stampUri = refId(record.result)

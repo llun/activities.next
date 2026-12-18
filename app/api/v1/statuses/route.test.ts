@@ -638,7 +638,7 @@ describe('POST /api/v1/statuses', () => {
         'replyinline'
       )
       const statusId = 'https://bsky.app/profile/did:plc:refused/post/3krefused'
-      // With no queue configured the write ran inline and was refused, so the
+      // Under the inline NoQueue the write ran in the request and was refused, so the
       // stored reply is already gone and its write row says why.
       vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({
         stored: true,
