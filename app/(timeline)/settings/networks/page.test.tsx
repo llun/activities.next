@@ -122,6 +122,51 @@ describe('/settings/networks', () => {
     expect(getBlueskySharingState).toHaveBeenCalledWith(database, actor)
   })
 
+  describe('with a Bluesky account of its own', () => {
+    beforeEach(() => {
+      vi.mocked(getBlueskyAccountState).mockResolvedValue({
+        oauthAvailable: true,
+        account: {
+          did: 'did:plc:abc123',
+          handle: 'alice.example.com',
+          pdsUrl: 'https://pds.example.net',
+          authType: 'oauth',
+          domainHandle: true,
+          sessionActive: true,
+          fullAccess: false,
+          lastSyncedAt: null,
+          homePaused: false,
+          syncError: null,
+          crosspostByDefault: true
+        },
+        instanceHandle: null
+      })
+    })
+
+    it('leaves out Bridgy Fed sharing', async () => {
+      render(await Page())
+      expect(
+        screen.queryByRole('heading', { name: 'Share through Bridgy Fed' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('switch', { name: 'Share my posts on Bluesky' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('still shows Bridgy Fed sharing while it is on, to turn it off', async () => {
+      vi.mocked(getBlueskySharingState).mockResolvedValue({
+        status: 'On',
+        handle: 'alice.personal.example.ap.brid.gy',
+        requirements: [],
+        federationAllowed: true
+      })
+      render(await Page())
+      expect(
+        screen.getByRole('switch', { name: 'Share my posts on Bluesky' })
+      ).toBeChecked()
+    })
+  })
+
   it('shows the callback notice from the search params', async () => {
     render(await Page({ searchParams: Promise.resolve({ bluesky: 'linked' }) }))
     expect(screen.getByText('Bluesky account linked.')).toBeInTheDocument()

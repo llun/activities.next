@@ -321,6 +321,9 @@ const RECORD_SCHEMAS: Record<string, z.ZodType> = {
     pinnedPost: strongRef.optional(),
     createdAt: datetime.optional()
   }),
+  'app.bsky.actor.contentVisibilityDeclaration': z.looseObject({
+    hideFromAlgorithmicRecommendations: z.boolean()
+  }),
   'chat.bsky.actor.declaration': z.looseObject({ allowIncoming: z.string() })
 }
 

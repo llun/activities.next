@@ -92,12 +92,17 @@ const Page = async ({
           />
         </Section>
       ) : null}
-      <Section
-        title="Share through Bridgy Fed"
-        description="A separate service, not your own Bluesky account: Bridgy Fed copies this profile’s public posts to a bridged account that people on Bluesky can follow."
-      >
-        <BlueskySharingForm key={actor.id} initialState={sharingState} />
-      </Section>
+      {/* With a Bluesky account of its own (linked or hosted) the profile
+          needs no bridged copy; one already sharing still sees the section,
+          to turn it off. */}
+      {accountState.account === null || sharingState.status !== 'Off' ? (
+        <Section
+          title="Share through Bridgy Fed"
+          description="A separate service, not your own Bluesky account: Bridgy Fed copies this profile’s public posts to a bridged account that people on Bluesky can follow."
+        >
+          <BlueskySharingForm key={actor.id} initialState={sharingState} />
+        </Section>
+      ) : null}
     </div>
   )
 }

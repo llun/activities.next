@@ -25,7 +25,7 @@ import { withPdsRepoLock } from './lock'
 import { getMovedToHost } from './moved'
 import { enqueueHostedBlueskyProfileSync } from './profileQueue'
 import { getPdsRecordValue, isPdsDomainEnabled } from './reads'
-import { putPdsRecordLocked } from './repo'
+import { deletePdsRecord, putPdsRecord, putPdsRecordLocked } from './repo'
 
 // The `app.bsky.actor.profile` record of a hosted account, kept in step with
 // the actor's own profile: the display name, the bio as plain text with a link
@@ -34,6 +34,14 @@ import { putPdsRecordLocked } from './repo'
 
 export const HOSTED_PROFILE_COLLECTION = 'app.bsky.actor.profile'
 export const HOSTED_PROFILE_RKEY = 'self'
+
+// Bluesky's algorithmic opt-out: present with the flag set while the profile
+// is not discoverable here ("Suggest my profile in discovery" off), absent
+// otherwise (a missing record reads as false). Kept beside the profile record,
+// under the same singleton key.
+export const HOSTED_VISIBILITY_COLLECTION =
+  'app.bsky.actor.contentVisibilityDeclaration'
+export const HOSTED_VISIBILITY_RKEY = 'self'
 
 // The lexicon's limits: `maxGraphemes` and `maxLength` (UTF-8 bytes).
 const DISPLAY_NAME_MAX_GRAPHEMES = 64
@@ -283,6 +291,40 @@ export const syncHostedBlueskyProfile = async (
       swapRecord: stored?.cid ?? null
     })
   })
+  await syncHostedBlueskyVisibility(database, actorId, repo.did)
+}
+
+// The opt-out record in step with the actor's `discoverable` as read now:
+// written while it is false, deleted otherwise. An unchanged record commits
+// nothing, and deleting a missing one is a no-op.
+const syncHostedBlueskyVisibility = async (
+  database: Database,
+  actorId: string,
+  did: string
+) => {
+  const latest = await database.getActorFromId({ id: actorId })
+  if (!latest) return
+  const repo = await database.getPdsRepo({ actorId })
+  if (!repo || repo.status === 'deleted' || repo.did !== did) return
+  if (getMovedToHost(repo)) return
+  if (!isPdsDomainEnabled(repo.domain)) return
+  if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') return
+  const target = {
+    did,
+    collection: HOSTED_VISIBILITY_COLLECTION,
+    rkey: HOSTED_VISIBILITY_RKEY
+  }
+  if (latest.discoverable === false) {
+    await putPdsRecord(database, {
+      ...target,
+      record: {
+        $type: HOSTED_VISIBILITY_COLLECTION,
+        hideFromAlgorithmicRecommendations: true
+      }
+    })
+  } else {
+    await deletePdsRecord(database, target)
+  }
 }
 
 /**

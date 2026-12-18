@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
+import { enqueueHostedBlueskyProfileSync } from '@/lib/services/pds/profileQueue'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import { MockActor } from '@/lib/stub/actor'
 import { ActorSettings } from '@/lib/types/database/rows'
@@ -12,6 +13,9 @@ vi.mock('@/lib/services/actors/actorUpdate', () => ({
   publishActorUpdate: vi.fn().mockResolvedValue(undefined)
 }))
 
+vi.mock('@/lib/services/pds/profileQueue', () => ({
+  enqueueHostedBlueskyProfileSync: vi.fn()
+}))
 vi.mock('@/lib/services/profile-links/queueProfileLinkVerification', () => ({
   queueProfileLinkVerification: vi.fn().mockResolvedValue(undefined)
 }))
@@ -43,7 +47,8 @@ const mockUpdateActor = vi.fn(
       'headerImageUrl',
       'fields',
       'manuallyApprovesFollowers',
-      'indexable'
+      'indexable',
+      'discoverable'
     ]) {
       if (!(key in params)) continue
       if (params[key] === null) delete next[key]
@@ -128,6 +133,7 @@ describe('POST /api/v1/accounts/profile', () => {
     delete mockCurrentActor.name
     delete mockCurrentActor.summary
     delete mockCurrentActor.indexable
+    delete mockCurrentActor.discoverable
   })
 
   const createRequest = (fields: Record<string, string>) => {
@@ -639,6 +645,56 @@ describe('POST /api/v1/accounts/profile', () => {
       expect(publishActorUpdate).toHaveBeenCalledWith({
         actorId: mockCurrentActor.id
       })
+    })
+
+    it('saves discoverable=false and syncs only the hosted Bluesky record when the Person is unchanged', async () => {
+      const response = await post({
+        discoverable_marker: 'true',
+        indexable_marker: 'true',
+        returnTo: '/settings/privacy'
+      })
+
+      expect(response.status).toBe(303)
+      expect(mockDatabase.updateActorWithPrevious).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: mockCurrentActor.id,
+          discoverable: false
+        })
+      )
+      // An unset flag already federates as false.
+      expect(publishActorUpdate).not.toHaveBeenCalled()
+      expect(enqueueHostedBlueskyProfileSync).toHaveBeenCalledWith({
+        actorId: mockCurrentActor.id
+      })
+    })
+
+    it('saves discoverable=true when discoverable=on with marker, and leaves it alone without the marker', async () => {
+      mockCurrentActor.discoverable = false
+      await post({
+        discoverable: 'on',
+        discoverable_marker: 'true',
+        returnTo: '/settings/privacy'
+      })
+      expect(mockDatabase.updateActorWithPrevious).toHaveBeenCalledWith(
+        expect.objectContaining({ discoverable: true })
+      )
+
+      await post({ postLineLimit: '10', returnTo: '/settings/appearance' })
+      expect(
+        mockDatabase.updateActorWithPrevious.mock.calls[1][0]
+      ).not.toHaveProperty('discoverable')
+    })
+
+    it('leaves an unset discoverable alone when the switch is saved on', async () => {
+      await post({
+        discoverable: 'on',
+        discoverable_marker: 'true',
+        returnTo: '/settings/privacy'
+      })
+      expect(
+        mockDatabase.updateActorWithPrevious.mock.calls[0][0]
+      ).not.toHaveProperty('discoverable')
+      expect(publishActorUpdate).not.toHaveBeenCalled()
     })
 
     it('leaves indexable unchanged when neither indexable nor indexable_marker is sent', async () => {

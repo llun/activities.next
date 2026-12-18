@@ -6,10 +6,14 @@ import {
 } from '@/lib/services/accounts/profileFields'
 import { parseProfileImageUrl } from '@/lib/services/accounts/profileImageUrl'
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
-import { hasFederatedProfileChange } from '@/lib/services/actors/hasFederatedProfileChange'
+import {
+  hasDiscoveryOptOutChange,
+  hasFederatedProfileChange
+} from '@/lib/services/actors/hasFederatedProfileChange'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { headerHost } from '@/lib/services/guards/headerHost'
+import { enqueueHostedBlueskyProfileSync } from '@/lib/services/pds/profileQueue'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import {
   ActorSettings,
@@ -44,6 +48,7 @@ const ProfileRequest = z.object({
   headerImageUrl: z.string().optional(),
   manuallyApprovesFollowers: z.string().optional(),
   indexable: z.string().optional(),
+  discoverable: z.string().optional(),
   postLineLimit: z.string().optional(),
   returnTo: z.string().optional()
 })
@@ -68,6 +73,7 @@ export const POST = traceApiRoute(
     const {
       manuallyApprovesFollowers: rawValue,
       indexable: rawIndexable,
+      discoverable: rawDiscoverable,
       postLineLimit: rawPostLineLimit,
       iconUrl: rawIconUrl,
       headerImageUrl: rawHeaderImageUrl,
@@ -121,6 +127,17 @@ export const POST = traceApiRoute(
       indexable = false
     }
 
+    // The switch shows an unset flag as on (Mastodon's API default), while
+    // the Person federates an unset flag as false: saving the form with the
+    // switch left on must not opt the profile in remotely, so only turning it
+    // back on after an opt-out writes true.
+    let discoverable: boolean | undefined
+    if (rawDiscoverable === 'on') {
+      if (currentActor.discoverable === false) discoverable = true
+    } else if (json.discoverable_marker === 'true') {
+      discoverable = false
+    }
+
     let postLineLimit: PostLineLimit | undefined
     if (rawPostLineLimit !== undefined && rawPostLineLimit !== '') {
       const numValue = parseInt(rawPostLineLimit, 10)
@@ -147,6 +164,7 @@ export const POST = traceApiRoute(
           ? { manuallyApprovesFollowers }
           : null),
         ...(indexable !== undefined ? { indexable } : null),
+        ...(discoverable !== undefined ? { discoverable } : null),
         ...(postLineLimit !== undefined ? { postLineLimit } : null),
         ...(profileFields.status === 'ok'
           ? { fields: profileFields.fields }
@@ -162,6 +180,12 @@ export const POST = traceApiRoute(
       (!before || hasFederatedProfileChange(before, updatedActor))
     ) {
       await publishActorUpdate({ actorId: currentActor.id })
+    } else if (
+      updatedActor &&
+      before &&
+      hasDiscoveryOptOutChange(before, updatedActor)
+    ) {
+      await enqueueHostedBlueskyProfileSync({ actorId: currentActor.id })
     }
     // Links are checked only for an actor that was saved.
     if (updatedActor && profileFields.status === 'ok') {

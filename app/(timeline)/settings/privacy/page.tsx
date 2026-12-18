@@ -78,6 +78,33 @@ const Page = async () => {
             </FormRow>
           </FormGroup>
           <FormGroup
+            title="Discovery"
+            description="Whether your profile is suggested to people who do not follow you."
+          >
+            <FormRow
+              label="Suggest my profile in discovery"
+              htmlFor="discoverableInput"
+              hint="When on, Explore here and other servers that honour this setting may suggest your profile. When off, a Bluesky account hosted here also asks Bluesky not to recommend you or your posts."
+              inline
+            >
+              {({ describedBy }) => (
+                <>
+                  <input
+                    type="hidden"
+                    name="discoverable_marker"
+                    value="true"
+                  />
+                  <Switch
+                    id="discoverableInput"
+                    name="discoverable"
+                    aria-describedby={describedBy}
+                    defaultChecked={actor.discoverable !== false}
+                  />
+                </>
+              )}
+            </FormRow>
+          </FormGroup>
+          <FormGroup
             title="Search"
             description="Whether your posts can be found by the words in them."
           >

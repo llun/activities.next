@@ -180,6 +180,31 @@ describe('/settings/privacy', () => {
     expect(switchElement).toBeChecked()
   })
 
+  it('renders the Discovery switch on by default, with its marker', async () => {
+    render(await Page())
+
+    const group = screen.getByRole('group', { name: 'Discovery' })
+    const switchElement = within(group).getByLabelText(
+      'Suggest my profile in discovery'
+    )
+    expect(switchElement).toBeChecked()
+    expect(switchElement).toHaveAttribute('id', 'discoverableInput')
+    const form = switchElement.closest('form') as HTMLFormElement
+    expect(new FormData(form).get('discoverable_marker')).toBe('true')
+  })
+
+  it('renders the Discovery switch off when the profile opted out', async () => {
+    vi.mocked(getActorFromSession).mockResolvedValueOnce({
+      ...ACTOR,
+      discoverable: false
+    } as never)
+    render(await Page())
+
+    expect(
+      screen.getByLabelText('Suggest my profile in discovery')
+    ).not.toBeChecked()
+  })
+
   it('links to Fitness and Gallery privacy', async () => {
     render(await Page())
 
