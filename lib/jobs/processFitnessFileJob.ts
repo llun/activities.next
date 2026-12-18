@@ -600,8 +600,8 @@ const processFitnessFileJobUnlocked = createJobHandle(
       // on every run so a reprocess replaces them. After the activity columns
       // above, because records are dated by the start time just stored.
       // Best-effort like the route caches: a failure leaves this activity out
-      // of the records
-      // until the next reprocess writes them, and never fails a good import.
+      // of the records until the next reprocess writes them, and never fails
+      // a good import.
       try {
         await saveFitnessBestEfforts(database, {
           fitnessFileId,

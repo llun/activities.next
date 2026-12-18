@@ -604,7 +604,7 @@ const normalizeNonGearStoredActivityType = (
  *
  * So every write path collapses the raw value to its canonical activity type
  * before storing it; history imported before this rule existed keeps its
- * raw value (the retired `normalizeFitnessActivityTypes` script swept it).
+ * raw value unless swept by `normalizeFitnessActivityTypes.ts` from v1.250.44.
  *
  * Any value that does not match a known sport key, training, or rowing defaults
  * to 'other'. Missing or whitespace-only values normalize to null.
