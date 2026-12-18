@@ -9,6 +9,7 @@ import {
   resolveActorIdParam,
   resolveStatusIdParams
 } from '@/lib/services/mastodon/resolveClientId'
+import { notifyAdminReport } from '@/lib/services/notifications/notifyAdminReport'
 import { getQueue } from '@/lib/services/queue'
 import { serializeReportEntity } from '@/lib/services/reports/serializeReportEntity'
 import { ReportCategory, Scope } from '@/lib/types/database/operations'
@@ -182,6 +183,8 @@ export const POST = traceApiRoute(
         statusIds,
         ruleIds
       })
+      // The admins hear of it (Mastodon's admin.report). Never throws.
+      await notifyAdminReport({ database, report })
 
       // forward=true federates a Flag to the reported actor's origin inbox so
       // the remote instance can review it. Signed by the headless instance

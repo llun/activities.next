@@ -3,7 +3,11 @@ import fetchMock, { enableFetchMocks } from 'jest-fetch-mock'
 import { createPollFromUserInput } from '@/lib/actions/createPoll'
 import { StatusPublishFailedError } from '@/lib/database/domains/idempotency/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
-import { SEND_NOTE_JOB_NAME, SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
+import {
+  NOTIFY_POLL_ENDED_JOB_NAME,
+  SEND_NOTE_JOB_NAME,
+  SEND_UPDATE_NOTE_JOB_NAME
+} from '@/lib/jobs/names'
 import { addStatusToTimelines } from '@/lib/services/timelines'
 import { mockRequests } from '@/lib/stub/activities'
 import { seedDatabase } from '@/lib/stub/database'
@@ -98,8 +102,15 @@ describe('Create poll action', () => {
       })
       const delay = mockPublish.mock.calls[1][0].delaySeconds
       expect(delay).toBe(61)
+      // The same deadline queues the poll's `poll` notification.
+      expect(mockPublish).toHaveBeenNthCalledWith(3, {
+        id: getHashFromString(`${status!.id}#poll-ended/${endAt}`),
+        name: NOTIFY_POLL_ENDED_JOB_NAME,
+        data: { statusId: status!.id, endAt },
+        delaySeconds: 61
+      })
       expect((await createPollFromUserInput(params))?.id).toBe(status!.id)
-      expect(mockPublish).toHaveBeenCalledTimes(2)
+      expect(mockPublish).toHaveBeenCalledTimes(3)
     })
 
     it('keeps the poll and completes creation when queuing the close update fails', async () => {

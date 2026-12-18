@@ -42,6 +42,11 @@ export type GetAcceptedFollowTargetActorIdsParams = {
   actorId: string
   targetActorIds: string[]
 }
+export type GetReblogHiddenTargetActorIdsParams = {
+  actorId: string
+  targetActorIds: string[]
+}
+export type GetPostAlertFollowerIdsParams = { targetActorId: string }
 export type GetFollowersInboxParams = { targetActorId: string }
 export type GetAcceptedFollowerIdsParams = {
   targetActorId: string
@@ -117,6 +122,14 @@ export interface FollowDatabase {
   ): Promise<Follow[]>
   getAcceptedFollowTargetActorIds(
     params: GetAcceptedFollowTargetActorIdsParams
+  ): Promise<string[]>
+  // The targets among targetActorIds that actorId follows with reblogs off.
+  getReblogHiddenTargetActorIds(
+    params: GetReblogHiddenTargetActorIdsParams
+  ): Promise<string[]>
+  // Local accepted followers of targetActorId with post alerts (notify) on.
+  getPostAlertFollowerIds(
+    params: GetPostAlertFollowerIdsParams
   ): Promise<string[]>
   getFollowersInbox(params: GetFollowersInboxParams): Promise<string[]>
   // Distinct ids of every actor with an Accepted follow of the target,

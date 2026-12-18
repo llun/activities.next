@@ -18,6 +18,7 @@ import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { getCommunityForNewReply } from '@/lib/services/federation/replyCommunity'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
+import { queuePostAlert } from '@/lib/services/notifications/queuePostAlert'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
 import { addStatusToTimelines } from '@/lib/services/timelines'
 import { Actor, getMention } from '@/lib/types/domain/actor'
@@ -291,5 +292,7 @@ export const createPollFromUserInput = async ({
     } finally {
       finishInFlight()
     }
+    // Post alerts for the accounts that turned them on, as a job. Never throws.
+    await queuePostAlert({ database, status: poll })
     return poll
   })

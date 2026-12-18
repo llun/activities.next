@@ -4,6 +4,7 @@ import { getDatabase } from '@/lib/database'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { mastodonTypesToInternal } from '@/lib/services/notifications/notificationTypeMapping'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { Scope } from '@/lib/types/database/operations'
 import { clampedLimit } from '@/lib/utils/clampedLimit'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -86,7 +87,10 @@ export const GET = traceApiRoute(
       } = parsedParams.data
 
       const internalTypes = mastodonTypesToInternal(types)
-      const internalExcludeTypes = mastodonTypesToInternal(excludeTypes)
+      const internalExcludeTypes = notificationExcludeTypesFor(
+        currentActor,
+        mastodonTypesToInternal(excludeTypes)
+      )
 
       // account_id is a client-supplied id (raw URI, publicId, or legacy
       // colon/apurl_ form) for the source actor; sourceActorId is stored as a

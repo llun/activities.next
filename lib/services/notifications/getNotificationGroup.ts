@@ -1,4 +1,6 @@
+import { getReportIdFromGroupKey } from '@/lib/services/notifications/adminReportGroupKey'
 import { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
+import type { NotificationReportEntity } from '@/lib/services/notifications/notificationReport'
 import {
   MastodonNotificationType,
   internalTypeToMastodon
@@ -39,6 +41,8 @@ export interface MastodonNotificationGroup {
   latest_page_notification_at: string
   sample_account_ids: string[]
   status_id?: string
+  // `admin.report` only: the Report the group is about, as Mastodon's.
+  report?: NotificationReportEntity
 }
 
 export interface NotificationGroupResult {
@@ -48,6 +52,8 @@ export interface NotificationGroupResult {
   sampleActorIds: string[]
   // Full status id referenced by status_id, if any.
   statusId?: string
+  // The report an `admin.report` group is about, for the envelope to attach.
+  reportId?: string
 }
 
 // The stable group key for a grouped notification: the shared groupKey when
@@ -96,6 +102,14 @@ export const getNotificationGroup = (
         : null)
     },
     sampleActorIds,
-    statusId: notification.statusId
+    statusId: notification.statusId,
+    ...(notification.type === 'admin_report'
+      ? {
+          reportId:
+            getReportIdFromGroupKey(
+              notification.storedGroupKey ?? notification.groupKey
+            ) ?? ''
+        }
+      : null)
   }
 }

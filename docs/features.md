@@ -31,7 +31,7 @@ The features Activity.next ships today. Most lines link to the documentation tha
 - ✅ **Featured hashtags** — Feature hashtags on your profile and manage them in the Featured hashtags section of Edit profile ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))
 - ✅ **Status translation** — Translate posts into your language via DeepL, Gemini, or an OpenAI-compatible backend ([Environment Variables](environment-variables.md#translation))
 - ✅ **Public & logged-out pages** — Logged-out landing page plus publicly viewable profile and status pages, with design-system error pages (404/500) ([Mastodon API](mastodon-api-compatibility.md#publicly-readable-status-ids))
-- ✅ **RSS feeds** — Mastodon-style RSS 2.0 feeds of a local profile's public posts (`/@user.rss`), its fitness activities (`/@user/fitness.rss`) and a hashtag's local public posts (`/tags/tag.rss`), announced in the page head and by an RSS button in the profile header ([Mastodon API](mastodon-api-compatibility.md#agents-who-may-see-an-actor-s-statuses))
+- ✅ **RSS feeds** — Mastodon-style RSS 2.0 feeds of a local profile's public posts (`/@user.rss`), its fitness activities (`/@user/fitness.rss`) and a hashtag's local public posts (`/tags/tag.rss`), announced in the page head and in the profile header (an RSS button for a signed-out visitor and on your own profile, an item in the ⋯ menu otherwise) ([Mastodon API](mastodon-api-compatibility.md#agents-who-may-see-an-actor-s-statuses))
 
 ### Authentication & OAuth
 
@@ -48,12 +48,13 @@ The features Activity.next ships today. Most lines link to the documentation tha
 
 ### Timelines & Notifications
 
-- ✅ **Main timeline** — Home feed with posts from followed accounts ([Architecture](architecture.md#client-component-patterns))
+- ✅ **Main timeline** — Home feed with posts from followed accounts, leaving out the reposts of accounts you hid reposts from (a profile's ⋯ menu or a repost's ⋯ menu, Mastodon's follow `reblogs`) ([Architecture](architecture.md#client-component-patterns))
 - ✅ **Liked posts page** — Browse posts you've liked, Mastodon's favourites, named as Mastodon 5 names them (Mastodon 5 also renamed lists to custom feeds and bookmarks to saved posts; the web app uses those names and the addresses `/liked`, `/saved` and `/feeds`, and the old `/favorites`, `/bookmarks` and `/lists` addresses redirect there permanently, while the API keeps Mastodon's paths) ([Mastodon API](mastodon-api-compatibility.md#status-posts--actions))
 - ✅ **Custom feed timelines** — Per-feed timelines (Mastodon lists) honoring replies policy, exclusive feeds, and block/mute/keyword filtering; you can add yourself to your own list ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))
-- ✅ **Notifications** — Like, follow, mention, reblog, follow request, quote, quote-update, and emoji reaction notifications ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))
+- ✅ **Notifications** — Like, follow, mention, reblog, follow request, quote, quote-update, emoji reaction, new post (post alerts), ended poll, edit of a post you reposted, and new report (admins) notifications ([Mastodon API](mastodon-api-compatibility.md#notifications))
+- ✅ **Post alerts** — The bell beside Following on a profile turns on a notification for each new post from that account (Mastodon's follow `notify`) ([Mastodon API](mastodon-api-compatibility.md#notifications))
 - ✅ **Notification grouping** — Group similar notifications together ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))
-- ✅ **Email notifications** — Configurable email alerts for each notification type, including fitness activity imports, managed under **Settings → Notifications** (where "Change email address" links to Account & security at `/account/email`) ([Architecture](architecture.md#transactional--notification-emails))
+- ✅ **Email notifications** — Configurable email alerts for each notification type, including fitness activity imports (new posts, ended polls and edits stay off email until turned on), managed under **Settings → Notifications** (where "Change email address" links to Account & security at `/account/email`) ([Architecture](architecture.md#transactional--notification-emails))
 - ✅ **Push notifications** — Web Push subscriptions with VAPID configuration ([Setup](setup.md#push-notifications-optional))
 - ✅ **Unread count** — Badge showing the unread notification count on the Notifications row, never on the mobile menu button; the Admin row carries the unresolved report count ([Architecture](architecture.md#navigation-customization))
 - ✅ **Customizable navigation** — Hide, restore, and reorder the sidebar per account, with hidden items tucked under a More group ([Architecture](architecture.md#navigation-customization))

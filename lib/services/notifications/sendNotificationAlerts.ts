@@ -25,6 +25,10 @@ export type EmailContent = RenderedEmail & {
 export interface NotificationEvent {
   type: NotificationType
   emailContent?: EmailContent
+  // Renders the email instead of `emailContent`, called only once the
+  // recipient's settings say this email goes out, so a caller notifying many
+  // recipients renders only the emails it sends.
+  renderEmailContent?: () => Promise<EmailContent | undefined>
   // The id of the persisted notification record this event corresponds to.
   // Forwarded into the Mastodon Web Push payload as `notification_id` so native
   // clients can fetch the full notification via `GET /api/v1/notifications/:id`.
@@ -121,11 +125,14 @@ export const sendNotificationAlerts = (
   const config = getConfig()
   if (config.email) {
     for (const event of events) {
-      if (!event.emailContent) continue
-      const { emailContent } = event
+      if (!event.emailContent && !event.renderEmailContent) continue
+      const { emailContent: readyEmailContent, renderEmailContent } = event
       shouldSendEmailForNotification(database, actorId, event.type)
         .then(async (shouldSend) => {
           if (!shouldSend) return
+          const emailContent =
+            readyEmailContent ?? (await renderEmailContent?.())
+          if (!emailContent) return
           // Sent under the recipient actor's domain, the one the body names.
           const from = await resolveRecipientSender(database, actorId)
           return sendMail({

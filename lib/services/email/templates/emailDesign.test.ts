@@ -8,6 +8,7 @@ import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 import { buildAccountArchiveReadyEmail } from './accountArchiveReady'
 import { buildActivityImportEmail } from './activityImport'
 import { buildActorDeletedEmail } from './actorDeleted'
+import { buildAdminReportEmail } from './adminReport'
 import { buildBlueskyEditNotShownEmail } from './blueskyEditNotShown'
 import { buildBlueskyRecoveryKeyNoticeEmail } from './blueskyRecoveryKeyNotice'
 import { buildBlueskyReplyFailedEmail } from './blueskyReplyFailed'
@@ -18,9 +19,12 @@ import { buildFollowRequestEmail } from './followRequest'
 import { buildGearServiceDueEmail } from './gearServiceDue'
 import { buildLikeEmail } from './like'
 import { buildMentionEmail } from './mention'
+import { buildPollEndedEmail } from './poll'
 import { buildBoostEmail } from './reblog'
 import { buildReplyEmail } from './reply'
 import { buildResetPasswordEmail } from './resetPassword'
+import { buildNewPostEmail } from './status'
+import { buildPostEditedEmail } from './update'
 import { buildVerifyEmail } from './verifyEmail'
 
 // Every string slot carries a hostile sentinel, so a template that forgets to
@@ -243,6 +247,71 @@ const cases: Case[] = [
       reason: XSS,
       text: XSS,
       url: `https://bsky.app/profile/${XSS}/post/3k`
+    }),
+    buttons: 1,
+    footer: 'notification'
+  },
+  {
+    description: 'new post',
+    icon: 'status',
+    email: buildNewPostEmail({
+      recipient: hostileActor,
+      actor: hostileActor,
+      status: hostileStatus
+    }),
+    buttons: 1,
+    footer: 'notification'
+  },
+  {
+    description: 'poll ended',
+    icon: 'poll',
+    email: buildPollEndedEmail({
+      recipient: hostileActor,
+      actor: hostileActor,
+      status: {
+        ...hostileStatus,
+        type: StatusType.enum.Poll,
+        choices: [
+          {
+            statusId: XSS,
+            title: XSS,
+            totalVotes: 3,
+            createdAt: 1,
+            updatedAt: 1
+          }
+        ],
+        endAt: 1,
+        pollType: 'oneOf'
+      } as never
+    }),
+    buttons: 1,
+    footer: 'notification'
+  },
+  {
+    description: 'post edited',
+    icon: 'update',
+    email: buildPostEditedEmail({
+      recipient: hostileActor,
+      actor: hostileActor,
+      status: hostileStatus
+    }),
+    buttons: 1,
+    footer: 'notification'
+  },
+  {
+    description: 'admin report',
+    icon: 'admin_report',
+    email: buildAdminReportEmail({
+      recipient: hostileActor,
+      reporter: hostileActor,
+      target: hostileActor,
+      report: {
+        id: XSS,
+        category: 'spam',
+        comment: XSS,
+        statusIds: [XSS]
+      },
+      forwardedFrom: XSS
     }),
     buttons: 1,
     footer: 'notification'

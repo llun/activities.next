@@ -18,6 +18,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Repeat2,
   RotateCw,
   Trash2,
   TriangleAlert,
@@ -48,6 +49,7 @@ import {
   unblock,
   unmute,
   unpinStatus,
+  updateFollowPreferences,
   updateStatusInteractionPolicy,
   updateStatusVisibility
 } from '@/lib/client'
@@ -267,6 +269,12 @@ interface Props {
    */
   scopeLabels?: { group: string; post: string }
   /**
+   * Who reposted the post, when the row shows someone else's repost: the menu
+   * then offers to hide (or show again) that account's reposts in Home, as
+   * long as the viewer follows it.
+   */
+  repostedBy?: { actorId: string; name: string }
+  /**
    * The signed-in viewer's actor id, which the bookmark folders belong to.
    * Without it the menu offers no "Bookmark folder".
    */
@@ -308,6 +316,7 @@ export const PostMenu: FC<Props> = ({
   targetLabel,
   scopeLabels,
   viewerId,
+  repostedBy,
   isBookmarked: rowBookmarked,
   onReply,
   onEdit,
@@ -328,6 +337,10 @@ export const PostMenu: FC<Props> = ({
     null
   )
   const [relationshipLoaded, setRelationshipLoaded] = useState(false)
+  // The viewer's follow of whoever reposted the post, for Hide reposts.
+  const [reposterRelationship, setReposterRelationship] =
+    useState<MastodonRelationship | null>(null)
+  const [reposterSaving, setReposterSaving] = useState(false)
   const [copied, setCopied] = useState(false)
   // Failure feedback for the direct (non-dialog) menu actions — unmute,
   // unblock, change visibility — which close the menu and so have no dialog to
@@ -456,6 +469,48 @@ export const PostMenu: FC<Props> = ({
       }
     } catch {
       // Leave relationshipLoaded false so the next menu open retries.
+    }
+  }
+
+  const loadReposterRelationship = async () => {
+    // A Bluesky follow keeps no repost setting here.
+    if (
+      !repostedBy ||
+      reposterRelationship ||
+      repostedBy.actorId.startsWith(BLUESKY_PROFILE_PREFIX)
+    ) {
+      return
+    }
+    try {
+      const next = await getRelationship({ targetActorId: repostedBy.actorId })
+      if (next) setReposterRelationship(next)
+    } catch {
+      // Left unloaded, so the next menu open retries.
+    }
+  }
+
+  const handleReposterRepostsToggle = async () => {
+    if (!repostedBy || !reposterRelationship || reposterSaving) return
+    const showing = reposterRelationship.showing_reblogs !== false
+    setReposterSaving(true)
+    setActionError(null)
+    try {
+      setReposterRelationship(
+        await updateFollowPreferences({
+          targetActorId: repostedBy.actorId,
+          reblogs: !showing
+        })
+      )
+      // Home reads the setting, so a visible Home is stale now.
+      router.refresh()
+    } catch {
+      setActionError(
+        showing
+          ? 'Could not hide reposts. Please try again.'
+          : 'Could not show reposts. Please try again.'
+      )
+    } finally {
+      setReposterSaving(false)
     }
   }
 
@@ -741,6 +796,7 @@ export const PostMenu: FC<Props> = ({
           if (open) {
             onMenuOpen?.()
             void loadRelationship()
+            void loadReposterRelationship()
             void loadPinnedState()
             if (viewerId) {
               void loadBookmarkFolders(viewerId)
@@ -1059,6 +1115,23 @@ export const PostMenu: FC<Props> = ({
                     </span>
                   </DropdownMenuItem>
                 )}
+                {repostedBy && reposterRelationship?.following ? (
+                  <DropdownMenuItem
+                    disabled={reposterSaving}
+                    onSelect={() => void handleReposterRepostsToggle()}
+                  >
+                    <Repeat2 className="size-4" />
+                    <span
+                      className="min-w-0 truncate"
+                      title={`${reposterRelationship.showing_reblogs === false ? 'Show' : 'Hide'} reposts from ${repostedBy.name}`}
+                    >
+                      {reposterRelationship.showing_reblogs === false
+                        ? 'Show'
+                        : 'Hide'}{' '}
+                      reposts from {repostedBy.name}
+                    </span>
+                  </DropdownMenuItem>
+                ) : null}
                 {relationship?.blocking ? (
                   <DropdownMenuItem onSelect={() => void handleUnblock()}>
                     <Ban className="size-4" />

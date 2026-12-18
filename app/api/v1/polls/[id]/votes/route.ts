@@ -4,6 +4,7 @@ import { sendPollVotes } from '@/lib/activities'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { getMastodonStatus } from '@/lib/services/mastodon/getMastodonStatus'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
+import { queuePollEndedNotification } from '@/lib/services/polls/queuePollEndedNotification'
 import { getReadableStatusForAction } from '@/lib/services/statuses/getReadableStatusForAction'
 import { Scope } from '@/lib/types/database/operations'
 import { StatusType } from '@/lib/types/domain/status'
@@ -155,6 +156,9 @@ export const POST = traceApiRoute(
         })
       }
 
+      // A remote poll's local voters are known only now: queue its `poll`
+      // notification for the deadline (one job per poll and deadline).
+      await queuePollEndedNotification(status)
       await sendPollVotes({ currentActor, status, choices })
 
       const updatedStatus = await database.getStatus({

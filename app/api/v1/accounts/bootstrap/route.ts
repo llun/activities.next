@@ -10,6 +10,7 @@ import {
   sanitizeNavHidden,
   sanitizeNavOrder
 } from '@/lib/services/navigation/navPreferences'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { Scope } from '@/lib/types/database/operations'
 import { getActorProfile, getMention } from '@/lib/types/domain/actor'
@@ -61,7 +62,8 @@ export const GET = traceApiRoute(
           }),
           database.getNotificationsCount({
             actorId: currentActor.id,
-            onlyUnread: true
+            onlyUnread: true,
+            excludeTypes: notificationExcludeTypesFor(currentActor)
           }),
           // The Admin item's unresolved report count, for first-party admins.
           !isFirstParty

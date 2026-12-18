@@ -47,6 +47,7 @@ import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmen
 import { getActivityImportGroupKey } from '@/lib/services/notifications/activityImportGroupKey'
 import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
 import { shouldSendEmailForNotification } from '@/lib/services/notifications/emailNotificationSettings'
+import { notifyPostAlert } from '@/lib/services/notifications/notifyPostAlert'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { getQueue } from '@/lib/services/queue'
 import type { JobHandle } from '@/lib/services/queue/type'
@@ -336,6 +337,12 @@ const finishFirstImport = async ({
       statusId,
       wanted: blueskyCrosspost
     })
+    // The activity's first publish is when it alerts the accounts with post
+    // alerts on. Never throws; a missing status alerts no one.
+    const status = await database
+      .getStatus({ statusId, withReplies: false })
+      .catch(() => null)
+    if (status) await notifyPostAlert({ database, status })
   }
 }
 

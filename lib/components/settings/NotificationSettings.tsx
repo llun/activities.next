@@ -24,6 +24,7 @@ import {
   TableFrame
 } from '@/lib/components/surface/TableFrame'
 import { Switch } from '@/lib/components/ui/switch'
+import { isEmailNotificationOn } from '@/lib/services/notifications/notificationChannelDefaults'
 import { cn } from '@/lib/utils'
 import { urlBase64ToUint8Array } from '@/lib/utils/urlBase64ToUint8Array'
 
@@ -69,13 +70,15 @@ export const NotificationSettings: FC<Props> = ({
     () => {
       const settings: Record<string, boolean> = {}
       for (const nt of notificationTypes) {
-        settings[nt.key] = emailNotifications?.[nt.key] !== false
+        settings[nt.key] = isEmailNotificationOn(emailNotifications, nt.key)
       }
       return settings
     }
   )
   const [emailMasterEnabled, setEmailMasterEnabled] = useState(() =>
-    notificationTypes.some((nt) => emailNotifications?.[nt.key] !== false)
+    notificationTypes.some((nt) =>
+      isEmailNotificationOn(emailNotifications, nt.key)
+    )
   )
   const [emailSaving, setEmailSaving] = useState(false)
   const [emailStatusMessage, setEmailStatusMessage] = useState<string | null>(

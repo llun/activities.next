@@ -176,6 +176,10 @@ export type UpdateActorParams = {
     gear_service_due?: boolean
     bluesky_reply_failed?: boolean
     bluesky_edit_not_shown?: boolean
+    status?: boolean
+    poll?: boolean
+    update?: boolean
+    admin_report?: boolean
   }
   pushNotifications?: {
     follow_request?: boolean
@@ -189,6 +193,10 @@ export type UpdateActorParams = {
     gear_service_due?: boolean
     bluesky_reply_failed?: boolean
     bluesky_edit_not_shown?: boolean
+    status?: boolean
+    poll?: boolean
+    update?: boolean
+    admin_report?: boolean
   }
   fitness?: {
     strava?: {

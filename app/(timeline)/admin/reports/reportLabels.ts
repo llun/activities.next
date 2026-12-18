@@ -1,14 +1,6 @@
-import type { ReportCategory } from '@/lib/client'
 import type { AdminReport } from '@/lib/types/mastodon/admin/report'
 
-// The words a report category is shown in; the stored value stays the
-// Mastodon key.
-export const REPORT_CATEGORY_LABELS: Record<ReportCategory, string> = {
-  spam: 'Spam',
-  legal: 'Legal',
-  violation: 'Rule violation',
-  other: 'Other'
-}
+export { REPORT_CATEGORY_LABELS } from '@/lib/services/admin/reportCategoryLabels'
 
 // A profile on a report as its @handle: `@name` on this server's own host,
 // `@name@domain` elsewhere.

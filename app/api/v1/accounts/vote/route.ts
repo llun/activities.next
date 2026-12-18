@@ -1,5 +1,6 @@
 import { sendPollVotes } from '@/lib/activities'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
+import { queuePollEndedNotification } from '@/lib/services/polls/queuePollEndedNotification'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
 import { StatusType } from '@/lib/types/domain/status'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -105,6 +106,9 @@ export const POST = traceApiRoute(
       })
     }
 
+    // A remote poll's local voters are known only now: queue its `poll`
+    // notification for the deadline (one job per poll and deadline).
+    await queuePollEndedNotification(status)
     await sendPollVotes({ currentActor, status, choices })
 
     // Return the locally-updated status WITHOUT syncing from the remote here.

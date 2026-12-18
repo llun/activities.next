@@ -111,7 +111,8 @@ describe('GET /api/v1/notifications/unread_count', () => {
     expect(mockDatabase.getNotificationsCount).toHaveBeenCalledWith(
       expect.objectContaining({
         types: ['like'],
-        excludeTypes: ['follow']
+        // The caller is not an admin, so report rows are never counted.
+        excludeTypes: ['follow', 'admin_report']
       })
     )
   })
