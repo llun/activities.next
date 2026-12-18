@@ -53,6 +53,31 @@ describe('notifyAdminReport', () => {
     expect(await database.getAdminNotificationActorIds()).toEqual([ACTOR1_ID])
   })
 
+  it('leaves out an admin who has not confirmed their email', async () => {
+    const admin = await database.getActorFromId({ id: ACTOR1_ID })
+    const accountId = admin!.account!.id
+    const before = await db
+      .selectFrom('accounts')
+      .select(['verificationCode', 'emailVerified'])
+      .where('id', '=', accountId)
+      .executeTakeFirstOrThrow()
+    await db
+      .updateTable('accounts')
+      .set({ verificationCode: 'pending-code', emailVerified: false })
+      .where('id', '=', accountId)
+      .execute()
+    try {
+      expect(await database.getAdminNotificationActorIds()).toEqual([])
+    } finally {
+      await db
+        .updateTable('accounts')
+        .set(before)
+        .where('id', '=', accountId)
+        .execute()
+    }
+    expect(await database.getAdminNotificationActorIds()).toEqual([ACTOR1_ID])
+  })
+
   it('notifies the admins of a new report, and the Mastodon entity carries it', async () => {
     const report = await database.createReport({
       actorId: ACTOR2_ID,

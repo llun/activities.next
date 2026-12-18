@@ -616,7 +616,8 @@ export const getLocalPollVoterIds = async (
 // One profile per admin account to notify about a new report: the account's
 // default profile, or its oldest when it has none (or the default is gone),
 // so an admin with several profiles gets one notification and one email. A
-// disabled account and a suspended or deleting profile get none.
+// disabled or unconfirmed account and a suspended or deleting profile get
+// none.
 export const getAdminNotificationActorIds = async (
   db: Db
 ): Promise<string[]> => {
@@ -630,6 +631,15 @@ export const getAdminNotificationActorIds = async (
     ])
     .where('accounts.role', '=', 'admin')
     .where('accounts.disabledAt', 'is', null)
+    // Same rule as isActiveAdminAccount: an admin still waiting to confirm
+    // their email may not read report rows, so it gets none.
+    .where((eb) =>
+      eb.or([
+        eb('accounts.verificationCode', 'is', null),
+        eb('accounts.verificationCode', '=', ''),
+        eb('accounts.emailVerified', '=', true)
+      ])
+    )
     .where('actors.suspendedAt', 'is', null)
     .where('actors.deletionStatus', 'is', null)
     .where(isLocalActor)
