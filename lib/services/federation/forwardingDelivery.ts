@@ -1,4 +1,3 @@
-import { isInboxForwardingEnabled } from '@/lib/config/federation'
 import { Database } from '@/lib/database/types'
 import { FORWARD_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
 import { getLocalDomainMatcher } from '@/lib/services/domains/localDomains'
@@ -236,7 +235,6 @@ export const shouldForwardActivity = ({
   to,
   cc
 }: ShouldForwardActivityParams): boolean => {
-  if (!isInboxForwardingEnabled()) return false
   if (!isPublicAudience(to, cc)) return false
   if (!isDirectDelivery({ message, authorActorId, activityId })) return false
 

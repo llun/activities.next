@@ -23,7 +23,6 @@ import {
 describe('forwardingDelivery', () => {
   const { database, prepare } = createTestDatabase()
   let localActorId: string
-  const originalEnv = process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
 
   beforeAll(async () => {
     await prepare()
@@ -38,14 +37,6 @@ describe('forwardingDelivery', () => {
 
   afterAll(async () => {
     await database.destroy()
-  })
-
-  afterEach(() => {
-    if (originalEnv === undefined) {
-      delete process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
-    } else {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = originalEnv
-    }
   })
 
   describe('isPublicAudience', () => {
@@ -373,8 +364,7 @@ describe('forwardingDelivery', () => {
   describe('shouldForwardActivity', () => {
     const author = 'https://remote.test/users/author'
 
-    it('returns true when enabled, public, and direct delivery', () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
+    it('returns true when public and direct delivery', () => {
       expect(
         shouldForwardActivity({
           message: {
@@ -390,25 +380,7 @@ describe('forwardingDelivery', () => {
       ).toBe(true)
     })
 
-    it('returns false when disabled via config', () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'false'
-      expect(
-        shouldForwardActivity({
-          message: {
-            id: 'job-1',
-            name: 'CreateNoteJob',
-            data: {},
-            verifiedSenderActorId: author
-          },
-          authorActorId: author,
-          to: [ACTIVITY_STREAM_PUBLIC],
-          cc: []
-        })
-      ).toBe(false)
-    })
-
     it('returns false when not public', () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
       expect(
         shouldForwardActivity({
           message: {
@@ -425,7 +397,6 @@ describe('forwardingDelivery', () => {
     })
 
     it('returns false when not direct delivery', () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
       expect(
         shouldForwardActivity({
           message: {

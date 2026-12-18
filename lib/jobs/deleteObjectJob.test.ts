@@ -947,7 +947,6 @@ describe('deleteObjectJob', () => {
   })
 
   describe('Outbound Inbox Forwarding on Delete', () => {
-    const originalEnv = process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
     let queueSpy: MockInstance<Queue['publish']>
 
     beforeEach(() => {
@@ -956,16 +955,9 @@ describe('deleteObjectJob', () => {
 
     afterEach(() => {
       queueSpy.mockRestore()
-      if (originalEnv === undefined) {
-        delete process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING
-      } else {
-        process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = originalEnv
-      }
     })
 
     it('enqueues ForwardActivityJob on deletion of public reply to local user', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const localActorId = actor1!.id
       const localStatusId = `${localActorId}/statuses/parent-for-delete-forwarding`
       await database.createNote({
@@ -1026,8 +1018,6 @@ describe('deleteObjectJob', () => {
     })
 
     it('splits a large forwarding fan-out across bounded job messages', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const localActorId = actor1!.id
       const localStatusId = `${localActorId}/statuses/parent-for-delete-fanout`
       await database.createNote({
@@ -1082,8 +1072,6 @@ describe('deleteObjectJob', () => {
     })
 
     it('skips forwarding and deletes the status when the policy cannot be decided', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const localActorId = actor1!.id
       const localStatusId = `${localActorId}/statuses/parent-for-delete-policy-unavailable`
       await database.createNote({
@@ -1151,8 +1139,6 @@ describe('deleteObjectJob', () => {
     })
 
     it('still propagates any other forwarding error', async () => {
-      process.env.ACTIVITIES_ENABLE_INBOX_FORWARDING = 'true'
-
       const localActorId = actor1!.id
       const localStatusId = `${localActorId}/statuses/parent-for-delete-other-error`
       await database.createNote({
