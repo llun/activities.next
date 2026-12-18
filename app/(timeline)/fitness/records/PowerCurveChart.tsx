@@ -74,8 +74,9 @@ export const PowerCurveChart: FC<{
   const width = useWidth(containerRef)
   const [hover, setHover] = useState<number | null>(null)
   // The readout is announced only while the keyboard steps it, so moving a
-  // pointer over the chart does not queue an announcement per duration.
-  const [focused, setFocused] = useState(false)
+  // pointer over the chart (even after a click focused it) does not queue an
+  // announcement per duration.
+  const [keyboard, setKeyboard] = useState(false)
 
   const points = [...curve, ...(allTime ?? [])]
   const maxSeconds = Math.max(2, ...points.map((point) => point.seconds))
@@ -109,6 +110,7 @@ export const PowerCurveChart: FC<{
       : undefined
 
   const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    setKeyboard(false)
     if (curve.length === 0 || plotWidth <= 0) return
     const bounds = event.currentTarget.getBoundingClientRect()
     const x = event.clientX - bounds.left
@@ -140,6 +142,7 @@ export const PowerCurveChart: FC<{
     }
     if (next === null) return
     event.preventDefault()
+    setKeyboard(true)
     setHover(next)
   }
 
@@ -166,7 +169,7 @@ export const PowerCurveChart: FC<{
           ) : null}
         </ul>
         <p
-          aria-live={focused ? 'polite' : 'off'}
+          aria-live={keyboard ? 'polite' : 'off'}
           className="text-muted-foreground font-mono text-xs tabular-nums"
         >
           {hovered ? (
@@ -189,9 +192,8 @@ export const PowerCurveChart: FC<{
             onPointerMove={onPointerMove}
             onPointerLeave={() => setHover(null)}
             onKeyDown={onKeyDown}
-            onFocus={() => setFocused(true)}
             onBlur={() => {
-              setFocused(false)
+              setKeyboard(false)
               setHover(null)
             }}
           >

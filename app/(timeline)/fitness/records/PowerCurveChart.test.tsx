@@ -80,11 +80,18 @@ describe('PowerCurveChart', () => {
     expect(chart).toHaveAttribute('tabindex', '0')
     const readout = document.querySelector('[aria-live]')
     expect(readout).toHaveAttribute('aria-live', 'off')
+    // A click focuses the chart too: only a key makes the readout live.
     fireEvent.focus(chart)
-    expect(readout).toHaveAttribute('aria-live', 'polite')
+    expect(readout).toHaveAttribute('aria-live', 'off')
 
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
+    expect(readout).toHaveAttribute('aria-live', 'polite')
     expect(screen.getByText(/5 s · 900 W · all time 950 W/)).toBeInTheDocument()
+    // The pointer takes over: the readout goes quiet again.
+    fireEvent.pointerMove(chart, { clientX: 100 })
+    expect(readout).toHaveAttribute('aria-live', 'off')
+    fireEvent.keyDown(chart, { key: 'Home' })
+    expect(readout).toHaveAttribute('aria-live', 'polite')
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
     expect(screen.getByText(/1 min · 500 W/)).toBeInTheDocument()
     fireEvent.keyDown(chart, { key: 'End' })
