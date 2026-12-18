@@ -27,7 +27,7 @@ import { MapLoadingOverlay } from '@/lib/components/map/MapLoadingOverlay'
 import { cn } from '@/lib/utils'
 import type { GlProviderOptions } from '@/lib/utils/mapProvider'
 
-// The Mapbox GL / MapLibre GL surface this map drives; both libraries share it.
+// The MapLibre GL surface this map drives.
 interface GlClickEvent {
   lngLat: RouteMapPoint
   originalEvent: { clientX: number; clientY: number }
@@ -119,7 +119,7 @@ const frameRoute = (map: GlMap, points: RouteMapPoint[], duration: number) => {
 }
 
 /**
- * The planned route on a Mapbox GL / MapLibre GL map: the route as GeoJSON line
+ * The planned route on a MapLibre GL map: the route as GeoJSON line
  * layers, the waypoints as (optionally draggable) DOM markers. Created once;
  * prop changes update the source and markers, never the map.
  */
@@ -170,7 +170,7 @@ export const PlannedRouteMap: FC<
     }
 
     // MapLibre's compact control opens itself for the first view; fold it to
-    // the "i" button, as `RegionMap` does. Mapbox's starts folded.
+    // the "i" button, as `RegionMap` does.
     const foldMaplibreCredit = () =>
       mapContainerRef.current
         ?.querySelector(MAPLIBRE_CREDIT_SELECTOR)

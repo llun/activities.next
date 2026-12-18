@@ -5,7 +5,7 @@ import {
 } from '@/lib/services/fitness-files/heatmapTiles/constants'
 import { FitnessRouteHeatmapSegment } from '@/lib/types/database/fitnessRouteHeatmap'
 
-import { buildHeatmapSvg, buildMapboxStaticUrl } from './staticHeatmapImage'
+import { buildHeatmapSvg } from './staticHeatmapImage'
 
 const bounds = { minLat: 52, maxLat: 53, minLng: 4, maxLng: 5 }
 
@@ -24,90 +24,6 @@ const sampleSegments: FitnessRouteHeatmapSegment[] = [
     ]
   }
 ]
-
-describe('buildMapboxStaticUrl', () => {
-  it('builds a light-v11 static URL with path overlays and the token', () => {
-    const url = buildMapboxStaticUrl({
-      segments: sampleSegments,
-      bounds,
-      width: 600,
-      height: 420,
-      token: 'pk.test-token'
-    })
-
-    expect(url).not.toBeNull()
-    expect(url).toContain(
-      'https://api.mapbox.com/styles/v1/mapbox/light-v11/static/'
-    )
-    // The heat ramp's orange, not the red it used to draw.
-    expect(url).toContain('path-2+f97316-0.9(')
-    expect(url).not.toContain('ef4444')
-    expect(url).toContain('/auto/600x420@2x')
-    expect(url).toContain('access_token=pk.test-token')
-  })
-
-  it('returns null when there is no usable geometry', () => {
-    expect(
-      buildMapboxStaticUrl({
-        segments: [{ points: [{ lat: 1, lng: 2 }] }],
-        bounds,
-        width: 600,
-        height: 420,
-        token: 'pk.test-token'
-      })
-    ).toBeNull()
-  })
-
-  it('renders one long single segment on the basemap (chunked) instead of falling back', () => {
-    const oneLongSegment: FitnessRouteHeatmapSegment[] = [
-      {
-        points: Array.from({ length: 2000 }, (_, index) => ({
-          lat: 52 + index * 0.0001,
-          lng: 4 + index * 0.0001
-        }))
-      }
-    ]
-
-    const url = buildMapboxStaticUrl({
-      segments: oneLongSegment,
-      bounds,
-      width: 600,
-      height: 420,
-      token: 'pk.test-token'
-    })
-
-    // A single >budget segment must be split into multiple path overlays, not
-    // dropped (which would silently fall back to the keyless SVG).
-    expect(url).not.toBeNull()
-    expect((url as string).length).toBeLessThanOrEqual(8192)
-    expect(
-      ((url as string).match(/path-2\+f97316/g) ?? []).length
-    ).toBeGreaterThan(1)
-  })
-
-  it('stays within the Mapbox URL length limit for dense input', () => {
-    const dense: FitnessRouteHeatmapSegment[] = Array.from(
-      { length: 200 },
-      (_, segmentIndex) => ({
-        points: Array.from({ length: 500 }, (_, pointIndex) => ({
-          lat: 52 + segmentIndex * 0.001 + pointIndex * 0.0001,
-          lng: 4 + segmentIndex * 0.001 + pointIndex * 0.0001
-        }))
-      })
-    )
-
-    const url = buildMapboxStaticUrl({
-      segments: dense,
-      bounds,
-      width: 600,
-      height: 420,
-      token: 'pk.test-token'
-    })
-
-    expect(url).not.toBeNull()
-    expect((url as string).length).toBeLessThanOrEqual(8192)
-  })
-})
 
 describe('buildHeatmapSvg', () => {
   it('renders one polyline per usable segment within the viewport', () => {

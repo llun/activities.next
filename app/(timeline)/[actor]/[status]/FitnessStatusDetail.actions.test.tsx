@@ -28,10 +28,6 @@ vi.mock('@/lib/client', () => ({
   updateFitnessFileGear: vi.fn()
 }))
 
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn()
-}))
-
 // The keyless GL loader never resolves here, so the interactive map stays in its
 // initializing state (no real MapLibre script is injected in jsdom).
 vi.mock('@/lib/utils/maplibre', () => ({

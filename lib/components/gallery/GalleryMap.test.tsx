@@ -24,7 +24,6 @@ import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
 import { GalleryMap } from './GalleryMap'
 
-vi.mock('@/lib/utils/mapbox', () => ({ loadMapboxModule: vi.fn() }))
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',

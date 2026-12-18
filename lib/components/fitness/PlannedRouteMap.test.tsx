@@ -530,7 +530,7 @@ describe('PlannedRouteMap', () => {
       glProvider: {
         loadModule: () => Promise.reject(new Error('offline')),
         mapOptions: {},
-        label: 'Mapbox'
+        label: 'OpenFreeMap'
       }
     })
 

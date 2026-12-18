@@ -152,9 +152,9 @@ describe('EnvBlockBuilder', () => {
     selectArea('maps')
 
     const area = activeArea(MAPS_AREA)
-    expect(area.getByLabelText('Map provider')).toHaveValue('mapbox')
+    expect(area.getByLabelText('Map provider')).toHaveValue('osm')
     expect(area.getAllByText('ACTIVITIES_FITNESS_MAP_PROVIDER')).toHaveLength(2)
-    expect(area.getByText('mapbox')).toBeInTheDocument()
+    expect(area.getByText('osm')).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: STORAGE_AREA })).toBeNull()
     expect(
       screen.getByText(/do not save any of this/, { exact: false })
@@ -166,13 +166,16 @@ describe('EnvBlockBuilder', () => {
     selectArea('maps')
 
     const area = activeArea(MAPS_AREA)
-    expect(area.getByLabelText('Access token')).toBeInTheDocument()
+    fireEvent.change(area.getByLabelText('Map provider'), {
+      target: { value: 'apple' }
+    })
+    expect(area.getByLabelText('Team ID')).toBeInTheDocument()
 
     fireEvent.change(area.getByLabelText('Map provider'), {
       target: { value: 'osm' }
     })
 
-    expect(area.queryByLabelText('Access token')).toBeNull()
+    expect(area.queryByLabelText('Team ID')).toBeNull()
     expect(
       area.getByText(/OpenStreetMap needs no credentials/, { exact: false })
     ).toBeInTheDocument()

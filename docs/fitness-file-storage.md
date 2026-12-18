@@ -36,8 +36,7 @@ Fitness storage is configured in `lib/config/fitnessStorage.ts`.
 - `ACTIVITIES_FITNESS_STORAGE_PREFIX` - S3 key prefix, default `fitness/`
 - `ACTIVITIES_FITNESS_STORAGE_MAX_FILE_SIZE` - Max file size, default 50 MiB
 - `ACTIVITIES_FITNESS_STORAGE_QUOTA_PER_ACCOUNT` - Account quota override shared by media and fitness files
-- `ACTIVITIES_FITNESS_MAP_PROVIDER` - Map provider for browser maps and static route images: `apple`, `mapbox`, or `osm`. Missing or invalid credentials for the selected provider fall back to keyless `osm` (MapLibre GL JS + OpenFreeMap tiles). When unset, a configured Mapbox token selects `mapbox`, otherwise `osm`.
-- `ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN` - Mapbox token, required when the provider is `mapbox`
+- `ACTIVITIES_FITNESS_MAP_PROVIDER` - Map provider for browser maps and static route images: `apple` or `osm`. Missing or invalid credentials for the selected provider fall back to keyless `osm` (MapLibre GL JS + OpenFreeMap tiles); an unset or unknown value (including the removed `mapbox`) is `osm`.
 - `ACTIVITIES_FITNESS_APPLE_MAPS_TEAM_ID`, `ACTIVITIES_FITNESS_APPLE_MAPS_KEY_ID`, `ACTIVITIES_FITNESS_APPLE_MAPS_PRIVATE_KEY` - Apple MapKit JS credentials, required when the provider is `apple`
 
 With the `apple` provider, per-activity route-map images are rendered by Apple Web Snapshots. A heatmap embed image may or may not be: a heatmap draws one polyline overlay per segment, and each overlay costs ~145 characters of the ~5,000-character snapshot URL limit, so an input past `MAX_SNAPSHOT_OVERLAYS` is refused before simplification runs. The image path answers that by trying its next-coarsest source rather than giving up — tile geometry first, then the stored blob, which is roughly one polyline per activity — and only falls through to the built-in SVG heatmap renderer when neither fits.
@@ -154,7 +153,7 @@ Heatmap generation builds the pyramid, two routes serve it as tiles, the static 
 
 Only the all-activities/all-time variant builds a pyramid, because that is the one the heatmap UI asks for. Region is orthogonal: tiles are stored unclipped and a region is applied when they are served, so whichever region row wins the claim builds the same per-actor pyramid. Every other variant — a specific activity type, a yearly or monthly period — is left entirely on the blob path.
 
-The client picks which rung to draw from the viewport, in `useHeatmapTiles`. It rounds UP to the smallest rung at least as detailed as the view, because a rung is simplified to one pixel AT ITS OWN zoom and drawing z12 tiles at view zoom 13 would magnify that simplification into view. Two unit conversions matter: Mapbox and MapLibre report zoom on a 512px tile grid while the pyramid is built on 256px tiles, so GL's zoom is one level short of the pyramid's; and MapKit has no zoom at all, so it is derived from the region and the element width rather than through `getZoomLevelForBounds`, which walks integers and returns the FLOOR — feeding a floored value into a round-UP rule gives back a rung up to two levels coarser than the view.
+The client picks which rung to draw from the viewport, in `useHeatmapTiles`. It rounds UP to the smallest rung at least as detailed as the view, because a rung is simplified to one pixel AT ITS OWN zoom and drawing z12 tiles at view zoom 13 would magnify that simplification into view. Two unit conversions matter: MapLibre reports zoom on a 512px tile grid while the pyramid is built on 256px tiles, so GL's zoom is one level short of the pyramid's; and MapKit has no zoom at all, so it is derived from the region and the element width rather than through `getZoomLevelForBounds`, which walks integers and returns the FLOOR — feeding a floored value into a round-UP rule gives back a rung up to two levels coarser than the view.
 
 A view routinely needs more tiles than one request carries, so batching is the normal path: the ladder steps by 2, and a view just past a rung rounds up nearly two levels — 273 tiles at 1280x720, 558 at 1920x1080 and 984 at 2560x1440 for a full-bleed embed, against a 128-tile request. `MAX_TILES_PER_VIEW` sits above all three deliberately, because a view that exceeds it is COARSENED — stepped down the ladder until it fits — and coarsening is not free: it draws the map a whole rung softer than its zoom asked for, which is the simplification this feature exists to remove. A ceiling below ~1000 would do that to an ordinary desktop map at every rung boundary rather than in some rare corner; a 4K map still coarsens, which is the right place for the trade to begin. Only a view that fits at no rung at all — a span of a whole world or more, which normalisation would otherwise collapse into a drawable sliver — falls back to the untiled geometry.
 
@@ -219,9 +218,8 @@ along the same `HEAT_COUNT_COLOR_STOPS` the interactive map blends over, from it
 orange stop (four visits, so a road ridden one to four times is all orange) to
 its yellow one (twelve or more): the share image is the design's
 orange-to-yellow heat, not the red the interactive map starts a single visit at.
-The Mapbox overlay takes one colour, so it draws every stroke in that ramp's
-orange; the Apple snapshot's flat overlay is the route orange (`ROUTE_COLOR`).
-Neither basemap renderer reads the count.
+The Apple snapshot's flat overlay is the route orange (`ROUTE_COLOR`); the
+basemap renderer does not read the count.
 
 The image is rendered on each request (and held at the edge for 60 seconds), not
 stored, so a change to these colours reaches every share link at once. A copy
@@ -237,12 +235,9 @@ that throws, or a pyramid holding nothing for this view — because a stale imag
 beats no image and a pyramid outage should not take out a working share link.
 
 That blob is still load-bearing for a second reason. Tile geometry is one run
-per way per tile where the blob is roughly one polyline per activity, and both
-basemap renderers are built for the latter shape: Apple refuses an input past
-its overlay ceiling outright, and Mapbox drops whatever overruns its URL-length
-budget and then frames the image on only the overlays that survived — which,
-since tile runs arrive in tile order, is one contiguous corner of the view. So
-each renderer is offered the tiles first and the blob second and decides for
+per way per tile where the blob is roughly one polyline per activity, and the Apple
+basemap renderer is built for the latter shape: it refuses an input past its
+overlay ceiling outright. So each renderer is offered the tiles first and the blob second and decides for
 itself, and an instance keeps its basemap instead of trading it away for
 fidelity it cannot draw. The keyless SVG renderer has neither limit and always
 takes the tiles.
@@ -260,9 +255,9 @@ Both callers build that URL through one `buildHeatmapEmbedImageUrl`
 the card on the server — so the route's query shape has a single owner rather
 than two implementations free to drift apart.
 
-`format=png` is the part that makes a card possible at all. The two basemap
-renderers already answer with raster bytes, but an instance with neither a
-Mapbox token nor an Apple key falls through to the keyless renderer, which
+`format=png` is the part that makes a card possible at all. The Apple
+renderer already answers with raster bytes, but an instance without an Apple
+key falls through to the keyless renderer, which
 serves SVG — and no link-preview crawler (X, Facebook, Mastodon, Slack,
 Discord) renders SVG, so an `og:image` pointing at one produces a card with no
 image rather than a broken one. The parameter is opt-in because SVG is what
@@ -630,7 +625,7 @@ Read the applicable rules and review checks below before changing this subsystem
   maps draw MapKit's dark `colorScheme` (`useMapKitColorScheme`, which sets it
   on the live map when the theme changes, so its view and overlays stay), and
   the GL maps draw the provider's dark style (`buildGlProviderOptions` with
-  `{ dark: true }`: Mapbox `dark-v11`, OpenFreeMap `dark`, from the same origin, so no CSP
+  `{ dark: true }`: OpenFreeMap `dark`, from the same origin, so no CSP
   change). A theme change rebuilds a GL map on the new style (the planned-route
   map is keyed on the theme, since it reads its provider once), except the
   heatmap region picker, which swaps the style in place (`setStyle` with
@@ -1017,21 +1012,16 @@ Read the applicable rules and review checks below before changing this subsystem
   and the blob is why the dual-write still exists.** Tile geometry is one run
   per way per tile where the blob is roughly one polyline per activity, so a
   street-level view is hundreds of overlays rather than tens — a shape
-  neither basemap renderer can draw.
+  the basemap renderer cannot draw.
   - Apple refuses outright past `MAX_SNAPSHOT_OVERLAYS` (24), which drops
-    those instances to the keyless SVG and costs them their basemap; Mapbox
-    silently truncates at `MAPBOX_STATIC_URL_BUDGET` (7000 chars) and then
-    frames the image with `/auto/` on only the overlays that survived,
-    which — since tile runs arrive in tile order — is one contiguous corner
-    of the view blown up to fill the frame. `requireAllOverlays` makes the
-    tiled candidate refuse rather than truncate.
+    those instances to the keyless SVG and costs them their basemap.
   - Do NOT remove the fallback, and do NOT make pyramid rows store
     `segments = null`, until the raster path can stand alone (coarsening
     down the ladder until the geometry fits a renderer's ceiling is the
     open design).
   - Only the keyless SVG renderer has neither limit — and it is the only one
     that shades and colours strokes by visit count (orange to yellow along
-    the interactive map's ramp); Apple and Mapbox draw every stroke at a
+    the interactive map's ramp); Apple draws every stroke at a
     flat 0.9 in one colour.
 - **The share page's link-preview card points at that same image route, and
   `format=png` is what makes it work.** `/u/heatmaps/<token>` publishes
@@ -1040,7 +1030,7 @@ Read the applicable rules and review checks below before changing this subsystem
   surface, so the share guards that route already enforces are the ones that
   apply.
   - That route answers SVG whenever it falls through to the keyless renderer
-    — which is what every instance without a Mapbox token or Apple key
+    — which is what every instance without an Apple key
     serves — and no card crawler (X, Facebook, Mastodon, Slack, Discord)
     renders SVG, so the raster parameter is load-bearing rather than a
     nicety.

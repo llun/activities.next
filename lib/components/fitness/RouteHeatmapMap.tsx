@@ -33,7 +33,7 @@ import {
   buildGlProviderOptions
 } from '@/lib/utils/mapProvider'
 
-// The Mapbox GL / MapLibre GL surface — only the members this component drives.
+// The MapLibre GL surface — only the members this component drives.
 // Both libraries share this subset, so one component can drive either provider.
 type RouteGlMap = {
   on: (event: string, callback: () => void) => void
@@ -195,7 +195,7 @@ const getMapFallbackError = (error: unknown): MapFallbackError => {
 
 export interface RouteHeatmapMapProps {
   heatmap: FitnessRouteHeatmapData | null
-  /** Which map backend renders this heatmap (Mapbox, keyless OSM, or Apple). */
+  /** Which map backend renders this heatmap (keyless OSM or Apple). */
   mapProvider: PublicMapProvider
   /**
    * Binds a tile request to whatever credential this surface holds — the
@@ -221,7 +221,7 @@ interface RouteMapProvider {
 /**
  * Renders the heatmap with the configured provider's engine. Apple renders
  * through MapKit JS, not a GL engine, so it delegates to the MapKit sibling;
- * Mapbox and OpenFreeMap share the GL surface below.
+ * OpenFreeMap uses the GL surface below.
  */
 export const RouteHeatmapMap: FC<RouteHeatmapMapProps> = ({
   heatmap,
@@ -282,16 +282,13 @@ const RouteHeatmapGlMap: FC<RouteHeatmapGlMapProps> = ({
     heatmap.segments.some((segment) => segment.points.length >= 2)
   const bounds = heatmap?.bounds
 
-  // Mapbox when a public token is configured; otherwise the keyless MapLibre +
-  // OpenFreeMap provider, so the heatmap always renders on a real, interactive
+  // The keyless MapLibre + OpenFreeMap provider, so the heatmap always renders on a real, interactive
   // map without an API key (instead of a static, non-interactive image). Keyed
   // on the descriptor's fields (not its object identity) so an inline prop
   // literal doesn't tear the map down on every parent render.
   // A theme change redraws the map on the matching basemap.
   const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
-  const providerAccessToken =
-    mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const provider = useMemo<RouteMapProvider>(() => {
     const options = buildGlProviderOptions(mapProvider, 'light', {
       dark: isDark
@@ -301,7 +298,7 @@ const RouteHeatmapGlMap: FC<RouteHeatmapGlMapProps> = ({
       mapOptions: options.mapOptions,
       label: options.label
     }
-  }, [providerType, providerAccessToken, isDark])
+  }, [providerType, isDark])
 
   const mapFallbackErrorMessage =
     process.env.NODE_ENV !== 'production'
@@ -390,7 +387,7 @@ const RouteHeatmapGlMap: FC<RouteHeatmapGlMapProps> = ({
         })
         mapRef.current = map
 
-        // Mapbox/MapLibre GL size their canvas from the container at
+        // MapLibre GL sizes their canvas from the container at
         // construction and only recompute it when map.resize() is called; the
         // libraries' built-in trackResize listens for *window* resizes only.
         // When the container itself changes width while the window holds steady
@@ -466,7 +463,7 @@ const RouteHeatmapGlMap: FC<RouteHeatmapGlMapProps> = ({
               const viewBounds = map.getBounds?.()
               if (typeof zoom !== 'number' || !viewBounds) return
               onViewChangeRef.current({
-                // +1 converts GL's zoom to the pyramid's. Mapbox and MapLibre
+                // +1 converts GL's zoom to the pyramid's. MapLibre
                 // report zoom on a 512px tile grid; the pyramid — and
                 // `tilesForBounds` with it — is built on 256px tiles, and one
                 // 512px tile spans the same ground as four 256px ones, i.e.

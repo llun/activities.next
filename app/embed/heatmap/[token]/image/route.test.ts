@@ -232,9 +232,8 @@ describe('/embed/heatmap/[token]/image', () => {
       }
     )
 
-    // Enough distinct runs to overrun both basemap renderers: Apple refuses
-    // past MAX_SNAPSHOT_OVERLAYS (24) and Mapbox drops whatever overruns its
-    // URL budget.
+    // Enough distinct runs to overrun the basemap renderer: Apple refuses
+    // past MAX_SNAPSHOT_OVERLAYS (24).
     const manyTiles = (count: number) =>
       Array.from({ length: count }, (_, index) =>
         tileRow(
@@ -269,37 +268,6 @@ describe('/embed/heatmap/[token]/image', () => {
         expect(response.headers.get('Content-Type')).toBe('image/png')
         expect(fetchSpy.mock.calls[0]?.[0] as string).toContain(
           'https://snapshot.apple-mapkit.com/api/v1/snapshot?'
-        )
-      } finally {
-        fetchSpy.mockRestore()
-      }
-    })
-
-    it('draws the blob on Mapbox rather than a truncated corner of the tiles', async () => {
-      // Tile runs arrive in tile order, so the overlays that survive the URL
-      // budget are one contiguous corner of the view -- and `/auto/` then
-      // frames the whole image on that corner.
-      mockGetMapProviderConfig.mockReturnValue({
-        type: 'mapbox',
-        accessToken: 'pk.test-token'
-      })
-      mockGetFitnessRouteHeatmapPyramid.mockResolvedValue(pyramid)
-      mockGetFitnessRouteHeatmapTilesInRange.mockResolvedValue(manyTiles(400))
-
-      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(new Uint8Array([1, 2, 3]), {
-          headers: { 'content-type': 'image/png' }
-        })
-      )
-      try {
-        await GET(imageRequest(), {
-          params: Promise.resolve({ token: 'token-1' })
-        })
-
-        const requestedUrl = fetchSpy.mock.calls[0]?.[0] as string
-        // The blob is one segment; the tiles would have been hundreds.
-        expect(requestedUrl.match(/path-2%2B|path-2\+/g)).toHaveLength(
-          sharedHeatmap.segments.length
         )
       } finally {
         fetchSpy.mockRestore()
@@ -400,28 +368,6 @@ describe('/embed/heatmap/[token]/image', () => {
       expect(response.status).toBe(404)
     }
   )
-
-  it('pins the response content-type to an image even if upstream lies', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'pk.test-token'
-    })
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(new Uint8Array([1]), {
-        headers: { 'content-type': 'text/html' }
-      })
-    )
-
-    try {
-      const response = await GET(imageRequest(), {
-        params: Promise.resolve({ token: 'token-1' })
-      })
-
-      expect(response.headers.get('Content-Type')).toBe('image/png')
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
 
   it('renders an SVG fallback for the keyless OpenStreetMap provider', async () => {
     const response = await GET(imageRequest(), {
@@ -652,132 +598,26 @@ describe('/embed/heatmap/[token]/image', () => {
     }
   })
 
-  it('proxies the Mapbox static image for a secret sk. token', async () => {
-    // The static URL is fetched server-side, so a secret token never reaches the
-    // browser — an sk.-only deployment still gets a real Mapbox embed image.
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'sk.secret-token'
-    })
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(new Uint8Array([1]), {
-        headers: { 'content-type': 'image/png' }
-      })
-    )
-
-    try {
-      const response = await GET(imageRequest(), {
-        params: Promise.resolve({ token: 'token-1' })
-      })
-
-      expect(response.status).toBe(200)
-      expect(response.headers.get('Content-Type')).toBe('image/png')
-      const requestedUrl = fetchSpy.mock.calls[0]?.[0] as string
-      expect(requestedUrl).toContain('access_token=sk.secret-token')
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  it('proxies the Mapbox static image when a token is configured', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'pk.test-token'
-    })
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(new Uint8Array([1, 2, 3]), {
-        headers: { 'content-type': 'image/png' }
-      })
-    )
-
-    try {
-      const response = await GET(imageRequest(), {
-        params: Promise.resolve({ token: 'token-1' })
-      })
-
-      expect(response.status).toBe(200)
-      expect(response.headers.get('Content-Type')).toBe('image/png')
-      const requestedUrl = fetchSpy.mock.calls[0]?.[0] as string
-      expect(requestedUrl).toContain(
-        'https://api.mapbox.com/styles/v1/mapbox/light-v11/static/'
-      )
-      expect(requestedUrl).toContain('access_token=pk.test-token')
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
   it('uses the default dimensions when w/h are omitted', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'pk.test-token'
+    const response = await GET(imageRequest(), {
+      params: Promise.resolve({ token: 'token-1' })
     })
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(new Uint8Array([1]), {
-        headers: { 'content-type': 'image/png' }
-      })
-    )
 
-    try {
-      const response = await GET(imageRequest(), {
-        params: Promise.resolve({ token: 'token-1' })
-      })
-
-      expect(response.status).toBe(200)
-      // Number(null) === 0 must NOT collapse the default to MIN_DIMENSION.
-      const requestedUrl = fetchSpy.mock.calls[0]?.[0] as string
-      expect(requestedUrl).toContain('/600x400@2x')
-    } finally {
-      fetchSpy.mockRestore()
-    }
+    expect(response.status).toBe(200)
+    // Number(null) === 0 must NOT collapse the default to MIN_DIMENSION.
+    expect(await response.text()).toContain('width="600" height="400"')
   })
 
   it('snaps w/h to coarse buckets to limit the cache surface', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'pk.test-token'
-    })
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(new Uint8Array([1]), {
-        headers: { 'content-type': 'image/png' }
-      })
+    const response = await GET(
+      new NextRequest(
+        'http://llun.test/embed/heatmap/token-1/image?w=637&h=413'
+      ),
+      { params: Promise.resolve({ token: 'token-1' }) }
     )
 
-    try {
-      const response = await GET(
-        new NextRequest(
-          'http://llun.test/embed/heatmap/token-1/image?w=637&h=413'
-        ),
-        { params: Promise.resolve({ token: 'token-1' }) }
-      )
-
-      expect(response.status).toBe(200)
-      // 637 → 600, 413 → 400 (snapped to the nearest 100).
-      const requestedUrl = fetchSpy.mock.calls[0]?.[0] as string
-      expect(requestedUrl).toContain('/600x400@2x')
-    } finally {
-      fetchSpy.mockRestore()
-    }
-  })
-
-  it('falls back to SVG when the Mapbox fetch fails', async () => {
-    mockGetMapProviderConfig.mockReturnValue({
-      type: 'mapbox',
-      accessToken: 'pk.test-token'
-    })
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockRejectedValue(new Error('network down'))
-
-    try {
-      const response = await GET(imageRequest(), {
-        params: Promise.resolve({ token: 'token-1' })
-      })
-
-      expect(response.status).toBe(200)
-      expect(response.headers.get('Content-Type')).toContain('image/svg+xml')
-    } finally {
-      fetchSpy.mockRestore()
-    }
+    expect(response.status).toBe(200)
+    // 637 → 600, 413 → 400 (snapped to the nearest 100).
+    expect(await response.text()).toContain('width="600" height="400"')
   })
 })

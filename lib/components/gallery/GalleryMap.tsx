@@ -23,7 +23,7 @@ import {
 } from '@/lib/utils/mapProvider'
 import { getPostModeration } from '@/lib/utils/postModeration'
 
-// The Mapbox GL / MapLibre GL surface this map drives. Both libraries share
+// The MapLibre GL surface this map drives. Shared
 // this subset, so one component renders either provider.
 interface GlFeature {
   properties?: Record<string, unknown> | null
@@ -45,7 +45,7 @@ interface GalleryGlMap {
   getSource: (id: string) =>
     | {
         setData: (data: unknown) => void
-        // Mapbox takes a callback, MapLibre returns a promise.
+        // MapLibre returns a promise.
         getClusterLeaves?: (
           clusterId: number,
           limit: number,
@@ -189,14 +189,12 @@ const GalleryGlMapSurface: FC<GalleryGlMapProps> = ({
   // A theme change redraws the map on the matching basemap.
   const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
-  const providerAccessToken =
-    mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const provider = useMemo(
     () =>
       buildGlProviderOptions(mapProvider, 'outdoors', {
         dark: isDark
       }),
-    [providerType, providerAccessToken, isDark]
+    [providerType, isDark]
   )
 
   useEffect(() => {
@@ -437,7 +435,7 @@ const describePoint = (point: GalleryMapPoint) =>
     .filter(Boolean)
     .join(' · ')
 
-// `bottom-9` keeps the card above the map's attribution line (Mapbox, OSM,
+// `bottom-9` keeps the card above the map's attribution line (OSM,
 // MapLibre, Apple legal), which must stay visible.
 const CARD_CLASS =
   'bg-background absolute right-3 bottom-9 left-3 rounded-lg border border-overlay-border sm:right-auto sm:max-w-sm'
@@ -592,7 +590,7 @@ const SelectionListCard: FC<SelectionListCardProps> = ({
 
 export interface GalleryMapProps {
   points: GalleryMapPoint[]
-  /** Which map backend renders the map (Mapbox, keyless OSM, or Apple). */
+  /** Which map backend renders the map (keyless OSM or Apple). */
   mapProvider: PublicMapProvider
   /** The gallery owner's actor id, so the viewer's own gallery is never covered. */
   ownerActorId: string
@@ -607,7 +605,7 @@ export interface GalleryMapProps {
 /**
  * The gallery's map: clustered thumbnails with count badges and, below it, an
  * accessible list of places and their counts. Apple renders through MapKit JS,
- * so it delegates to `GalleryMapKit`; Mapbox and OpenFreeMap share the GL
+ * so it delegates to `GalleryMapKit`; OpenFreeMap uses the GL
  * surface. Whatever the engine, the points are already projected by the server
  * (a public viewer only ever gets `area` and `exact` ones), so nothing here
  * decides what is disclosed.
@@ -646,11 +644,9 @@ export const GalleryMap: FC<GalleryMapProps> = ({
   // A changed provider (or access token) gets a fresh attempt. New points do
   // not: once the map has failed, "Try again" is the retry.
   const providerType = mapProvider.type
-  const providerAccessToken =
-    mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   useEffect(() => {
     setFallbackReason(null)
-  }, [providerType, providerAccessToken])
+  }, [providerType])
 
   const selectedPoints = selectedIds.flatMap((id) => {
     const found = points.find((point) => point.mediaId === id)

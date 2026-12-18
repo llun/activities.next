@@ -20,13 +20,12 @@ const DEFAULT_BOX = {
   se: { lat: 50, lng: 7 }
 }
 
-// Which library's attribution control the fake adds to the map container, in the
-// state that library gives it on load: MapLibre's compact control is open for
-// the first view (`maplibregl-compact-show`); Mapbox's starts folded.
+// The attribution control the fake adds to the map container, in the state
+// MapLibre gives it on load: MapLibre's compact control is open for
+// the first view (`maplibregl-compact-show`).
 const ATTRIBUTION_CLASSES = {
   maplibre:
-    'maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-compact maplibregl-compact-show',
-  mapbox: 'mapboxgl-ctrl mapboxgl-ctrl-attrib mapboxgl-compact'
+    'maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-compact maplibregl-compact-show'
 }
 
 const createFakeGl = ({
@@ -195,10 +194,10 @@ describe('RegionMap', () => {
     renderRegionMap(gl)
 
     await screen.findByText('TestMaps')
-    // Not the Map's own `attributionControl: true`: on Mapbox that option is a
-    // boolean, and its default control folds by the map's width alone — the
-    // picker's map is 846px wide at 1280, so the credit stayed a wide open bar.
-    // The same explicit `compact` control keeps the "i" button on both libraries.
+    // Not the Map's own `attributionControl: true`: its default control folds
+    // by the map's width alone — the picker's map is 846px wide at 1280, so the
+    // credit stayed a wide open bar. The explicit `compact` control keeps the
+    // "i" button.
     expect(gl.Map).toHaveBeenCalledWith(
       expect.objectContaining({ attributionControl: false })
     )
@@ -217,8 +216,7 @@ describe('RegionMap', () => {
   // MapLibre's own default control credits MapLibre ahead of the style's
   // sources ("MapLibre | OpenFreeMap © OpenMapTiles Data from OpenStreetMap");
   // a control built by hand does not unless it is given that as
-  // `customAttribution`, so the caller's credit goes through to it. Mapbox has
-  // no such credit and the caller gives none.
+  // `customAttribution`, so the caller's credit goes through to it.
   it('gives the control the library credit the caller passes', async () => {
     const { gl, AttributionControl } = createFakeGl()
     const credit =
@@ -233,7 +231,7 @@ describe('RegionMap', () => {
   })
 
   it('adds no library credit when the caller has none', async () => {
-    const { gl, AttributionControl } = createFakeGl({ attribution: 'mapbox' })
+    const { gl, AttributionControl } = createFakeGl()
     renderRegionMap(gl)
 
     await screen.findByText('TestMaps')
@@ -286,14 +284,6 @@ describe('RegionMap', () => {
 
     expect(await screen.findByText('TestMaps')).toBeInTheDocument()
     expect(attributionEl).not.toHaveClass('maplibregl-compact-show')
-  })
-
-  it('leaves the Mapbox credit as the library folded it', async () => {
-    const { gl, attributionEl } = createFakeGl({ attribution: 'mapbox' })
-    renderRegionMap(gl)
-
-    await screen.findByText('TestMaps')
-    expect(attributionEl.className).toBe(ATTRIBUTION_CLASSES.mapbox)
   })
 
   describe('credit lift', () => {

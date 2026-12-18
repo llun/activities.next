@@ -3,8 +3,8 @@
  *
  * Every provider draws the same trace — the brand orange over a white casing,
  * with the stretches a privacy location hides in green — so the colours and
- * widths live here and are read by both surfaces: the GL line layers (Mapbox /
- * MapLibre / OpenFreeMap) in `ActivityMapPanel` and the Apple MapKit polylines
+ * widths live here and are read by both surfaces: the GL line layers (MapLibre /
+ * OpenFreeMap) in `ActivityMapPanel` and the Apple MapKit polylines
  * in `ActivityRouteMapKit`. From the design system's "Route map": a white casing
  * 6 wide at 90% under a #E55F06 (Brand/Primary) line 3.3 wide, which keeps the
  * trace readable on any basemap tile without tinting it.

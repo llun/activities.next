@@ -14,8 +14,7 @@ export enum FitnessStorageType {
 
 export const BaseFitnessStorageConfig = z.object({
   maxFileSize: z.number().nullish(),
-  quotaPerAccount: z.number().nullish(),
-  mapboxAccessToken: z.string().nullish()
+  quotaPerAccount: z.number().nullish()
 })
 export type BaseFitnessStorageConfig = z.infer<typeof BaseFitnessStorageConfig>
 
@@ -64,13 +63,6 @@ const getFitnessQuotaPerAccount = (): number | undefined =>
 const getMediaQuotaPerAccount = (): number | undefined =>
   parseIntegerEnv(process.env.ACTIVITIES_MEDIA_STORAGE_QUOTA_PER_ACCOUNT)
 
-const getMapboxAccessToken = (): string | undefined => {
-  const token = process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN
-  if (!token) return undefined
-  const trimmed = token.trim()
-  return trimmed.length > 0 ? trimmed : undefined
-}
-
 /**
  * Whether the operator configured fitness storage in its own right, rather than
  * leaving it to inherit media storage.
@@ -110,8 +102,7 @@ export const getFitnessStorageConfig = (): {
             type: process.env.ACTIVITIES_MEDIA_STORAGE_TYPE,
             path: path.join(mediaPath ?? 'uploads', 'fitness'),
             maxFileSize: getFitnessMaxFileSize(),
-            quotaPerAccount: getMediaQuotaPerAccount(),
-            mapboxAccessToken: getMapboxAccessToken()
+            quotaPerAccount: getMediaQuotaPerAccount()
           }
         }
       }
@@ -137,8 +128,7 @@ export const getFitnessStorageConfig = (): {
               process.env.ACTIVITIES_MEDIA_STORAGE_ENDPOINT || undefined,
             prefix: 'fitness/',
             maxFileSize: getFitnessMaxFileSize(),
-            quotaPerAccount: getMediaQuotaPerAccount(),
-            mapboxAccessToken: getMapboxAccessToken()
+            quotaPerAccount: getMediaQuotaPerAccount()
           }
         }
       }
@@ -162,8 +152,7 @@ export const getFitnessStorageConfig = (): {
           // Unset stays `undefined` so `Config.parse` still rejects it loudly.
           path: storagePath as string,
           maxFileSize: getFitnessMaxFileSize(),
-          quotaPerAccount: getFitnessQuotaPerAccount(),
-          mapboxAccessToken: getMapboxAccessToken()
+          quotaPerAccount: getFitnessQuotaPerAccount()
         }
       }
     }
@@ -189,8 +178,7 @@ export const getFitnessStorageConfig = (): {
             process.env.ACTIVITIES_FITNESS_STORAGE_ENDPOINT || undefined,
           prefix: process.env.ACTIVITIES_FITNESS_STORAGE_PREFIX || 'fitness/',
           maxFileSize: getFitnessMaxFileSize(),
-          quotaPerAccount: getFitnessQuotaPerAccount(),
-          mapboxAccessToken: getMapboxAccessToken()
+          quotaPerAccount: getFitnessQuotaPerAccount()
         }
       }
     }

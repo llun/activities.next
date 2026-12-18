@@ -4,7 +4,7 @@
  *
  * Every provider draws the same thing — a white halo with a coloured core,
  * centred exactly on the hovered route sample — so the geometry and colours live
- * here and are read by both surfaces: the GL circle layers (Mapbox /
+ * here and are read by both surfaces: the GL circle layers (MapLibre /
  * OpenFreeMap) and the Apple MapKit annotation. Apple used to render a
  * `MarkerAnnotation` instead, whose teardrop pin is anchored by its tip and so
  * covers the map *above* the point it marks; the highlight therefore sat visibly

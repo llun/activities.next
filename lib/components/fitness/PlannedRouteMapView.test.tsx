@@ -98,36 +98,19 @@ describe('PlannedRouteMapView', () => {
     }
   })
 
-  it('keeps the same GL provider for an equal Mapbox provider object', () => {
+  it('keeps the same GL provider for an equal provider object', () => {
     const { rerender } = render(
-      <PlannedRouteMapView
-        {...BASE_PROPS}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.one' }}
-      />
+      <PlannedRouteMapView {...BASE_PROPS} mapProvider={{ type: 'osm' }} />
     )
     const first = lastGlProvider()
     expect(first.mapOptions).toMatchObject({
-      accessToken: 'pk.one',
-      style: 'mapbox://styles/mapbox/outdoors-v12'
+      style: 'https://tiles.openfreemap.org/styles/bright'
     })
 
     rerender(
-      <PlannedRouteMapView
-        {...BASE_PROPS}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.one' }}
-      />
+      <PlannedRouteMapView {...BASE_PROPS} mapProvider={{ type: 'osm' }} />
     )
     expect(lastGlProvider()).toBe(first)
-
-    rerender(
-      <PlannedRouteMapView
-        {...BASE_PROPS}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.two' }}
-      />
-    )
-    expect(lastGlProvider().mapOptions).toMatchObject({
-      accessToken: 'pk.two'
-    })
   })
 
   it.each([

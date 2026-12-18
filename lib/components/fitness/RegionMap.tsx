@@ -13,7 +13,7 @@ import { Button } from '@/lib/components/ui/button'
 import { LatLng } from '@/lib/fitness/regions'
 import { cn } from '@/lib/utils'
 
-// The Mapbox GL / MapLibre GL surface — only the members this component drives.
+// The MapLibre GL surface — only the members this component drives.
 // The two libraries share this subset, so one component drives either provider.
 // Pointer events carry a `lngLat`; the `load` event does not, so it is optional.
 // `originalEvent.touches` lets us ignore multi-touch (pinch) gestures.
@@ -90,16 +90,16 @@ const MAP_LOAD_TIMEOUT_MS = 20000
 interface RegionMapProps {
   box: Box
   onChange: (box: Box) => void
-  /** Loads the GL module (Mapbox GL or MapLibre GL). */
+  /** Loads the MapLibre GL module. */
   loadModule: () => Promise<GlModule>
-  /** GL Map constructor options minus `container` (style, accessToken, …). */
+  /** GL Map constructor options minus `container` (style, …). */
   mapOptions: Record<string, unknown>
-  /** Short provider name shown on the map badge (e.g. "Mapbox"). */
+  /** Short provider name shown on the map badge (e.g. "OpenFreeMap"). */
   providerLabel: string
   /**
    * The GL library's own credit (HTML), shown ahead of the style's. MapLibre's
    * default attribution control adds one; the control built here by hand does
-   * not, so a MapLibre caller passes it. Mapbox has none.
+   * not, so the caller passes it.
    */
   customAttribution?: string
   /** Center on the user's current location when composing a brand-new area. */
@@ -110,9 +110,8 @@ interface RegionMapProps {
 }
 
 /**
- * Interactive draw surface for the heatmap region picker, backed by either
- * Mapbox GL (when a token is configured) or the keyless MapLibre GL +
- * OpenFreeMap provider. Toggle "Draw" to disable map panning and drag a
+ * Interactive draw surface for the heatmap region picker, backed by the keyless
+ * MapLibre GL + OpenFreeMap provider. Toggle "Draw" to disable map panning and drag a
  * rectangle; the selection is mirrored into the coordinate fields and back, so
  * typing and drawing stay in sync. A new area starts centered on the user's
  * current location. If the map fails to load, the caller keeps the coordinate
@@ -214,8 +213,7 @@ export const RegionMap: FC<RegionMapProps> = ({
     // MapLibre's compact control opens itself for the first view and folds on
     // the first drag (`maplibregl-compact-show`). Drop that state, so the credit
     // is the "i" button and opens on a tap — which is what the control's own
-    // click handler does from the folded state. Mapbox's compact control starts
-    // folded and has nothing to undo.
+    // click handler does from the folded state.
     const foldMaplibreCredit = () =>
       containerRef.current
         ?.querySelector(MAPLIBRE_CREDIT_SELECTOR)
@@ -228,8 +226,8 @@ export const RegionMap: FC<RegionMapProps> = ({
 
         const map = new gl.Map({
           container: containerRef.current,
-          // The control is added below instead: Mapbox's Map option is only a
-          // boolean, and its default control folds by the map's width alone.
+          // The control is added below instead: the Map option's default
+          // control folds by the map's width alone.
           attributionControl: false,
           center: [0, 20],
           zoom: 1.4,
@@ -237,9 +235,8 @@ export const RegionMap: FC<RegionMapProps> = ({
         })
         mapRef.current = map
         appliedStyleRef.current = mapOptionsRef.current.style
-        // `compact` keeps the credit behind the "i" button at every width on
-        // both libraries, with the credits their styles declare (OpenFreeMap /
-        // OpenMapTiles / OpenStreetMap, or Mapbox's) and the library's own,
+        // `compact` keeps the credit behind the "i" button at every width, with the credits their styles declare (OpenFreeMap /
+        // OpenMapTiles / OpenStreetMap) and the library's own,
         // where the default control would have had one. The corner lift on the
         // map container (below) is what keeps it clear of the hint pill.
         map.addControl(
@@ -434,7 +431,7 @@ export const RegionMap: FC<RegionMapProps> = ({
           (they live in `@layer utilities`) whatever the specificity. */}
       <div
         ref={containerRef}
-        className="h-full w-full [&_.maplibregl-ctrl-bottom-right]:bottom-(--region-credit-lift)! [&_.mapboxgl-ctrl-bottom-right]:bottom-(--region-credit-lift)!"
+        className="h-full w-full [&_.maplibregl-ctrl-bottom-right]:bottom-(--region-credit-lift)!"
       />
 
       {!isReady && <MapLoadingOverlay />}

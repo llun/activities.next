@@ -67,7 +67,7 @@ export interface GalleryMapKitProps {
  * Apple MapKit JS sibling of the GL gallery map. Each point is a custom
  * thumbnail annotation with a `clusteringIdentifier`, and
  * `annotationForCluster` draws a cluster as the newest member's thumbnail with
- * a count badge, so it matches the MapLibre / Mapbox markers.
+ * a count badge, so it matches the MapLibre markers.
  */
 export const GalleryMapKit: FC<GalleryMapKitProps> = ({
   points,

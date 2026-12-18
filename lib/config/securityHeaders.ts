@@ -9,7 +9,6 @@ export type SecurityHeaderStorageConfig = {
   region?: string
   hostname?: string
   endpoint?: string
-  mapboxAccessToken?: string
 }
 
 export type SecurityHeaderConfig = {
@@ -38,9 +37,6 @@ const stripUndefinedStorageConfig = (
   if (config.region !== undefined) nextConfig.region = config.region
   if (config.hostname !== undefined) nextConfig.hostname = config.hostname
   if (config.endpoint !== undefined) nextConfig.endpoint = config.endpoint
-  if (config.mapboxAccessToken !== undefined) {
-    nextConfig.mapboxAccessToken = config.mapboxAccessToken
-  }
 
   return nextConfig
 }
@@ -67,8 +63,7 @@ export const getSecurityHeaderConfig = (): SecurityHeaderConfig => ({
     bucket: process.env.ACTIVITIES_FITNESS_STORAGE_BUCKET,
     region: process.env.ACTIVITIES_FITNESS_STORAGE_REGION,
     hostname: process.env.ACTIVITIES_FITNESS_STORAGE_HOSTNAME,
-    endpoint: process.env.ACTIVITIES_FITNESS_STORAGE_ENDPOINT,
-    mapboxAccessToken: process.env.ACTIVITIES_FITNESS_MAPBOX_ACCESS_TOKEN
+    endpoint: process.env.ACTIVITIES_FITNESS_STORAGE_ENDPOINT
   }),
   photoEditorModelOrigins: getPhotoEditorModelOrigins()
 })

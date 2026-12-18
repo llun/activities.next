@@ -17,9 +17,6 @@ vi.mock('@/lib/client', () => ({
   updateGallerySettings: (patch: unknown) => mockUpdateGallerySettings(patch)
 }))
 // The GL loaders never resolve, so the hidden-locations map stays initializing.
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn(() => new Promise(() => {}))
-}))
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(() => new Promise(() => {})),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',

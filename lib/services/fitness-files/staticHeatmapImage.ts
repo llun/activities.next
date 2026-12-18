@@ -8,22 +8,11 @@ import {
   FitnessRouteHeatmapBounds,
   FitnessRouteHeatmapSegment
 } from '@/lib/types/database/fitnessRouteHeatmap'
-import { encodePolyline } from '@/lib/utils/polyline'
 import { projectWebMercator } from '@/lib/utils/webMercator'
 
 // A static thumbnail does not need every vertex, so the geometry is downsampled
-// hard before encoding. This keeps the Mapbox overlay URL well under the
-// provider's 8192-char limit and keeps the SVG fallback small.
+// hard before encoding. This keeps the SVG fallback small.
 const STATIC_IMAGE_POINT_BUDGET = 2000
-// Leave headroom in the 8192-char Mapbox URL for the base path, size, padding,
-// and access token; spend the rest on `path(...)` overlays.
-const MAPBOX_STATIC_URL_BUDGET = 7000
-// Cap points per `path(...)` overlay so a single long contiguous route can't
-// produce one overlay that alone blows the URL budget (which would drop the
-// whole route and silently fall back to the keyless SVG even with a token).
-// Long segments are split into multiple overlays instead, sharing an endpoint
-// so the rendered line stays continuous.
-const MAPBOX_OVERLAY_MAX_POINTS = 120
 // The still image draws the design's orange-to-yellow heat, which is the
 // interactive ramp (`HEAT_COUNT_COLOR_STOPS`) from its orange stop onward: its
 // red stop, a road ridden once, is the colour the share image no longer uses.
@@ -32,12 +21,9 @@ const MAPBOX_OVERLAY_MAX_POINTS = 120
 // the first `[count, colour]` pair rather than listing orange and yellow again
 // keeps one source for the colours themselves.
 const STATIC_HEAT_COLOR_STOPS = HEAT_COUNT_COLOR_STOPS.slice(2)
-// Geometry without a visit count (the untiled blob: one polyline per activity,
-// and every Mapbox overlay, which takes a single colour) draws in the ramp's
-// first colour, as a count of one does.
+// Geometry without a visit count (the untiled blob: one polyline per activity)
+// draws in the ramp's first colour, as a count of one does.
 const FLAT_ROUTE_COLOR = heatColorForCount(1, STATIC_HEAT_COLOR_STOPS)
-// Mapbox's `path-` overlay takes the colour without its `#`.
-const FLAT_ROUTE_COLOR_HEX = FLAT_ROUTE_COLOR.slice(1)
 const SVG_PADDING = 12
 
 export interface StaticHeatmapImageInput {
@@ -87,91 +73,6 @@ const downsampleToBudget = (
   })
 }
 
-// Split a point list into chunks of at most `maxPoints`, where each chunk after
-// the first repeats the previous chunk's last point so the rendered polylines
-// join seamlessly. Chunks shorter than 2 points are dropped.
-const chunkPoints = <T>(points: T[], maxPoints: number): T[][] => {
-  if (points.length <= maxPoints) return [points]
-
-  const chunks: T[][] = []
-  let index = 0
-  while (index < points.length - 1) {
-    const chunk = points.slice(index, index + maxPoints)
-    if (chunk.length >= 2) chunks.push(chunk)
-    index += maxPoints - 1
-  }
-  return chunks
-}
-
-/**
- * Builds a Mapbox Static Images API URL that renders the route lines over a
- * light basemap (the "routes over a real map" look). Geometry is encoded as
- * compact `path(...)` polyline overlays, greedily packed until adding the next
- * route would exceed the URL budget (a thumbnail need not show every route).
- *
- * Returns null when there is no usable geometry. The token is embedded in the
- * URL, so callers MUST fetch this server-side and stream the bytes — never hand
- * the URL to the browser.
- *
- * Note: `bounds` (part of the shared input type, used by buildHeatmapSvg) is
- * intentionally ignored here — Mapbox's `/auto/` viewport frames the overlays.
- */
-export const buildMapboxStaticUrl = ({
-  segments,
-  width,
-  height,
-  token,
-  retina = true,
-  requireAllOverlays = false
-}: StaticHeatmapImageInput & {
-  token: string
-  retina?: boolean
-  /**
-   * Refuse rather than truncate.
-   *
-   * The packing loop below drops whatever does not fit the URL budget, which is
-   * the right trade for the stored blob: its overlays are whole activities in
-   * activity order, so the survivors are still spread across the map and
-   * `/auto/` frames the map on them. Tile geometry is ordered by tile, so the
-   * survivors would be one contiguous corner of the view and `/auto/` would
-   * frame the image on that corner. A caller holding a second, coarser source
-   * passes this to find out that the finer one does not fit.
-   */
-  requireAllOverlays?: boolean
-}): string | null => {
-  const downsampled = downsampleToBudget(
-    usableSegments(segments),
-    STATIC_IMAGE_POINT_BUDGET
-  )
-
-  // Split long segments into bounded chunks (sharing an endpoint for continuity)
-  // so no single overlay can exceed the budget on its own.
-  const chunks = downsampled.flatMap((segment) =>
-    chunkPoints(segment.points, MAPBOX_OVERLAY_MAX_POINTS)
-  )
-
-  const overlays: string[] = []
-  let usedLength = 0
-  for (const points of chunks) {
-    const polyline = encodeURIComponent(encodePolyline(points))
-    const overlay = `path-2+${FLAT_ROUTE_COLOR_HEX}-0.9(${polyline})`
-    const addition = overlay.length + (overlays.length > 0 ? 1 : 0)
-    if (usedLength + addition > MAPBOX_STATIC_URL_BUDGET) break
-    overlays.push(overlay)
-    usedLength += addition
-  }
-
-  if (overlays.length === 0) return null
-  if (requireAllOverlays && overlays.length < chunks.length) return null
-
-  const size = `${Math.round(width)}x${Math.round(height)}${retina ? '@2x' : ''}`
-  return (
-    `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/` +
-    `${overlays.join(',')}/auto/${size}` +
-    `?padding=24&access_token=${encodeURIComponent(token)}`
-  )
-}
-
 const round1 = (value: number) => Math.round(value * 10) / 10
 const round2 = (value: number) => Math.round(value * 100) / 100
 
@@ -185,7 +86,7 @@ const emptyHeatmapSvg = (width: number, height: number): string =>
 
 /**
  * Renders the route lines as a standalone SVG on a plain background — the
- * keyless fallback used when no Mapbox token is configured. Points are projected
+ * keyless fallback used when Apple Maps is not configured. Points are projected
  * with Web Mercator and scaled to fit the viewport, so the route shapes match
  * what the interactive map shows (minus the basemap).
  */

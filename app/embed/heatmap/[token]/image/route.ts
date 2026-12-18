@@ -13,10 +13,7 @@ import {
   toPublicHeatmap
 } from '@/lib/services/fitness-files/publicHeatmap'
 import { rasterizeHeatmapSvg } from '@/lib/services/fitness-files/rasterizeHeatmapSvg'
-import {
-  buildHeatmapSvg,
-  buildMapboxStaticUrl
-} from '@/lib/services/fitness-files/staticHeatmapImage'
+import { buildHeatmapSvg } from '@/lib/services/fitness-files/staticHeatmapImage'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
 import type { FitnessRouteHeatmapSegment } from '@/lib/types/database/fitnessRouteHeatmap'
 import { logger } from '@/lib/utils/logger'
@@ -33,12 +30,9 @@ const MAX_DIMENSION = 1200
 // Snap requested dimensions to this step so the query surface collapses onto a
 // small, cacheable set of variants. Without it, `w`/`h` accept ~1000 values each
 // (~1M combinations), letting anyone with a share token bust the edge cache and
-// drive unbounded billable upstream Mapbox fetches. Snapping bounds it to a
+// drive unbounded billable upstream snapshot fetches. Snapping bounds it to a
 // handful of buckets per axis.
 const DIMENSION_STEP = 100
-// Bound the upstream Mapbox fetch so a slow provider can't hold the request open
-// (matches the AbortSignal.timeout pattern in lib/services/translation).
-const MAPBOX_FETCH_TIMEOUT_MS = 5000
 // Cache the thumbnail at the edge, but only briefly: when the owner revokes a
 // share (or it is re-queued) the origin starts 404ing, and a short TTL bounds
 // how long a CDN keeps serving an already-cached image after that. 60s trades a
@@ -172,13 +166,10 @@ export const GET = traceApiRoute(
     //
     // Tile geometry is one run per way per tile where the blob is one polyline
     // per activity, so a street-level view is hundreds of overlays rather than
-    // tens. The two basemap renderers cannot draw that: Apple refuses outright
-    // past MAX_SNAPSHOT_OVERLAYS, and Mapbox silently drops whatever overruns
-    // its URL budget, which for tile-ordered geometry means one contiguous
-    // corner of the view that `/auto/` then frames the whole image on. Handing
-    // the blob to a renderer that cannot take the tiles keeps exactly the image
-    // such an instance serves today, instead of trading its basemap away for
-    // fidelity it cannot show.
+    // tens. The Apple basemap renderer cannot draw that: it refuses outright
+    // past MAX_SNAPSHOT_OVERLAYS. Handing the blob to a renderer that cannot
+    // take the tiles keeps exactly the image such an instance serves today,
+    // instead of trading its basemap away for fidelity it cannot show.
     const blobSegments = publicHeatmap.segments
     const candidates: FitnessRouteHeatmapSegment[][] = tiled?.length
       ? [tiled, blobSegments]
@@ -216,48 +207,6 @@ export const GET = traceApiRoute(
         }
       }
       // Otherwise fall through to the keyless SVG renderer below.
-    }
-
-    // Preferred: routes over a real Mapbox basemap. The static URL embeds the
-    // token, so it is fetched server-side and the bytes are streamed back — the
-    // token never reaches the browser. Any Mapbox token works here (including a
-    // secret `sk.` one), unlike the browser-side descriptor.
-    if (mapProvider.type === 'mapbox') {
-      const mapboxUrl = candidates.reduce<string | null>(
-        (found, candidate) =>
-          found ??
-          buildMapboxStaticUrl({
-            segments: candidate,
-            bounds: publicHeatmap.bounds ?? null,
-            width,
-            height,
-            token: mapProvider.accessToken,
-            // Only the blob may be truncated, which is what it has always done.
-            requireAllOverlays: candidate !== blobSegments
-          }),
-        null
-      )
-      if (mapboxUrl) {
-        try {
-          const upstream = await fetch(mapboxUrl, {
-            signal: AbortSignal.timeout(MAPBOX_FETCH_TIMEOUT_MS)
-          })
-          if (upstream.ok && upstream.body) {
-            // Pin the type to an image regardless of what the upstream sets, so
-            // this anonymous, CORS-* response can only ever be image bytes.
-            const upstreamType = upstream.headers.get('content-type')
-            const contentType = upstreamType?.startsWith('image/')
-              ? upstreamType
-              : 'image/png'
-            return imageResponse(upstream.body, contentType)
-          }
-          // Release the un-consumed body before falling through, so undici does
-          // not retain the socket until GC on a repeatedly-hit public endpoint.
-          await upstream.body?.cancel().catch(() => {})
-        } catch {
-          // Fall through to the keyless SVG renderer below.
-        }
-      }
     }
 
     // Keyless fallback: route lines on a plain background. No overlay ceiling

@@ -19,7 +19,6 @@ import type {
 } from '@/lib/client/fitnessRoutes'
 import { ROUTE_PRIVACY_HINT_TAP_TIMEOUT_MS } from '@/lib/components/fitness/RoutePrivacyHint'
 import type { Attachment } from '@/lib/types/domain/attachment'
-import { loadMapboxModule } from '@/lib/utils/mapbox'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
 import {
@@ -31,10 +30,6 @@ import {
   MAP_ROUTE_HIDDEN_HIT_LAYER_ID,
   MAP_ROUTE_SOURCE_ID
 } from './ActivityMapPanel'
-
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn()
-}))
 
 vi.mock('@/lib/utils/maplibre', () => ({
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
@@ -242,11 +237,6 @@ const setupGlMock = (autoFireLoad = true): GlMockHarness => {
   }
 
   vi.mocked(loadMaplibreModule).mockResolvedValue({
-    Map: MapConstructor,
-    LngLatBounds: LngLatBoundsStub
-  } as never)
-
-  vi.mocked(loadMapboxModule).mockResolvedValue({
     Map: MapConstructor,
     LngLatBounds: LngLatBoundsStub
   } as never)
@@ -689,26 +679,6 @@ describe('ActivityMapPanel', () => {
       expect(map.zoomIn).toHaveBeenCalledWith({ duration: 250 })
       fireEvent.click(zoomOutBtn)
       expect(map.zoomOut).toHaveBeenCalledWith({ duration: 250 })
-    })
-
-    it('initializes Mapbox provider with access token', async () => {
-      const { MapConstructor } = setupGlMock()
-
-      render(
-        <ActivityMapPanel
-          routeSamples={sampleRoute}
-          mapProvider={{ type: 'mapbox', accessToken: 'mapbox-token-123' }}
-        />
-      )
-
-      await waitFor(() => {
-        expect(MapConstructor).toHaveBeenCalledTimes(1)
-      })
-      expect(MapConstructor).toHaveBeenCalledWith(
-        expect.objectContaining({
-          accessToken: 'mapbox-token-123'
-        })
-      )
     })
 
     it('draws the dark style on a dark page, and rebuilds on the light one when the theme changes', async () => {

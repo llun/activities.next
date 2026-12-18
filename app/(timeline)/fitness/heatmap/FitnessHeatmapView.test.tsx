@@ -27,14 +27,9 @@ import type {
   FitnessRouteHeatmapSummaryData
 } from '@/lib/client'
 import { createDeferred } from '@/lib/testing/deferred'
-import { loadMapboxModule } from '@/lib/utils/mapbox'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
 import { FitnessHeatmapView, RouteHeatmapMap } from './FitnessHeatmapView'
-
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn()
-}))
 
 vi.mock('@/lib/utils/maplibre', () => ({
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
@@ -67,9 +62,6 @@ vi.mock('@/lib/client', () => ({
   unshareFitnessRouteHeatmap: vi.fn()
 }))
 
-const mockLoadMapboxModule = loadMapboxModule as jest.MockedFunction<
-  typeof loadMapboxModule
->
 const mockLoadMaplibreModule = loadMaplibreModule as jest.MockedFunction<
   typeof loadMaplibreModule
 >
@@ -269,7 +261,7 @@ describe('FitnessHeatmapView', () => {
     mockDeleteFitnessRouteHeatmap.mockResolvedValue(true)
     mockTriggerFitnessRouteHeatmap.mockResolvedValue(true)
     mockCancelFitnessRouteHeatmap.mockResolvedValue(true)
-    // No Mapbox token in these tests, so the view uses the keyless MapLibre map.
+    // The view uses the keyless MapLibre map.
     mockLoadMaplibreModule.mockResolvedValue({ Map: createGlMapConstructor() })
   })
 
@@ -1312,7 +1304,7 @@ describe('RouteHeatmapMap', () => {
     vi.clearAllMocks()
   })
 
-  it('renders the keyless OpenFreeMap map when Mapbox is not configured', async () => {
+  it('renders the keyless OpenFreeMap map when Apple Maps is not configured', async () => {
     const mapConstructor = createGlMapConstructor()
     mockLoadMaplibreModule.mockResolvedValue({ Map: mapConstructor })
 
@@ -1328,7 +1320,6 @@ describe('RouteHeatmapMap', () => {
     expect(
       screen.getByRole('img', { name: 'Fitness route heatmap' })
     ).toBeInTheDocument()
-    expect(mockLoadMapboxModule).not.toHaveBeenCalled()
     // The keyless path uses the light "positron" basemap so the routes stay legible.
     expect(mapConstructor.mock.calls[0][0]).toMatchObject({
       style: 'https://tiles.openfreemap.org/styles/positron',
@@ -1446,33 +1437,6 @@ describe('RouteHeatmapMap', () => {
       screen.getByText('No route data for this selection')
     ).toBeInTheDocument()
     expect(mockLoadMaplibreModule).not.toHaveBeenCalled()
-    expect(mockLoadMapboxModule).not.toHaveBeenCalled()
-  })
-
-  it('uses Mapbox when a public token is configured', async () => {
-    const mapConstructor = createGlMapConstructor()
-    mockLoadMapboxModule.mockResolvedValue({ Map: mapConstructor })
-
-    const { container } = render(
-      <RouteHeatmapMap
-        heatmap={worldHeatmap()}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test-token' }}
-      />
-    )
-
-    await waitFor(() => expect(mapConstructor).toHaveBeenCalled())
-    expect(await screen.findByText('Mapbox')).toBeInTheDocument()
-    expect(container.querySelector('svg')).not.toBeInTheDocument()
-    expect(mockLoadMaplibreModule).not.toHaveBeenCalled()
-    expect(mapConstructor).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accessToken: 'pk.test-token',
-        attributionControl: true,
-        // Light 2D basemap + flat mercator projection (no zoomed-out globe).
-        style: 'mapbox://styles/mapbox/light-v11',
-        projection: 'mercator'
-      })
-    )
   })
 
   it('renders the MapKit surface for the Apple provider instead of a GL map', async () => {
@@ -1484,10 +1448,9 @@ describe('RouteHeatmapMap', () => {
     )
 
     // MapKit never resolves in jsdom, so the sibling stays on its loading state —
-    // and neither GL engine is loaded.
+    // and the GL engine is not loaded.
     expect(await screen.findByLabelText('Fitness route heatmap')).toBeVisible()
     expect(screen.getByText(/Loading map/i)).toBeInTheDocument()
-    expect(mockLoadMapboxModule).not.toHaveBeenCalled()
     expect(mockLoadMaplibreModule).not.toHaveBeenCalled()
   })
 

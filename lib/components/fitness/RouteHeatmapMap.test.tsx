@@ -17,25 +17,22 @@ import {
   heatOpacityForCount
 } from '@/lib/services/fitness-files/heatmapTiles/constants'
 import { encodeTile } from '@/lib/services/fitness-files/heatmapTiles/tileCodec'
-import { loadMapboxModule } from '@/lib/utils/mapbox'
+import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
 import { RouteHeatmapMap, tileOpacityStops } from './RouteHeatmapMap'
 
 // Drive the map through a fake GL module so the test never touches a real CDN /
-// Mapbox script (none load in jsdom). MapLibre is stubbed to a never-resolving
-// loader because these tests always supply a Mapbox token.
-vi.mock('@/lib/utils/mapbox', () => ({
-  loadMapboxModule: vi.fn()
-}))
+// MapLibre script (none load in jsdom).
 vi.mock('@/lib/utils/maplibre', () => ({
   loadMaplibreModule: vi.fn(() => new Promise(() => {})),
   OPENFREEMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/bright',
+  OPENFREEMAP_DARK_STYLE_URL: 'https://tiles.openfreemap.org/styles/dark',
   OPENFREEMAP_HEATMAP_STYLE_URL: 'https://tiles.openfreemap.org/styles/positron'
 }))
 
 type Handlers = Record<string, () => void>
 
-// A fake Mapbox/MapLibre GL map: it fires its async 'load' once the component
+// A fake MapLibre GL map: it fires its async 'load' once the component
 // has subscribed (mirroring RegionMap.test's fake), so the load handler runs.
 const createFakeGl = (
   view: { zoom: number; bounds: [number, number, number, number] } = {
@@ -92,8 +89,8 @@ interface FakeResizeObserver {
 }
 let resizeObservers: FakeResizeObserver[] = []
 
-const mockLoadMapboxModule = loadMapboxModule as jest.MockedFunction<
-  typeof loadMapboxModule
+const mockLoadMaplibreModule = loadMaplibreModule as jest.MockedFunction<
+  typeof loadMaplibreModule
 >
 
 const heatmap: FitnessRouteHeatmapData = {
@@ -146,17 +143,12 @@ afterEach(() => {
 describe('RouteHeatmapMap', () => {
   it('resizes the GL canvas when its container changes size', async () => {
     const { gl, map } = createFakeGl()
-    mockLoadMapboxModule.mockResolvedValue(gl as never)
+    mockLoadMaplibreModule.mockResolvedValue(gl as never)
 
-    render(
-      <RouteHeatmapMap
-        heatmap={heatmap}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
-      />
-    )
+    render(<RouteHeatmapMap heatmap={heatmap} mapProvider={{ type: 'osm' }} />)
 
     // The provider badge only renders once the map fires 'load'.
-    await screen.findByText('Mapbox')
+    await screen.findByText('OpenFreeMap')
     // The load handler resizes once; the container is now observed.
     expect(map.resize).toHaveBeenCalledTimes(1)
     expect(resizeObservers).toHaveLength(1)
@@ -173,16 +165,13 @@ describe('RouteHeatmapMap', () => {
 
   it('disconnects the resize observer when unmounted', async () => {
     const { gl } = createFakeGl()
-    mockLoadMapboxModule.mockResolvedValue(gl as never)
+    mockLoadMaplibreModule.mockResolvedValue(gl as never)
 
     const { unmount } = render(
-      <RouteHeatmapMap
-        heatmap={heatmap}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
-      />
+      <RouteHeatmapMap heatmap={heatmap} mapProvider={{ type: 'osm' }} />
     )
 
-    await screen.findByText('Mapbox')
+    await screen.findByText('OpenFreeMap')
     expect(resizeObservers[0].disconnect).not.toHaveBeenCalled()
 
     unmount()
@@ -194,17 +183,12 @@ describe('RouteHeatmapMap', () => {
     // guard must skip observing rather than throw, and the map must still load.
     Reflect.deleteProperty(globalThis, 'ResizeObserver')
     const { gl, map } = createFakeGl()
-    mockLoadMapboxModule.mockResolvedValue(gl as never)
+    mockLoadMaplibreModule.mockResolvedValue(gl as never)
 
-    render(
-      <RouteHeatmapMap
-        heatmap={heatmap}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
-      />
-    )
+    render(<RouteHeatmapMap heatmap={heatmap} mapProvider={{ type: 'osm' }} />)
 
     // The map loaded (resizing once on 'load') without constructing an observer.
-    await screen.findByText('Mapbox')
+    await screen.findByText('OpenFreeMap')
     expect(map.resize).toHaveBeenCalledTimes(1)
     expect(resizeObservers).toHaveLength(0)
   })
@@ -263,25 +247,26 @@ describe('RouteHeatmapMap tiled rendering', () => {
 
   it('draws the dark style on a dark page, and rebuilds when the theme changes', async () => {
     const { gl, map } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
     document.documentElement.classList.add('dark')
     try {
       render(
-        <RouteHeatmapMap
-          heatmap={heatmap}
-          mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
-        />
+        <RouteHeatmapMap heatmap={heatmap} mapProvider={{ type: 'osm' }} />
       )
       await waitFor(() => expect(gl.Map).toHaveBeenCalledTimes(1))
       expect(gl.Map).toHaveBeenLastCalledWith(
-        expect.objectContaining({ style: 'mapbox://styles/mapbox/dark-v11' })
+        expect.objectContaining({
+          style: 'https://tiles.openfreemap.org/styles/dark'
+        })
       )
 
       act(() => document.documentElement.classList.remove('dark'))
       await waitFor(() => expect(gl.Map).toHaveBeenCalledTimes(2))
       expect(map.remove).toHaveBeenCalled()
       expect(gl.Map).toHaveBeenLastCalledWith(
-        expect.objectContaining({ style: 'mapbox://styles/mapbox/light-v11' })
+        expect.objectContaining({
+          style: 'https://tiles.openfreemap.org/styles/positron'
+        })
       )
     } finally {
       document.documentElement.classList.remove('dark')
@@ -292,13 +277,13 @@ describe('RouteHeatmapMap tiled rendering', () => {
     // fitBounds is what first gives the map a viewport; without reporting it
     // the map would sit on untiled geometry until the reader happened to pan.
     const { gl } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
     const fetchTiles = fetchAll()
 
     render(
       <RouteHeatmapMap
         heatmap={tiled}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchTiles}
       />
     )
@@ -324,13 +309,13 @@ describe('RouteHeatmapMap tiled rendering', () => {
         zoom: glZoom,
         bounds: [5.6, 52, 5.6 + span, 52 + span]
       })
-      vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+      vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
       const fetchTiles = fetchAll()
 
       render(
         <RouteHeatmapMap
           heatmap={tiled}
-          mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+          mapProvider={{ type: 'osm' }}
           fetchTiles={fetchTiles}
         />
       )
@@ -344,12 +329,12 @@ describe('RouteHeatmapMap tiled rendering', () => {
     // The two describe the same roads at different fidelities, so drawing both
     // renders every line at twice its opacity.
     const { gl, sources } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
 
     render(
       <RouteHeatmapMap
         heatmap={tiled}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchAll()}
       />
     )
@@ -364,12 +349,12 @@ describe('RouteHeatmapMap tiled rendering', () => {
 
   it('carries the visit count into the geometry the paint reads', async () => {
     const { gl, sources } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
 
     render(
       <RouteHeatmapMap
         heatmap={tiled}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchAll()}
       />
     )
@@ -387,12 +372,12 @@ describe('RouteHeatmapMap tiled rendering', () => {
     // Renaming the property the paint reads would silently flatten the ramp to
     // its fallback, with every street the same colour.
     const { gl, map } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
 
     render(
       <RouteHeatmapMap
         heatmap={tiled}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchAll()}
       />
     )
@@ -406,12 +391,12 @@ describe('RouteHeatmapMap tiled rendering', () => {
 
   it('colours the tile layer from the shared heat ramp, the one the static image uses', async () => {
     const { gl, map } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
 
     render(
       <RouteHeatmapMap
         heatmap={tiled}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchAll()}
       />
     )
@@ -432,12 +417,12 @@ describe('RouteHeatmapMap tiled rendering', () => {
 
   it('sizes the tile layer from the shared width ramp, the one the MapKit map samples', async () => {
     const { gl, map } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
 
     render(
       <RouteHeatmapMap
         heatmap={tiled}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchAll()}
       />
     )
@@ -459,13 +444,13 @@ describe('RouteHeatmapMap tiled rendering', () => {
     // Every heatmap generated before the pyramid existed, and every variant it
     // cannot answer, still renders exactly as it did.
     const { gl, sources } = createFakeGl()
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
     const fetchTiles = fetchAll()
 
     render(
       <RouteHeatmapMap
         heatmap={heatmap}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchTiles}
       />
     )
@@ -483,13 +468,13 @@ describe('RouteHeatmapMap tiled rendering', () => {
       bounds: [5.6, 52, 5.73, 52.13] as [number, number, number, number]
     }
     const { gl, handlers } = createFakeGl(view)
-    vi.mocked(loadMapboxModule).mockResolvedValue(gl as never)
+    vi.mocked(loadMaplibreModule).mockResolvedValue(gl as never)
     const fetchTiles = fetchAll()
 
     render(
       <RouteHeatmapMap
         heatmap={tiled}
-        mapProvider={{ type: 'mapbox', accessToken: 'pk.test' }}
+        mapProvider={{ type: 'osm' }}
         fetchTiles={fetchTiles}
       />
     )

@@ -130,11 +130,11 @@ interface MapZoneFeatureCollection {
   }>
 }
 
-interface MapboxGeoJSONSource {
+interface GlGeoJSONSource {
   setData: (data: MapFeatureCollection | MapZoneFeatureCollection) => void
 }
 
-interface MapboxMap {
+interface GlMap {
   addSource: (id: string, source: Record<string, unknown>) => void
   addLayer: (layer: Record<string, unknown>) => void
   getSource: (id: string) => unknown
@@ -156,10 +156,10 @@ interface MapboxMap {
   remove: () => void
 }
 
-// The Mapbox GL / MapLibre GL surface this picker drives — both libraries share
+// The MapLibre GL surface this picker drives — both libraries share
 // the `Map` constructor subset used here, so one code path renders either.
-interface MapboxModule {
-  Map: new (options: Record<string, unknown>) => MapboxMap
+interface GlModule {
+  Map: new (options: Record<string, unknown>) => GlMap
 }
 
 const DEFAULT_MAP_CENTER: [number, number] = [5.2913, 52.1326]
@@ -432,7 +432,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
   const latitudeInputRef = useRef<HTMLInputElement>(null)
   const longitudeInputRef = useRef<HTMLInputElement>(null)
   const radiusSelectRef = useRef<HTMLSelectElement>(null)
-  const mapRef = useRef<MapboxMap | null>(null)
+  const mapRef = useRef<GlMap | null>(null)
   const markerCoordinatesRef = useRef<[number, number] | null>(null)
   const isHydratingSettingsRef = useRef(true)
   // How many locations are stored (last load or save), whatever the list on
@@ -480,8 +480,6 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
   // A theme change redraws the map on the matching basemap.
   const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
-  const providerAccessToken =
-    mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const glProvider = useMemo(
     () =>
       mapProvider.type === 'apple'
@@ -489,7 +487,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
         : buildGlProviderOptions(mapProvider, 'outdoors', {
             dark: isDark
           }),
-    [providerType, providerAccessToken, isDark]
+    [providerType, isDark]
   )
 
   const markerCoordinates = useMemo<[number, number] | null>(() => {
@@ -663,7 +661,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
 
     const initializeMap = async () => {
       try {
-        const mapbox = (await glProvider.loadModule()) as MapboxModule
+        const maplibre = (await glProvider.loadModule()) as GlModule
         if (cancelled || !mapContainerRef.current) {
           return
         }
@@ -676,12 +674,12 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
           return
         }
 
-        const map = new mapbox.Map({
+        const map = new maplibre.Map({
           container: mapContainerRef.current,
           attributionControl: false,
           center: initialView.center,
           zoom: initialView.zoom,
-          // style (and, for Mapbox, accessToken) come from the resolved provider.
+          // style comes from the resolved provider.
           ...glProvider.mapOptions
         })
 
@@ -790,8 +788,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
       return
     }
 
-    const source = map.getSource(markerSourceId) as
-      MapboxGeoJSONSource | undefined
+    const source = map.getSource(markerSourceId) as GlGeoJSONSource | undefined
 
     if (!source) {
       return
@@ -818,7 +815,7 @@ export const PrivacyLocationsEditor: FC<PrivacyLocationsEditorProps> = ({
     // `isMapReady` re-runs this once the source exists; before that the load
     // handler seeds it from the ref.
     const source = mapRef.current?.getSource(zoneSourceId) as
-      MapboxGeoJSONSource | undefined
+      GlGeoJSONSource | undefined
 
     source?.setData(zoneFeatureCollection)
   }, [isMapReady, zoneFeatureCollection, zoneSourceId])

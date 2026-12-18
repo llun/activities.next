@@ -28,8 +28,6 @@ export const PlannedRouteMapView: FC<
   // A theme change redraws the map on the matching basemap.
   const isDark = useIsDarkTheme()
   const providerType = mapProvider.type
-  const accessToken =
-    mapProvider.type === 'mapbox' ? mapProvider.accessToken : undefined
   const glProvider = useMemo(
     () =>
       mapProvider.type === 'apple'
@@ -37,7 +35,7 @@ export const PlannedRouteMapView: FC<
         : buildGlProviderOptions(mapProvider, 'outdoors', {
             dark: isDark
           }),
-    [providerType, accessToken, isDark]
+    [providerType, isDark]
   )
 
   if (isUnavailable) {

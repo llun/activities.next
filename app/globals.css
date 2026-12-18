@@ -1090,29 +1090,21 @@ html:has([data-gallery-wide]) {
   }
 }
 
-/* Map attribution (MapLibre and Mapbox). Their stylesheets load from a CDN
-   after this file and are unlayered, so these rules stay unlayered and win by
+/* Map attribution (MapLibre). Its stylesheet loads from a CDN
+   after this file and is unlayered, so these rules stay unlayered and win by
    specificity: in dark mode the credit pill, its links and the compact "i"
    button follow the theme instead of staying a white pill on the dark map. */
-.dark
-  :is(.maplibregl-ctrl, .mapboxgl-ctrl):is(
-    .maplibregl-ctrl-attrib,
-    .mapboxgl-ctrl-attrib
-  ) {
+.dark .maplibregl-ctrl.maplibregl-ctrl-attrib {
   background-color: color-mix(in srgb, var(--card) 85%, transparent);
   color: var(--muted-foreground);
 }
-.dark :is(.maplibregl-ctrl-attrib, .mapboxgl-ctrl-attrib) a {
+.dark .maplibregl-ctrl-attrib a {
   color: var(--muted-foreground);
 }
-.dark
-  :is(.maplibregl-ctrl-attrib, .mapboxgl-ctrl-attrib):is(
-    .maplibregl-compact,
-    .mapboxgl-compact
-  ) {
+.dark .maplibregl-ctrl-attrib.maplibregl-compact {
   background-color: var(--card);
 }
-.dark :is(.maplibregl-ctrl-attrib-button, .mapboxgl-ctrl-attrib-button) {
+.dark .maplibregl-ctrl-attrib-button {
   /* The "i" is a black SVG background image: invert it to white, on a
      transparent button so the pill's card colour shows through. */
   background-color: transparent;
