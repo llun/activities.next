@@ -26,7 +26,7 @@ import {
 import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { StatusType } from '@/lib/types/domain/statusHelpers'
 import { cn } from '@/lib/utils'
-import { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/utils/routeMapAttachmentName'
+import { isGeneratedRouteMapName } from '@/lib/utils/routeMapAttachmentName'
 
 import { BlurhashCanvas } from './BlurhashCanvas'
 import { MediaStripEdges } from './MediaStripEdges'
@@ -133,12 +133,12 @@ const MEDIA_STRIP_SNAP_INSET_CLASS =
 
 /**
  * The text shown under a picture: its alt text, except a generated route
- * map's own alt text, which only says "map" under a map. Alt text the owner
- * wrote for the map still shows.
+ * map's own alt text, which only says what the map already shows. Alt text
+ * the owner wrote for the map still shows.
  */
 const getCaption = (attachment: Attachment) => {
   const caption = attachment.name?.trim()
-  return caption === ROUTE_MAP_ATTACHMENT_NAME ? undefined : caption
+  return isGeneratedRouteMapName(caption) ? undefined : caption
 }
 
 interface CaptionProps {

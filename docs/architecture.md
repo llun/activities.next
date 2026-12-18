@@ -3765,7 +3765,8 @@ The full rules live in
   with a 160px minimum and 78% maximum, and `scroll-snap-type: x proximity`.
   Captions sit below their images, preserve line breaks and custom emoji, and
   clamp independently to three lines. A generated route map's own alt text
-  (`ROUTE_MAP_ATTACHMENT_NAME`) is its label but not printed as a caption. While the strip overflows (two or more pictures), the strip has
+  (`isGeneratedRouteMapName`: the default name or a ride's plain words) is its
+  label but not printed as a caption. While the strip overflows (two or more pictures), the strip has
   overlay chrome rather than a row beneath it: a 40px circular arrow in a 44px
   hit area sits over each edge (6px in from the row's edge, `Previous media` on
   the left, `Next media` on the right), each over a 64px gradient scrim that

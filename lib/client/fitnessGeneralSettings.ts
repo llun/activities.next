@@ -10,6 +10,7 @@ export interface FitnessGeneralSettingsResponse {
   privacyHomeLongitude?: number | null
   privacyHideRadiusMeters?: number
   generateRouteDescription?: boolean
+  captionAverages?: boolean
   maxHeartRate?: number | null
   restingHeartRate?: number | null
   functionalThresholdPower?: number | null
@@ -24,6 +25,7 @@ export interface FitnessPrivacyLocationInput {
 export interface UpdateFitnessGeneralSettingsInput {
   privacyLocations?: FitnessPrivacyLocationInput[]
   generateRouteDescription?: boolean
+  captionAverages?: boolean
 }
 
 /** The training zone inputs, saved together; null clears one. */

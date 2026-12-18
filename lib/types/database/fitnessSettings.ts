@@ -42,6 +42,9 @@ export interface FitnessSettings {
   // Route map description
   generateRouteDescription?: boolean
 
+  // Ride post captions add average speed, power and heart rate (general row)
+  captionAverages?: boolean
+
   // Training zone inputs (general row only), see lib/fitness/trainingZones.ts
   maxHeartRate?: number
   restingHeartRate?: number
