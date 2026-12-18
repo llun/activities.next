@@ -16,6 +16,7 @@ import {
   NAV_FEATURE_KEYS,
   type NavFeatureKey
 } from '@/lib/services/navigation/navPreferences'
+import { AI_CRAWLERS } from '@/lib/services/robots/aiCrawlers'
 
 import { EnvLockLabel } from './EnvLockBadge'
 import { LanguagesPicker } from './LanguagesPicker'
@@ -77,6 +78,8 @@ const FEATURES = NAV_FEATURE_KEYS.map((feature) => ({
 
 const FEATURE_KEYS = FEATURES.map((feature) => feature.key)
 
+const CRAWLER_KEYS = ['crawlers.allowAi']
+
 // "Markdown. Last updated 12 Oct 2026." under a policy's textarea. The date is
 // left out when there is none (a value pinned by the environment, or unset).
 const PolicyHelp: FC<{ id: string; updatedAt: number | null }> = ({
@@ -122,7 +125,8 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
             `features.${feature}`,
             settings.features[feature]
           ])
-        )
+        ),
+        'crawlers.allowAi': settings.crawlers.allowAi
       },
       locks
     )
@@ -130,6 +134,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
   const policiesStatus = statusFor('policies')
   const registrationStatus = statusFor('registrations')
   const featuresStatus = statusFor('features')
+  const crawlersStatus = statusFor('crawlers')
   const registrationOpen = values['registrations.open'] as boolean
 
   const savePolicies = async () => {
@@ -413,6 +418,41 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
               />
             </ControlRow>
           ))}
+        </Frame>
+      </Section>
+
+      <Section
+        title="Crawlers and robots.txt"
+        description="What robots.txt asks of bots that read this server. Search engines keep their current access."
+      >
+        <Frame
+          form
+          footer={
+            <SaveBar
+              dirty={isDirty(CRAWLER_KEYS)}
+              saving={crawlersStatus.saving}
+              saved={crawlersStatus.saved}
+              error={crawlersStatus.error}
+              onSave={() => saveSection('crawlers', CRAWLER_KEYS)}
+            />
+          }
+        >
+          <ControlRow
+            label="Let AI crawlers read this server"
+            description={`Off asks ${AI_CRAWLERS.length} AI-training crawlers (GPTBot, ClaudeBot, CCBot, Google-Extended, Applebot-Extended, Meta-ExternalAgent, Bytespider and others) to stay away from every page.`}
+            htmlFor="crawlers-allow-ai"
+            locked={lock('crawlers.allowAi').locked}
+            envVar={lock('crawlers.allowAi').envVar}
+          >
+            <Switch
+              id="crawlers-allow-ai"
+              checked={values['crawlers.allowAi'] as boolean}
+              disabled={lock('crawlers.allowAi').locked}
+              onCheckedChange={(checked) =>
+                setValue('crawlers.allowAi', checked)
+              }
+            />
+          </ControlRow>
         </Frame>
       </Section>
     </div>

@@ -44,7 +44,8 @@ const settingsWith = (
     placeLookups: true
   },
   federation,
-  features: { fitness: true, explore: true, messages: true }
+  features: { fitness: true, explore: true, messages: true },
+  crawlers: { allowAi: false }
 })
 
 const renderForm = (

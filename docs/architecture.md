@@ -113,8 +113,8 @@ origins, frame rules, report endpoints) are unchanged.
 
 Nonces require dynamic rendering: a static page is built with no request, so it
 cannot carry one. Every page is already dynamic (the root layout reads the
-visited domain and now the nonce), and `yarn build`'s route table shows only
-`robots.txt` as static. `test/proxy.test.ts` checks that the response CSP and
+visited domain and now the nonce), and so is `robots.txt`, which reads the
+admin's AI-crawler switch on each request. `test/proxy.test.ts` checks that the response CSP and
 the forwarded request carry the same nonce, and `lib/utils/http-headers/csp.test.ts`
 checks the builder never emits `'unsafe-inline'` script.
 
