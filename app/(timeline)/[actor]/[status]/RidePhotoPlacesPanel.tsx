@@ -19,6 +19,8 @@ import type { Attachment } from '@/lib/types/domain/attachment'
 import { cn } from '@/lib/utils'
 import { formatClockTime, toDateTimeAttribute } from '@/lib/utils/formatDate'
 
+import { getActivityLabel } from './activityLabels'
+
 // One press of minus or plus.
 const CLOCK_STEP_SECONDS = 60
 // Pressing again within this long reads the panel once, at the last value.
@@ -47,10 +49,43 @@ const clampOffset = (seconds: number) =>
 
 const formatKm = (meters: number) => (meters / 1000).toFixed(1)
 
+// What a save's placed photos ended up as: a privacy zone hides a photo; the
+// rest take the default precision unless their own is stricter.
+const describeSaved = (placed: number, hidden: number) =>
+  [
+    hidden > 0
+      ? `${hidden} ${hidden === 1 ? 'is' : 'are'} hidden in a privacy zone.`
+      : '',
+    hidden === 0
+      ? 'Each has your default place precision, or its own if stricter.'
+      : hidden < placed
+        ? 'The others have your default place precision, or their own if stricter.'
+        : '',
+    'Their pins are on the map.'
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+/** What the copy calls the activity: "ride", "run", ..., else "activity". */
+export const activityNoun = (activityType?: string) => {
+  switch (getActivityLabel(activityType)) {
+    case 'Ride':
+      return 'ride'
+    case 'Run':
+      return 'run'
+    case 'Walk':
+      return 'walk'
+    case 'Swim':
+      return 'swim'
+    default:
+      return 'activity'
+  }
+}
+
 // What a failed save says to do, by what the server answered.
-const describeSaveError = (error: unknown) => {
+const describeSaveError = (error: unknown, noun: string) => {
   if (error instanceof ApiRequestError && error.status === 409) {
-    return "The ride's route isn't ready yet. Try again in a moment."
+    return `The ${noun}'s route isn't ready yet. Try again in a moment.`
   }
   if (error instanceof ApiRequestError && error.status === 404) {
     return 'This post or its photos are no longer there. Reload the page.'
@@ -58,14 +93,14 @@ const describeSaveError = (error: unknown) => {
   return 'Check your connection and try again.'
 }
 
-const describePlace = (row: RidePhotoPlaceRow) => {
+const describePlace = (row: RidePhotoPlaceRow, noun: string) => {
   const { placement } = row
   switch (placement.status) {
     case 'placed':
       return {
         where:
           placement.distanceMeters === null
-            ? 'On the ride'
+            ? `On the ${noun}`
             : `km ${formatKm(placement.distanceMeters)}`,
         result: placement.hiddenByPrivacy
           ? 'Placed, hidden in a privacy zone'
@@ -74,14 +109,14 @@ const describePlace = (row: RidePhotoPlaceRow) => {
       }
     case 'before':
       return {
-        where: 'Before the ride',
-        result: 'Not placed, taken before the ride',
+        where: `Before the ${noun}`,
+        result: `Not placed, taken before the ${noun}`,
         placed: false
       }
     case 'after':
       return {
-        where: 'After the ride',
-        result: 'Not placed, taken after the ride',
+        where: `After the ${noun}`,
+        result: `Not placed, taken after the ${noun}`,
         placed: false
       }
     default:
@@ -98,6 +133,8 @@ interface Props {
    * server: the panel only asks after that.
    */
   routeReady: boolean
+  /** The activity's type, for what the copy calls it (a ride, a run). */
+  activityType?: string
 }
 
 /**
@@ -111,8 +148,10 @@ interface Props {
 export const RidePhotoPlacesPanel: FC<Props> = ({
   statusId,
   attachments,
-  routeReady
+  routeReady,
+  activityType
 }) => {
+  const noun = activityNoun(activityType)
   const router = useRouter()
   const headingId = useId()
   const clockLabelId = useId()
@@ -132,6 +171,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [placedCount, setPlacedCount] = useState<number | null>(null)
+  const [hiddenCount, setHiddenCount] = useState(0)
   const [isDismissed, setIsDismissed] = useState(false)
   // Spoken by the one status region that stays mounted from the panel to what
   // replaces it, so the outcome is announced.
@@ -159,8 +199,8 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
         else if (firstReadAttempt > 0) {
           setAnnouncement(
             next.track === 'not_ready'
-              ? "The ride's route isn't ready yet. Reload the page to place photos."
-              : 'There are no photos to place on this ride.'
+              ? `The ${noun}'s route isn't ready yet. Reload the page to place photos.`
+              : `There are no photos to place on this ${noun}.`
           )
         }
         setFirstReadError(false)
@@ -221,7 +261,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
       <div ref={wrapperRef} tabIndex={-1} className="outline-none">
         {statusRegion}
         <Alert
-          title="Couldn't read the photos to place on this ride"
+          title={`Couldn't read the photos to place on this ${noun}`}
           onRetry={() => {
             keepFocus()
             setFirstReadAttempt((attempt) => attempt + 1)
@@ -255,7 +295,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
     : data.rememberedClockOffsetSeconds !== null
       ? 'Last used with this camera.'
       : data.suggestedClockOffsetSeconds
-        ? 'Suggested from the ride: the camera seems to keep local time.'
+        ? `Suggested from the ${noun}: the camera seems to keep local time.`
         : null
 
   const changeOffset = (step: number) => {
@@ -281,14 +321,20 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
       const count = result.placed.length
       keepFocus()
       setPlacedCount(count)
+      setHiddenCount(
+        result.placed.filter(
+          (row) =>
+            row.placement.status === 'placed' && row.placement.hiddenByPrivacy
+        ).length
+      )
       setAnnouncement(
         count === 0
-          ? 'No photo landed on the ride.'
-          : `Placed ${count} ${count === 1 ? 'photo' : 'photos'} on this ride.`
+          ? `No photo landed on the ${noun}.`
+          : `Placed ${count} ${count === 1 ? 'photo' : 'photos'} on this ${noun}.`
       )
       router.refresh()
     } catch (error) {
-      setSaveError(describeSaveError(error))
+      setSaveError(describeSaveError(error, noun))
     } finally {
       setIsSaving(false)
     }
@@ -311,13 +357,13 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
           tone={placedCount === 0 ? 'info' : 'success'}
           title={
             placedCount === 0
-              ? 'No photo landed on the ride'
-              : `Placed ${placedCount} ${placedCount === 1 ? 'photo' : 'photos'} on this ride`
+              ? `No photo landed on the ${noun}`
+              : `Placed ${placedCount} ${placedCount === 1 ? 'photo' : 'photos'} on this ${noun}`
           }
         >
           {placedCount === 0
             ? 'Their places were left as they were.'
-            : 'Each has your default place precision, and their pins are on the map.'}
+            : describeSaved(placedCount, hiddenCount)}
         </Alert>
       </div>
     )
@@ -335,7 +381,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
       {statusRegion}
       {rereadError ? (
         <Alert
-          title="Couldn't move the photos along the ride"
+          title={`Couldn't move the photos along the ${noun}`}
           onRetry={() => {
             // The alert, and its focused Retry, goes as the read starts.
             keepFocus()
@@ -399,10 +445,11 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
           <div className="space-y-3 px-4 py-4">
             <div className="space-y-1">
               <h2 id={headingId} className="text-base font-semibold">
-                Place {count} {count === 1 ? 'photo' : 'photos'} on this ride
+                Place {count} {count === 1 ? 'photo' : 'photos'} on this {noun}
               </h2>
               <p className="text-muted-foreground text-sm">
-                Your camera has no location. Each photo is placed where the ride
+                Your camera has no location. Each photo is placed where the{' '}
+                {noun}
                 was at the time it was taken.
               </p>
             </div>
@@ -458,7 +505,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
             )}
           >
             {rows.map((row) => {
-              const place = describePlace(row)
+              const place = describePlace(row, noun)
               const correctedTime = row.takenAt + data.clockOffsetSeconds * 1000
               return (
                 <li

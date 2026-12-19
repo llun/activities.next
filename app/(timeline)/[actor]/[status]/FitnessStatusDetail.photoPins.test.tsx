@@ -145,15 +145,18 @@ vi.mock('./ActivityMapPanel', () => ({
 vi.mock('./RidePhotoPlacesPanel', () => ({
   RidePhotoPlacesPanel: ({
     statusId,
-    routeReady
+    routeReady,
+    activityType
   }: {
     statusId: string
     routeReady: boolean
+    activityType?: string
   }) => (
     <div
       data-testid="ride-photo-places"
       data-status-id={statusId}
       data-route-ready={String(routeReady)}
+      data-activity-type={activityType}
     />
   )
 }))
@@ -259,6 +262,8 @@ describe('FitnessStatusDetail photo placing panel', () => {
       'https://activities.local/users/athlete/statuses/ride-1'
     )
     expect(panel).toHaveAttribute('data-route-ready', 'true')
+    // The panel words itself for the activity (a ride, a run).
+    expect(panel).toHaveAttribute('data-activity-type', 'ride')
   })
 
   it('is not offered to anyone else', () => {

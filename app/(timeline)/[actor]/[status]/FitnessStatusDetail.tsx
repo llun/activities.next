@@ -1162,6 +1162,7 @@ export const FitnessStatusDetail: FC<Props> = ({
           statusId={status.id}
           attachments={status.attachments}
           routeReady={!isRouteLoading}
+          activityType={activityType ?? undefined}
         />
       ) : null}
 

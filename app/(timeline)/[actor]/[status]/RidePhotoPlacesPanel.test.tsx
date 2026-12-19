@@ -14,7 +14,11 @@ import { ApiRequestError } from '@/lib/client/http'
 import { MAX_CLOCK_OFFSET_SECONDS } from '@/lib/fitness/photoPlacement'
 import type { Attachment } from '@/lib/types/domain/attachment'
 
-import { RidePhotoPlacesPanel, formatClockOffset } from './RidePhotoPlacesPanel'
+import {
+  RidePhotoPlacesPanel,
+  activityNoun,
+  formatClockOffset
+} from './RidePhotoPlacesPanel'
 
 vi.mock('@/lib/client', async () => {
   const { ApiRequestError } =
@@ -86,6 +90,7 @@ const renderPanel = (routeReady = true) =>
     <RidePhotoPlacesPanel
       statusId={STATUS_ID}
       attachments={attachments}
+      activityType="Ride"
       routeReady={routeReady}
     />
   )
@@ -103,6 +108,20 @@ describe('formatClockOffset', () => {
     [-7_500, '2 h 5 min ahead']
   ])('reads %i seconds as "%s"', (seconds, text) => {
     expect(formatClockOffset(seconds)).toBe(text)
+  })
+})
+
+describe('activityNoun', () => {
+  it.each([
+    ['Ride', 'ride'],
+    ['mountain_bike', 'ride'],
+    ['Run', 'run'],
+    ['Hike', 'walk'],
+    ['Swim', 'swim'],
+    ['Yoga', 'activity'],
+    [undefined, 'activity']
+  ])('calls %s a %s', (activityType, noun) => {
+    expect(activityNoun(activityType)).toBe(noun)
   })
 })
 
@@ -128,6 +147,7 @@ describe('RidePhotoPlacesPanel', () => {
       <RidePhotoPlacesPanel
         statusId={STATUS_ID}
         attachments={attachments}
+        activityType="Ride"
         routeReady
       />
     )
@@ -237,6 +257,11 @@ describe('RidePhotoPlacesPanel', () => {
     })
     expect(mockRefresh).toHaveBeenCalled()
     expect(screen.getByText('Placed 2 photos on this ride')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '1 is hidden in a privacy zone. The others have your default place precision, or their own if stricter. Their pins are on the map.'
+      )
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save places' })).toBeNull()
     // Focus stays where the panel was.
     expect(document.activeElement).not.toBe(document.body)
@@ -320,6 +345,11 @@ describe('RidePhotoPlacesPanel', () => {
     expect(mockSave).toHaveBeenCalledTimes(2)
     expect(document.activeElement).not.toBe(document.body)
     expect(screen.getByText('Placed 1 photo on this ride')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Each has your default place precision, or its own if stricter. Their pins are on the map.'
+      )
+    ).toBeInTheDocument()
   })
 
   it('says so when no photo landed on the save', async () => {
@@ -613,6 +643,7 @@ describe('RidePhotoPlacesPanel', () => {
         <RidePhotoPlacesPanel
           statusId={STATUS_ID}
           attachments={attachments}
+          activityType="Ride"
           routeReady={routeReady}
         />
       )
@@ -654,6 +685,7 @@ describe('RidePhotoPlacesPanel', () => {
         <RidePhotoPlacesPanel
           statusId={STATUS_ID}
           attachments={attachments}
+          activityType="Ride"
           routeReady={routeReady}
         />
       )
@@ -742,6 +774,7 @@ describe('RidePhotoPlacesPanel', () => {
         <RidePhotoPlacesPanel
           statusId={STATUS_ID}
           attachments={attachments}
+          activityType="Ride"
           routeReady={routeReady}
         />
       )
@@ -750,6 +783,24 @@ describe('RidePhotoPlacesPanel', () => {
     const panel = screen.getByTestId('ride-photo-places')
     // The panel's own announcer, not the clock's `<output>`.
     expect(panel.querySelector('p[role="status"]')).toBeEmptyDOMElement()
+  })
+
+  it('names the activity by its type', async () => {
+    mockGet.mockResolvedValue(panelData())
+    render(
+      <RidePhotoPlacesPanel
+        statusId={STATUS_ID}
+        attachments={attachments}
+        routeReady
+        activityType="Run"
+      />
+    )
+    await flush()
+    expect(
+      screen.getByRole('heading', { name: 'Place 3 photos on this run' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('Before the run')).toBeInTheDocument()
+    expect(screen.queryByText(/ride/)).toBeNull()
   })
 
   it('waits for a save in flight before Not now', async () => {
