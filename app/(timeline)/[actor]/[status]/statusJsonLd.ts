@@ -82,10 +82,11 @@ export const buildStatusJsonLd = ({
         url: authorUrl
       }
 
-  const cleanSummary = actualStatus.summary
-    ? htmlToPlainText(actualStatus.summary).trim()
+  const rawSummary = actualStatus.summary?.trim() ?? ''
+  const hasContentWarning = rawSummary.length > 0
+  const cleanSummary = hasContentWarning
+    ? htmlToPlainText(rawSummary).trim()
     : ''
-  const hasContentWarning = cleanSummary.length > 0
   const hideMedia = hasContentWarning || Boolean(actualStatus.sensitive)
 
   const fitnessSummary =
@@ -159,8 +160,7 @@ export const buildStatusJsonLd = ({
       ) {
         continue
       }
-      const isVideo =
-        attachment.playbackType === 'gifv' || mediaType.startsWith('video/')
+      const isVideo = mediaType.startsWith('video/')
       const isImage = !isVideo && mediaType.startsWith('image/')
       const alt = rawName.trim()
 

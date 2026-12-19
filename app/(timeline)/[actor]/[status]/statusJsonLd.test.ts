@@ -183,7 +183,7 @@ describe('buildStatusJsonLd', () => {
           }),
           makeAttachment({
             id: 'gifv-1',
-            mediaType: 'image/gif',
+            mediaType: 'video/mp4',
             playbackType: 'gifv',
             url: 'https://cdn.llun.social/two.mp4',
             thumbnailUrl: 'https://cdn.llun.social/two.jpg',
@@ -333,6 +333,56 @@ describe('buildStatusJsonLd', () => {
     expect(jsonLd?.image).toBe(
       'https://llun.social/api/v1/files/medias/unnamed.jpg'
     )
+  })
+
+  it('suppresses hidden body, media, and ExerciseAction even when a content warning strips to empty plain text or holds an emoji shortcode', () => {
+    expect(
+      build(
+        makeNote({
+          summary: '<b></b>',
+          text: 'Hidden spoiler body',
+          attachments: [makeAttachment()]
+        })
+      )
+    ).toBeNull()
+
+    const emojiWarned = build(
+      makeNote({
+        summary: ':spoiler:',
+        text: 'Hidden spoiler body',
+        attachments: [makeAttachment()]
+      })
+    )
+    expect(emojiWarned?.text).toBe(':spoiler:')
+    expect(emojiWarned?.image).toBeUndefined()
+  })
+
+  it('keeps author caption on completed fitness posts while still emitting ExerciseAction', () => {
+    const jsonLd = build(
+      makeNote({
+        text: 'Fast group ride',
+        fitness: {
+          id: 'fit-1',
+          fileName: 'ride.fit',
+          fileType: 'fit',
+          mimeType: 'application/octet-stream',
+          bytes: 1000,
+          url: 'https://llun.social/api/v1/fitness-files/fit-1',
+          processingStatus: 'completed',
+          activityType: 'ride',
+          totalDistanceMeters: 25_400,
+          hasMapData: false
+        }
+      }),
+      true
+    )
+
+    expect(jsonLd?.text).toBe('Fast group ride')
+    expect(jsonLd?.about).toEqual({
+      '@type': 'ExerciseAction',
+      exerciseType: 'ride',
+      distance: { '@type': 'Distance', name: '25.40 km' }
+    })
   })
 
   it('accepts epoch 0 as a valid datePublished timestamp', () => {
