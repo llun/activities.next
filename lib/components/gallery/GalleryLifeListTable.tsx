@@ -5,7 +5,8 @@ import {
   CircleHelp,
   Images,
   Layers,
-  ListChecks
+  ListChecks,
+  Sparkles
 } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
@@ -54,6 +55,9 @@ export const GalleryLifeListTable: FC<Props> = ({
     .slice(0, 2)
   let speciesNumber = 0
   const suffix = data.truncated ? '+' : ''
+  // A list narrowed to a year counts that year's species and the ones new in
+  // it; the whole list counts subjects not named to species instead.
+  const year = data.filters?.year ?? null
   // The whole row is the way in: the name's link (or button) stretches over
   // the row, which tints on hover and ends in a chevron.
   const isRowAction = linkSubjects || Boolean(onSelectSubject)
@@ -64,17 +68,30 @@ export const GalleryLifeListTable: FC<Props> = ({
     <div className="space-y-4">
       <StatStrip variant="summary" columns={4}>
         <StatCell
-          label="Species"
+          label={year === null ? 'Species' : `Species in ${year}`}
           icon={ListChecks}
           value={`${numberFormat.format(counts.species)}${suffix}`}
         />
-        {/* Identified to a genus or family, never to a species: "Groups" read
-            as a count of categories. */}
-        <StatCell
-          label="Not to species"
-          icon={Layers}
-          value={`${numberFormat.format(counts.groups)}${suffix}`}
-        />
+        {year === null ? (
+          // Identified to a genus or family, never to a species: "Groups" read
+          // as a count of categories.
+          <StatCell
+            label="Not to species"
+            icon={Layers}
+            value={`${numberFormat.format(counts.groups)}${suffix}`}
+          />
+        ) : (
+          <StatCell
+            label={`New in ${year}`}
+            icon={Sparkles}
+            // Past the row ceiling first sightings are not known: no figure.
+            value={
+              data.truncated
+                ? '—'
+                : numberFormat.format(data.filters?.newSpecies ?? 0)
+            }
+          />
+        )}
         <StatCell
           label="Unconfirmed"
           icon={CircleHelp}
@@ -194,6 +211,10 @@ export const GalleryLifeListTable: FC<Props> = ({
                     )}
                     {level !== 'species' ? (
                       <Badge className="ml-2">{rankLabel}</Badge>
+                    ) : entry.isNew ? (
+                      <Badge tone="primary" className="ml-2">
+                        New
+                      </Badge>
                     ) : null}
                     {/* The Scientific name, First seen and Where columns are
                         hidden below `sm`, so the scientific name, the date
@@ -244,6 +265,9 @@ export const GalleryLifeListTable: FC<Props> = ({
         <p className="text-muted-foreground text-xs">
           Showing the most recent part of a large gallery. Counts are a lower
           bound.
+          {year !== null
+            ? ' New tags are left out, as the oldest sightings were not read.'
+            : null}
         </p>
       ) : null}
     </div>

@@ -206,3 +206,60 @@ describe('GalleryLifeListTable', () => {
     expect(screen.queryByText('Birds', { selector: 'dt' })).toBeNull()
   })
 })
+
+describe('GalleryLifeListTable with a year picked', () => {
+  const yearData: GalleryLifeListResponse = {
+    ...data,
+    entries: [
+      { ...data.entries[0], isNew: true },
+      { ...data.entries[1], isNew: false },
+      data.entries[2]
+    ],
+    filters: {
+      year: 2025,
+      country: null,
+      years: [2025, 2024],
+      countries: [],
+      newSpecies: 1
+    }
+  }
+
+  it("counts the year's species and the new ones", () => {
+    render(<GalleryLifeListTable data={yearData} />)
+    expect(screen.getByText('Species in 2025')).toBeInTheDocument()
+    expect(screen.getByText('New in 2025')).toBeInTheDocument()
+    expect(screen.queryByText('Not to species')).not.toBeInTheDocument()
+  })
+
+  it('tags only the species first seen in that year', () => {
+    render(<GalleryLifeListTable data={yearData} />)
+    const rows = screen.getAllByRole('row').slice(1)
+    expect(within(rows[0]).getByText('New')).toBeInTheDocument()
+    expect(within(rows[1]).queryByText('New')).not.toBeInTheDocument()
+    expect(within(rows[2]).queryByText('New')).not.toBeInTheDocument()
+  })
+
+  it('says New tags are left out of a list past the row ceiling', () => {
+    render(<GalleryLifeListTable data={{ ...yearData, truncated: true }} />)
+    // No figure rather than a lower bound that was never counted.
+    expect(
+      screen.getByText('New in 2025').parentElement?.querySelector('dd')
+    ).toHaveTextContent(/^—$/)
+    expect(
+      screen.getByText(/New tags are left out, as the oldest sightings/)
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the whole-list figures with no year', () => {
+    render(
+      <GalleryLifeListTable
+        data={{
+          ...yearData,
+          filters: { ...yearData.filters!, year: null, newSpecies: 0 }
+        }}
+      />
+    )
+    expect(screen.getByText('Species')).toBeInTheDocument()
+    expect(screen.getByText('Not to species')).toBeInTheDocument()
+  })
+})
