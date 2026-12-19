@@ -311,13 +311,24 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
       {rereadError ? (
         <Alert
           title="Couldn't move the photos along the ride"
-          onRetry={() => setRereadAttempt((attempt) => attempt + 1)}
+          onRetry={() => {
+            // The alert, and its focused Retry, goes as the read starts.
+            keepFocus()
+            setRereadError(false)
+            setRereadAttempt((attempt) => attempt + 1)
+          }}
         >
           The list shows them at the last clock that loaded.
         </Alert>
       ) : null}
       {saveError ? (
-        <Alert title="Couldn't save the places" onRetry={() => void save()}>
+        <Alert
+          title="Couldn't save the places"
+          onRetry={() => {
+            keepFocus()
+            void save()
+          }}
+        >
           {saveError}
         </Alert>
       ) : null}

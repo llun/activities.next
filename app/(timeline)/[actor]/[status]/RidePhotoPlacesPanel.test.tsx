@@ -311,11 +311,14 @@ describe('RidePhotoPlacesPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save places' }))
     await flush()
-    fireEvent.click(
-      within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })
-    )
+    const retry = within(screen.getByRole('alert')).getByRole('button', {
+      name: 'Retry'
+    })
+    retry.focus()
+    fireEvent.click(retry)
     await flush()
     expect(mockSave).toHaveBeenCalledTimes(2)
+    expect(document.activeElement).not.toBe(document.body)
     expect(screen.getByText('Placed 1 photo on this ride')).toBeInTheDocument()
   })
 
@@ -521,12 +524,15 @@ describe('RidePhotoPlacesPanel', () => {
         resolveRetry = resolve
       })
     )
-    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    const retry = within(alert).getByRole('button', { name: 'Retry' })
+    retry.focus()
+    fireEvent.click(retry)
     await act(async () => {
       vi.advanceTimersByTime(300)
     })
     // While it reads, the old failure is gone and the list says it is busy.
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByTestId('ride-photo-places'))
     expect(
       screen.getByRole('list', { name: 'Photos and where they land' })
     ).toHaveAttribute('aria-busy', 'true')
