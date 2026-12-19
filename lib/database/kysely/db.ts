@@ -909,6 +909,7 @@ export interface GalleryAlbums {
 export interface GalleryGears {
   actorId: string
   brand: Nullable<string>
+  clockOffsetSeconds: Nullable<number>
   createdAt: Timestamp
   deletedAt: Nullable<Timestamp>
   deviceKey: Nullable<string>

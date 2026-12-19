@@ -87,6 +87,12 @@ export interface SetGalleryGearRetiredParams {
   retired: boolean
 }
 
+export interface SetGalleryGearClockOffsetParams {
+  id: string
+  actorId: string
+  clockOffsetSeconds: number
+}
+
 export interface DeleteGalleryGearParams {
   id: string
   actorId: string
@@ -149,6 +155,12 @@ export interface GalleryDatabase {
   // foreign id.
   setGalleryGearRetired(
     params: SetGalleryGearRetiredParams
+  ): Promise<GalleryGear | null>
+  // Remembers a camera's clock error for its next placing on a ride. Null for
+  // a missing, deleted or foreign id, or gear that is not a camera; leaves
+  // `updatedAt` alone, since nothing the owner sees on the gear changed.
+  setGalleryGearClockOffset(
+    params: SetGalleryGearClockOffsetParams
   ): Promise<GalleryGear | null>
   // Soft-deletes, releases the `deviceKey` and detaches the actor's media from
   // the gear. False for a missing or foreign id.

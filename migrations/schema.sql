@@ -921,7 +921,8 @@ CREATE TABLE public.gallery_gears (
     "retiredAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    "deletedAt" timestamp with time zone
+    "deletedAt" timestamp with time zone,
+    "clockOffsetSeconds" integer
 );
 
 CREATE TABLE public.gallery_lookup_cache (
