@@ -11,6 +11,7 @@ import {
   GroupedNotification,
   groupNotifications
 } from '@/lib/services/notifications/groupNotifications'
+import { resolveNotificationReport } from '@/lib/services/notifications/notificationReport'
 import { Mastodon } from '@/lib/types/activitypub'
 import { Notification, NotificationType } from '@/lib/types/database/operations'
 import { urlToId } from '@/lib/utils/urlToId'
@@ -166,7 +167,10 @@ export const getNotificationGroupsEnvelope = async (
   database: Database,
   grouped: GroupedNotification[],
   currentActorId?: string,
-  filterRecords?: FilterRecordWithStatusPublicIds[]
+  filterRecords?: FilterRecordWithStatusPublicIds[],
+  // An `admin.report` group is kept only for an active admin viewer
+  // (`isActorActiveAdmin`), so report details never reach anyone else.
+  viewerIsAdmin = false
 ): Promise<NotificationGroupsEnvelope> => {
   const results = grouped.map(getNotificationGroup)
   await applyPublicIdsToGroups(database, results)
@@ -189,9 +193,21 @@ export const getNotificationGroupsEnvelope = async (
   // Drop groups whose referenced status was removed by a hide filter to avoid
   // dangling status_id references in the response.
   const resolvedStatusIds = new Set(statuses.map((s) => s.id))
-  const survivingResults = results.filter(
+  const statusSurvivors = results.filter(
     (r) => !r.group.status_id || resolvedStatusIds.has(r.group.status_id)
   )
+  // An `admin.report` group carries its Report; one whose report is gone is
+  // dropped, as v1 drops the notification.
+  const survivingResults = (
+    await Promise.all(
+      statusSurvivors.map(async (r) => {
+        if (r.reportId === undefined) return r
+        if (!viewerIsAdmin) return null
+        const report = await resolveNotificationReport(database, r.reportId)
+        return report ? { ...r, group: { ...r.group, report } } : null
+      })
+    )
+  ).filter((r): r is NotificationGroupResult => r !== null)
 
   // Resolve accounts only for groups that survived the filter so we don't leak
   // actor data from hide-filtered notifications.

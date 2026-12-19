@@ -20,6 +20,7 @@ import { forwardToNoOneWhenFederationPolicyUnavailable } from '@/lib/services/fe
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
 import { syncStatusLinkPreview } from '@/lib/services/link-previews/syncStatusLinkPreview'
 import { notifyQuotedStatusUpdate } from '@/lib/services/notifications/notifyQuotedStatusUpdate'
+import { notifyStatusUpdate } from '@/lib/services/notifications/notifyStatusUpdate'
 import { getQueue } from '@/lib/services/queue'
 import { syncQuoteEdgeFromUpdate } from '@/lib/services/quotes/persistInboundQuoteEdge'
 import { syncHashtagCounters } from '@/lib/services/statuses/hashtagCounters'
@@ -451,6 +452,8 @@ export const updateNoteJob = createJobHandle(
         quotedStatusId: note.id,
         sourceActorId: existingStatus.actorId
       })
+      // And the local accounts that reposted it (Mastodon's `update`).
+      await notifyStatusUpdate({ database, statusId: note.id })
     }
 
     // Outbound Inbox Forwarding (W3C ActivityPub §7.1.2):

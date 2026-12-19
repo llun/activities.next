@@ -243,20 +243,6 @@ export interface Attachments {
   width: Nullable<number>
 }
 
-export interface AuthCodes {
-  accountId: Nullable<string>
-  actorId: Nullable<string>
-  clientId: Nullable<string>
-  code: string
-  codeChallenge: Nullable<string>
-  codeChallengeMethod: Nullable<string>
-  createdAt: WithDefault<Nullable<Timestamp>>
-  expiresAt: Nullable<Timestamp>
-  redirectUri: Nullable<string>
-  scopes: Nullable<Json>
-  updatedAt: WithDefault<Nullable<Timestamp>>
-}
-
 export interface Blocks {
   actorHost: string
   actorId: string
@@ -426,49 +412,6 @@ export interface BulkImports {
   totalItems: WithDefault<number>
   type: string
   updatedAt: WithDefault<Timestamp>
-}
-
-export interface Clients {
-  createdAt: WithDefault<Nullable<Timestamp>>
-  id: string
-  name: Nullable<string>
-  redirectUris: Nullable<string>
-  scopes: Nullable<string>
-  secret: Nullable<string>
-  updatedAt: WithDefault<Nullable<Timestamp>>
-  website: Nullable<string>
-}
-
-export interface CollectionMembers {
-  collectionSeq: number
-  createdAt: WithDefault<Nullable<Timestamp>>
-  featureState: WithDefault<string>
-  id: string
-  seq: WithDefault<number>
-  targetActorId: string
-}
-
-export interface CollectionTimeline {
-  collectionSeq: number
-  id: WithDefault<number>
-  memberSeq: number
-  sortKey: number
-  statusId: string
-}
-
-export interface Collections {
-  createdAt: WithDefault<Nullable<Timestamp>>
-  description: Nullable<string>
-  id: string
-  language: Nullable<string>
-  ownerActorId: string
-  publicFeed: WithDefault<boolean>
-  sensitive: WithDefault<boolean>
-  seq: WithDefault<number>
-  title: string
-  topic: Nullable<string>
-  updatedAt: WithDefault<Nullable<Timestamp>>
-  visibility: WithDefault<string>
 }
 
 export interface Counters {
@@ -1036,14 +979,6 @@ export interface Jwks {
   publicKey: string
 }
 
-export interface LegacyFitnessHeatmapMediaCleanup {
-  actorId: string
-  createdAt: Timestamp
-  deletedAt: Nullable<Timestamp>
-  error: Nullable<string>
-  imagePath: string
-}
-
 export interface Likes {
   actorId: string
   createdAt: WithDefault<Nullable<Timestamp>>
@@ -1583,7 +1518,6 @@ export interface Reports {
   actorId: string
   assignedActorId: Nullable<string>
   category: WithDefault<string>
-  collectionIds: WithDefault<string>
   comment: WithDefault<string>
   createdAt: WithDefault<Nullable<Timestamp>>
   domain: Nullable<string>
@@ -1786,19 +1720,6 @@ export interface Timelines {
   updatedAt: WithDefault<Nullable<Timestamp>>
 }
 
-export interface Tokens {
-  accessToken: string
-  accessTokenExpiresAt: Nullable<Timestamp>
-  accountId: Nullable<string>
-  actorId: Nullable<string>
-  clientId: Nullable<string>
-  createdAt: WithDefault<Nullable<Timestamp>>
-  refreshToken: Nullable<string>
-  refreshTokenExpiresAt: Nullable<Timestamp>
-  scopes: Nullable<Json>
-  updatedAt: WithDefault<Nullable<Timestamp>>
-}
-
 export interface TranslationCache {
   content: string
   createdAt: WithDefault<Nullable<Timestamp>>
@@ -1878,7 +1799,6 @@ export interface DB {
   announcement_reads: AnnouncementReads
   announcements: Announcements
   attachments: Attachments
-  auth_codes: AuthCodes
   blocks: Blocks
   bluesky_accounts: BlueskyAccounts
   bluesky_crossposts: BlueskyCrossposts
@@ -1895,10 +1815,6 @@ export interface DB {
   bookmarks: Bookmarks
   bulk_import_rows: BulkImportRows
   bulk_imports: BulkImports
-  clients: Clients
-  collection_members: CollectionMembers
-  collection_timeline: CollectionTimeline
-  collections: Collections
   counters: Counters
   customEmojis: CustomEmojis
   dead_letter_jobs: DeadLetterJobs
@@ -1942,7 +1858,6 @@ export interface DB {
   idempotency_keys: IdempotencyKeys
   instance_rules: InstanceRules
   jwks: Jwks
-  legacy_fitness_heatmap_media_cleanup: LegacyFitnessHeatmapMediaCleanup
   likes: Likes
   link_previews: LinkPreviews
   list_accounts: ListAccounts
@@ -2005,7 +1920,6 @@ export interface DB {
   suggestion_dismissals: SuggestionDismissals
   tags: Tags
   timelines: Timelines
-  tokens: Tokens
   translation_cache: TranslationCache
   twoFactor: TwoFactor
   verification: Verification

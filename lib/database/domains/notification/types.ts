@@ -33,12 +33,26 @@ export const NotificationType = z.enum([
   // version of, or did not take at all. Self-addressed; `statusId` is the local
   // post that was edited and `groupKey` names its Bluesky copy
   // (lib/services/bluesky/postEdit.ts).
-  'bluesky_edit_not_shown'
+  'bluesky_edit_not_shown',
+  // An account the recipient follows with post alerts on (`follows.notify`)
+  // published a post. Mastodon type `status`.
+  'status',
+  // A poll the recipient voted in, or wrote, has ended. Mastodon type `poll`.
+  // `groupKey` is `poll:<hash of the status id>`, which keeps one per poll.
+  'poll',
+  // A post the recipient reposted was edited by its author. Mastodon type
+  // `update`.
+  'update',
+  // Someone filed a report; sent to the server's admins. Mastodon type
+  // `admin.report`. `groupKey` is `report:<report id>`, naming the report.
+  'admin_report'
 ])
 
 export type NotificationType = z.infer<typeof NotificationType>
 
-// Types of a retired feature; rows may remain in the table and are never read.
+// Types of the retired collections feature, never read. The
+// 20261219080000_drop_retired_tables migration deletes their rows; until it
+// has run (this code may be deployed before it), the rows may remain.
 export const RETIRED_NOTIFICATION_TYPES = [
   'added_to_collection',
   'collection_update'
@@ -150,6 +164,8 @@ export type NotificationGroupKeyParams = {
   // A shared groupKey, or (for ungrouped notifications) a notification id.
   groupKey: string
   includeFiltered?: boolean
+  // Types left out (getNotificationsForGroupKey only).
+  excludeTypes?: NotificationType[]
   // Newest-first row cap for getNotificationsForGroupKey, clamped to the
   // database's hard maximum (1000); ignored by dismissNotificationGroup.
   limit?: number
@@ -158,6 +174,9 @@ export type NotificationGroupKeyParams = {
 export type GetNotificationFromFollowIdParams = {
   followId: string
 }
+
+export type GetLocalReblogActorIdsParams = { statusId: string }
+export type GetLocalPollVoterIdsParams = { statusId: string }
 
 export interface NotificationDatabase {
   createNotification(params: CreateNotificationParams): Promise<Notification>
@@ -192,4 +211,14 @@ export interface NotificationDatabase {
     params: NotificationGroupKeyParams
   ): Promise<Notification[]>
   dismissNotificationGroup(params: NotificationGroupKeyParams): Promise<void>
+
+  // Recipients of the notification kinds that are not addressed by a post.
+  // Local accounts that reposted the status (`update`).
+  getLocalReblogActorIds(
+    params: GetLocalReblogActorIdsParams
+  ): Promise<string[]>
+  // Local accounts that voted in the poll (`poll`).
+  getLocalPollVoterIds(params: GetLocalPollVoterIdsParams): Promise<string[]>
+  // One profile per enabled admin account (`admin_report`).
+  getAdminNotificationActorIds(): Promise<string[]>
 }

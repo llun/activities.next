@@ -15,6 +15,7 @@ describe('mastodonTypeToInternal', () => {
     {
       input: 'status',
       expected: [
+        'status',
         'activity_import',
         'gear_service_due',
         'bluesky_reply_failed',
@@ -28,7 +29,9 @@ describe('mastodonTypeToInternal', () => {
     // Unknown types pass through unchanged.
     { input: 'follow', expected: ['follow'] },
     { input: 'follow_request', expected: ['follow_request'] },
-    { input: 'poll', expected: ['poll'] }
+    { input: 'poll', expected: ['poll'] },
+    { input: 'update', expected: ['update'] },
+    { input: 'admin.report', expected: ['admin_report'] }
   ])('maps $input to $expected', ({ input, expected }) => {
     expect(mastodonTypeToInternal(input)).toEqual(expected)
   })
@@ -40,7 +43,11 @@ describe('internalTypeToMastodon', () => {
     { input: 'emoji_reaction', expected: 'pleroma:emoji_reaction' },
     { input: 'quoted_update', expected: 'quoted_update' },
     { input: 'bluesky_reply_failed', expected: 'status' },
-    { input: 'bluesky_edit_not_shown', expected: 'status' }
+    { input: 'bluesky_edit_not_shown', expected: 'status' },
+    { input: 'status', expected: 'status' },
+    { input: 'poll', expected: 'poll' },
+    { input: 'update', expected: 'update' },
+    { input: 'admin_report', expected: 'admin.report' }
   ] as const)('maps $input to $expected', ({ input, expected }) => {
     expect(internalTypeToMastodon(input)).toBe(expected)
   })

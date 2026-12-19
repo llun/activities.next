@@ -53,6 +53,36 @@ describe('evaluateNotificationPolicy', () => {
     expect(mock.getNotificationPolicy).not.toHaveBeenCalled()
   })
 
+  it.each(['status', 'poll', 'admin_report'] as const)(
+    'accepts %s whatever the policy, as Mastodon does',
+    async (type) => {
+      const { database, mock } = createDatabase({
+        for_not_following: 'drop',
+        for_not_followers: 'drop',
+        for_new_accounts: 'drop'
+      })
+      const verdict = await evaluateNotificationPolicy(database, {
+        actorId: RECIPIENT,
+        type,
+        sourceActorId: SOURCE,
+        currentTime: NOW
+      })
+      expect(verdict).toBe('accept')
+      expect(mock.getNotificationPolicy).not.toHaveBeenCalled()
+    }
+  )
+
+  it('still filters an update from a stranger', async () => {
+    const { database } = createDatabase({ for_not_following: 'filter' })
+    const verdict = await evaluateNotificationPolicy(database, {
+      actorId: RECIPIENT,
+      type: 'update',
+      sourceActorId: SOURCE,
+      currentTime: NOW
+    })
+    expect(verdict).toBe('filter')
+  })
+
   it('short-circuits to accept when every dimension is accept', async () => {
     const { database, mock } = createDatabase({})
     const verdict = await evaluateNotificationPolicy(database, {

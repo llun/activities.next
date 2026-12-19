@@ -140,6 +140,39 @@ export const follow = async ({ targetActorId }: FollowParams) => {
 }
 
 /**
+ * Changes what an existing follow does: post alerts (`notify`) and whether
+ * the account's reposts show in Home (`reblogs`), through Mastodon's follow
+ * endpoint, which updates a follow that already exists in place. Returns the
+ * new relationship; throws an ApiRequestError carrying the API's `{ error }`
+ * message when refused.
+ * @see https://docs.joinmastodon.org/methods/accounts/#follow
+ */
+export const updateFollowPreferences = async ({
+  targetActorId,
+  notify,
+  reblogs
+}: FollowParams & {
+  notify?: boolean
+  reblogs?: boolean
+}): Promise<MastodonRelationship> => {
+  const encodedId = toIdPathSegment(targetActorId)
+  const response = await fetch(`/api/v1/accounts/${encodedId}/follow`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      ...(notify !== undefined ? { notify } : {}),
+      ...(reblogs !== undefined ? { reblogs } : {})
+    })
+  })
+  if (response.status !== 200) {
+    await throwApiError(response, 'Could not change this follow.')
+  }
+  return (await response.json()) as MastodonRelationship
+}
+
+/**
  * Unfollows an account using Mastodon-compatible API. Throws an
  * ApiRequestError carrying the API's `{ error }` message when refused.
  * @see https://docs.joinmastodon.org/methods/accounts/#unfollow

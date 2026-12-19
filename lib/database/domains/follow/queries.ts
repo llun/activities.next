@@ -22,6 +22,8 @@ import type {
   GetLocalActorsFromFollowerUrlParams,
   GetLocalFollowersForActorIdParams,
   GetLocalFollowsFromInboxUrlParams,
+  GetPostAlertFollowerIdsParams,
+  GetReblogHiddenTargetActorIdsParams,
   UpdateFollowPreferencesParams,
   UpdateFollowStatusParams
 } from '@/lib/database/domains/follow/types'
@@ -395,6 +397,46 @@ export const getAcceptedFollowTargetActorIds = (
     FollowStatus.enum.Accepted
   ])
 
+// The accounts among targetActorIds whose reposts actorId hid (an accepted
+// follow with reblogs = false, Mastodon's show_reblogs off). Home drops their
+// reposts when it reads, so hiding reaches reposts already in the feed.
+export const getReblogHiddenTargetActorIds = async (
+  db: Db,
+  { actorId, targetActorIds }: GetReblogHiddenTargetActorIdsParams
+): Promise<string[]> => {
+  const uniqueTargetActorIds = [...new Set(targetActorIds)]
+  // An empty list selects nothing; `in ()` is a syntax error on PostgreSQL.
+  if (uniqueTargetActorIds.length === 0) return []
+  const rows = await db
+    .selectFrom('follows')
+    .select('targetActorId')
+    .where('actorId', '=', actorId)
+    .where('status', '=', FollowStatus.enum.Accepted)
+    .where('reblogs', '=', false)
+    .where('targetActorId', 'in', uniqueTargetActorIds)
+    .execute()
+  return [...new Set(rows.map((row) => row.targetActorId as string))]
+}
+
+// The local accounts that follow targetActorId (accepted) with post alerts on
+// (notify = true, Mastodon's `notify`). The follower must be an actor this
+// server hosts: a remote follower's notifications are its own server's.
+export const getPostAlertFollowerIds = async (
+  db: Db,
+  { targetActorId }: GetPostAlertFollowerIdsParams
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('follows')
+    .innerJoin('actors', 'actors.id', 'follows.actorId')
+    .select('follows.actorId')
+    .where('follows.targetActorId', '=', targetActorId)
+    .where('follows.status', '=', FollowStatus.enum.Accepted)
+    .where('follows.notify', '=', true)
+    .where(isLocalActor)
+    .execute()
+  return [...new Set(rows.map((row) => row.actorId as string))]
+}
+
 export const getFollowersInbox = async (
   db: Db,
   { targetActorId }: GetFollowersInboxParams
@@ -717,6 +759,8 @@ export const followQueries = {
   getAcceptedOrRequestedFollow,
   getAcceptedOrRequestedFollowsWithDomain,
   getAcceptedFollowTargetActorIds,
+  getReblogHiddenTargetActorIds,
+  getPostAlertFollowerIds,
   getFollowersInbox,
   getAcceptedFollowerIds,
   updateFollowStatus,

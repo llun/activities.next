@@ -1,3 +1,4 @@
+import { Account } from '@/lib/types/domain/account'
 import { Actor } from '@/lib/types/domain/actor'
 
 /**
@@ -69,3 +70,29 @@ export const isActorConfirmationPending = (actor: Actor): boolean => {
   if (!account) return false
   return isAccountConfirmationPending(account)
 }
+
+/**
+ * An admin account that may act as one now: the admin role on an account that
+ * is neither disabled nor awaiting confirmation. `getAdminFromSession` and the
+ * notification reads that decide who sees `admin_report` rows both ask this, so
+ * a demoted, disabled or unconfirmed account loses the admin surface and the
+ * report details at the same moment.
+ */
+export const isActiveAdminAccount = (
+  account: Pick<
+    Account,
+    'role' | 'disabledAt' | 'verificationCode' | 'emailVerified'
+  >
+): boolean =>
+  account.role === 'admin' &&
+  !account.disabledAt &&
+  !isAccountConfirmationPending(account)
+
+/**
+ * The actor's account is an active admin (`isActiveAdminAccount`) and the
+ * actor itself is not moderation-blocked: the same answer
+ * `getAdminFromSession` gives for a session acting as this actor.
+ */
+export const isActorActiveAdmin = (actor: Actor): boolean =>
+  Boolean(actor.account && isActiveAdminAccount(actor.account)) &&
+  !isActorModerationBlocked(actor)

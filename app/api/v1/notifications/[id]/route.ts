@@ -1,5 +1,7 @@
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
+import { isActorActiveAdmin } from '@/lib/services/guards/accountState'
 import { getMastodonNotification } from '@/lib/services/notifications/getMastodonNotification'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { Scope } from '@/lib/types/database/operations'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
@@ -45,7 +47,8 @@ export const GET = traceApiRoute(
         actorId: currentActor.id,
         ids: [id],
         limit: 1,
-        includeFiltered: true
+        includeFiltered: true,
+        excludeTypes: notificationExcludeTypesFor(currentActor)
       })
 
       if (notifications.length === 0) {
@@ -60,7 +63,10 @@ export const GET = traceApiRoute(
       const mastodonNotification = await getMastodonNotification(
         database,
         notifications[0],
-        { currentActorId: currentActor.id }
+        {
+          currentActorId: currentActor.id,
+          viewerIsAdmin: isActorActiveAdmin(currentActor)
+        }
       )
 
       if (!mastodonNotification) {

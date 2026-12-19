@@ -14,6 +14,7 @@ import { persistDetectedLanguage } from '@/lib/services/language-detection'
 import { syncStatusLinkPreview } from '@/lib/services/link-previews/syncStatusLinkPreview'
 import { withAttachmentMediaMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { notifyQuotedStatusUpdate } from '@/lib/services/notifications/notifyQuotedStatusUpdate'
+import { notifyStatusUpdate } from '@/lib/services/notifications/notifyStatusUpdate'
 import { getQueue } from '@/lib/services/queue'
 import { syncHashtagCounters } from '@/lib/services/statuses/hashtagCounters'
 import { addStatusToTimelines } from '@/lib/services/timelines'
@@ -359,6 +360,12 @@ export const updateNoteFromUserInput = async ({
         database,
         quotedStatusId: statusId,
         sourceActorId: currentActor.id,
+        sourceActor: currentActor
+      })
+      // And the local accounts that reposted it (Mastodon's `update`).
+      await notifyStatusUpdate({
+        database,
+        statusId,
         sourceActor: currentActor
       })
 

@@ -336,6 +336,38 @@ describe('sendNotificationAlerts', () => {
     expect(sendMail).not.toHaveBeenCalled()
   })
 
+  it('renders an email only when the recipient settings send it', async () => {
+    const render = vi.fn().mockResolvedValue({
+      recipientEmail: 'user@example.com',
+      subject: 'New post',
+      text: 'Txt',
+      html: '<p>Html</p>'
+    })
+    const send = (shouldSend: boolean) => {
+      mockShouldSendEmail.mockResolvedValueOnce(shouldSend)
+      sendNotificationAlerts({
+        database: makeDb(),
+        actorId: 'actor1',
+        sourceActorId: 'source1',
+        events: [
+          { type: NotificationType.enum.status, renderEmailContent: render }
+        ]
+      })
+    }
+
+    send(false)
+    await flushPromises()
+    expect(render).not.toHaveBeenCalled()
+    expect(sendMail).not.toHaveBeenCalled()
+
+    send(true)
+    await flushPromises()
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: ['user@example.com'], subject: 'New post' })
+    )
+  })
+
   it('skips email when user setting disables it', async () => {
     mockShouldSendEmail.mockResolvedValueOnce(false)
     const db = makeDb()

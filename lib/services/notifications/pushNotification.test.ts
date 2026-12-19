@@ -336,6 +336,54 @@ describe('sendPushNotification', () => {
     })
   })
 
+  it.each([
+    {
+      type: NotificationType.enum.status,
+      actorId: 'https://llun.test/users/test1',
+      alert: 'status',
+      title: 'New post',
+      body: 'Source User posted'
+    },
+    {
+      type: NotificationType.enum.poll,
+      actorId: 'https://llun.test/users/test1',
+      alert: 'poll',
+      title: 'Poll ended',
+      body: 'A poll you voted in has ended'
+    },
+    {
+      type: NotificationType.enum.poll,
+      actorId: 'https://llun.test/users/source',
+      alert: 'poll',
+      title: 'Poll ended',
+      body: 'Your poll has ended'
+    },
+    {
+      type: NotificationType.enum.update,
+      actorId: 'https://llun.test/users/test1',
+      alert: 'update',
+      title: 'Post edited',
+      body: 'Source User edited a post you reposted'
+    },
+    {
+      type: NotificationType.enum.admin_report,
+      actorId: 'https://llun.test/users/test1',
+      alert: 'admin.report',
+      title: 'New report',
+      body: 'Source User filed a report'
+    }
+  ])(
+    'pushes $type to $actorId as the $alert alert: $body',
+    async ({ type, actorId, alert, title, body }) => {
+      const db = makeDb()
+      await sendPushNotification({ database: db, actorId, type, sourceActor })
+      const payload = JSON.parse(
+        mockWebpush.sendNotification.mock.calls[0][1] as string
+      )
+      expect(payload).toMatchObject({ notification_type: alert, title, body })
+    }
+  )
+
   it('skips sending when no subscriptions exist', async () => {
     const db = makeDb({
       getPushSubscriptionsForActor: vi.fn().mockResolvedValue([])

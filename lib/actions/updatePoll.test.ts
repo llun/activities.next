@@ -1,7 +1,10 @@
 import { updatePollFromUserInput } from '@/lib/actions/updatePoll'
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
-import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
+import {
+  NOTIFY_POLL_ENDED_JOB_NAME,
+  SEND_UPDATE_NOTE_JOB_NAME
+} from '@/lib/jobs/names'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import type { Actor } from '@/lib/types/domain/actor'
@@ -79,8 +82,14 @@ describe('updatePollFromUserInput federation', () => {
       })
     )
     expect(updated.endAt).not.toBe(status.endAt)
-    expect(mockPublish).toHaveBeenCalledTimes(2)
+    expect(mockPublish).toHaveBeenCalledTimes(3)
     expect(mockPublish).toHaveBeenLastCalledWith({
+      id: getHashFromString(`${status.id}#poll-ended/${updated.endAt}`),
+      name: NOTIFY_POLL_ENDED_JOB_NAME,
+      data: { statusId: status.id, endAt: updated.endAt },
+      delaySeconds: 3601
+    })
+    expect(mockPublish).toHaveBeenNthCalledWith(2, {
       id: getHashFromString(`${status.id}#poll-closed/${updated.endAt}`),
       name: SEND_UPDATE_NOTE_JOB_NAME,
       data: { actorId: actor.id, statusId: status.id },

@@ -3,6 +3,7 @@ import { Actor } from '@/lib/types/domain/actor'
 
 import {
   isAccountConfirmationPending,
+  isActorActiveAdmin,
   isActorConfirmationPending,
   isActorModerationBlocked
 } from './accountState'
@@ -213,6 +214,41 @@ describe('accountState predicates', () => {
         })
       })
       expect(isActorConfirmationPending(actor)).toBe(false)
+    })
+  })
+
+  describe('isActorActiveAdmin', () => {
+    const admin = { role: 'admin', emailVerified: true }
+
+    it('is true for an admin account that may act', () => {
+      expect(
+        isActorActiveAdmin(
+          createBaseActor({ account: createBaseAccount(admin) })
+        )
+      ).toBe(true)
+    })
+
+    it('is false for a former, disabled, unconfirmed or suspended admin', () => {
+      for (const actor of [
+        createBaseActor({ account: createBaseAccount({ role: 'user' }) }),
+        createBaseActor({
+          account: createBaseAccount({ ...admin, disabledAt: Date.now() })
+        }),
+        createBaseActor({
+          account: createBaseAccount({
+            role: 'admin',
+            emailVerified: false,
+            verificationCode: 'pending'
+          })
+        }),
+        createBaseActor({
+          account: createBaseAccount(admin),
+          suspendedAt: Date.now()
+        }),
+        createBaseActor({ account: undefined })
+      ]) {
+        expect(isActorActiveAdmin(actor)).toBe(false)
+      }
     })
   })
 })

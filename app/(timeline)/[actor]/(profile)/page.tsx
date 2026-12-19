@@ -484,9 +484,9 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
       ? await getProfileFeedUrl(actorUsername, actorDomain)
       : null
 
-  // The feed link ends the actions' button row, inside it, so the notice
-  // column the actions keep under that row (a follow-unavailable reason, an
-  // error Alert) still spans every button.
+  // On your own profile the feed link ends the button row. On someone else's
+  // it is in the ⋯ menu for a signed-in viewer and ends the row for a
+  // signed-out one (ProfileRelationshipActions).
   const rssLink = feedUrl ? <ProfileRssLink href={feedUrl} /> : null
 
   const relationshipActions = isCurrentUser ? (
@@ -537,7 +537,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
           </>
         ) : undefined
       }
-      trailingAction={rssLink}
+      feedUrl={feedUrl}
     />
   )
 

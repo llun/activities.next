@@ -1,6 +1,6 @@
 import { Database } from '@/lib/database/types'
 import {
-  isAccountConfirmationPending,
+  isActiveAdminAccount,
   isActorModerationBlocked
 } from '@/lib/services/guards/accountState'
 import {
@@ -25,9 +25,7 @@ export const getAdminFromSession = async (
   session: AuthSession | null
 ) => {
   const account = await getAccountFromSession(database, session)
-  if (!account || account.role !== 'admin') return null
-
-  if (account.disabledAt || isAccountConfirmationPending(account)) return null
+  if (!account || !isActiveAdminAccount(account)) return null
 
   const actor = await getActorFromSession(database, session)
   if (actor && isActorModerationBlocked(actor)) return null

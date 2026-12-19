@@ -1,8 +1,12 @@
 import { Database } from '@/lib/database/types'
 import { NotificationType } from '@/lib/types/database/operations'
 
+import { isEmailNotificationOn } from './notificationChannelDefaults'
+
 /**
- * Check if email notifications are enabled for a specific notification type
+ * Check if email notifications are enabled for a specific notification type.
+ * A type the actor never set follows its default (`EMAIL_OFF_BY_DEFAULT`):
+ * on, except the frequent kinds (new posts, ended polls, edits).
  * @param database Database instance
  * @param actorId Actor ID to check settings for
  * @param notificationType Notification type to check
@@ -14,14 +18,5 @@ export const shouldSendEmailForNotification = async (
   notificationType: NotificationType
 ): Promise<boolean> => {
   const settings = await database.getActorSettings({ actorId })
-
-  // If no settings or no emailNotifications specified, default to true (send email)
-  if (!settings?.emailNotifications) {
-    return true
-  }
-
-  // Check if the specific notification type is enabled
-  // Default to true if not explicitly set to false
-  const isEnabled = settings.emailNotifications[notificationType]
-  return isEnabled !== false
+  return isEmailNotificationOn(settings?.emailNotifications, notificationType)
 }

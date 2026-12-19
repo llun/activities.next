@@ -4,6 +4,9 @@ export interface GroupedNotification extends Notification {
   groupedActors?: string[]
   groupedCount?: number
   groupedIds?: string[]
+  // The row's own groupKey when `groupKey` was replaced by `ungrouped-<id>`.
+  // An `admin_report` row names its report there (`report:<id>`).
+  storedGroupKey?: string
 }
 
 export const groupNotifications = (
@@ -16,6 +19,7 @@ export const groupNotifications = (
     return notifications.map((notification) => ({
       ...notification,
       groupKey: `ungrouped-${notification.id}`,
+      storedGroupKey: notification.groupKey,
       groupedActors: undefined,
       groupedCount: 1,
       groupedIds: undefined
@@ -68,6 +72,7 @@ export const groupNotifications = (
     groups.set(ungroupedKey, {
       ...notification,
       groupKey: ungroupedKey,
+      ...(canGroup ? null : { storedGroupKey: notification.groupKey }),
       groupedActors: undefined,
       groupedCount: 1,
       groupedIds: undefined

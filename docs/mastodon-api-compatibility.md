@@ -293,6 +293,12 @@ product or security decision, not a gap to be closed.
   is only a reblog, whatever it boosts. `exclude_replies` keeps a reply to
   the author's own post (a thread), as on account statuses; a reply whose
   parent is not stored here is left out. The other feeds ignore them.
+  Home (both feeds, web and API) also always leaves out the reposts of an
+  account followed with `reblogs: false`, including the ones already in Home
+  when it was turned off (`hiddenRepostFilter.ts`); new ones are not inserted
+  at all. The web sets it from a profile's or a repost's ⋯ menu ("Hide
+  reposts from …"), and the profile's bell sets `notify`, both through
+  `POST /api/v1/accounts/:id/follow`, which updates an existing follow.
   `api_versions.mastodon` stays 7: version 10 promises Collections, which
   are not served here. The web Home (`format=activities_next`) also follows
   the viewer's Reading switches in Settings › Posting & reading, Mastodon
@@ -490,6 +496,54 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
   favourites, boosts, quotes alike. Notifications
   an account raises for itself (activity imports, gear reminders, a poll's own
   author) are exempt.
+
+- **`status`, `poll`, `update` and `admin.report` are stored as `status`,
+  `poll`, `update` and `admin_report`** and served under Mastodon's names in
+  v1, the grouped v2 API, `types[]`/`exclude_types[]` (`status` also covers the
+  account's own notices it already stood for) and Web Push alerts
+  (`notificationTypeMapping.ts`). As Mastodon's `NotifyService`, `status`,
+  `poll` and `admin.report` skip the notification policy (a block or a
+  notification mute still stops them); `update` goes through it. A keyword
+  filter that hides the post hides the notification, as for every type that
+  carries a status. Email for `status`, `poll` and `update` is off until the
+  member turns it on in Settings › Notifications; `admin.report` emails by
+  default (`notificationChannelDefaults.ts`). Push is on for all four.
+  - **`status` (post alerts)** follows Mastodon's `FeedInsertWorker#notify?`:
+    `notifyPostAlert` runs once a new post is stored (local, from the inbox, or
+    a fitness post at its first publish), for each local account that follows
+    the author with `notify` on; a local post queues it as a
+    `NotifyPostAlertJob` when anyone has alerts on, and each email is rendered
+    only when it is sent. A repost, a direct post, a reply to someone
+    else (a thread of the author's own replies alerts) and a post older than
+    Mastodon's six-hour real-time window (a backfilled or fetched post) alert
+    no one, and neither does a post the follower would not get in Home: one
+    they cannot read, from an account they muted (any mute) or a domain they
+    blocked, or outside the languages the follow is limited to.
+  - **`poll`** goes, as Mastodon's `PollExpirationNotifyWorker`, to every
+    local account that voted and to a local author, once the deadline has
+    passed. There is no expiry sweep: each deadline queues one delayed
+    `NotifyPollEndedJob` (job id from the poll and its `endAt`), from a local
+    poll's create or edit, from each local vote (the only time a remote poll's
+    local voters are known) and from a remote poll whose `endAt` moved. The job
+    carries its deadline and does nothing unless the poll still has it and it
+    has passed, and the `poll:<hash>` group key keeps a second run from
+    notifying anyone twice. The author is the source, so the
+    author's own row reads "Your poll has ended".
+  - **`update`** goes, as `FanOutOnWriteService#notify_about_update!`, to the
+    local accounts that reposted a post when its content is edited (text,
+    summary, poll options); an edit of only its policy or tallies notifies no
+    one, nor the author's own repost. `poll` and `update` also skip, as
+    `DismissCondition#domain_blocking?`, a recipient who blocked the source's
+    domain and does not follow the source.
+  - **`admin.report`** goes to one profile per admin account (the default one)
+    when a report is filed here or arrives as a `Flag`, never to the reporter
+    or the reported account. As `ReportService#notify_staff!`, nothing is sent
+    while another unresolved report about the same account is open. Its
+    `report` field (v1 and grouped v2) is the Report entity; the `report:<id>`
+    group key finds it, and a notification whose report is gone is left out.
+    Only a viewer who is an admin now (`isActorActiveAdmin`, the predicate
+    `getAdminFromSession` uses) gets these rows: for anyone else the type is
+    left out of every list, single read and unread count, web and API.
 
 - **Grouped notifications' `most_recent_notification_id` is a synthesized
   integer, not a resolvable id.** In the `GET /api/v2/notifications` response

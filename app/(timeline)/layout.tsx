@@ -24,6 +24,7 @@ import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { getMention } from '@/lib/types/domain/actorHelpers'
@@ -133,7 +134,11 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   // posts are the viewer's own (never covered).
   const [unreadCount, openReportCount, lists, actorSettings, blueskyAccount] =
     await Promise.all([
-      database.getNotificationsCount({ actorId: actor.id, onlyUnread: true }),
+      database.getNotificationsCount({
+        actorId: actor.id,
+        onlyUnread: true,
+        excludeTypes: notificationExcludeTypesFor(actor)
+      }),
       isAdmin ? database.countOpenReports({ limit: 100 }) : 0,
       database.getLists({ actorId: actor.id }),
       database.getActorSettings({ actorId: actor.id }),

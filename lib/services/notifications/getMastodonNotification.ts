@@ -2,29 +2,21 @@ import { Database } from '@/lib/database/types'
 import { applyFiltersToStatus } from '@/lib/services/filters/applyFilters'
 import { FilterRecordWithStatusPublicIds } from '@/lib/services/mastodon/getMastodonFilter'
 import { getMastodonStatuses } from '@/lib/services/mastodon/getMastodonStatus'
+import { getReportIdFromGroupKey } from '@/lib/services/notifications/adminReportGroupKey'
 import { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
-import { DEFAULT_GROUPABLE_TYPES } from '@/lib/services/notifications/notificationTypeMapping'
+import {
+  NotificationReportEntity,
+  resolveNotificationReport
+} from '@/lib/services/notifications/notificationReport'
+import {
+  DEFAULT_GROUPABLE_TYPES,
+  type MastodonNotificationType,
+  internalTypeToMastodon
+} from '@/lib/services/notifications/notificationTypeMapping'
 import { Mastodon } from '@/lib/types/activitypub'
 import { Notification, NotificationType } from '@/lib/types/database/operations'
 import { Status } from '@/lib/types/domain/status'
 import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
-
-// Mastodon notification type mapping
-type MastodonNotificationType =
-  | 'mention'
-  | 'status'
-  | 'reblog'
-  | 'quote'
-  | 'quoted_update'
-  | 'follow'
-  | 'follow_request'
-  | 'favourite'
-  | 'poll'
-  | 'update'
-  | 'admin.sign_up'
-  | 'admin.report'
-  // Ecosystem dialect (Pleroma/Akkoma), not core Mastodon.
-  | 'pleroma:emoji_reaction'
 
 export interface MastodonNotification {
   id: string
@@ -41,6 +33,8 @@ export interface MastodonNotification {
   // Pleroma dialect: the emoji of a `pleroma:emoji_reaction` notification.
   // Absent for every other type.
   emoji?: string
+  // Mastodon's `admin.report`: the Report the notification is about.
+  report?: NotificationReportEntity
   // Non-standard fields for grouping support (backward compatibility)
   grouped_count?: number
   grouped_accounts?: Mastodon.Account[]
@@ -50,6 +44,10 @@ export interface GetMastodonNotificationOptions {
   includeGrouping?: boolean
   currentActorId?: string
   filterRecords?: FilterRecordWithStatusPublicIds[]
+  // The viewer is an active admin (`isActorActiveAdmin`). An `admin.report`
+  // notification is serialized only then: report details never reach a viewer
+  // who is not, even when a caller forgot to leave the type out of its query.
+  viewerIsAdmin?: boolean
 }
 
 // A notification's status: the serialized entity plus the domain row the
@@ -107,41 +105,6 @@ const resolveNotificationStatuses = async (
     resolved.set(domainStatus.id, { domainStatus, mastodonStatus })
   }
   return resolved
-}
-
-/**
- * Map internal notification type to Mastodon API type
- */
-const mapNotificationType = (
-  type: NotificationType
-): MastodonNotificationType => {
-  switch (type) {
-    case 'like':
-      return 'favourite'
-    case 'reply':
-      return 'mention'
-    case 'reblog':
-      return 'reblog'
-    case 'quote':
-      return 'quote'
-    case 'quoted_update':
-      return 'quoted_update'
-    case 'follow':
-      return 'follow'
-    case 'follow_request':
-      return 'follow_request'
-    case 'mention':
-      return 'mention'
-    case 'activity_import':
-    case 'gear_service_due':
-    case 'bluesky_reply_failed':
-    case 'bluesky_edit_not_shown':
-      return 'status'
-    case 'emoji_reaction':
-      return 'pleroma:emoji_reaction'
-    default:
-      return 'mention' // Default fallback
-  }
 }
 
 /**
@@ -204,10 +167,26 @@ const serializeNotification = async (
       ? (notification.groupKey ?? `ungrouped-${notification.id}`)
       : `ungrouped-${notification.id}`
 
+  // An `admin.report` carries its Report, as Mastodon's does; one whose
+  // report is gone is left out, like a notification whose account is gone.
+  let report: MastodonNotification['report']
+  if (notification.type === NotificationType.enum.admin_report) {
+    if (!options?.viewerIsAdmin) return null
+    report = await resolveNotificationReport(
+      database,
+      getReportIdFromGroupKey(
+        ('storedGroupKey' in notification
+          ? notification.storedGroupKey
+          : undefined) ?? notification.groupKey
+      )
+    )
+    if (!report) return null
+  }
+
   // Base notification
   const mastodonNotification: MastodonNotification = {
     id: notification.id,
-    type: mapNotificationType(notification.type),
+    type: internalTypeToMastodon(notification.type),
     created_at: getISOTimeUTC(notification.createdAt),
     group_key: groupKey,
     account,
@@ -215,7 +194,8 @@ const serializeNotification = async (
     ...(notification.type === NotificationType.enum.emoji_reaction &&
     notification.reactionName
       ? { emoji: notification.reactionName }
-      : {})
+      : {}),
+    ...(report ? { report } : {})
   }
 
   // Include grouping fields if enabled and notification is grouped
