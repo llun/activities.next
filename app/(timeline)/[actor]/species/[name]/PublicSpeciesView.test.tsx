@@ -166,6 +166,15 @@ describe('PublicSpeciesView', () => {
         'pointer-coarse:min-h-11'
       )
     }
+    // Wrapped onto two rows, the hashtag and GBIF links sit 24px apart, so
+    // neither's 44px area covers the other's.
+    const tagLink = screen.getByRole('link', {
+      name: 'View #FraterculaArctica'
+    })
+    expect(tagLink.parentElement).toBe(
+      screen.getByRole('link', { name: /^GBIF/ }).parentElement
+    )
+    expect(tagLink.parentElement).toHaveClass('pointer-coarse:gap-y-6')
     expect(
       screen.getByRole('heading', {
         name: 'More posts about Atlantic Puffin on the fediverse'

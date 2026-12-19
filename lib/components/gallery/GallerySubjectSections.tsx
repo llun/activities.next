@@ -26,7 +26,9 @@ import { cn } from '@/lib/utils'
 // pull up under the heading with `-mt-4`, in a `space-y-6` page).
 
 // Under a coarse pointer a text link grows to a 44px row without moving the
-// text, as the album page's note link does.
+// text, as the album page's note link does. It reaches 12px above and below
+// its line, so links that wrap onto two rows need a 24px gap between them for
+// one's area never to cover the other's; plain text needs only 12px.
 const COARSE_TARGET =
   'pointer-coarse:-my-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center'
 
@@ -75,32 +77,36 @@ export const GallerySubjectFacts: FC<FactsProps> = ({
       {taxonPath || gbifHref || scientificTag ? (
         <div className="text-muted-foreground -mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm pointer-coarse:gap-y-3">
           {taxonPath ? <span>{taxonPath}</span> : null}
-          {scientificTag ? (
-            <Link
-              href={getHashtagHref(scientificTag)}
-              prefetch={false}
-              className={cn(
-                'text-primary-text font-medium hover:underline',
-                COARSE_TARGET
-              )}
-            >
-              View #{scientificTag}
-            </Link>
-          ) : null}
-          {gbifHref ? (
-            <a
-              href={gbifHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(
-                'text-primary-text inline-flex items-center gap-1 font-medium hover:underline',
-                COARSE_TARGET
-              )}
-            >
-              GBIF
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-              <span className="sr-only">(opens in a new tab)</span>
-            </a>
+          {scientificTag || gbifHref ? (
+            <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1 pointer-coarse:gap-y-6">
+              {scientificTag ? (
+                <Link
+                  href={getHashtagHref(scientificTag)}
+                  prefetch={false}
+                  className={cn(
+                    'text-primary-text font-medium hover:underline',
+                    COARSE_TARGET
+                  )}
+                >
+                  View #{scientificTag}
+                </Link>
+              ) : null}
+              {gbifHref ? (
+                <a
+                  href={gbifHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    'text-primary-text inline-flex items-center gap-1 font-medium hover:underline',
+                    COARSE_TARGET
+                  )}
+                >
+                  GBIF
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  <span className="sr-only">(opens in a new tab)</span>
+                </a>
+              ) : null}
+            </span>
           ) : null}
         </div>
       ) : null}
