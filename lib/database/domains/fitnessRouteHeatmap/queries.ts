@@ -20,6 +20,7 @@ import type {
   FitnessRouteHeatmapSummary,
   RouteHeatmapFilterOptions
 } from '@/lib/types/database/fitnessRouteHeatmap'
+import { isValidHeatmapPeriodKey } from '@/lib/utils/fitnessHeatmapPeriod'
 
 // The route heatmap reads. The writes are in ./writes.ts.
 
@@ -220,22 +221,30 @@ export const getRouteHeatmapFilterOptions = async (
     .execute()
 
   // Years are UTC calendar years of the start, as the yearly heatmap scopes
-  // them. Bucketed here rather than in SQL, which has no portable year
-  // extraction across the two backends.
+  // them, and only years a yearly heatmap accepts as a key. Bucketed here
+  // rather than in SQL, which has no portable year extraction across the two
+  // backends.
   const yearsBySport = new Map<string, Set<number>>()
   const years = new Set<number>()
   for (const row of rows) {
     const startedAt =
-      row.activityStartTime === null ? null : Number(row.activityStartTime)
-    const year =
-      startedAt && Number.isFinite(startedAt)
+      row.activityStartTime === null || row.activityStartTime === undefined
+        ? null
+        : Number(row.activityStartTime)
+    const utcYear =
+      startedAt !== null && Number.isFinite(startedAt)
         ? new Date(startedAt).getUTCFullYear()
         : null
+    const year =
+      utcYear !== null && isValidHeatmapPeriodKey('yearly', String(utcYear))
+        ? utcYear
+        : null
     if (year !== null) years.add(year)
-    // As stored, untrimmed: the heatmap matches the type exactly, so a menu
-    // entry has to name it the same way.
+    // A sport is offered only as the request will name it: the API trims the
+    // type it is sent and the job matches it exactly, so a stored type with
+    // surrounding spaces could never be asked for.
     const sport = row.activityType
-    if (!sport) continue
+    if (!sport || sport.trim() !== sport) continue
     const sportYears = yearsBySport.get(sport) ?? new Set<number>()
     if (year !== null) sportYears.add(year)
     yearsBySport.set(sport, sportYears)

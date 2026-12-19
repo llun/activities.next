@@ -152,6 +152,11 @@ async function recreateFitnessRouteHeatmaps(args = process.argv.slice(2)) {
       for (const variant of result.variants) {
         console.log(`  - ${formatVariant(variant)}`)
       }
+      for (const key of result.removedPyramidVariantKeys) {
+        console.log(
+          `  Would remove the tile pyramid ${key} (no activities left)`
+        )
+      }
 
       return 0
     }
@@ -159,6 +164,11 @@ async function recreateFitnessRouteHeatmaps(args = process.argv.slice(2)) {
     console.log(
       `Deleted ${result.deletedCount} existing route heatmap cache row(s) for ${actor.id}.`
     )
+    if (result.removedPyramidVariantKeys.length > 0) {
+      console.log(
+        `Removed ${result.removedPyramidVariantKeys.length} tile pyramid(s) with no activities left: ${result.removedPyramidVariantKeys.join(', ')}.`
+      )
+    }
     console.log(
       `Queued ${result.queuedCount} of ${result.variants.length} route heatmap generation job(s).`
     )

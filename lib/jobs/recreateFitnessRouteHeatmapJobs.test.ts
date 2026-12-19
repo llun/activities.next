@@ -63,7 +63,8 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
           })
         ])
         .mockResolvedValueOnce([]),
-      deleteFitnessRouteHeatmapsForActor: vi.fn().mockResolvedValue(0)
+      deleteFitnessRouteHeatmapsForActor: vi.fn().mockResolvedValue(0),
+      deleteFitnessRouteHeatmapVariantPyramids: vi.fn().mockResolvedValue(1)
     }
 
     const result = await recreateFitnessRouteHeatmapJobs({
@@ -75,6 +76,15 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
     expect(
       database.getFitnessRouteHeatmapPyramidVariantKeys
     ).toHaveBeenCalledWith({ actorId: 'actor-1' })
+    // The hike pyramid's activities are all gone, so no rebuild would ever
+    // sweep its routes out: it goes, and the full map never does.
+    expect(result.removedPyramidVariantKeys).toEqual(['all_time:all:hike'])
+    expect(
+      database.deleteFitnessRouteHeatmapVariantPyramids
+    ).toHaveBeenCalledWith({
+      actorId: 'actor-1',
+      variantKeys: ['all_time:all:hike']
+    })
     // Only the unregioned yearly run variant had a pyramid; the hike pyramid
     // has no activities left to scope a run to, and the full map always builds.
     expect(result.variants.filter((variant) => variant.buildTiles)).toEqual([
@@ -99,6 +109,29 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
     expect(flagged[0]).not.toHaveProperty('region')
   })
 
+  it('lists the pyramids it would remove on a dry run, and removes nothing', async () => {
+    const database = {
+      getFitnessRouteHeatmapPyramidVariantKeys: vi
+        .fn()
+        .mockResolvedValue(['', 'yearly:2019:']),
+      getDistinctRouteHeatmapRegionsForActor: vi.fn().mockResolvedValue([]),
+      getFitnessFilesByActor: vi.fn().mockResolvedValue([]),
+      deleteFitnessRouteHeatmapsForActor: vi.fn().mockResolvedValue(0),
+      deleteFitnessRouteHeatmapVariantPyramids: vi.fn().mockResolvedValue(0)
+    }
+
+    const result = await recreateFitnessRouteHeatmapJobs({
+      database,
+      actorId: 'actor-1',
+      dryRun: true
+    })
+
+    expect(result.removedPyramidVariantKeys).toEqual(['yearly:2019:'])
+    expect(
+      database.deleteFitnessRouteHeatmapVariantPyramids
+    ).not.toHaveBeenCalled()
+  })
+
   it('deletes existing heatmaps and queues every discoverable actor variant', async () => {
     const getFitnessFilesByActor = vi
       .fn()
@@ -117,6 +150,7 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
       .mockResolvedValueOnce([])
     const database = {
       getFitnessRouteHeatmapPyramidVariantKeys: vi.fn().mockResolvedValue([]),
+      deleteFitnessRouteHeatmapVariantPyramids: vi.fn().mockResolvedValue(0),
       getDistinctRouteHeatmapRegionsForActor: vi
         .fn()
         .mockResolvedValue(['encoded-region']),
@@ -211,6 +245,7 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
   it('skips deletion and publishing in dry-run mode', async () => {
     const database = {
       getFitnessRouteHeatmapPyramidVariantKeys: vi.fn().mockResolvedValue([]),
+      deleteFitnessRouteHeatmapVariantPyramids: vi.fn().mockResolvedValue(0),
       getDistinctRouteHeatmapRegionsForActor: vi.fn().mockResolvedValue([]),
       getFitnessFilesByActor: vi
         .fn()
@@ -288,6 +323,7 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
       ])
     const database = {
       getFitnessRouteHeatmapPyramidVariantKeys: vi.fn().mockResolvedValue([]),
+      deleteFitnessRouteHeatmapVariantPyramids: vi.fn().mockResolvedValue(0),
       getDistinctRouteHeatmapRegionsForActor: vi.fn().mockResolvedValue([]),
       getFitnessFilesByActor,
       deleteFitnessRouteHeatmapsForActor: vi.fn()
@@ -337,6 +373,7 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
     })
     const database = {
       getFitnessRouteHeatmapPyramidVariantKeys: vi.fn().mockResolvedValue([]),
+      deleteFitnessRouteHeatmapVariantPyramids: vi.fn().mockResolvedValue(0),
       getDistinctRouteHeatmapRegionsForActor: vi.fn().mockResolvedValue([]),
       getFitnessFilesByActor: vi
         .fn()
@@ -397,6 +434,7 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
     )
     const database = {
       getFitnessRouteHeatmapPyramidVariantKeys: vi.fn().mockResolvedValue([]),
+      deleteFitnessRouteHeatmapVariantPyramids: vi.fn().mockResolvedValue(0),
       getDistinctRouteHeatmapRegionsForActor: vi.fn().mockResolvedValue([]),
       getFitnessFilesByActor: vi
         .fn()

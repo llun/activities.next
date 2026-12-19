@@ -36,6 +36,7 @@ export type RecreateFitnessRouteHeatmapJobsDatabase = Pick<
   | 'getFitnessFilesByActor'
   | 'deleteFitnessRouteHeatmapsForActor'
   | 'getFitnessRouteHeatmapPyramidVariantKeys'
+  | 'deleteFitnessRouteHeatmapVariantPyramids'
 >
 
 export interface RecreateFitnessRouteHeatmapJobsParams {
@@ -52,6 +53,12 @@ export interface RecreateFitnessRouteHeatmapJobError {
 
 export interface RecreateFitnessRouteHeatmapJobsResult {
   variants: RecreateFitnessRouteHeatmapVariant[]
+  /**
+   * The sport and year pyramids the actor had for scopes with no activities
+   * left: deleted with their tiles, since no rebuild would ever reach them.
+   * Listed but not deleted on a dry run.
+   */
+  removedPyramidVariantKeys: string[]
   deletedCount: number
   queuedCount: number
   failedCount: number
@@ -191,6 +198,23 @@ const markPyramidRebuilds = (
       ? { ...variant, buildTiles: true }
       : variant
   })
+
+// The actor's sport and year pyramids that no variant of this recreate
+// rebuilds: the scope's activities are all gone, so its tiles hold routes that
+// no longer exist and nothing would ever sweep them.
+const orphanPyramidVariantKeys = (
+  variants: RecreateFitnessRouteHeatmapVariant[],
+  pyramidVariantKeys: string[]
+): string[] => {
+  const rebuilt = new Set(
+    variants
+      .filter((variant) => !variant.region)
+      .map((variant) => pyramidVariantKey(variant))
+  )
+  return pyramidVariantKeys.filter(
+    (key) => key !== FULL_MAP_PYRAMID_VARIANT && !rebuilt.has(key)
+  )
+}
 
 export const buildRecreateFitnessRouteHeatmapVariants = ({
   fitnessFiles,
@@ -351,10 +375,15 @@ export const recreateFitnessRouteHeatmapJobs = async ({
     buildVariantsFromBaseMap({ baseVariants, regions }),
     new Set(pyramidVariantKeys)
   )
+  const removedPyramidVariantKeys = orphanPyramidVariantKeys(
+    variants,
+    pyramidVariantKeys
+  )
 
   if (dryRun) {
     return {
       variants,
+      removedPyramidVariantKeys,
       deletedCount: 0,
       queuedCount: 0,
       failedCount: 0,
@@ -365,6 +394,12 @@ export const recreateFitnessRouteHeatmapJobs = async ({
   const deletedCount = await database.deleteFitnessRouteHeatmapsForActor({
     actorId
   })
+  if (removedPyramidVariantKeys.length > 0) {
+    await database.deleteFitnessRouteHeatmapVariantPyramids({
+      actorId,
+      variantKeys: removedPyramidVariantKeys
+    })
+  }
   const queue = getQueue()
   const requestedAt = Date.now()
   const errors: RecreateFitnessRouteHeatmapJobError[] = []
@@ -406,6 +441,7 @@ export const recreateFitnessRouteHeatmapJobs = async ({
 
   return {
     variants,
+    removedPyramidVariantKeys,
     deletedCount,
     queuedCount,
     failedCount: errors.length,

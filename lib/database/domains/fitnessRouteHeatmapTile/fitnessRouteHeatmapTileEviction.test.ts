@@ -36,7 +36,7 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
       completedAt = null,
       updatedAt = Date.now() - HOUR
     }: {
-      status?: 'completed' | 'generating'
+      status?: 'completed' | 'generating' | 'failed'
       lastOpenedAt?: number | null
       completedAt?: number | null
       updatedAt?: number
@@ -366,6 +366,88 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
       expect(rebuilt).toMatchObject({ claimSeq: 1, version: 1 })
     })
 
+    it('leaves a build that completed between the read and the delete', async () => {
+      // Read as abandoned, then finished by its own worker: completion moves
+      // the status but not the token, and the map it just built is not
+      // least recently used any more.
+      const actorId = await createActor(database)
+      const finishing = await seedPyramid(actorId, 'yearly:2024:', {
+        status: 'generating',
+        updatedAt: Date.now() - 10 * STALE_MS
+      })
+      const justBuilt = await seedPyramid(actorId, 'yearly:2025:')
+
+      const completion = interfereAfterStatement(isVariantRead, () =>
+        getDb()
+          .updateTable('fitness_route_heatmap_pyramids')
+          .set({ status: 'completed', completedAt: new Date() })
+          .where('id', '=', finishing.id)
+      )
+
+      expect(
+        await database.evictFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          keep: 1,
+          protectPyramidId: justBuilt.id,
+          staleBefore: Date.now() - STALE_MS
+        })
+      ).toBe(0)
+      expect(completion.fired).toBe(true)
+      expect(await tileCount(finishing.id)).toBe(1)
+    })
+
+    it('leaves a map opened between the read and the delete', async () => {
+      const actorId = await createActor(database)
+      const opened = await seedPyramid(actorId, 'yearly:2024:', {
+        completedAt: Date.now() - 50 * HOUR,
+        lastOpenedAt: Date.now() - 40 * HOUR
+      })
+      const justBuilt = await seedPyramid(actorId, 'yearly:2025:')
+
+      const touch = interfereAfterStatement(isVariantRead, () =>
+        getDb()
+          .updateTable('fitness_route_heatmap_pyramids')
+          .set({ lastOpenedAt: new Date() })
+          .where('id', '=', opened.id)
+      )
+
+      expect(
+        await database.evictFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          keep: 1,
+          protectPyramidId: justBuilt.id,
+          staleBefore: Date.now() - STALE_MS
+        })
+      ).toBe(0)
+      expect(touch.fired).toBe(true)
+      expect(await tileCount(opened.id)).toBe(1)
+    })
+
+    it('ranks a variant never built nor opened oldest, however new', async () => {
+      // An abandoned first build (a continuation that outlived its row, say)
+      // must not push out a map the owner has.
+      const actorId = await createActor(database)
+      const now = Date.now()
+      const used = await seedPyramid(actorId, 'yearly:2023:', {
+        completedAt: now - 100 * HOUR
+      })
+      const neverBuilt = await seedPyramid(actorId, 'yearly:2024:', {
+        status: 'failed'
+      })
+      const justBuilt = await seedPyramid(actorId, 'yearly:2025:')
+
+      expect(
+        await database.evictFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          keep: 2,
+          protectPyramidId: justBuilt.id,
+          staleBefore: now - STALE_MS
+        })
+      ).toBe(1)
+      expect(await tileCount(used.id)).toBe(1)
+      expect(await tileCount(neverBuilt.id)).toBe(0)
+    })
+
     it("touches no other actor's pyramids", async () => {
       const actorId = await createActor(database)
       const otherActorId = await createActor(database)
@@ -381,6 +463,30 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
         })
       ).toBe(0)
       expect(await tileCount(theirs.id)).toBe(1)
+    })
+  })
+  describe('deleteFitnessRouteHeatmapVariantPyramids', () => {
+    it('deletes the named variants with their tiles, never the full map', async () => {
+      const actorId = await createActor(database)
+      const otherActorId = await createActor(database)
+      const full = await seedPyramid(actorId, FULL_MAP_PYRAMID_VARIANT)
+      const gone = await seedPyramid(actorId, 'all_time:all:hiking')
+      const kept = await seedPyramid(actorId, 'yearly:2025:')
+      const theirs = await seedPyramid(otherActorId, 'all_time:all:hiking')
+
+      expect(
+        await database.deleteFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          variantKeys: [FULL_MAP_PYRAMID_VARIANT, 'all_time:all:hiking']
+        })
+      ).toBe(1)
+      expect(
+        await database.getFitnessRouteHeatmapPyramidVariantKeys({ actorId })
+      ).toEqual([FULL_MAP_PYRAMID_VARIANT, 'yearly:2025:'])
+      expect(await tileCount(gone.id)).toBe(0)
+      for (const left of [full, kept, theirs]) {
+        expect(await tileCount(left.id)).toBe(1)
+      }
     })
   })
 })

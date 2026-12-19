@@ -12,13 +12,23 @@ describe('pyramidVariantKey', () => {
         periodKey: 'all'
       })
     ).toBe(FULL_MAP_PYRAMID_VARIANT)
+  })
+
+  it('never tiles an empty activity type, which the file query reads as a filter', () => {
     expect(
       pyramidVariantKey({
         activityType: '',
         periodType: 'all_time',
         periodKey: 'all'
       })
-    ).toBe(FULL_MAP_PYRAMID_VARIANT)
+    ).toBeNull()
+    expect(
+      pyramidVariantKey({
+        activityType: '',
+        periodType: 'yearly',
+        periodKey: '2024'
+      })
+    ).toBeNull()
   })
 
   it('keys a sport, a year, and a sport in a year', () => {

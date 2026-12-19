@@ -11,8 +11,8 @@ const MAX_VARIANT_KEY_LENGTH = 255
  * Which tile pyramid a heatmap scope maps to: `FULL_MAP_PYRAMID_VARIANT` for
  * every sport over all time, `${periodType}:${periodKey}:${activityType}` for a
  * sport, a year or both (`yearly:2024:` is every sport in 2024), and `null` for
- * a scope that never gets tiles: a month, an invalid period key, or a key too
- * long for the column.
+ * a scope that never gets tiles: a month, an invalid period key, an empty
+ * activity type, or a key too long for the column.
  *
  * The one producer of the key. It is never parsed back: callers always derive
  * it from a heatmap row or from validated request parameters. `periodType` and
@@ -30,6 +30,10 @@ export const pyramidVariantKey = ({
 }): string | null => {
   if (periodType === 'monthly') return null
   if (!isValidHeatmapPeriodKey(periodType, periodKey)) return null
+  // An empty type is a filter that matches nothing to the job's file query,
+  // not "every sport": keyed as the full map it would rebuild that over no
+  // files and sweep it empty. The API cannot store one, so it gets no tiles.
+  if (activityType === '') return null
 
   const activityTypeKey = activityType ?? ''
   if (periodType === 'all_time' && activityTypeKey === '') {

@@ -217,6 +217,34 @@ export const deleteFitnessRouteHeatmapPyramidAndTilesForActor = async (
     return Number(deletedTiles.numDeletedRows)
   })
 
+export const deleteFitnessRouteHeatmapVariantPyramids = async (
+  db: Db,
+  { actorId, variantKeys }: { actorId: string; variantKeys: string[] }
+): Promise<number> => {
+  // Never the full map, whatever the caller passed: it is the one pyramid
+  // every map falls back to, and only a clear removes it.
+  const keys = variantKeys.filter((key) => key !== FULL_MAP_PYRAMID_VARIANT)
+  if (keys.length === 0) return 0
+  // As the clear does, for the reasons given there: rows first, holding their
+  // locks, and then only the tiles of the rows deleted here.
+  return inTransaction(db, async (trx) => {
+    const deletedPyramids = await trx
+      .deleteFrom('fitness_route_heatmap_pyramids')
+      .where('actorId', '=', actorId)
+      .where('variantKey', 'in', keys)
+      .returning('id')
+      .execute()
+    const pyramidIds = deletedPyramids.map((row) => row.id)
+    if (pyramidIds.length === 0) return 0
+
+    await trx
+      .deleteFrom('fitness_route_heatmap_tiles')
+      .where('pyramidId', 'in', pyramidIds)
+      .execute()
+    return pyramidIds.length
+  })
+}
+
 export const touchFitnessRouteHeatmapPyramidOpened = async (
   db: Db,
   { actorId, variantKey, openedAt }: TouchFitnessRouteHeatmapPyramidOpenedParams
@@ -255,7 +283,7 @@ export const evictFitnessRouteHeatmapVariantPyramids = async (
 ): Promise<number> => {
   const variants = await db
     .selectFrom('fitness_route_heatmap_pyramids')
-    .select(['id', 'claimSeq', 'lastOpenedAt', 'completedAt', 'createdAt'])
+    .select(['id', 'claimSeq', 'status', 'lastOpenedAt', 'completedAt'])
     .where('actorId', '=', actorId)
     .where('variantKey', '<>', FULL_MAP_PYRAMID_VARIANT)
     .where('id', '<>', protectPyramidId)
@@ -263,10 +291,13 @@ export const evictFitnessRouteHeatmapVariantPyramids = async (
 
   // The protected row is the build that just completed, so it counts as the
   // newest; the others keep their places by when they were last opened, else
-  // built, else created. Sorted here rather than in SQL: an actor has a
-  // handful of rows, and the timestamps read as numbers on both backends.
+  // built. A row never opened and never built (a failed or abandoned first
+  // build) ranks oldest, however recently it was created, so it cannot push
+  // out a map the owner actually has. Sorted here rather than in SQL: an
+  // actor has a handful of rows, and the timestamps read as numbers on both
+  // backends.
   const lastUsed = (row: (typeof variants)[number]) =>
-    Number(row.lastOpenedAt ?? row.completedAt ?? row.createdAt ?? 0)
+    Number(row.lastOpenedAt ?? row.completedAt ?? 0)
   const candidates = variants
     .sort((a, b) => lastUsed(b) - lastUsed(a) || a.id.localeCompare(b.id))
     .slice(Math.max(keep - 1, 0))
@@ -275,16 +306,34 @@ export const evictFitnessRouteHeatmapVariantPyramids = async (
   for (const candidate of candidates) {
     // One transaction per row, deleting the row and then its tiles, as the
     // clear does. The row delete is a compare-and-swap like a claim's: it
-    // names the token it read and refuses a build that is still running, so
-    // a claim racing it has exactly one winner either way. A claim that moved
-    // the token first leaves this matching nothing; one that comes after finds
-    // no row and starts a new one with a new id.
+    // re-asserts everything the ranking and the liveness check read, and
+    // refuses a build that is still running, so a write racing it has exactly
+    // one winner either way. A claim moves the token; a build completing moves
+    // `status` but not the token, so without the status check a build read as
+    // abandoned that finished in the window would be deleted as soon as it was
+    // done; the owner opening the map moves `lastOpenedAt`. Each leaves this
+    // matching nothing. A claim that comes after finds no row and starts a new
+    // one with a new id.
     const deleted = await inTransaction(db, async (trx) => {
       const removed = await trx
         .deleteFrom('fitness_route_heatmap_pyramids')
         .where('id', '=', candidate.id)
         .where('actorId', '=', actorId)
         .where('claimSeq', '=', Number(candidate.claimSeq))
+        .where('status', '=', candidate.status)
+        .where((eb) =>
+          candidate.lastOpenedAt === null ||
+          candidate.lastOpenedAt === undefined
+            ? eb('lastOpenedAt', 'is', null)
+            : // Below the next millisecond rather than equal: PostgreSQL keeps
+              // microseconds the read rounded away, and a touch moves it by an
+              // hour at least.
+              eb(
+                'lastOpenedAt',
+                '<',
+                timestampValue(Number(candidate.lastOpenedAt) + 1)
+              )
+        )
         .where((eb) =>
           eb.or([
             eb('status', '<>', 'generating'),
@@ -306,6 +355,7 @@ export const evictFitnessRouteHeatmapVariantPyramids = async (
 }
 
 export const fitnessRouteHeatmapTileWrites = {
+  deleteFitnessRouteHeatmapVariantPyramids,
   touchFitnessRouteHeatmapPyramidOpened,
   evictFitnessRouteHeatmapVariantPyramids,
   updateFitnessRouteHeatmapPyramid,

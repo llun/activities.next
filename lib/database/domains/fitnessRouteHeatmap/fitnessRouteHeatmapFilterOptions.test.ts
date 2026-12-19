@@ -70,7 +70,9 @@ describe('getRouteHeatmapFilterOptions', () => {
         activityType: 'running',
         startedAt: '2026-03-01T07:00:00.000Z'
       })
-      // 31 December in UTC, though 1 January in most of Asia.
+      // 31 December in UTC, though 1 January in most of Asia. Vitest pins
+      // TZ=UTC, so this documents the rule more than it guards it: the code
+      // reads getUTCFullYear for that reason.
       await addActivity(database, actorId, {
         activityType: 'cycling',
         startedAt: '2025-12-31T23:30:00.000Z'
@@ -144,6 +146,43 @@ describe('getRouteHeatmapFilterOptions', () => {
 
       expect(await database.getRouteHeatmapFilterOptions({ actorId })).toEqual({
         sports: [{ activityType: 'running', years: [2026] }],
+        years: [2026]
+      })
+    })
+
+    it('does not count a cached route with no points', async () => {
+      const actorId = await createActor(database)
+      const emptyId = await addActivity(database, actorId, {
+        activityType: 'swimming',
+        startedAt: '2026-03-01T07:00:00.000Z',
+        hasMapData: false
+      })
+      await database.upsertFitnessFileRoute({
+        fitnessFileId: emptyId,
+        actorId,
+        points: buildFitnessFileRoutePoints([]),
+        sourceVersion: FITNESS_FILE_ROUTE_SOURCE_VERSION
+      })
+
+      expect(await database.getRouteHeatmapFilterOptions({ actorId })).toEqual({
+        sports: [],
+        years: []
+      })
+    })
+
+    it('offers only what a request could name: trimmed sports, years a yearly map accepts', async () => {
+      const actorId = await createActor(database)
+      await addActivity(database, actorId, {
+        activityType: ' running ',
+        startedAt: '2026-03-01T07:00:00.000Z'
+      })
+      await addActivity(database, actorId, {
+        activityType: 'cycling',
+        startedAt: '1969-07-20T20:17:00.000Z'
+      })
+
+      expect(await database.getRouteHeatmapFilterOptions({ actorId })).toEqual({
+        sports: [{ activityType: 'cycling', years: [] }],
         years: [2026]
       })
     })

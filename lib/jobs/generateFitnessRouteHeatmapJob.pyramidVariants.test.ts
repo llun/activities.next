@@ -1,5 +1,6 @@
 import { TILE_LADDER_ZOOMS } from '@/lib/services/fitness-files/heatmapTiles/constants'
 import { Actor } from '@/lib/types/domain/actor'
+import { logger } from '@/lib/utils/logger'
 
 import {
   KEPT_VARIANT_PYRAMIDS,
@@ -375,6 +376,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         database,
         'evictFitnessRouteHeatmapVariantPyramids'
       ).mockRejectedValue(new Error('database unavailable'))
+      const logged = vi.spyOn(logger, 'error').mockImplementation(() => {})
       try {
         await seedRoute(fileId, AMSTERDAM)
         await runAllTime('job-variant-evict-fails', {
@@ -396,6 +398,13 @@ describe('generateFitnessRouteHeatmapJob', () => {
         })
         expect(heatmap?.status).toBe('completed')
         expect(await readVariantTiles(RUNNING_VARIANT)).not.toEqual([])
+        // Logged with the error object, so the report carries its stack.
+        expect(logged).toHaveBeenCalledWith(
+          expect.objectContaining({
+            actorId: actor.id,
+            err: expect.objectContaining({ message: 'database unavailable' })
+          })
+        )
       } finally {
         await database.deleteFitnessFile({ id: fileId })
       }
