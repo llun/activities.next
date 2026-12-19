@@ -1,6 +1,7 @@
 import { withTimeZone } from '@/lib/testing/withTimeZone'
 
 import {
+  formatClockTime,
   formatCompactRelativeTime,
   formatDate,
   formatDateTime,
@@ -183,6 +184,18 @@ describe('formatDateTime', () => {
         timeZone: 'Asia/Bangkok'
       })
     ).toBe('12 Dec 2026, 00:00')
+  })
+})
+
+describe('formatClockTime', () => {
+  it('writes only the 24-hour clock', () => {
+    expect(formatClockTime(LATE_FRIDAY, { timeZone: 'UTC' })).toBe('23:22')
+    expect(
+      formatClockTime(Date.UTC(2026, 11, 11, 17, 5), {
+        timeZone: 'Asia/Bangkok'
+      })
+    ).toBe('00:05')
+    expect(formatClockTime(Number.NaN)).toBe('—')
   })
 })
 

@@ -2,6 +2,7 @@ import type { Database } from '@/lib/database/types'
 import {
   type PhotoPlacement,
   type PhotoPlacementTrack,
+  isPlaceablePhoto,
   placePhotoOnTrack,
   toPhotoPlacementTrack
 } from '@/lib/fitness/photoPlacement'
@@ -17,7 +18,6 @@ import {
   MEDIA_PLACE_PRECISIONS,
   type MediaPlacePrecision
 } from '@/lib/types/database/gallery'
-import type { Attachment } from '@/lib/types/domain/attachment'
 
 /**
  * Why the ride cannot place photos yet, or `ready`.
@@ -82,12 +82,6 @@ const stricterPrecision = (
   PRECISION_ORDER.indexOf(second) < PRECISION_ORDER.indexOf(first)
     ? second
     : first
-
-// The post's own photos: images with a media row, never the route map.
-export const isPlaceablePhoto = (attachment: Attachment) =>
-  Boolean(attachment.mediaId) &&
-  !attachment.isRouteMap &&
-  attachment.mediaType.startsWith('image/')
 
 const loadTrack = async (
   database: Database,

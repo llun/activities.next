@@ -39,6 +39,7 @@ import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
 import { getCompareRecordingsHref } from '@/lib/fitness/compareStreams'
 import type { RidePhotoPin } from '@/lib/fitness/photoPins'
+import { isPlaceablePhoto } from '@/lib/fitness/photoPlacement'
 import {
   type TrainingZoneSettings,
   getHeartRateZones,
@@ -90,6 +91,7 @@ import {
   GraphDisplayCard,
   type GraphDisplayMode
 } from './FitnessAnalysisCharts'
+import { RidePhotoPlacesPanel } from './RidePhotoPlacesPanel'
 import {
   type AnalysisSeries,
   deriveActivityAnalysis,
@@ -512,6 +514,9 @@ export const FitnessStatusDetail: FC<Props> = ({
   // The page passes personal zones only to their author; this is the second
   // guard, so another viewer never sees them even if a caller passes them.
   const ownZones = isOwner ? trainingZones : null
+  // The owner's photos without a place can be placed on the ride: the panel
+  // asks the server which have a time and land on it.
+  const hasPlaceablePhotos = status.attachments.some(isPlaceablePhoto)
   const maxHeartRate = ownZones?.maxHeartRate
   const restingHeartRate = ownZones?.restingHeartRate
   const functionalThresholdPower = ownZones?.functionalThresholdPower
@@ -1151,6 +1156,15 @@ export const FitnessStatusDetail: FC<Props> = ({
         groups={overviewGroups}
         reserve={isRouteLoading ? 'loading' : undefined}
       />
+
+      {isOwner && hasPlaceablePhotos ? (
+        <RidePhotoPlacesPanel
+          statusId={status.id}
+          attachments={status.attachments}
+          routeReady={!isRouteLoading}
+          activityType={activityType ?? undefined}
+        />
+      ) : null}
 
       {isRouteLoading || (analysis && availableSeries.length > 0) ? (
         <Section
