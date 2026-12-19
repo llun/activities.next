@@ -12,6 +12,7 @@ import {
 import { isPubliclyAddressed } from '@/lib/database/domains/status/status'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
+import { notifyPostAlert } from '@/lib/services/notifications/notifyPostAlert'
 import { getPollFieldsFromQuestion } from '@/lib/services/polls/pollChoices'
 import { queueMissingParentFetch } from '@/lib/services/statuses/parentBackfill'
 import { addStatusToTimelines } from '@/lib/services/timelines'
@@ -164,6 +165,8 @@ export const createPollJob = createJobHandle(
         note: question
       })
     ])
+    // Post alerts, as createNoteJob. Never throws.
+    await notifyPostAlert({ database, status })
     // The count is served to anonymous /tags/<tag> visitors; a followers-only
     // or direct poll must not move it.
     if (

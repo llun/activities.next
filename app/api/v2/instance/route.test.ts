@@ -171,6 +171,7 @@ describe('GET /api/v2/instance', () => {
     expect(body.usage).toEqual({ users: { active_month: 0 } })
     expect(body.thumbnail).toEqual({
       url: 'https://llun.test/logo.png',
+      description: `The ${body.title} logo`,
       versions: {
         '@1x': 'https://llun.test/logo.png',
         '@2x': 'https://llun.test/logo.png'
@@ -181,6 +182,26 @@ describe('GET /api/v2/instance', () => {
       { src: 'https://llun.test/icon-512.png', size: '512x512' }
     ])
     expect(body.api_versions).toEqual({ mastodon: 7 })
+  })
+
+  it('serves the Mastodon 4.6 account and alt-text limits while staying on API version 7', async () => {
+    const response = await GET(
+      new NextRequest('https://llun.test/api/v2/instance'),
+      params
+    )
+    const body = await response.json()
+    expect(body.configuration.accounts).toEqual({
+      max_display_name_length: 255,
+      max_note_length: 500,
+      max_featured_tags: 10,
+      max_pinned_statuses: expect.any(Number),
+      max_profile_fields: 4,
+      profile_field_name_limit: 255,
+      profile_field_value_limit: 2047
+    })
+    expect(body.configuration.media_attachments.description_limit).toBe(1500)
+    // Version 10 promises Collections, which this server does not serve.
+    expect(body.api_versions.mastodon).toBe(7)
   })
 
   it('advertises Mastodon 4.5 quote support via api_versions without a streaming capability', async () => {

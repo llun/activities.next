@@ -1,3 +1,5 @@
+import sharp from 'sharp'
+
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
@@ -7,6 +9,7 @@ import {
 import { regenerateFitnessMapsJob } from '@/lib/jobs/regenerateFitnessMapsJob'
 import { generateRouteAltText } from '@/lib/services/altText/openai'
 import { getFitnessFile } from '@/lib/services/fitness-files'
+import { addElevationBand } from '@/lib/services/fitness-files/elevationBand'
 import { generateMapImage } from '@/lib/services/fitness-files/generateMapImage'
 import { parseFitnessFile } from '@/lib/services/fitness-files/parseFitnessFile'
 import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
@@ -37,6 +40,14 @@ vi.mock('@/lib/services/fitness-files/parseFitnessFile', async () => ({
   parseFitnessFile: vi.fn(),
   isParseableFitnessFileType: vi.fn().mockReturnValue(true)
 }))
+
+vi.mock('@/lib/services/fitness-files/elevationBand', async (original) => {
+  const actual =
+    await original<
+      typeof import('@/lib/services/fitness-files/elevationBand')
+    >()
+  return { ...actual, addElevationBand: vi.fn(actual.addElevationBand) }
+})
 
 vi.mock('@/lib/services/fitness-files/generateMapImage', async () => ({
   generateMapImage: vi.fn()
@@ -451,6 +462,172 @@ describe('regenerateFitnessMapsJob', () => {
         statusId
       }
     })
+  })
+
+  const redrawRecording = async (
+    jobId: string,
+    activityType: 'ride' | 'run',
+    route = [
+      { lat: 37.78, lng: -122.42 },
+      { lat: 37.79, lng: -122.41 }
+    ]
+  ) => {
+    const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+    mockParseFitnessFile.mockResolvedValueOnce({
+      coordinates: route,
+      trackPoints: route,
+      totalDistanceMeters: 62_400,
+      totalDurationSeconds: 7_500,
+      elevationGainMeters: 540,
+      activityType,
+      metricPoints: [
+        { distanceMeters: 0, altitude: 400 },
+        { distanceMeters: 31_200, altitude: 510 },
+        { distanceMeters: 62_400, altitude: 420 }
+      ]
+    })
+    mockGenerateMapImage.mockResolvedValueOnce(
+      await sharp({
+        create: {
+          width: 800,
+          height: 600,
+          channels: 3,
+          background: { r: 230, g: 230, b: 230 }
+        }
+      })
+        .png()
+        .toBuffer()
+    )
+
+    await regenerateFitnessMapsJob(database, {
+      id: jobId,
+      name: REGENERATE_FITNESS_MAPS_JOB_NAME,
+      data: { actorId: actor.id, fitnessFileIds: [fitnessFileId] }
+    })
+
+    const saved = mockSaveMedia.mock.calls.find(
+      ([, , media]) => media.file.name === `${fitnessFileId}-route-map.png`
+    )
+    const image = Buffer.from(await saved![2].file.arrayBuffer())
+    const status = (await database.getStatus({
+      statusId,
+      withReplies: false
+    })) as StatusNote
+    return {
+      description: saved?.[2]?.description,
+      name: status.attachments.find((attachment) => attachment.isRouteMap)
+        ?.name,
+      height: (await sharp(image).metadata()).height
+    }
+  }
+
+  it('redraws a ride with its elevation band and plain-words description', async () => {
+    expect(await redrawRecording('job-regenerate-ride', 'ride')).toEqual({
+      description: 'Route map of a 62.4 km ride with 540 m of climbing',
+      name: 'Route map of a 62.4 km ride with 540 m of climbing',
+      height: 600 + 128
+    })
+  })
+
+  it('redraws a run as it was, with no band or plain-words description', async () => {
+    expect(await redrawRecording('job-regenerate-run', 'run')).toEqual({
+      description: undefined,
+      name: 'Activity route map',
+      height: 600
+    })
+  })
+
+  it('draws the band only for the stretch the privacy zones leave', async () => {
+    const general = await database.getFitnessSettings({
+      actorId: actor.id,
+      serviceType: 'general'
+    })
+    const settingsId =
+      general?.id ??
+      (
+        await database.createFitnessSettings({
+          actorId: actor.id,
+          serviceType: 'general'
+        })
+      ).id
+    await database.updateFitnessSettings({
+      id: settingsId,
+      privacyHomeLatitude: 37.78,
+      privacyHomeLongitude: -122.42,
+      privacyHideRadiusMeters: 100
+    })
+    try {
+      await redrawRecording('job-regenerate-ride-privacy', 'ride', [
+        { lat: 37.78, lng: -122.42 },
+        { lat: 37.79, lng: -122.41 },
+        { lat: 37.8, lng: -122.4 },
+        { lat: 37.81, lng: -122.39 }
+      ])
+      expect(vi.mocked(addElevationBand)).toHaveBeenLastCalledWith(
+        expect.any(Buffer),
+        expect.objectContaining({ activityType: 'ride' }),
+        [
+          expect.objectContaining({
+            lat: 37.78,
+            lng: -122.42,
+            radiusMeters: 100
+          })
+        ]
+      )
+    } finally {
+      await database.updateFitnessSettings({
+        id: settingsId,
+        privacyHomeLatitude: null,
+        privacyHomeLongitude: null,
+        privacyHideRadiusMeters: 0
+      })
+    }
+  })
+
+  it('keeps the AI route description of a ride over the plain one', async () => {
+    const general = await database.getFitnessSettings({
+      actorId: actor.id,
+      serviceType: 'general'
+    })
+    const settingsId =
+      general?.id ??
+      (
+        await database.createFitnessSettings({
+          actorId: actor.id,
+          serviceType: 'general'
+        })
+      ).id
+    await database.updateFitnessSettings({
+      id: settingsId,
+      generateRouteDescription: true
+    })
+    vi.mocked(generateRouteAltText).mockResolvedValueOnce(
+      'A hilly loop along the bay.'
+    )
+    const config = getConfig()
+    vi.mocked(getConfig).mockReturnValue({
+      ...config,
+      altText: {
+        endpoint: 'https://api.openai.com/v1',
+        apiKey: 'test-key',
+        model: 'gpt-4o-mini'
+      }
+    } as unknown as ReturnType<typeof getConfig>)
+    try {
+      expect(
+        await redrawRecording('job-regenerate-ride-ai', 'ride')
+      ).toMatchObject({
+        description: 'A hilly loop along the bay.',
+        // Readers still get the plain words, which never name a place.
+        name: 'Route map of a 62.4 km ride with 540 m of climbing'
+      })
+    } finally {
+      vi.mocked(getConfig).mockReturnValue(config)
+      await database.updateFitnessSettings({
+        id: settingsId,
+        generateRouteDescription: false
+      })
+    }
   })
 
   it('derives repeatable child job IDs from parent message.id (identical on redelivery, distinct across generations)', async () => {

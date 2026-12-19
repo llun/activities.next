@@ -12,6 +12,7 @@ import { InlineStatusComposer } from '@/lib/components/posts/lazy-inline-status-
 import { Post } from '@/lib/components/posts/post'
 import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
+import type { RidePhotoPin } from '@/lib/fitness/photoPins'
 import type { TrainingZoneSettings } from '@/lib/fitness/trainingZones'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
@@ -48,6 +49,8 @@ interface Props {
   personalRecordDurations?: Record<string, number[]>
   /** The first recording's route data, read from the cache with the page. */
   initialRouteData?: InitialRouteData | null
+  /** The post's photos the viewer may see on its activity map. */
+  photoPins?: RidePhotoPin[]
   /** The fitness author's zone inputs, for the activity's zone charts. */
   trainingZones?: TrainingZoneSettings | null
 }
@@ -67,6 +70,7 @@ export const StatusBox: FC<Props> = ({
   fitnessFiles,
   personalRecordDurations,
   initialRouteData,
+  photoPins,
   statusPath,
   trainingZones
 }) => {
@@ -109,6 +113,7 @@ export const StatusBox: FC<Props> = ({
             initialFitnessFiles={fitnessFiles}
             personalRecordDurations={personalRecordDurations}
             initialRouteData={initialRouteData}
+            photoPins={photoPins}
             statusPath={statusPath}
             trainingZones={trainingZones}
             onShowAttachment={(allMedias, index) => {

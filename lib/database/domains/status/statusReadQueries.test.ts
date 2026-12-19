@@ -852,7 +852,8 @@ describe('hydrateStatusRow', () => {
         imageUrl: 'https://news.test/image.png',
         imageWidth: 640,
         imageHeight: 320,
-        publishedAt: BASE
+        publishedAt: BASE,
+        authors: []
       },
       quoteApprovalPolicy: 'followers',
       totalLikes: 7,

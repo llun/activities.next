@@ -21,10 +21,11 @@ export const DEFAULT_GROUPABLE_TYPES: ReadonlySet<NotificationType> = new Set([
  * these for SQL `whereIn`/`whereNotIn`, so an unrecognised value matches zero
  * rows.
  *
- * Note on `status`: Mastodon's `status` type means "a followed account posted".
- * This codebase has no native follow-post notification, so it is mapped to the
- * closest internal concept, `activity_import`. If a native follow-post
- * notification is ever added, update this mapping.
+ * Note on `status`: Mastodon's `status` type means "an account you turned on
+ * post alerts for posted", which is the internal `status`. The account's own
+ * notices (`activity_import`, `gear_service_due` and the Bluesky ones) are
+ * serialised as `status` too, having no Mastodon type of their own, so they
+ * come back with it.
  */
 export const mastodonTypeToInternal = (type: string): NotificationType[] => {
   switch (type) {
@@ -37,6 +38,7 @@ export const mastodonTypeToInternal = (type: string): NotificationType[] => {
     // that `types[]=status` also fails to include.
     case 'status':
       return [
+        NotificationType.enum.status,
         NotificationType.enum.activity_import,
         NotificationType.enum.gear_service_due,
         NotificationType.enum.bluesky_reply_failed,
@@ -48,6 +50,12 @@ export const mastodonTypeToInternal = (type: string): NotificationType[] => {
       return [NotificationType.enum.quote]
     case 'quoted_update':
       return [NotificationType.enum.quoted_update]
+    case 'poll':
+      return [NotificationType.enum.poll]
+    case 'update':
+      return [NotificationType.enum.update]
+    case 'admin.report':
+      return [NotificationType.enum.admin_report]
     // Pleroma dialect (there is no core Mastodon emoji-reaction type), so
     // clients can filter reactions with `types[]`/`exclude_types[]`.
     case 'pleroma:emoji_reaction':
@@ -105,11 +113,18 @@ export const internalTypeToMastodon = (
       return 'follow_request'
     case 'mention':
       return 'mention'
+    case 'status':
     case 'activity_import':
     case 'gear_service_due':
     case 'bluesky_reply_failed':
     case 'bluesky_edit_not_shown':
       return 'status'
+    case 'poll':
+      return 'poll'
+    case 'update':
+      return 'update'
+    case 'admin_report':
+      return 'admin.report'
     case 'emoji_reaction':
       return 'pleroma:emoji_reaction'
     default:

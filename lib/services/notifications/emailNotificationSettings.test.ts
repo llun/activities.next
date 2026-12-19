@@ -45,6 +45,32 @@ describe('emailNotificationSettings', () => {
         expect(result).toBe(true)
       })
 
+      it.each(['status', 'poll', 'update'] as const)(
+        'leaves %s email off until it is turned on',
+        async (type) => {
+          expect(
+            await shouldSendEmailForNotification(database, actorId, type)
+          ).toBe(false)
+          await database.updateActor({
+            actorId,
+            emailNotifications: { [type]: true }
+          })
+          expect(
+            await shouldSendEmailForNotification(database, actorId, type)
+          ).toBe(true)
+        }
+      )
+
+      it('emails new reports by default', async () => {
+        expect(
+          await shouldSendEmailForNotification(
+            database,
+            actorId,
+            'admin_report'
+          )
+        ).toBe(true)
+      })
+
       it('returns true when notification type is enabled', async () => {
         await database.updateActor({
           actorId,

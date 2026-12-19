@@ -34,24 +34,8 @@ vi.mock('@/lib/components/follow-action/follow-action', () => ({
   )
 }))
 
-vi.mock('@/lib/components/report-action/report-action', () => ({
-  ReportAction: ({
-    actorName,
-    forwardDomain,
-    onReported
-  }: {
-    actorName?: string
-    forwardDomain?: string
-    onReported?: () => void
-  }) => (
-    <button
-      type="button"
-      data-forward-domain={forwardDomain}
-      onClick={() => onReported?.()}
-    >
-      Report {actorName}
-    </button>
-  )
+vi.mock('@/lib/client', () => ({
+  getRelationship: vi.fn()
 }))
 
 vi.mock('@/lib/components/block-action/block-action', () => ({
@@ -60,9 +44,49 @@ vi.mock('@/lib/components/block-action/block-action', () => ({
   )
 }))
 
-vi.mock('@/lib/components/mute-action/mute-action', () => ({
-  MuteAction: ({ targetActorId }: { targetActorId: string }) => (
-    <div data-testid="mute-action">{targetActorId}</div>
+// The menu and the bell have their own tests; here they show what the row
+// hands them.
+vi.mock('./ProfileMoreMenu', () => ({
+  ProfileMoreMenu: ({
+    targetName,
+    feedUrl,
+    canHideReposts,
+    canReport,
+    reportForwardDomain,
+    onReported
+  }: {
+    targetName: string
+    feedUrl?: string | null
+    canHideReposts: boolean
+    canReport: boolean
+    reportForwardDomain?: string
+    onReported: () => void
+  }) => (
+    <button
+      type="button"
+      data-testid="more-menu"
+      data-feed-url={feedUrl ?? ''}
+      data-can-hide-reposts={String(canHideReposts)}
+      data-can-report={String(canReport)}
+      data-forward-domain={reportForwardDomain}
+      onClick={() => onReported()}
+    >
+      More options for {targetName}
+    </button>
+  )
+}))
+
+vi.mock('./ProfilePostAlertsButton', () => ({
+  ProfilePostAlertsButton: ({
+    targetName,
+    notifying
+  }: {
+    targetName: string
+    notifying: boolean
+  }) => (
+    <button type="button" data-testid="bell" aria-pressed={notifying}>
+      Notify me when {targetName} posts
+    </button>
   )
 }))
 
@@ -109,7 +133,7 @@ describe('ProfileRelationshipActions', () => {
       'local@llun.test'
     )
     expect(screen.queryByTestId('follow-action')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('mute-action')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('more-menu')).not.toBeInTheDocument()
     expect(screen.queryByTestId('block-action')).not.toBeInTheDocument()
   })
 
@@ -151,13 +175,15 @@ describe('ProfileRelationshipActions', () => {
     )
 
     expect(screen.queryByTestId('follow-action')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('mute-action')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('bell')).not.toBeInTheDocument()
     expect(screen.getByTestId('block-action')).toHaveTextContent(
       'https://remote.test/users/blocked'
     )
+    // Report and the feed stay in the menu.
+    expect(screen.getByTestId('more-menu')).toBeInTheDocument()
   })
 
-  it('shows the follow and mute actions when the relationship is not blocked', () => {
+  it('shows Follow and the ⋯ menu, and no bell before following', () => {
     render(
       <ProfileRelationshipActions
         targetActorId="https://remote.test/users/open"
@@ -174,11 +200,48 @@ describe('ProfileRelationshipActions', () => {
       'data-following',
       'false'
     )
-    expect(screen.getByTestId('mute-action')).toHaveTextContent(
-      'https://remote.test/users/open'
+    expect(screen.getByTestId('more-menu')).toHaveTextContent(
+      'More options for open@remote.test'
     )
-    expect(screen.getByTestId('block-action')).toHaveTextContent(
-      'https://remote.test/users/open'
+    expect(screen.queryByTestId('block-action')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('bell')).not.toBeInTheDocument()
+  })
+
+  it('adds the post alerts bell between Following and ⋯ while following', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://remote.test/users/open"
+        targetHandle="open@remote.test"
+        targetName="Mira"
+        isLoggedIn
+        relationship={relationship({ following: true, notifying: true })}
+      />
+    )
+    const row = screen.getByTestId('follow-action').parentElement
+    expect(
+      Array.from(row?.children ?? []).map((child) =>
+        child.getAttribute('data-testid')
+      )
+    ).toEqual(['follow-action', 'bell', 'more-menu'])
+    expect(screen.getByTestId('bell')).toHaveAttribute('aria-pressed', 'true')
+    // One line at every width: the row never wraps.
+    expect(row).toHaveClass('flex-nowrap')
+    expect(row).not.toHaveClass('flex-wrap')
+  })
+
+  it('offers no bell and no Hide reposts for a Bluesky account', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://bsky.app/profile/did:plc:maya"
+        targetHandle="maya.bsky.social@bsky.app"
+        isLoggedIn
+        relationship={relationship({ following: true })}
+      />
+    )
+    expect(screen.queryByTestId('bell')).not.toBeInTheDocument()
+    expect(screen.getByTestId('more-menu')).toHaveAttribute(
+      'data-can-hide-reposts',
+      'false'
     )
   })
 
@@ -210,7 +273,7 @@ describe('ProfileRelationshipActions', () => {
       // The line ends where the Follow, Mute and Block row ends.
       const row = screen.getByText(reason).previousElementSibling
       expect(row).toContainElement(follow)
-      expect(row).toContainElement(screen.getByTestId('block-action'))
+      expect(row).toContainElement(screen.getByTestId('more-menu'))
     })
 
     it('keeps Unfollow for a viewer who already follows', () => {
@@ -237,8 +300,7 @@ describe('ProfileRelationshipActions', () => {
     expect(turnedOff).toBeDisabled()
     expect(screen.queryByTestId('follow-action')).not.toBeInTheDocument()
     // Mute and block still make sense on a profile that moved.
-    expect(screen.getByTestId('mute-action')).toBeInTheDocument()
-    expect(screen.getByTestId('block-action')).toBeInTheDocument()
+    expect(screen.getByTestId('more-menu')).toBeInTheDocument()
   })
 
   it('keeps Unfollow for a viewer who already follows a moved profile', () => {
@@ -296,60 +358,60 @@ describe('ProfileRelationshipActions', () => {
   })
 })
 
-describe('ProfileRelationshipActions trailing action', () => {
-  const rss = <a href="https://llun.test/@local.rss">RSS feed</a>
+describe('ProfileRelationshipActions RSS feed', () => {
+  const feedUrl = 'https://llun.test/@local.rss'
 
-  it('ends the signed-in row, with the reason under the whole row', () => {
-    const reason = 'Link a Bluesky account in Settings to follow here'
-    render(
-      <ProfileRelationshipActions
-        targetActorId="https://bsky.app/profile/did:plc:mayamayamayamayamayamaya"
-        targetHandle="maya.pds.example.com@bsky.app"
-        isLoggedIn
-        relationship={relationship()}
-        followDisabledReason={reason}
-        trailingAction={rss}
-      />
-    )
-    const link = screen.getByRole('link', { name: 'RSS feed' })
-    const row = screen.getByText(reason).previousElementSibling
-    expect(row).toContainElement(link)
-    expect(row).toContainElement(screen.getByTestId('block-action'))
-    expect(row?.lastElementChild).toBe(link)
-  })
-
-  it('keeps a refused follow Alert under the row that holds it', () => {
+  it('hands the feed to the ⋯ menu for a signed-in viewer', () => {
     render(
       <ProfileRelationshipActions
         targetActorId="https://example.test/users/maya"
         targetHandle="maya@example.test"
         isLoggedIn
         relationship={relationship()}
-        trailingAction={rss}
+        feedUrl={feedUrl}
+      />
+    )
+    expect(screen.getByTestId('more-menu')).toHaveAttribute(
+      'data-feed-url',
+      feedUrl
+    )
+    expect(
+      screen.queryByRole('link', { name: 'RSS feed' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps a refused follow Alert under the row that holds the menu', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://example.test/users/maya"
+        targetHandle="maya@example.test"
+        isLoggedIn
+        relationship={relationship()}
+        feedUrl={feedUrl}
       />
     )
     fireEvent.click(screen.getByRole('button', { name: 'Fail follow' }))
     const alert = screen.getByRole('alert')
     const row = screen.getByTestId('follow-action').parentElement
-    expect(row).toContainElement(screen.getByRole('link', { name: 'RSS feed' }))
+    expect(row).toContainElement(screen.getByTestId('more-menu'))
     expect(row).not.toContainElement(alert)
     expect(alert.parentElement).toContainElement(row)
   })
 
-  it('shows it beside the remote follow dialog to a logged out visitor', async () => {
+  it('shows the feed button beside the remote follow dialog to a logged out visitor', async () => {
     render(
       <ProfileRelationshipActions
         targetActorId="https://llun.test/users/local"
         targetHandle="local@llun.test"
         isLoggedIn={false}
         relationship={null}
-        trailingAction={rss}
+        feedUrl={feedUrl}
       />
     )
     const dialog = await screen.findByTestId('remote-follow-dialog')
-    expect(dialog.parentElement).toContainElement(
-      screen.getByRole('link', { name: 'RSS feed' })
-    )
+    const link = screen.getByRole('link', { name: 'RSS feed' })
+    expect(link).toHaveAttribute('href', feedUrl)
+    expect(dialog.parentElement).toContainElement(link)
   })
 
   it('shows it alone to a logged out visitor of a Bluesky account', () => {
@@ -359,7 +421,7 @@ describe('ProfileRelationshipActions trailing action', () => {
         targetHandle="alice.bsky.social@bsky.app"
         isLoggedIn={false}
         relationship={null}
-        trailingAction={rss}
+        feedUrl={feedUrl}
       />
     )
     expect(screen.getByRole('link', { name: 'RSS feed' })).toBeInTheDocument()
@@ -387,7 +449,7 @@ describe('ProfileRelationshipActions messages and Report', () => {
     ).not.toContainElement(alert)
   })
 
-  it('offers Report, named, and confirms a sent report', () => {
+  it('confirms a report the menu sent under the row', () => {
     render(
       <ProfileRelationshipActions
         targetActorId="https://example.test/users/maya"
@@ -397,7 +459,7 @@ describe('ProfileRelationshipActions messages and Report', () => {
         relationship={relationship()}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Report Maya' }))
+    fireEvent.click(screen.getByTestId('more-menu'))
     expect(screen.getByText(/Report sent/)).toBeInTheDocument()
   })
 
@@ -412,7 +474,7 @@ describe('ProfileRelationshipActions messages and Report', () => {
         reportForwardDomain="example.test"
       />
     )
-    expect(screen.getByRole('button', { name: 'Report Maya' })).toHaveAttribute(
+    expect(screen.getByTestId('more-menu')).toHaveAttribute(
       'data-forward-domain',
       'example.test'
     )
@@ -427,8 +489,9 @@ describe('ProfileRelationshipActions messages and Report', () => {
         relationship={relationship()}
       />
     )
-    expect(
-      screen.queryByRole('button', { name: /^Report/ })
-    ).not.toBeInTheDocument()
+    expect(screen.getByTestId('more-menu')).toHaveAttribute(
+      'data-can-report',
+      'false'
+    )
   })
 })

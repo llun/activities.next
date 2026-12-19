@@ -27,6 +27,7 @@ export interface CreateFitnessSettingsParams {
   privacyHomeLongitude?: number
   privacyHideRadiusMeters?: number
   generateRouteDescription?: boolean
+  captionAverages?: boolean
   maxHeartRate?: number | null
   restingHeartRate?: number | null
   functionalThresholdPower?: number | null
@@ -55,6 +56,7 @@ export interface UpdateFitnessSettingsParams {
   privacyHomeLongitude?: number | null
   privacyHideRadiusMeters?: number | null
   generateRouteDescription?: boolean | null
+  captionAverages?: boolean | null
   maxHeartRate?: number | null
   restingHeartRate?: number | null
   functionalThresholdPower?: number | null

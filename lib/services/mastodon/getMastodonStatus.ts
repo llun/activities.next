@@ -851,7 +851,21 @@ export const getMastodonStatus = async (
     // The link preview card. Only the unwrapped status carries one — an
     // Announce keeps the `card: null` from baseData, the same way
     // media_attachments is forced empty on that branch.
-    card: getMastodonPreviewCard(status.linkPreview),
+    card: getMastodonPreviewCard(
+      status.linkPreview,
+      await Promise.all(
+        (status.linkPreview?.authors ?? []).map((author) =>
+          author.account
+            ? getMastodonAccount(
+                database,
+                author.account.id,
+                Boolean(currentActorId),
+                options
+              )
+            : null
+        )
+      )
+    ),
 
     mentions,
     emojis,

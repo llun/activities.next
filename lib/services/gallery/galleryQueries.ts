@@ -15,12 +15,17 @@ import {
   type GalleryAudience,
   PUBLIC_GALLERY_AUDIENCE
 } from '@/lib/services/gallery/galleryAudience'
-import type { GalleryIdentificationCounts } from '@/lib/services/gallery/galleryEntities'
+import type {
+  GalleryIdentificationCounts,
+  GalleryLifer
+} from '@/lib/services/gallery/galleryEntities'
 import {
   GalleryDayKey,
   GalleryDayStats,
   GalleryItemEntity,
   GalleryLifeListEntry,
+  GalleryLifeListFilter,
+  GalleryLifeListFilters,
   GalleryLifeListResponse,
   GalleryMapResponse,
   GalleryMediaIdsResponse,
@@ -41,6 +46,7 @@ import {
   toGalleryMapPoint,
   toGalleryProjectionViewer
 } from '@/lib/services/gallery/galleryProjection'
+import { getLifeListSpeciesPaths } from '@/lib/services/gallery/gallerySpecies'
 import {
   getPublicPlace,
   toCountryCode
@@ -784,9 +790,31 @@ interface SubjectAccumulator {
   first: number | null
   last: number | null
   coverMediaId: string
+  // The photo of the first sighting (`first`): a Lifer tag's photo.
+  firstMediaId: string | null
   firstPlaceName: string | null
   firstPlaceSeenAt: number | null
+  // The code of the row `firstPlaceName` came from, so the two never name
+  // different photos' places.
+  firstPlaceCountryCode: string | null
+  // The earliest code of any row, for a subject with no place name.
+  firstCountryCode: string | null
+  firstCountrySeenAt: number | null
 }
+
+// One subject's whole-list facts when the life list is filtered: they decide
+// the year and country menus and the New tag, whatever the pick.
+interface SubjectHistory {
+  // The newest row's category, as `foldRow` picks it, so a subject named a
+  // landscape adds no year or country.
+  category: MediaSubjectCategory | null
+  first: number | null
+  years: Set<number>
+  countries: Set<string>
+}
+
+/** The UTC year of a sighting time; dates on the page are shown in UTC. */
+const toSightingYear = (time: number) => new Date(time).getUTCFullYear()
 
 // Min and max are reduced here, over parsed times, never with SQL MIN/MAX over
 // SQLite's mixed storage types.
@@ -819,6 +847,10 @@ const foldRow = (
   if (code) subject.countries.set(code, (subject.countries.get(code) ?? 0) + 1)
   const seenAt = row.takenAt ?? row.createdAt
   if (!Number.isFinite(seenAt)) return
+  // Rows are newest first, so `<=` lets an older row with the same time win.
+  if (subject.first === null || seenAt <= subject.first) {
+    subject.firstMediaId = row.id
+  }
   if (subject.first === null || seenAt < subject.first) subject.first = seenAt
   if (subject.last === null || seenAt > subject.last) subject.last = seenAt
   const placeName = place?.name ?? null
@@ -829,7 +861,42 @@ const foldRow = (
   ) {
     subject.firstPlaceName = placeName
     subject.firstPlaceSeenAt = seenAt
+    subject.firstPlaceCountryCode = code ?? null
   }
+  if (
+    code &&
+    (subject.firstCountrySeenAt === null ||
+      seenAt <= subject.firstCountrySeenAt)
+  ) {
+    subject.firstCountryCode = code
+    subject.firstCountrySeenAt = seenAt
+  }
+}
+
+const foldHistory = (
+  history: SubjectHistory,
+  row: GalleryIndexRow,
+  place: ViewerPlace | null
+) => {
+  history.category ??= row.subjectCategory
+  if (place?.countryCode) history.countries.add(place.countryCode)
+  const seenAt = row.takenAt ?? row.createdAt
+  if (!Number.isFinite(seenAt)) return
+  history.years.add(toSightingYear(seenAt))
+  if (history.first === null || seenAt < history.first) history.first = seenAt
+}
+
+const matchesLifeListFilter = (
+  filter: GalleryLifeListFilter,
+  row: GalleryIndexRow,
+  place: ViewerPlace | null
+) => {
+  if (filter.country !== null && place?.countryCode !== filter.country) {
+    return false
+  }
+  if (filter.year === null) return true
+  const seenAt = row.takenAt ?? row.createdAt
+  return Number.isFinite(seenAt) && toSightingYear(seenAt) === filter.year
 }
 
 const toLifeListEntry = (
@@ -853,7 +920,12 @@ const toLifeListEntry = (
   firstSeenAt: toIso(subject.first),
   lastSeenAt: toIso(subject.last),
   coverMediaId: subject.coverMediaId,
-  firstPlaceName: subject.firstPlaceName
+  firstMediaId: subject.firstMediaId,
+  firstPlaceName: subject.firstPlaceName,
+  firstCountryCode:
+    subject.firstPlaceName !== null
+      ? subject.firstPlaceCountryCode
+      : subject.firstCountryCode
 })
 
 /**
@@ -861,15 +933,21 @@ const toLifeListEntry = (
  * `toSubjectKey` (in the order first met, newest first), plus the
  * whole-gallery counts: unidentified rows and distinct countries over every
  * row.
+ *
+ * With a `filter`, only the rows it matches are summarized, and `histories`
+ * holds every subject's whole-list facts (first sighting, years, countries)
+ * from all rows.
  */
 const summarizeSubjects = async (
   database: GalleryQueryDatabase,
   ownerId: string,
   audience: GalleryAudience,
-  settings: GalleryPlaceSettings
+  settings: GalleryPlaceSettings,
+  filter?: GalleryLifeListFilter
 ) => {
   const placeOf = toPlaceOf(toGalleryProjectionViewer(audience), settings)
   const subjects = new Map<string, SubjectAccumulator>()
+  const histories = new Map<string, SubjectHistory>()
   const countryCodes = new Set<string>()
   let unidentifiedCount = 0
   const truncated = await scanIndex(database, ownerId, audience, (row) => {
@@ -882,6 +960,20 @@ const summarizeSubjects = async (
     if (!key) {
       unidentifiedCount += 1
       return
+    }
+    if (filter) {
+      let history = histories.get(key)
+      if (!history) {
+        history = {
+          category: null,
+          first: null,
+          years: new Set(),
+          countries: new Set()
+        }
+        histories.set(key, history)
+      }
+      foldHistory(history, row, place)
+      if (!matchesLifeListFilter(filter, row, place)) return
     }
     let subject = subjects.get(key)
     if (!subject) {
@@ -901,8 +993,12 @@ const summarizeSubjects = async (
         first: null,
         last: null,
         coverMediaId: row.id,
+        firstMediaId: null,
         firstPlaceName: null,
-        firstPlaceSeenAt: null
+        firstPlaceSeenAt: null,
+        firstPlaceCountryCode: null,
+        firstCountryCode: null,
+        firstCountrySeenAt: null
       }
       subjects.set(key, subject)
     }
@@ -910,6 +1006,7 @@ const summarizeSubjects = async (
   })
   return {
     entries: [...subjects.values()].map(toLifeListEntry),
+    histories,
     unidentifiedCount,
     countryCount: toCountryCount(countryCodes),
     truncated
@@ -943,6 +1040,9 @@ export const getGallerySubjects = async ({
   for (const {
     coverMediaId,
     firstPlaceName: _firstPlaceName,
+    firstCountryCode: _firstCountryCode,
+    firstMediaId: _firstMediaId,
+    isNew: _isNew,
     taxonRank: _taxonRank,
     identificationLevel: _identificationLevel,
     ...summary
@@ -974,22 +1074,130 @@ export const getGallerySubjects = async ({
   }
 }
 
-export const getGalleryLifeList = async ({
+interface GetGalleryLifeListParams extends GalleryQueryBase {
+  // Narrows the list to a year and/or a country and adds `filters` (the
+  // owner's page). Left out, the response is the plain whole list.
+  filter?: GalleryLifeListFilter
+}
+
+export const getGalleryLifeList = async (
+  params: GetGalleryLifeListParams
+): Promise<GalleryLifeListResponse> => {
+  const list = await buildGalleryLifeList(params)
+  return {
+    ...list,
+    // Which photo was the first sighting stays on the server: posts ask for
+    // their own photos' tags (`getGalleryLifers`).
+    entries: list.entries.map(
+      ({ firstMediaId: _firstMediaId, ...entry }) => entry
+    )
+  }
+}
+
+/**
+ * Which of `mediaIds` are a Lifer photo on the owner's life list as the
+ * audience sees it: the first sighting of a confirmed species. The list holds
+ * only photos the audience may see, so a media id they may not see, or one
+ * that is not the owner's, is never answered. A list cut short by the row
+ * ceiling has no numbers, so it gives no tags.
+ */
+export const getGalleryLifers = async ({
+  mediaIds,
+  ...params
+}: GalleryQueryBase & {
+  owner: { id: string; username: string; domain: string }
+  mediaIds: readonly string[]
+}): Promise<GalleryLifer[]> => {
+  const wanted = new Set(mediaIds)
+  if (wanted.size === 0) return []
+  // Most photos in a timeline name no subject: read the asked photos first,
+  // through the same audience, and skip the whole-gallery scan when none of
+  // them could be a Lifer.
+  const asked = await params.database.getGalleryMediaByIds({
+    actorId: params.owner.id,
+    audience: params.audience,
+    mediaIds: [...wanted]
+  })
+  const couldBeLifer = asked.some((row) =>
+    toSubjectKey({
+      name: row.media.details?.subjectName,
+      scientificName: row.media.details?.subjectScientificName
+    })
+  )
+  if (!couldBeLifer) return []
+  const list = await buildGalleryLifeList(params)
+  if (list.truncated || !list.counts) return []
+  const handle = `@${params.owner.username}@${params.owner.domain}`
+  const paths = getLifeListSpeciesPaths(list.entries, handle)
+  const lifers: GalleryLifer[] = []
+  let number = 0
+  for (const entry of list.entries) {
+    if (entry.identificationLevel !== 'species') continue
+    number++
+    if (!entry.firstMediaId || !wanted.has(entry.firstMediaId)) continue
+    lifers.push({
+      mediaId: entry.firstMediaId,
+      number,
+      key: entry.key,
+      name: entry.name,
+      scientificName: entry.scientificName,
+      path: paths.get(entry.key) ?? null
+    })
+  }
+  return lifers
+}
+
+const buildGalleryLifeList = async ({
   database,
   owner,
-  audience
-}: GalleryQueryBase): Promise<GalleryLifeListResponse> => {
+  audience,
+  filter
+}: GetGalleryLifeListParams): Promise<GalleryLifeListResponse> => {
   const settings = await database.getGallerySettings({ actorId: owner.id })
-  const { entries: summaries, truncated } = await summarizeSubjects(
-    database,
-    owner.id,
-    audience,
-    settings
-  )
+  const {
+    entries: summaries,
+    histories,
+    truncated
+  } = await summarizeSubjects(database, owner.id, audience, settings, filter)
+
+  const isNewInYear = (key: string) => {
+    // Past the row ceiling the oldest rows were never read, so a first
+    // sighting ever is not known: no New tags rather than wrong ones.
+    if (!filter || filter.year === null || truncated) return false
+    const first = histories.get(key)?.first ?? null
+    return first !== null && toSightingYear(first) === filter.year
+  }
 
   // A landscape is not a species. A subject with no key never reaches here.
+  // A filtered row takes its category (bird, landscape, ...) from every row,
+  // as the whole list does, so a pick never shows a subject the whole list
+  // leaves out, or files one under another category.
   const entries: GalleryLifeListEntry[] = summaries
+    .map((entry) =>
+      filter
+        ? {
+            ...entry,
+            category: histories.get(entry.key)?.category ?? entry.category
+          }
+        : entry
+    )
     .filter((entry) => entry.category !== 'landscape')
+    .map(({ firstCountryCode, ...entry }) =>
+      // The plain list (the profile tab and the public API) keeps its shape.
+      !filter
+        ? entry
+        : {
+            ...entry,
+            firstCountryCode,
+            ...(filter.year !== null
+              ? {
+                  isNew:
+                    entry.identificationLevel === 'species' &&
+                    isNewInYear(entry.key)
+                }
+              : null)
+          }
+    )
     .sort((a, b) => {
       if (a.firstSeenAt !== b.firstSeenAt) {
         if (a.firstSeenAt === null) return 1
@@ -1032,7 +1240,37 @@ export const getGalleryLifeList = async ({
     entries,
     truncated,
     counts,
-    countsByCategory
+    countsByCategory,
+    ...(filter
+      ? {
+          filters: toLifeListFilters(
+            filter,
+            histories,
+            entries.filter((entry) => entry.isNew).length
+          )
+        }
+      : null)
+  }
+}
+
+const toLifeListFilters = (
+  filter: GalleryLifeListFilter,
+  histories: Map<string, SubjectHistory>,
+  newSpecies: number
+): GalleryLifeListFilters => {
+  const years = new Set<number>()
+  const countries = new Set<string>()
+  for (const history of histories.values()) {
+    if (history.category === 'landscape') continue
+    for (const year of history.years) years.add(year)
+    for (const code of history.countries) countries.add(code)
+  }
+  return {
+    year: filter.year,
+    country: filter.country,
+    years: [...years].sort((a, b) => b - a),
+    countries: [...countries].sort(),
+    newSpecies
   }
 }
 

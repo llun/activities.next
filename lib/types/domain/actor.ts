@@ -71,6 +71,10 @@ export const Actor = ActorProfile.extend({
   fields: ActorProfileField.array().optional(),
   // Epoch ms of the last profile link check (internal, never serialized).
   linksCheckedAt: z.number().optional(),
+  // FEP-8fcf backoff for a remote sender (internal, never serialized).
+  followersSyncBackoff: z
+    .object({ digest: z.string(), until: z.number() })
+    .optional(),
   privateKey: z.string().optional(),
   publicKey: z.string(),
   account: Account.optional(),

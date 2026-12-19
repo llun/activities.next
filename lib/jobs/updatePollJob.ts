@@ -1,9 +1,11 @@
 import { getContent, getSummary } from '@/lib/activities/note'
+import { notifyStatusUpdate } from '@/lib/services/notifications/notifyStatusUpdate'
 import {
   getPollChoicesFromQuestion,
   getPollEndAtFromQuestion,
   parseQuestionTime
 } from '@/lib/services/polls/pollChoices'
+import { queuePollEndedNotification } from '@/lib/services/polls/queuePollEndedNotification'
 import { ENTITY_TYPE_QUESTION, Question } from '@/lib/types/activitypub'
 import { StatusType } from '@/lib/types/domain/status'
 import {
@@ -137,5 +139,21 @@ export const updatePollJob = createJobHandle(
           }),
       resetVotes
     })
+
+    if (implicit) return
+    // The deadline moved: the `poll` notification follows it (the job for the
+    // old one finds the poll still open and does nothing).
+    if (endAt !== undefined && endAt !== existingStatus.endAt) {
+      await queuePollEndedNotification({ id: question.id, endAt })
+    }
+    // An edit of the question, its content warning or its options tells the
+    // local accounts that reposted it; a tally refresh does not.
+    if (
+      optionsChanged ||
+      text !== existingStatus.text ||
+      (summary || '') !== (existingStatus.summary || '')
+    ) {
+      await notifyStatusUpdate({ database, statusId: question.id })
+    }
   }
 )

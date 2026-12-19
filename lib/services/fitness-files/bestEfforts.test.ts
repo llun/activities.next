@@ -1,4 +1,5 @@
 import { buildActivityTimeline } from '@/app/(timeline)/[actor]/[status]/fitnessActivityMetrics'
+import { POWER_CURVE_DURATIONS } from '@/lib/fitness/bestEfforts'
 import type { PreParsedRouteDataPayload } from '@/lib/services/fitness-files/fileRouteDataCache'
 
 import {
@@ -23,19 +24,36 @@ const indoorPayload = (
 })
 
 describe('computeFitnessBestEfforts', () => {
-  it('stores the five power durations of an hour with power', () => {
+  it('stores every power curve duration an hour with power holds', () => {
     expect(
       computeFitnessBestEfforts({
         payload: indoorPayload(3600, 8, 210),
         activityType: 'ride'
       })
     ).toEqual(
-      [5, 60, 300, 1200, 3600].map((key) => ({
+      POWER_CURVE_DURATIONS.filter((key) => key <= 3600).map((key) => ({
         kind: 'power',
         key,
         value: 210
       }))
     )
+  })
+
+  it('times a ride over 40 km, and over 100 km only once it is that long', () => {
+    // Two hours at 8 m/s: 57.6 km.
+    const efforts = computeFitnessBestEfforts({
+      payload: indoorPayload(7200, 8),
+      activityType: 'Gravel ride'
+    })
+    expect(efforts.filter((effort) => effort.kind === 'ride')).toEqual([
+      { kind: 'ride', key: 40000, value: 5000 }
+    ])
+    expect(
+      computeFitnessBestEfforts({
+        payload: indoorPayload(7200, 8),
+        activityType: 'run'
+      }).filter((effort) => effort.kind === 'ride')
+    ).toEqual([])
   })
 
   it('stores run distances for a run, and none for a ride', () => {
@@ -59,7 +77,11 @@ describe('computeFitnessBestEfforts', () => {
     }
     const efforts = computeFitnessBestEfforts({ payload, activityType: 'ride' })
     // 5 s is about three 2 s samples: all three at 400 W.
-    expect(efforts[0]).toEqual({ kind: 'power', key: 5, value: 400 })
+    expect(efforts.find((effort) => effort.key === 5)).toEqual({
+      kind: 'power',
+      key: 5,
+      value: 400
+    })
   })
 })
 

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { getDatabase } from '@/lib/database'
 import { getActiveFilters } from '@/lib/services/filters/applyFilters'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
+import { isActorActiveAdmin } from '@/lib/services/guards/accountState'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { collectNotificationGroups } from '@/lib/services/notifications/collectNotificationGroups'
 import { getNotificationGroupsEnvelope } from '@/lib/services/notifications/getNotificationGroupsEnvelope'
@@ -10,6 +11,7 @@ import {
   DEFAULT_GROUPABLE_TYPES,
   mastodonTypesToInternal
 } from '@/lib/services/notifications/notificationTypeMapping'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { NotificationType, Scope } from '@/lib/types/database/operations'
 import { clampedLimit } from '@/lib/utils/clampedLimit'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -132,7 +134,10 @@ export const GET = traceApiRoute(
               actorId: currentActor.id,
               onlyUnread: true,
               types: mastodonTypesToInternal(types),
-              excludeTypes: mastodonTypesToInternal(excludeTypes)
+              excludeTypes: notificationExcludeTypesFor(
+                currentActor,
+                mastodonTypesToInternal(excludeTypes)
+              )
             },
             limit,
             batchSize: MAX_LIMIT,
@@ -144,7 +149,8 @@ export const GET = traceApiRoute(
           database,
           groups,
           currentActor.id,
-          filterRecords
+          filterRecords,
+          isActorActiveAdmin(currentActor)
         )
         for (const group of envelope.notification_groups) {
           survivingKeys.add(group.group_key)

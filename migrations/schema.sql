@@ -218,20 +218,6 @@ CREATE TABLE public.attachments (
     "isRouteMap" boolean DEFAULT false NOT NULL
 );
 
-CREATE TABLE public.auth_codes (
-    code character varying(255) NOT NULL,
-    "redirectUri" character varying(255),
-    "codeChallenge" character varying(255),
-    "codeChallengeMethod" character varying(255),
-    "clientId" character varying(255),
-    "actorId" character varying(255),
-    "accountId" character varying(255),
-    scopes jsonb,
-    "expiresAt" timestamp with time zone,
-    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP
-);
-
 CREATE TABLE public.blocks (
     id character varying(255) NOT NULL,
     "actorId" character varying(255) NOT NULL,
@@ -411,76 +397,6 @@ CREATE TABLE public.bulk_imports (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
-
-CREATE TABLE public.clients (
-    id character varying(255) NOT NULL,
-    name character varying(255),
-    secret character varying(255),
-    "redirectUris" text,
-    scopes text,
-    website character varying(255),
-    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE public.collection_members (
-    seq bigint NOT NULL,
-    id character varying(255) NOT NULL,
-    "collectionSeq" bigint NOT NULL,
-    "targetActorId" character varying(255) NOT NULL,
-    "featureState" character varying(16) DEFAULT 'pending'::character varying NOT NULL,
-    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE SEQUENCE public.collection_members_seq_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE public.collection_members_seq_seq OWNED BY public.collection_members.seq;
-
-CREATE TABLE public.collection_timeline (
-    id bigint NOT NULL,
-    "collectionSeq" bigint NOT NULL,
-    "memberSeq" bigint NOT NULL,
-    "statusId" character varying(255) NOT NULL,
-    "sortKey" bigint NOT NULL
-);
-
-CREATE SEQUENCE public.collection_timeline_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE public.collection_timeline_id_seq OWNED BY public.collection_timeline.id;
-
-CREATE TABLE public.collections (
-    seq bigint NOT NULL,
-    id character varying(255) NOT NULL,
-    "ownerActorId" character varying(255) NOT NULL,
-    title character varying(255) NOT NULL,
-    description text,
-    topic character varying(255),
-    language character varying(10),
-    visibility character varying(16) DEFAULT 'public'::character varying NOT NULL,
-    "publicFeed" boolean DEFAULT true NOT NULL,
-    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    sensitive boolean DEFAULT false NOT NULL
-);
-
-CREATE SEQUENCE public.collections_seq_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE public.collections_seq_seq OWNED BY public.collections.seq;
 
 CREATE TABLE public.counters (
     id text NOT NULL,
@@ -934,7 +850,8 @@ CREATE TABLE public.fitness_settings (
     "generateRouteDescription" boolean DEFAULT false NOT NULL,
     "maxHeartRate" integer,
     "restingHeartRate" integer,
-    "functionalThresholdPower" integer
+    "functionalThresholdPower" integer,
+    "captionAverages" boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.fitness_threshold_history (
@@ -1004,7 +921,8 @@ CREATE TABLE public.gallery_gears (
     "retiredAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    "deletedAt" timestamp with time zone
+    "deletedAt" timestamp with time zone,
+    "clockOffsetSeconds" integer
 );
 
 CREATE TABLE public.gallery_lookup_cache (
@@ -1075,14 +993,6 @@ CREATE TABLE public.kysely_migration_lock (
     is_locked integer DEFAULT 0 NOT NULL
 );
 
-CREATE TABLE public.legacy_fitness_heatmap_media_cleanup (
-    "actorId" character varying(255) NOT NULL,
-    "imagePath" character varying(255) NOT NULL,
-    "createdAt" timestamp with time zone NOT NULL,
-    "deletedAt" timestamp with time zone,
-    error text
-);
-
 CREATE TABLE public.likes (
     "statusId" character varying(255) NOT NULL,
     "actorId" character varying(255) NOT NULL,
@@ -1106,7 +1016,8 @@ CREATE TABLE public.link_previews (
     "fetchStatus" character varying(32) DEFAULT 'pending'::character varying NOT NULL,
     error text,
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    "fediverseCreator" character varying(255)
 );
 
 CREATE TABLE public.list_accounts (
@@ -1675,7 +1586,6 @@ CREATE TABLE public.reports (
     "actionTaken" boolean DEFAULT false NOT NULL,
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    "collectionIds" text DEFAULT '[]'::text NOT NULL,
     "assignedActorId" character varying(255),
     "actionTakenAt" timestamp with time zone,
     "actionTakenByActorId" character varying(255),
@@ -1887,19 +1797,6 @@ CREATE SEQUENCE public.timelines_id_seq
 
 ALTER SEQUENCE public.timelines_id_seq OWNED BY public.timelines.id;
 
-CREATE TABLE public.tokens (
-    "accessToken" character varying(255) NOT NULL,
-    "refreshToken" character varying(255),
-    "accessTokenExpiresAt" timestamp with time zone,
-    "refreshTokenExpiresAt" timestamp with time zone,
-    "clientId" character varying(255),
-    "actorId" character varying(255),
-    "accountId" character varying(255),
-    scopes jsonb,
-    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP
-);
-
 CREATE TABLE public.translation_cache (
     provider character varying(191) NOT NULL,
     "sourceLanguage" character varying(16) NOT NULL,
@@ -1965,12 +1862,6 @@ CREATE TABLE public.wahoo_imports (
 );
 
 ALTER TABLE ONLY public.bookmarks ALTER COLUMN id SET DEFAULT nextval('public.bookmarks_id_seq'::regclass);
-
-ALTER TABLE ONLY public.collection_members ALTER COLUMN seq SET DEFAULT nextval('public.collection_members_seq_seq'::regclass);
-
-ALTER TABLE ONLY public.collection_timeline ALTER COLUMN id SET DEFAULT nextval('public.collection_timeline_id_seq'::regclass);
-
-ALTER TABLE ONLY public.collections ALTER COLUMN seq SET DEFAULT nextval('public.collections_seq_seq'::regclass);
 
 ALTER TABLE ONLY public.direct_conversation_memberships ALTER COLUMN id SET DEFAULT nextval('public.direct_conversation_memberships_id_seq'::regclass);
 
@@ -2044,17 +1935,8 @@ ALTER TABLE ONLY public.announcement_reads
 ALTER TABLE ONLY public.announcements
     ADD CONSTRAINT announcements_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.clients
-    ADD CONSTRAINT applications_clientname_unique UNIQUE (name);
-
-ALTER TABLE ONLY public.clients
-    ADD CONSTRAINT applications_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY public.attachments
     ADD CONSTRAINT attachments_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.auth_codes
-    ADD CONSTRAINT auth_codes_pkey PRIMARY KEY (code);
 
 ALTER TABLE ONLY public.blocks
     ADD CONSTRAINT blocks_actor_target_unique UNIQUE ("actorId", "targetActorId");
@@ -2133,27 +2015,6 @@ ALTER TABLE ONLY public.bulk_import_rows
 
 ALTER TABLE ONLY public.bulk_imports
     ADD CONSTRAINT bulk_imports_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.collection_members
-    ADD CONSTRAINT collection_members_collection_target_unique UNIQUE ("collectionSeq", "targetActorId");
-
-ALTER TABLE ONLY public.collection_members
-    ADD CONSTRAINT collection_members_id_unique UNIQUE (id);
-
-ALTER TABLE ONLY public.collection_members
-    ADD CONSTRAINT collection_members_pkey PRIMARY KEY (seq);
-
-ALTER TABLE ONLY public.collection_timeline
-    ADD CONSTRAINT collection_timeline_collection_status_unique UNIQUE ("collectionSeq", "statusId");
-
-ALTER TABLE ONLY public.collection_timeline
-    ADD CONSTRAINT collection_timeline_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.collections
-    ADD CONSTRAINT collections_id_unique UNIQUE (id);
-
-ALTER TABLE ONLY public.collections
-    ADD CONSTRAINT collections_pkey PRIMARY KEY (seq);
 
 ALTER TABLE ONLY public.counters
     ADD CONSTRAINT counters_tmp_new_pkey PRIMARY KEY (id);
@@ -2337,9 +2198,6 @@ ALTER TABLE ONLY public.kysely_migration_lock
 
 ALTER TABLE ONLY public.kysely_migration
     ADD CONSTRAINT kysely_migration_pkey PRIMARY KEY (name);
-
-ALTER TABLE ONLY public.legacy_fitness_heatmap_media_cleanup
-    ADD CONSTRAINT legacy_fitness_heatmap_media_cleanup_pkey PRIMARY KEY ("actorId", "imagePath");
 
 ALTER TABLE ONLY public.likes
     ADD CONSTRAINT likes_pkey PRIMARY KEY ("statusId", "actorId");
@@ -2590,9 +2448,6 @@ ALTER TABLE ONLY public.timelines
 ALTER TABLE ONLY public.timelines
     ADD CONSTRAINT timelines_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.tokens
-    ADD CONSTRAINT tokens_pkey PRIMARY KEY ("accessToken");
-
 ALTER TABLE ONLY public.translation_cache
     ADD CONSTRAINT translation_cache_pkey PRIMARY KEY (provider, "sourceLanguage", "targetLanguage", "sourceHash");
 
@@ -2699,16 +2554,6 @@ CREATE INDEX bulk_import_rows_import_state_idx ON public.bulk_import_rows USING 
 CREATE INDEX bulk_imports_actor_created_idx ON public.bulk_imports USING btree ("actorId", "createdAt");
 
 CREATE INDEX bulk_imports_actor_state_idx ON public.bulk_imports USING btree ("actorId", state);
-
-CREATE INDEX collection_members_target ON public.collection_members USING btree ("targetActorId");
-
-CREATE INDEX collection_timeline_member ON public.collection_timeline USING btree ("memberSeq");
-
-CREATE INDEX collection_timeline_read ON public.collection_timeline USING btree ("collectionSeq", "sortKey");
-
-CREATE INDEX collection_timeline_status ON public.collection_timeline USING btree ("statusId");
-
-CREATE INDEX collections_owner_created ON public.collections USING btree ("ownerActorId", "createdAt");
 
 CREATE INDEX "countersIndex" ON public.counters USING btree (id, "createdAt", "updatedAt");
 

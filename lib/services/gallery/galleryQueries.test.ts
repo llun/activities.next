@@ -22,6 +22,7 @@ import {
   GALLERY_INDEX_BATCH,
   GALLERY_MAP_POINT_CAP,
   getGalleryLifeList,
+  getGalleryLifers,
   getGalleryMapPoints,
   getGalleryMediaIds,
   getGalleryMediaPage,
@@ -222,6 +223,15 @@ describe('gallery queries', () => {
         ])
         expect(result.unidentifiedCount).toBe(1)
         expect(result.truncated).toBeFalse()
+        // The life list's own fields stay off the Subjects entries.
+        for (const subject of result.groups.flatMap(
+          (group) => group.subjects
+        )) {
+          expect(subject).not.toHaveProperty('firstCountryCode')
+          expect(subject).not.toHaveProperty('firstPlaceName')
+          expect(subject).not.toHaveProperty('isNew')
+          expect(subject).not.toHaveProperty('firstMediaId')
+        }
       })
 
       it('names a subject after its newest photo and spans its seen dates', async () => {
@@ -296,6 +306,247 @@ describe('gallery queries', () => {
         expect(publicList.total).toBe(3)
         expect(publicList.byCategory).toEqual({ bird: 1, mammal: 1 })
         expect(followerList.total).toBe(4)
+      })
+    })
+
+    // The owner's Life list page: a Year and Country pick.
+    describe('getGalleryLifeList with a filter', () => {
+      const lister = { id: actors.pollAuthor.id }
+
+      beforeAll(async () => {
+        const statusId = `${lister.id}/statuses/queries-life-list`
+        await database.createNote({
+          id: statusId,
+          url: statusId,
+          actorId: lister.id,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          text: 'life list'
+        })
+        const create = async (
+          name: string,
+          details: Partial<MediaDetailsRecord>,
+          { rank, country }: { rank?: string; country?: string }
+        ) => {
+          const media = await database.createMedia({
+            actorId: lister.id,
+            original: {
+              path: `/test/life-list-${name}.jpg`,
+              bytes: 1000,
+              mimeType: 'image/jpeg',
+              metaData: { width: 100, height: 100 }
+            },
+            details: { inGallery: true, ...details }
+          })
+          await database.createAttachment({
+            actorId: lister.id,
+            statusId,
+            mediaType: 'image/jpeg',
+            url: `https://media.test/life-list-${name}.jpg`,
+            width: 100,
+            height: 100,
+            mediaId: media!.id
+          })
+          if (rank) {
+            expect(
+              await database.setMediaSubjectLookup({
+                mediaId: media!.id,
+                expect: {
+                  subjectName: details.subjectName ?? null,
+                  subjectScientificName: details.subjectScientificName ?? null,
+                  subjectTaxonKey: null
+                },
+                patch: {
+                  subjectLookupStatus: 'resolved',
+                  subjectIucnCategory: 'LC',
+                  subjectTaxonRank: rank
+                }
+              })
+            ).toBeTrue()
+          }
+          if (country) {
+            expect(
+              await database.setMediaPlaceLookup({
+                mediaId: media!.id,
+                expect: {
+                  placeLatitude: details.placeLatitude ?? null,
+                  placeLongitude: details.placeLongitude ?? null
+                },
+                patch: {
+                  placeLookupStatus: 'resolved',
+                  placeCountryCode: country
+                }
+              })
+            ).toBeTrue()
+          }
+        }
+        const place = (latitude: number, placeName?: string) => ({
+          placeLatitude: latitude,
+          placeLongitude: -4,
+          placePrecision: 'exact' as const,
+          ...(placeName ? { placeName } : null)
+        })
+        const puffin = {
+          subjectName: 'Atlantic Puffin',
+          subjectScientificName: 'Fratercula arctica',
+          subjectCategory: 'bird' as const
+        }
+        // Oldest first.
+        await create(
+          'lakes',
+          {
+            subjectName: 'Lakes',
+            subjectCategory: 'landscape',
+            takenAt: Date.UTC(2023, 4, 1),
+            ...place(64)
+          },
+          { country: 'IS' }
+        )
+        await create(
+          'puffin-2025',
+          { ...puffin, takenAt: Date.UTC(2025, 5, 1), ...place(51.7) },
+          { rank: 'SPECIES', country: 'GB' }
+        )
+        await create(
+          'moose',
+          {
+            subjectName: 'Moose',
+            subjectScientificName: 'Alces alces',
+            subjectCategory: 'mammal',
+            takenAt: Date.UTC(2025, 6, 1),
+            ...place(61)
+          },
+          { rank: 'SPECIES', country: 'NO' }
+        )
+        await create(
+          'puffin-2026',
+          {
+            ...puffin,
+            takenAt: Date.UTC(2026, 5, 14),
+            ...place(51.73, 'Skomer Island')
+          },
+          { rank: 'SPECIES', country: 'GB' }
+        )
+        await create(
+          'fox',
+          {
+            subjectName: 'Red Fox',
+            subjectScientificName: 'Vulpes vulpes',
+            subjectCategory: 'mammal',
+            takenAt: Date.UTC(2026, 7, 30),
+            ...place(51.44, 'Richmond Park')
+          },
+          { rank: 'SPECIES', country: 'GB' }
+        )
+        await create(
+          'frogs',
+          {
+            subjectName: 'Brown frogs',
+            subjectScientificName: 'Rana',
+            subjectCategory: 'amphibian',
+            takenAt: Date.UTC(2026, 3, 5),
+            ...place(52.3)
+          },
+          { rank: 'GENUS', country: 'GB' }
+        )
+      })
+
+      const lifeList = (year: number | null, country: string | null) =>
+        getGalleryLifeList({
+          database,
+          owner: lister,
+          audience: OWNER_GALLERY_AUDIENCE,
+          filter: { year, country }
+        })
+
+      it('lists the years and countries with sightings, landscapes left out', async () => {
+        const { filters, entries } = await lifeList(null, null)
+        expect(filters).toEqual({
+          year: null,
+          country: null,
+          years: [2026, 2025],
+          countries: ['GB', 'NO'],
+          newSpecies: 0
+        })
+        expect(entries.map((entry) => entry.name)).toEqual([
+          'Atlantic Puffin',
+          'Moose',
+          'Brown frogs',
+          'Red Fox'
+        ])
+        // No New tag without a year.
+        expect(entries.some((entry) => 'isNew' in entry)).toBeFalse()
+      })
+
+      it('narrows to a year and tags species first seen in it', async () => {
+        const { entries, counts, filters } = await lifeList(2026, null)
+        expect(
+          entries.map((entry) => [entry.name, entry.isNew, entry.count])
+        ).toEqual([
+          ['Brown frogs', false, 1],
+          // Seen in 2025 first, so not new in 2026.
+          ['Atlantic Puffin', false, 1],
+          ['Red Fox', true, 1]
+        ])
+        // First seen and place follow the pick, not the whole list.
+        expect(entries[1].firstSeenAt).toBe(
+          new Date(Date.UTC(2026, 5, 14)).toISOString()
+        )
+        expect(entries[1].firstPlaceName).toBe('Skomer Island')
+        expect(entries[1].firstCountryCode).toBe('GB')
+        expect(counts).toEqual({ species: 2, groups: 1, unknown: 0 })
+        // The menus still list every year and country.
+        expect(filters).toMatchObject({
+          year: 2026,
+          years: [2026, 2025],
+          countries: ['GB', 'NO'],
+          newSpecies: 1
+        })
+      })
+
+      it('counts a species new in its first year whatever the country', async () => {
+        const { entries, filters } = await lifeList(2025, 'NO')
+        expect(entries.map((entry) => [entry.name, entry.isNew])).toEqual([
+          ['Moose', true]
+        ])
+        expect(filters?.newSpecies).toBe(1)
+
+        const inBritain = await lifeList(2025, 'GB')
+        expect(
+          inBritain.entries.map((entry) => [entry.name, entry.isNew])
+        ).toEqual([['Atlantic Puffin', true]])
+      })
+
+      it('narrows to a country across every year', async () => {
+        const { entries } = await lifeList(null, 'GB')
+        expect(entries.map((entry) => [entry.name, entry.count])).toEqual([
+          ['Atlantic Puffin', 2],
+          ['Brown frogs', 1],
+          ['Red Fox', 1]
+        ])
+      })
+
+      it('returns an empty list for a pick with no sightings', async () => {
+        const { entries, total, filters } = await lifeList(2024, null)
+        expect(entries).toEqual([])
+        expect(total).toBe(0)
+        expect(filters?.years).toEqual([2026, 2025])
+      })
+
+      it('keeps the plain list without filters or first country', async () => {
+        const plain = await getGalleryLifeList({
+          database,
+          owner: lister,
+          audience: OWNER_GALLERY_AUDIENCE
+        })
+        expect(plain).not.toHaveProperty('filters')
+        expect(plain.entries).toHaveLength(4)
+        for (const entry of plain.entries) {
+          expect(entry).not.toHaveProperty('firstCountryCode')
+          expect(entry).not.toHaveProperty('isNew')
+          // Which photo was the first sighting stays on the server.
+          expect(entry).not.toHaveProperty('firstMediaId')
+        }
       })
     })
 
@@ -1626,6 +1877,355 @@ describe('gallery queries at the row ceiling and caps', () => {
     })),
     getGalleryDayStats: vi.fn(async () => ({ places: [], activities: [] })),
     getGalleryMediaIds: vi.fn(async () => [])
+  })
+
+  describe('a filtered life list', () => {
+    // Newest first, as the index returns them; ids descend.
+    const rows = (...partial: Partial<GalleryIndexRow>[]): GalleryIndexRow[] =>
+      partial.map((row, index) => ({
+        ...indexRows(1)[0],
+        subjectTaxonRank: 'SPECIES',
+        subjectLookupStatus: 'resolved',
+        ...row,
+        id: String(partial.length - index)
+      }))
+    const lifeList = (
+      database: ReturnType<typeof fakeDatabase>,
+      year: number | null,
+      country: string | null = null
+    ) =>
+      getGalleryLifeList({
+        database,
+        owner: { id: 'owner' },
+        audience: OWNER_GALLERY_AUDIENCE,
+        filter: { year, country }
+      })
+
+    it('takes a row’s group from every photo, so a pick stays inside the whole list', async () => {
+      const database = fakeDatabase(
+        rows(
+          {
+            subjectName: 'Mount Rainier',
+            subjectCategory: null,
+            takenAt: Date.UTC(2026, 0, 1)
+          },
+          {
+            subjectName: 'Mount Rainier',
+            subjectCategory: 'landscape',
+            takenAt: Date.UTC(2024, 0, 1)
+          },
+          {
+            subjectName: 'Robin',
+            subjectCategory: 'bird',
+            takenAt: Date.UTC(2026, 1, 1)
+          },
+          {
+            subjectName: 'Robin',
+            subjectCategory: 'landscape',
+            takenAt: Date.UTC(2023, 0, 1)
+          }
+        )
+      )
+      const in2026 = await lifeList(database, 2026)
+      expect(in2026.entries.map((entry) => entry.name)).toEqual(['Robin'])
+      // The Robin's 2023 photo was filed as a landscape, but the Robin is a
+      // bird: 2023 is a year with a sighting and picking it shows the bird.
+      expect(in2026.filters?.years).toEqual([2026, 2023])
+      const in2023 = await lifeList(database, 2023)
+      expect(
+        in2023.entries.map((entry) => [entry.name, entry.category])
+      ).toEqual([['Robin', 'bird']])
+      expect(in2023.byCategory).toEqual({ bird: 1 })
+    })
+
+    it('drops a subject filed newest as a landscape from every pick', async () => {
+      const database = fakeDatabase(
+        rows(
+          {
+            subjectName: 'Glacier',
+            subjectCategory: 'landscape',
+            takenAt: Date.UTC(2026, 0, 1)
+          },
+          {
+            subjectName: 'Glacier',
+            subjectCategory: 'bird',
+            takenAt: Date.UTC(2025, 0, 1)
+          }
+        )
+      )
+      const in2025 = await lifeList(database, 2025)
+      expect(in2025.entries).toEqual([])
+      expect(in2025.filters?.years).toEqual([])
+    })
+
+    it('names the country of the photo the place name came from', async () => {
+      const database = fakeDatabase(
+        rows(
+          {
+            subjectName: 'Puffin',
+            placeCountryCode: 'NO',
+            takenAt: Date.UTC(2026, 6, 1)
+          },
+          {
+            subjectName: 'Puffin',
+            placeName: 'Lundy',
+            takenAt: Date.UTC(2026, 5, 1)
+          },
+          {
+            subjectName: 'Moose',
+            placeCountryCode: 'SE',
+            takenAt: Date.UTC(2026, 4, 1)
+          }
+        )
+      )
+      const { entries } = await lifeList(database, null)
+      expect(
+        entries.map((entry) => [
+          entry.name,
+          entry.firstPlaceName,
+          entry.firstCountryCode
+        ])
+      ).toEqual([
+        ['Moose', null, 'SE'],
+        // Not Norway: the Lundy photo has no country.
+        ['Puffin', 'Lundy', null]
+      ])
+    })
+
+    it('names the earliest country when no photo has a place name', async () => {
+      const database = fakeDatabase(
+        rows(
+          {
+            subjectName: 'Moose',
+            placeCountryCode: 'NO',
+            takenAt: Date.UTC(2026, 4, 1)
+          },
+          {
+            subjectName: 'Moose',
+            placeCountryCode: 'SE',
+            takenAt: Date.UTC(2025, 4, 1)
+          },
+          {
+            subjectName: 'Moose',
+            placeCountryCode: 'FI',
+            takenAt: Date.UTC(2026, 1, 1)
+          }
+        )
+      )
+      const all = await lifeList(database, null)
+      expect(all.entries[0].firstCountryCode).toBe('SE')
+      // In 2026 the earliest is the February photo in Finland.
+      const in2026 = await lifeList(database, 2026)
+      expect(in2026.entries[0].firstCountryCode).toBe('FI')
+    })
+
+    it('leaves New tags out past the row ceiling', async () => {
+      const make = (count: number) =>
+        fakeDatabase(
+          indexRows(count).map((row) => ({
+            ...row,
+            subjectTaxonRank: row.subjectName ? 'SPECIES' : null,
+            subjectLookupStatus: row.subjectName ? 'resolved' : null
+          }))
+        )
+      const year = new Date(1_700_000_000_000).getUTCFullYear()
+      const complete = await lifeList(make(GALLERY_AGGREGATE_ROW_CEILING), year)
+      expect(complete.entries[0].isNew).toBeTrue()
+      expect(complete.filters?.newSpecies).toBe(1)
+
+      const truncated = await lifeList(
+        make(GALLERY_AGGREGATE_ROW_CEILING + 10),
+        year
+      )
+      expect(truncated.truncated).toBeTrue()
+      expect(truncated.entries[0].isNew).toBeFalse()
+      expect(truncated.filters?.newSpecies).toBe(0)
+    })
+  })
+
+  describe('getGalleryLifers', () => {
+    // Newest first, as the index returns them; ids descend.
+    const rows = (...partial: Partial<GalleryIndexRow>[]): GalleryIndexRow[] =>
+      partial.map((row, index) => ({
+        ...indexRows(1)[0],
+        subjectTaxonRank: 'SPECIES',
+        subjectLookupStatus: 'resolved',
+        ...row,
+        id: String(partial.length - index)
+      }))
+    const owner = { id: 'owner', username: 'rider', domain: 'llun.test' }
+    // The index rows, also answered by id as the asked photos are read.
+    const liferDatabase = (indexRows: GalleryIndexRow[]) => {
+      const database = fakeDatabase(indexRows)
+      database.getGalleryMediaByIds.mockImplementation((async ({
+        mediaIds
+      }: {
+        mediaIds: string[]
+      }) =>
+        indexRows
+          .filter((row) => mediaIds.includes(row.id))
+          .map((row) => ({
+            media: {
+              id: row.id,
+              details: {
+                subjectName: row.subjectName,
+                subjectScientificName: row.subjectScientificName
+              }
+            },
+            attachment: null,
+            statusId: null,
+            statusPublicId: null
+          }))) as never)
+      return database
+    }
+    const lifers = (
+      database: ReturnType<typeof fakeDatabase>,
+      mediaIds: string[]
+    ) =>
+      getGalleryLifers({
+        database,
+        owner,
+        audience: OWNER_GALLERY_AUDIENCE,
+        mediaIds
+      })
+
+    it('tags the photo of each species’ first sighting, numbered as the list', async () => {
+      const database = liferDatabase(
+        rows(
+          // ids 4..1, newest first.
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: Date.UTC(2026, 5, 1)
+          },
+          {
+            subjectName: 'Robin',
+            subjectScientificName: 'Erithacus rubecula',
+            takenAt: Date.UTC(2026, 3, 1)
+          },
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: Date.UTC(2026, 1, 1)
+          },
+          {
+            subjectName: 'Gull',
+            subjectScientificName: 'Larus',
+            subjectTaxonRank: 'GENUS',
+            takenAt: Date.UTC(2026, 0, 1)
+          }
+        )
+      )
+      expect(await lifers(database, ['1', '2', '3', '4'])).toEqual([
+        {
+          mediaId: '2',
+          number: 1,
+          key: 'sci:fratercula arctica',
+          name: 'Puffin',
+          scientificName: 'Fratercula arctica',
+          path: '/@rider@llun.test/species/fratercula-arctica'
+        },
+        {
+          mediaId: '3',
+          number: 2,
+          key: 'sci:erithacus rubecula',
+          name: 'Robin',
+          scientificName: 'Erithacus rubecula',
+          path: '/@rider@llun.test/species/erithacus-rubecula'
+        }
+      ])
+      // A later photo of a species, and a genus, are not Lifers.
+      expect(await lifers(database, ['4', '1'])).toEqual([])
+      expect(await lifers(database, [])).toEqual([])
+    })
+
+    it('gives two photos of the same moment’s first sighting to the older one', async () => {
+      const at = Date.UTC(2026, 1, 1)
+      const database = liferDatabase(
+        rows(
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: at
+          },
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: at
+          }
+        )
+      )
+      expect(
+        (await lifers(database, ['1', '2'])).map((lifer) => lifer.mediaId)
+      ).toEqual(['1'])
+    })
+
+    it('links only the first of two rows that share an address', async () => {
+      const database = liferDatabase(
+        rows(
+          {
+            subjectName: null,
+            subjectScientificName: 'Capsella Bursa pastoris',
+            takenAt: Date.UTC(2026, 2, 1)
+          },
+          {
+            subjectName: null,
+            subjectScientificName: 'Capsella bursa-pastoris',
+            takenAt: Date.UTC(2026, 1, 1)
+          }
+        )
+      )
+      expect(
+        (await lifers(database, ['1', '2'])).map(({ mediaId, path }) => ({
+          mediaId,
+          path
+        }))
+      ).toEqual([
+        {
+          mediaId: '1',
+          path: '/@rider@llun.test/species/capsella-bursa-pastoris'
+        },
+        { mediaId: '2', path: null }
+      ])
+    })
+
+    it('tags nothing past the row ceiling, where the numbers are unknown', async () => {
+      const database = liferDatabase(
+        indexRows(GALLERY_AGGREGATE_ROW_CEILING + 10).map((row) => ({
+          ...row,
+          subjectScientificName: row.subjectName ? 'Erithacus rubecula' : null,
+          subjectTaxonRank: 'SPECIES',
+          subjectLookupStatus: 'resolved'
+        }))
+      )
+      expect(await lifers(database, ['1', '2', '3'])).toEqual([])
+      expect(database.getGalleryMediaIndex).toHaveBeenCalled()
+    })
+
+    it('does not scan the gallery when no asked photo names a subject', async () => {
+      const database = liferDatabase(
+        rows(
+          { subjectName: null, subjectScientificName: null },
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: Date.UTC(2026, 1, 1)
+          }
+        )
+      )
+      // Photo 2 names nothing; photo 3 is not the owner's or not visible.
+      expect(await lifers(database, ['2', '3'])).toEqual([])
+      expect(database.getGalleryMediaIndex).not.toHaveBeenCalled()
+      expect(database.getGalleryMediaByIds).toHaveBeenCalledWith({
+        actorId: 'owner',
+        audience: OWNER_GALLERY_AUDIENCE,
+        mediaIds: ['2', '3']
+      })
+      expect(await lifers(database, ['1', '2'])).toEqual([
+        expect.objectContaining({ mediaId: '1', number: 1 })
+      ])
+      expect(database.getGalleryMediaIndex).toHaveBeenCalled()
+    })
   })
 
   it.each([

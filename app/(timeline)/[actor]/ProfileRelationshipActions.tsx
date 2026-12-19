@@ -4,18 +4,21 @@ import { Lock } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { FC, ReactNode, useCallback, useEffect, useState } from 'react'
 
+import { getRelationship } from '@/lib/client'
 import { BlockAction } from '@/lib/components/block-action/block-action'
 import { FollowAction } from '@/lib/components/follow-action/follow-action'
-import { MuteAction } from '@/lib/components/mute-action/mute-action'
 import { OFFLINE_MESSAGE } from '@/lib/components/posts/actions/actionButtonShared'
 import type { LocalSignIn } from '@/lib/components/remote-follow/remote-follow-dialog'
-import { ReportAction } from '@/lib/components/report-action/report-action'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 import { cn } from '@/lib/utils'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { isBlockedRelationship } from '@/lib/utils/isBlockedRelationship'
+
+import { ProfileMoreMenu } from './ProfileMoreMenu'
+import { ProfilePostAlertsButton } from './ProfilePostAlertsButton'
+import { ProfileRssLink } from './ProfileRssLink'
 
 // Only a signed-out visitor sees it, so it stays out of the profile's
 // first-load bundle (still server-rendered for that visitor).
@@ -29,7 +32,7 @@ interface ProfileRelationshipActionsProps {
   className?: string
   targetActorId: string
   targetHandle: string
-  /** The profile's name, for the Mute, Block and Report dialog titles. */
+  /** The profile's name, for the bell, the ⋯ menu and its dialogs. */
   targetName?: string
   isLoggedIn: boolean
   /**
@@ -53,11 +56,10 @@ interface ProfileRelationshipActionsProps {
    */
   reportForwardDomain?: string
   /**
-   * A control that ends the button row for every visitor, signed in or not
-   * (the profile's RSS link). Inside the row, so the reason and notice column
-   * below still spans the whole row.
+   * The profile's RSS feed. A signed-out visitor gets it as an icon button
+   * ending the row; a signed-in one finds it in the ⋯ menu.
    */
-  trailingAction?: ReactNode
+  feedUrl?: string | null
 }
 
 export { isBlockedRelationship }
@@ -73,6 +75,9 @@ const FollowTurnedOff: FC = () => (
 
 const FOLLOW_UNAVAILABLE_REASON_ID = 'follow-unavailable-reason'
 
+// The controls on someone else's profile: Follow (or Following), the post
+// alerts bell while following, and a ⋯ menu with Hide reposts, the RSS feed,
+// Mute, Block and Report. One line at every width, so a phone never wraps it.
 export const ProfileRelationshipActions: FC<
   ProfileRelationshipActionsProps
 > = ({
@@ -82,13 +87,24 @@ export const ProfileRelationshipActions: FC<
   targetName,
   isLoggedIn,
   localSignIn,
-  relationship,
+  relationship: initialRelationship,
   targetMoved,
   followDisabledReason,
   reportForwardDomain,
-  trailingAction
+  feedUrl
 }) => {
-  // A refused follow, and a sent report: one Alert under the whole row, so
+  // The row's own copy of the relationship, so the bell, the menu and Follow
+  // agree after any of them changes it. A new one from the server (a refresh)
+  // replaces it.
+  const [relationship, setRelationship] = useState(initialRelationship)
+  const [serverRelationship, setServerRelationship] =
+    useState(initialRelationship)
+  if (serverRelationship !== initialRelationship) {
+    setServerRelationship(initialRelationship)
+    setRelationship(initialRelationship)
+  }
+
+  // A refused action, and a sent report: one Alert under the whole row, so
   // the row of buttons never breaks around a message.
   // The latest one replaces the one before.
   const [notice, setNotice] = useState<{
@@ -116,20 +132,26 @@ export const ProfileRelationshipActions: FC<
       setNotice((current) => (current?.tone === 'error' ? null : current))
   }, [blocked])
 
+  // Following or unfollowing changes what the bell and the menu offer, so the
+  // row reads the relationship again (a remote follow may still be pending).
+  const onFollowChange = useCallback(() => {
+    void getRelationship({ targetActorId })
+      .then((next) => {
+        if (next) setRelationship(next)
+      })
+      .catch(() => {})
+  }, [targetActorId])
+
+  const bluesky = isBlueskyId(targetActorId)
+
   // Every action below renders nothing without a session. A logged-out visitor
   // gets the remote-follow dialog instead, so they can follow from their own
   // server the way Mastodon offers — unless the profile moved.
   if (!isLoggedIn) {
     // A Bluesky account is followed from Bluesky, not from a fediverse server.
-    const bluesky = isBlueskyId(targetActorId)
-    if (bluesky && !trailingAction) return null
+    if (bluesky && !feedUrl) return null
     return (
-      <div
-        className={cn(
-          'flex shrink-0 flex-wrap gap-2 sm:flex-nowrap',
-          className
-        )}
-      >
+      <div className={cn('flex shrink-0 flex-nowrap gap-2', className)}>
         {bluesky ? null : targetMoved ? (
           <FollowTurnedOff />
         ) : (
@@ -138,10 +160,12 @@ export const ProfileRelationshipActions: FC<
             localSignIn={localSignIn}
           />
         )}
-        {trailingAction}
+        {feedUrl ? <ProfileRssLink href={feedUrl} /> : null}
       </div>
     )
   }
+
+  const name = targetName || targetHandle
 
   // Someone already following (or with a pending request) keeps their
   // Unfollow; only the ways IN are turned off.
@@ -150,60 +174,65 @@ export const ProfileRelationshipActions: FC<
     !(relationship?.following || relationship?.requested)
   const followUnavailable =
     Boolean(followDisabledReason) &&
-    !isBlockedRelationship(relationship) &&
+    !blocked &&
     !(relationship?.following || relationship?.requested)
 
   const row = (
-    <div className="flex shrink-0 flex-wrap gap-2 sm:flex-nowrap">
-      {!isBlockedRelationship(relationship) ? (
-        <>
-          {followTurnedOff ? (
-            <FollowTurnedOff />
-          ) : followUnavailable ? (
-            <Button
-              type="button"
-              disabled
-              aria-describedby={FOLLOW_UNAVAILABLE_REASON_ID}
-              className="flex-shrink-0"
-            >
-              Follow
-            </Button>
-          ) : (
-            <FollowAction
-              key={`follow-${targetActorId}`}
-              targetActorId={targetActorId}
-              isLoggedIn={isLoggedIn}
-              initialRelationship={relationship}
-              onError={showError}
-              onOfflineCleared={clearOfflineNotice}
-            />
-          )}
-          <MuteAction
-            key={`mute-${targetActorId}`}
-            targetActorId={targetActorId}
-            isLoggedIn={isLoggedIn}
-            initialRelationship={relationship}
-            actorName={targetName}
-            onError={showError}
-          />
-        </>
-      ) : null}
-      <BlockAction
-        key={`block-${targetActorId}`}
-        targetActorId={targetActorId}
-        isLoggedIn={isLoggedIn}
-        initialRelationship={relationship}
-        actorName={targetName}
-        onError={showError}
-      />
-      {/* A Bluesky account is reported on Bluesky, not to this server. */}
-      {!isBlueskyId(targetActorId) ? (
-        <ReportAction
-          key={`report-${targetActorId}`}
+    <div className="flex shrink-0 flex-nowrap gap-2">
+      {blocked ? (
+        <BlockAction
+          key={`block-${targetActorId}`}
           targetActorId={targetActorId}
           isLoggedIn={isLoggedIn}
-          actorName={targetName}
-          forwardDomain={reportForwardDomain}
+          initialRelationship={relationship}
+          actorName={name}
+          onError={showError}
+        />
+      ) : followTurnedOff ? (
+        <FollowTurnedOff />
+      ) : followUnavailable ? (
+        <Button
+          type="button"
+          disabled
+          aria-describedby={FOLLOW_UNAVAILABLE_REASON_ID}
+          className="flex-shrink-0"
+        >
+          Follow
+        </Button>
+      ) : (
+        <FollowAction
+          key={`follow-${targetActorId}`}
+          targetActorId={targetActorId}
+          isLoggedIn={isLoggedIn}
+          initialRelationship={relationship}
+          onError={showError}
+          onOfflineCleared={clearOfflineNotice}
+          onChange={onFollowChange}
+        />
+      )}
+      {/* Post alerts belong to a follow this server keeps; a Bluesky follow
+          has none. */}
+      {relationship?.following && !blocked && !bluesky ? (
+        <ProfilePostAlertsButton
+          targetActorId={targetActorId}
+          targetName={name}
+          notifying={relationship.notifying}
+          onChange={setRelationship}
+          onError={showError}
+        />
+      ) : null}
+      {relationship ? (
+        <ProfileMoreMenu
+          targetActorId={targetActorId}
+          targetName={name}
+          relationship={relationship}
+          feedUrl={feedUrl}
+          canHideReposts={!bluesky}
+          // A Bluesky account is reported on Bluesky, not to this server.
+          canReport={!bluesky}
+          reportForwardDomain={reportForwardDomain}
+          onChange={setRelationship}
+          onError={showError}
           onReported={() =>
             setNotice({
               tone: 'success',
@@ -213,7 +242,6 @@ export const ProfileRelationshipActions: FC<
           }
         />
       ) : null}
-      {trailingAction}
     </div>
   )
   // The reason or the message sits under the whole row, ending where the row

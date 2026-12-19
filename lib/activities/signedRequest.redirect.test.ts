@@ -168,4 +168,36 @@ describe('signedActivityPubRequest redirect refusal onto bsky.app', () => {
       'https://other.test/inbox'
     )
   })
+
+  it('sends extra headers on the requested host but not on a cross-host redirect hop', async () => {
+    mockTransport
+      .mockResolvedValueOnce({
+        statusCode: 307,
+        headers: { location: 'https://other.test/inbox' },
+        body: Readable.from([])
+      })
+      .mockResolvedValueOnce({
+        statusCode: 202,
+        headers: {},
+        body: Readable.from(['accepted'])
+      })
+
+    await signedActivityPubRequest({
+      actor,
+      method: 'POST',
+      url: 'https://remote.test/inbox',
+      body: '{}',
+      extraHeaders: { 'Collection-Synchronization': 'digest="0"' }
+    })
+
+    const headerOn = (call: number) => {
+      const headers = mockTransport.mock.calls[call]?.[0].headers ?? {}
+      return Object.entries(headers).find(
+        ([name]) => name.toLowerCase() === 'collection-synchronization'
+      )?.[1]
+    }
+    expect(mockTransport).toHaveBeenCalledTimes(2)
+    expect(headerOn(0)).toBe('digest="0"')
+    expect(headerOn(1)).toBeUndefined()
+  })
 })

@@ -31,7 +31,7 @@ const Page: FC = async () => {
     <div className="space-y-6">
       <PageHeader
         title="Records"
-        description="Your best power and fastest runs, from every activity you’ve recorded. Only you can see them."
+        description="Your best power, rides and runs, from every activity you’ve recorded. Only you can see them."
       />
       <PersonalRecordsView />
     </div>

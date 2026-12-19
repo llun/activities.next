@@ -7,6 +7,7 @@ import { actorMatchesVerifiedSender } from '@/lib/jobs/verifiedSender'
 import { getDomainFromUrl } from '@/lib/services/federation/domainPolicy'
 import { isFederationSigningActor } from '@/lib/services/federation/instanceActor'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
+import { notifyAdminReport } from '@/lib/services/notifications/notifyAdminReport'
 import { JobHandle } from '@/lib/services/queue/type'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -132,7 +133,7 @@ export const receiveFlagJob: JobHandle = createJobHandle(
       )
       if (duplicate) continue
 
-      await database.createReport({
+      const report = await database.createReport({
         actorId: reporter.id,
         targetActorId,
         // Mastodon files a forwarded report under "other" unless it cites rules.
@@ -140,6 +141,8 @@ export const receiveFlagJob: JobHandle = createJobHandle(
         comment,
         statusIds
       })
+      // The admins hear of it (Mastodon's admin.report). Never throws.
+      await notifyAdminReport({ database, report })
     }
   }
 )

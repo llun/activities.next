@@ -272,6 +272,50 @@ describe('ActivityRouteMapKit', () => {
     expect(core.style.backgroundColor).toBe('rgb(22, 163, 74)')
   })
 
+  it('draws the photo pins and takes them away when they change', async () => {
+    const double = createMapKitTestDouble()
+    mockLoadMapKitModule.mockImplementation((() =>
+      Promise.resolve(double.mapkit)) as never)
+    const onOpenPhoto = vi.fn()
+    const pins = [
+      {
+        attachmentId: 'photo-1',
+        latitude: 52.3,
+        longitude: 5.9,
+        thumbnailUrl: 'https://llun.test/photo-1.jpg',
+        label: 'A heron'
+      }
+    ]
+
+    const { rerender } = render(
+      <ActivityRouteMapKit
+        routeSegments={routeSegments}
+        routeSamples={routeSamples}
+        onUnavailable={vi.fn()}
+        photoPins={pins}
+        onOpenPhoto={onOpenPhoto}
+      />
+    )
+
+    await waitFor(() => expect(double.annotations).toHaveLength(1))
+    const [pin] = double.annotations
+    expect(pin.coordinate).toMatchObject({ latitude: 52.3, longitude: 5.9 })
+    expect(double.getMap()?.currentAnnotations).toContain(pin)
+    expect(pin.element).toHaveAttribute('aria-hidden', 'true')
+    pin.element?.querySelector('button')?.click()
+    expect(onOpenPhoto).toHaveBeenCalledWith('photo-1')
+
+    rerender(
+      <ActivityRouteMapKit
+        routeSegments={routeSegments}
+        routeSamples={routeSamples}
+        onUnavailable={vi.fn()}
+        photoPins={[]}
+      />
+    )
+    expect(double.getMap()?.currentAnnotations).not.toContain(pin)
+  })
+
   it('rebuilds the route overlays when the route data changes', async () => {
     const double = createMapKitTestDouble()
     mockLoadMapKitModule.mockImplementation((() =>

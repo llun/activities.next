@@ -511,4 +511,46 @@ describe('deliverActivityJob', () => {
       errorSpy.mockRestore()
     })
   })
+
+  it('sends the Collection-Synchronization header on the inbox host only', async () => {
+    vi.mocked(request).mockResolvedValue({
+      statusCode: 202,
+      body: '',
+      headers: {}
+    })
+    const collectionSynchronization = `collectionId="https://activities.local/users/alice/followers", url="https://activities.local/users/alice/followers_synchronization", digest="${'0'.repeat(64)}"`
+
+    await deliverActivityJob(mockDatabase, {
+      id: 'msg-sync',
+      name: 'DeliverActivityJob',
+      data: {
+        inbox: 'https://remote.example/inbox',
+        actorId: 'https://activities.local/users/alice',
+        activity: { type: 'Create', id: 'https://activities.local/status/1' },
+        collectionSynchronization
+      }
+    })
+
+    const { headers } = vi.mocked(request).mock.calls[0][0]
+    expect(typeof headers).toBe('function')
+    const buildHeaders = headers as (hop: {
+      body?: string
+      method: string
+      url: URL
+    }) => Record<string, string>
+    expect(
+      buildHeaders({
+        method: 'POST',
+        url: new URL('https://remote.example/inbox'),
+        body: '{}'
+      })['Collection-Synchronization']
+    ).toBe(collectionSynchronization)
+    expect(
+      buildHeaders({
+        method: 'POST',
+        url: new URL('https://elsewhere.example/inbox'),
+        body: '{}'
+      })['Collection-Synchronization']
+    ).toBeUndefined()
+  })
 })

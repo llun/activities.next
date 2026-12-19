@@ -5,7 +5,8 @@ import {
   CircleHelp,
   Images,
   Layers,
-  ListChecks
+  ListChecks,
+  Sparkles
 } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
@@ -20,13 +21,21 @@ import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import { TABLE_HEAD_ROW_CLASS } from '@/lib/components/surface/TableFrame'
 import { Badge } from '@/lib/components/ui/badge'
-import type { GalleryLifeListResponse } from '@/lib/services/gallery/galleryEntities'
+import type {
+  GalleryLifeListEntry,
+  GalleryLifeListResponse
+} from '@/lib/services/gallery/galleryEntities'
 import type { MediaSubjectCategory } from '@/lib/types/database/gallery'
 
 interface Props {
   data: GalleryLifeListResponse
   /** Link names to subject pages (owner pages). */
   linkSubjects?: boolean
+  /**
+   * The species page of a row, or null for a row without one (profile tab).
+   * A row with a page links there; the others fall back to `onSelectSubject`.
+   */
+  getSpeciesHref?: (entry: GalleryLifeListEntry) => string | null
   /** Filter in place (profile tab). */
   onSelectSubject?: (key: string, label: string) => void
 }
@@ -40,6 +49,7 @@ const numberFormat = new Intl.NumberFormat('en-US')
 export const GalleryLifeListTable: FC<Props> = ({
   data,
   linkSubjects = false,
+  getSpeciesHref,
   onSelectSubject
 }) => {
   const photos = data.entries.reduce((total, entry) => total + entry.count, 0)
@@ -54,9 +64,13 @@ export const GalleryLifeListTable: FC<Props> = ({
     .slice(0, 2)
   let speciesNumber = 0
   const suffix = data.truncated ? '+' : ''
+  // A list narrowed to a year counts that year's species and the ones new in
+  // it; the whole list counts subjects not named to species instead.
+  const year = data.filters?.year ?? null
   // The whole row is the way in: the name's link (or button) stretches over
   // the row, which tints on hover and ends in a chevron.
-  const isRowAction = linkSubjects || Boolean(onSelectSubject)
+  const isRowAction =
+    linkSubjects || Boolean(onSelectSubject) || Boolean(getSpeciesHref)
   const STRETCHED =
     'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/50'
 
@@ -64,17 +78,30 @@ export const GalleryLifeListTable: FC<Props> = ({
     <div className="space-y-4">
       <StatStrip variant="summary" columns={4}>
         <StatCell
-          label="Species"
+          label={year === null ? 'Species' : `Species in ${year}`}
           icon={ListChecks}
           value={`${numberFormat.format(counts.species)}${suffix}`}
         />
-        {/* Identified to a genus or family, never to a species: "Groups" read
-            as a count of categories. */}
-        <StatCell
-          label="Not to species"
-          icon={Layers}
-          value={`${numberFormat.format(counts.groups)}${suffix}`}
-        />
+        {year === null ? (
+          // Identified to a genus or family, never to a species: "Groups" read
+          // as a count of categories.
+          <StatCell
+            label="Not to species"
+            icon={Layers}
+            value={`${numberFormat.format(counts.groups)}${suffix}`}
+          />
+        ) : (
+          <StatCell
+            label={`New in ${year}`}
+            icon={Sparkles}
+            // Past the row ceiling first sightings are not known: no figure.
+            value={
+              data.truncated
+                ? '—'
+                : numberFormat.format(data.filters?.newSpecies ?? 0)
+            }
+          />
+        )}
         <StatCell
           label="Unconfirmed"
           icon={CircleHelp}
@@ -154,12 +181,17 @@ export const GalleryLifeListTable: FC<Props> = ({
                   ? entry.taxonRank[0] + entry.taxonRank.slice(1).toLowerCase()
                   : 'Unconfirmed'
               const name = entry.name ?? entry.scientificName ?? 'Unnamed'
+              const speciesHref = linkSubjects
+                ? null
+                : (getSpeciesHref?.(entry) ?? null)
+              const hasAction =
+                linkSubjects || speciesHref !== null || Boolean(onSelectSubject)
               return (
                 <tr
                   key={entry.key}
                   data-testid="life-list-row"
                   className={
-                    isRowAction
+                    hasAction
                       ? 'relative transition-colors hover:bg-muted/60'
                       : undefined
                   }
@@ -181,6 +213,14 @@ export const GalleryLifeListTable: FC<Props> = ({
                       >
                         {name}
                       </Link>
+                    ) : speciesHref ? (
+                      <Link
+                        href={speciesHref}
+                        prefetch={false}
+                        className={STRETCHED}
+                      >
+                        {name}
+                      </Link>
                     ) : onSelectSubject ? (
                       <button
                         type="button"
@@ -194,6 +234,10 @@ export const GalleryLifeListTable: FC<Props> = ({
                     )}
                     {level !== 'species' ? (
                       <Badge className="ml-2">{rankLabel}</Badge>
+                    ) : entry.isNew ? (
+                      <Badge tone="primary" className="ml-2">
+                        New
+                      </Badge>
                     ) : null}
                     {/* The Scientific name, First seen and Where columns are
                         hidden below `sm`, so the scientific name, the date
@@ -231,7 +275,9 @@ export const GalleryLifeListTable: FC<Props> = ({
                   </td>
                   {isRowAction ? (
                     <td className="text-muted-foreground w-8 py-2 pr-3 pl-0">
-                      <ChevronRight className="size-4" aria-hidden="true" />
+                      {hasAction ? (
+                        <ChevronRight className="size-4" aria-hidden="true" />
+                      ) : null}
                     </td>
                   ) : null}
                 </tr>
@@ -244,6 +290,9 @@ export const GalleryLifeListTable: FC<Props> = ({
         <p className="text-muted-foreground text-xs">
           Showing the most recent part of a large gallery. Counts are a lower
           bound.
+          {year !== null
+            ? ' New tags are left out, as the oldest sightings were not read.'
+            : null}
         </p>
       ) : null}
     </div>

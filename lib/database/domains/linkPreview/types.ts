@@ -15,6 +15,8 @@ export type LinkPreviewRecord = {
   siteName: string | null
   authorName: string | null
   authorUrl: string | null
+  // `user@domain` from the page's `fediverse:creator` meta, or null.
+  fediverseCreator: string | null
   imageUrl: string | null
   imageWidth: number | null
   imageHeight: number | null
@@ -38,6 +40,7 @@ export type UpsertLinkPreviewParams = {
   siteName?: string | null
   authorName?: string | null
   authorUrl?: string | null
+  fediverseCreator?: string | null
   imageUrl?: string | null
   imageWidth?: number | null
   imageHeight?: number | null

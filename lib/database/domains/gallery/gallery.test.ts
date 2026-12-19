@@ -278,6 +278,81 @@ describe('GalleryDatabase', () => {
         ).toMatchObject({ id: gear.id })
       })
 
+      it('remembers a camera’s clock offset without touching updatedAt', async () => {
+        const gear = await createCamera('Clock offset')
+        expect(gear.clockOffsetSeconds).toBeUndefined()
+
+        const behind = await database.setGalleryGearClockOffset({
+          id: gear.id,
+          actorId: actors.primary.id,
+          clockOffsetSeconds: -3_780
+        })
+        expect(behind).toMatchObject({
+          id: gear.id,
+          clockOffsetSeconds: -3_780,
+          updatedAt: gear.updatedAt
+        })
+        const zero = await database.setGalleryGearClockOffset({
+          id: gear.id,
+          actorId: actors.primary.id,
+          clockOffsetSeconds: 0
+        })
+        expect(zero?.clockOffsetSeconds).toBe(0)
+        expect(
+          (
+            await database.getGalleryGearsByActor({
+              actorId: actors.primary.id
+            })
+          ).find((row) => row.id === gear.id)?.clockOffsetSeconds
+        ).toBe(0)
+      })
+
+      it('answers null for a lens, a foreign or missing id, or a fraction', async () => {
+        const camera = await createCamera('Clock offset foreign')
+        const lens = await database.createGalleryGear({
+          actorId: actors.primary.id,
+          kind: 'lens',
+          name: 'Clock offset lens'
+        })
+
+        expect(
+          await database.setGalleryGearClockOffset({
+            id: lens.id,
+            actorId: actors.primary.id,
+            clockOffsetSeconds: 60
+          })
+        ).toBeNull()
+        expect(
+          await database.setGalleryGearClockOffset({
+            id: camera.id,
+            actorId: actors.replyAuthor.id,
+            clockOffsetSeconds: 60
+          })
+        ).toBeNull()
+        expect(
+          await database.setGalleryGearClockOffset({
+            id: 'missing',
+            actorId: actors.primary.id,
+            clockOffsetSeconds: 60
+          })
+        ).toBeNull()
+        await expect(
+          database.setGalleryGearClockOffset({
+            id: camera.id,
+            actorId: actors.primary.id,
+            clockOffsetSeconds: 1.5
+          })
+        ).rejects.toThrow()
+        expect(
+          (
+            await database.getGalleryGear({
+              id: camera.id,
+              actorId: actors.primary.id
+            })
+          )?.clockOffsetSeconds
+        ).toBeUndefined()
+      })
+
       it('answers null when retiring gear that is missing or foreign', async () => {
         const gear = await createCamera('Foreign retire')
 

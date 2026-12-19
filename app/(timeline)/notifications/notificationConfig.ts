@@ -1,9 +1,13 @@
 import {
   Activity,
   AtSign,
+  BarChart3,
+  Bell,
+  Flag,
   Heart,
   type LucideIcon,
   MessageSquareX,
+  Pencil,
   PencilLine,
   Quote,
   Repeat2,
@@ -35,8 +39,18 @@ import type { NotificationType } from '@/lib/types/database/operations'
 // - 'edit_not_shown' — an edit Bluesky kept the earlier version of. A bold
 //                    headline, the reason, the post as it reads here now, and
 //                    a link to its copy; the row opens the post.
+// - 'poll'         — a poll the recipient voted in or wrote has ended. The
+//                    poll author's avatar, "A poll you voted in has ended" (or
+//                    "Your poll has ended"), then the question and how it came
+//                    out; the row opens the poll.
+// - 'report'       — a report was filed (admins only). "<Reporter> reported
+//                    @handle" with an Admin badge, then the category, attached
+//                    posts and the server it came from; the row opens the
+//                    report in Admin › Reports.
 export type NotificationKind =
   | 'status'
+  | 'poll'
+  | 'report'
   | 'relationship'
   | 'system'
   | 'plain'
@@ -66,6 +80,8 @@ const PRIMARY_BADGE: NotificationBadgeTone = 'primary'
 const LIKE_BADGE: NotificationBadgeTone = 'destructive'
 const BOOST_BADGE: NotificationBadgeTone = 'success'
 const REACTION_BADGE: NotificationBadgeTone = 'warning'
+const POLL_BADGE: NotificationBadgeTone = 'info'
+const REPORT_BADGE: NotificationBadgeTone = 'destructive'
 
 export const NOTIFICATION_TYPE_CONFIG: Record<
   NotificationType,
@@ -149,8 +165,35 @@ export const NOTIFICATION_TYPE_CONFIG: Record<
     badgeTone: REACTION_BADGE,
     verb: 'Bluesky kept the earlier version of your post',
     kind: 'edit_not_shown'
+  },
+  status: {
+    icon: Bell,
+    badgeTone: PRIMARY_BADGE,
+    verb: 'posted',
+    kind: 'status'
+  },
+  poll: {
+    icon: BarChart3,
+    badgeTone: POLL_BADGE,
+    verb: 'A poll you voted in has ended',
+    kind: 'poll'
+  },
+  update: {
+    icon: Pencil,
+    badgeTone: BOOST_BADGE,
+    verb: 'edited a post you reposted',
+    kind: 'status'
+  },
+  admin_report: {
+    icon: Flag,
+    badgeTone: REPORT_BADGE,
+    verb: 'reported',
+    kind: 'report'
   }
 }
+
+// The poll row's line 1 for the poll's own author.
+export const OWN_POLL_ENDED_VERB = 'Your poll has ended'
 
 // "Ride", "Ride and 1 other", "Ride and 2 others" — collapses a grouped row's
 // many actors down to the lead actor's name plus a count.

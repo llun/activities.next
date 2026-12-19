@@ -26,6 +26,7 @@ import {
 
 import type { StatusFitnessFileItem } from '@/lib/client'
 import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
+import type { ActivityPhotoPinView } from '@/lib/components/fitness/activityPhotoPin'
 import {
   FITNESS_RETRY_COPY,
   RetryFitnessButton
@@ -37,6 +38,7 @@ import { Section } from '@/lib/components/surface/Section'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
 import { getCompareRecordingsHref } from '@/lib/fitness/compareStreams'
+import type { RidePhotoPin } from '@/lib/fitness/photoPins'
 import {
   type TrainingZoneSettings,
   getHeartRateZones,
@@ -130,6 +132,8 @@ interface Props {
   personalRecordDurations?: Record<string, number[]>
   /** The first recording's route data, read from the cache with the page. */
   initialRouteData?: InitialRouteData | null
+  /** The post's photos the viewer may see on the map, by attachment. */
+  photoPins?: RidePhotoPin[]
   /**
    * The status author's own zone inputs (their general fitness settings), or
    * null when they set none or are not on this server.
@@ -149,6 +153,7 @@ export const isGraphShownByDefault = (
 ): boolean => (hasPower ? key !== 'speed' && key !== 'grade' : key !== 'grade')
 
 const EMPTY_REPLIES: Status[] = []
+const NO_PHOTO_PINS: RidePhotoPin[] = []
 
 // The two views that follow the scrubbed instant. Each subscribes to the
 // store itself, so a hover re-renders the chart and the map and nothing else.
@@ -370,6 +375,7 @@ export const FitnessStatusDetail: FC<Props> = ({
   initialFitnessFiles,
   personalRecordDurations,
   initialRouteData,
+  photoPins = NO_PHOTO_PINS,
   statusPath,
   trainingZones = null,
   onShowAttachment
@@ -995,6 +1001,26 @@ export const FitnessStatusDetail: FC<Props> = ({
     Boolean(mapAttachment) || Boolean(fitness?.hasMapData) || hasRouteGeometry
   const isMapHidden =
     contentWarnings.contentHidden || contentWarnings.mapCover !== null
+  // While the post's photos are covered, their thumbnails stay off the map.
+  const photoPinViews = useMemo<ActivityPhotoPinView[]>(
+    () =>
+      contentWarnings.photosCovered
+        ? []
+        : photoPins.flatMap((pin) => {
+            const attachment = status.attachments.find(
+              (item) => item.id === pin.attachmentId
+            )
+            if (!attachment) return []
+            return [
+              {
+                ...pin,
+                thumbnailUrl: attachment.thumbnailUrl ?? attachment.url,
+                label: attachment.name || 'Photo from this activity'
+              }
+            ]
+          }),
+    [contentWarnings.photosCovered, photoPins, status.attachments]
+  )
   const map = !shouldRenderMap ? null : isMapHidden ? (
     <HiddenRouteMap
       aspectClassName={MAP_ASPECT_CLASS}
@@ -1022,6 +1048,13 @@ export const FitnessStatusDetail: FC<Props> = ({
         announceLoading={false}
         coverWhileDrawing={fitness?.id === arrivalFitnessFileId}
         interactive
+        photoPins={photoPinViews}
+        onOpenPhoto={(attachmentId) => {
+          const index = status.attachments.findIndex(
+            (item) => item.id === attachmentId
+          )
+          if (index >= 0) onShowAttachment(status.attachments, index)
+        }}
         onOpenMap={() => {
           if (mapAttachmentIndex < 0) return
           // While the post's photos are covered, the enlarged view holds the

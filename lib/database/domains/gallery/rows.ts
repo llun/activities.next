@@ -238,6 +238,15 @@ export const withLiveFile = (
 export const normalizeGalleryGearName = (name: string): string =>
   name.trim().replace(/\s+/g, ' ').toLowerCase()
 
+// An integer column reads back as a number on both backends; anything else
+// (a hand-edited row) reads as unset rather than as a bogus offset.
+const toClockOffsetSeconds = (value: unknown): number | undefined => {
+  const parsed = typeof value === 'string' ? Number(value) : value
+  return typeof parsed === 'number' && Number.isSafeInteger(parsed)
+    ? parsed
+    : undefined
+}
+
 // A Kysely `gallery_gears` row as the shared parser types it.
 export const asGalleryGearRow = (row: object) => row as SQLGalleryGear
 
@@ -251,6 +260,7 @@ export const parseSQLGalleryGear = (row: SQLGalleryGear): GalleryGear => ({
   productUrl: row.productUrl ?? undefined,
   deviceKey: row.deviceKey ?? undefined,
   retiredAt: row.retiredAt ? getCompatibleTime(row.retiredAt) : undefined,
+  clockOffsetSeconds: toClockOffsetSeconds(row.clockOffsetSeconds),
   createdAt: getCompatibleTime(row.createdAt),
   updatedAt: getCompatibleTime(row.updatedAt),
   deletedAt: row.deletedAt ? getCompatibleTime(row.deletedAt) : undefined

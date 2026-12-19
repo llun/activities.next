@@ -9,6 +9,7 @@ import {
 import type {
   CreateFollowParams,
   GetAcceptedFollowTargetActorIdsParams,
+  GetAcceptedFollowerIdsParams,
   GetAcceptedOrRequestedFollowParams,
   GetAcceptedOrRequestedFollowsWithDomainParams,
   GetFollowFromIdParams,
@@ -21,6 +22,8 @@ import type {
   GetLocalActorsFromFollowerUrlParams,
   GetLocalFollowersForActorIdParams,
   GetLocalFollowsFromInboxUrlParams,
+  GetPostAlertFollowerIdsParams,
+  GetReblogHiddenTargetActorIdsParams,
   UpdateFollowPreferencesParams,
   UpdateFollowStatusParams
 } from '@/lib/database/domains/follow/types'
@@ -394,6 +397,46 @@ export const getAcceptedFollowTargetActorIds = (
     FollowStatus.enum.Accepted
   ])
 
+// The accounts among targetActorIds whose reposts actorId hid (an accepted
+// follow with reblogs = false, Mastodon's show_reblogs off). Home drops their
+// reposts when it reads, so hiding reaches reposts already in the feed.
+export const getReblogHiddenTargetActorIds = async (
+  db: Db,
+  { actorId, targetActorIds }: GetReblogHiddenTargetActorIdsParams
+): Promise<string[]> => {
+  const uniqueTargetActorIds = [...new Set(targetActorIds)]
+  // An empty list selects nothing; `in ()` is a syntax error on PostgreSQL.
+  if (uniqueTargetActorIds.length === 0) return []
+  const rows = await db
+    .selectFrom('follows')
+    .select('targetActorId')
+    .where('actorId', '=', actorId)
+    .where('status', '=', FollowStatus.enum.Accepted)
+    .where('reblogs', '=', false)
+    .where('targetActorId', 'in', uniqueTargetActorIds)
+    .execute()
+  return [...new Set(rows.map((row) => row.targetActorId as string))]
+}
+
+// The local accounts that follow targetActorId (accepted) with post alerts on
+// (notify = true, Mastodon's `notify`). The follower must be an actor this
+// server hosts: a remote follower's notifications are its own server's.
+export const getPostAlertFollowerIds = async (
+  db: Db,
+  { targetActorId }: GetPostAlertFollowerIdsParams
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('follows')
+    .innerJoin('actors', 'actors.id', 'follows.actorId')
+    .select('follows.actorId')
+    .where('follows.targetActorId', '=', targetActorId)
+    .where('follows.status', '=', FollowStatus.enum.Accepted)
+    .where('follows.notify', '=', true)
+    .where(isLocalActor)
+    .execute()
+  return [...new Set(rows.map((row) => row.actorId as string))]
+}
+
 export const getFollowersInbox = async (
   db: Db,
   { targetActorId }: GetFollowersInboxParams
@@ -410,6 +453,29 @@ export const getFollowersInbox = async (
     inboxes.add((follow.sharedInbox || follow.inbox) as string)
   }
   return Array.from(inboxes)
+}
+
+// Accepted followers' ids, for the FEP-8fcf followers digest and partial
+// collection (lib/services/federation/followersSync). The outbound digest
+// groups every follower by host in memory (one query per activity rather than
+// one per inbox); a reader that wants one host passes `actorHost` so the
+// database does the filtering.
+export const getAcceptedFollowerIds = async (
+  db: Db,
+  { targetActorId, actorHost }: GetAcceptedFollowerIdsParams
+): Promise<string[]> => {
+  let query = db
+    .selectFrom('follows')
+    .select('actorId')
+    .where('targetActorId', '=', targetActorId)
+    .where('status', '=', FollowStatus.enum.Accepted)
+  if (actorHost !== undefined) query = query.where('actorHost', '=', actorHost)
+  const rows = await query.execute()
+  const ids = new Set<string>()
+  for (const row of rows) {
+    if (row.actorId) ids.add(row.actorId)
+  }
+  return Array.from(ids)
 }
 
 export const updateFollowStatus = async (
@@ -693,7 +759,10 @@ export const followQueries = {
   getAcceptedOrRequestedFollow,
   getAcceptedOrRequestedFollowsWithDomain,
   getAcceptedFollowTargetActorIds,
+  getReblogHiddenTargetActorIds,
+  getPostAlertFollowerIds,
   getFollowersInbox,
+  getAcceptedFollowerIds,
   updateFollowStatus,
   getFollowing,
   getFollowers,

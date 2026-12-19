@@ -65,6 +65,8 @@ import {
   MOVE_ACTOR_JOB_NAME,
   MOVE_FOLLOWER_JOB_NAME,
   MOVE_RELATIONSHIPS_JOB_NAME,
+  NOTIFY_POLL_ENDED_JOB_NAME,
+  NOTIFY_POST_ALERT_JOB_NAME,
   POST_BLUESKY_REPLY_JOB_NAME,
   PROCESS_FITNESS_FILE_JOB_NAME,
   PROCESS_FORWARDED_ACTIVITY_JOB_NAME,
@@ -93,6 +95,7 @@ import {
   SEND_UNDO_FOLLOW_JOB_NAME,
   SEND_UPDATE_ACTOR_JOB_NAME,
   SEND_UPDATE_NOTE_JOB_NAME,
+  SYNCHRONIZE_FOLLOWERS_JOB_NAME,
   SYNC_BLUESKY_HOME_JOB_NAME,
   SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME,
   UPDATE_ACTOR_JOB_NAME,
@@ -100,6 +103,8 @@ import {
   UPDATE_POLL_JOB_NAME,
   VERIFY_PROFILE_LINKS_JOB_NAME
 } from './names'
+import { notifyPollEndedJob } from './notifyPollEndedJob'
+import { notifyPostAlertJob } from './notifyPostAlertJob'
 import { postBlueskyReplyJob } from './postBlueskyReplyJob'
 import { processFitnessFileJob } from './processFitnessFileJob'
 import { processForwardedActivityJob } from './processForwardedActivityJob'
@@ -129,6 +134,7 @@ import { sendUpdateActorJob } from './sendUpdateActorJob'
 import { sendUpdateNoteJob } from './sendUpdateNoteJob'
 import { syncBlueskyHomeJob } from './syncBlueskyHomeJob'
 import { syncHostedBlueskyProfileJob } from './syncHostedBlueskyProfileJob'
+import { synchronizeFollowersJob } from './synchronizeFollowersJob'
 import { updateActorJob } from './updateActorJob'
 import { updateNoteJob } from './updateNoteJob'
 import { updatePollJob } from './updatePollJob'
@@ -300,6 +306,9 @@ export const JOBS: Record<string, JobHandle> = {
   get [DELIVER_ACTIVITY_JOB_NAME]() {
     return deliverActivityJob
   },
+  get [SYNCHRONIZE_FOLLOWERS_JOB_NAME]() {
+    return synchronizeFollowersJob
+  },
   get [RESOLVE_MEDIA_SUBJECT_JOB_NAME]() {
     return resolveMediaSubjectJob
   },
@@ -335,5 +344,11 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [RUN_MAINTENANCE_SWEEP_JOB_NAME]() {
     return runMaintenanceSweepJob
+  },
+  get [NOTIFY_POLL_ENDED_JOB_NAME]() {
+    return notifyPollEndedJob
+  },
+  get [NOTIFY_POST_ALERT_JOB_NAME]() {
+    return notifyPostAlertJob
   }
 }

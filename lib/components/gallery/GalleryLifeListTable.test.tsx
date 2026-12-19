@@ -145,6 +145,51 @@ describe('GalleryLifeListTable', () => {
     expect(onSelectSubject).toHaveBeenCalledWith('sci:vulpes vulpes', 'Red Fox')
   })
 
+  it('links rows with a species page there and filters the rest in place', () => {
+    const onSelectSubject = vi.fn()
+    render(
+      <GalleryLifeListTable
+        data={data}
+        getSpeciesHref={(entry) =>
+          entry.scientificName ? `/species/${entry.key}` : null
+        }
+        onSelectSubject={onSelectSubject}
+      />
+    )
+    const rows = screen.getAllByTestId('life-list-row')
+    expect(
+      within(rows[0]).getByRole('link', { name: 'Common Kingfisher' })
+    ).toHaveAttribute('href', '/species/sci:alcedo atthis')
+    expect(rows[0]).toHaveClass('relative', 'hover:bg-muted/60')
+    expect(rows[0].querySelector('svg.lucide-chevron-right')).not.toBeNull()
+
+    fireEvent.click(
+      within(rows[2]).getByRole('button', { name: 'Mystery bird' })
+    )
+    expect(onSelectSubject).toHaveBeenCalledWith(
+      'name:mystery bird',
+      'Mystery bird'
+    )
+  })
+
+  it('leaves a row with no species page and no other action plain', () => {
+    render(
+      <GalleryLifeListTable
+        data={data}
+        getSpeciesHref={(entry) =>
+          entry.scientificName ? `/species/${entry.key}` : null
+        }
+      />
+    )
+    const row = screen.getAllByTestId('life-list-row')[2]
+    expect(row).not.toHaveClass('relative')
+    expect(within(row).queryByRole('button')).toBeNull()
+    expect(within(row).queryByRole('link')).toBeNull()
+    // The column stays, so the rows line up, but this row has no chevron.
+    expect(row.querySelectorAll('td')).toHaveLength(7)
+    expect(row.querySelector('svg.lucide-chevron-right')).toBeNull()
+  })
+
   it('numbers only species through interleaved groups, with labels beside the name', () => {
     render(
       <GalleryLifeListTable
@@ -204,5 +249,62 @@ describe('GalleryLifeListTable', () => {
       screen.getAllByText('Unconfirmed', { selector: '[data-slot=badge]' })
     ).toHaveLength(3)
     expect(screen.queryByText('Birds', { selector: 'dt' })).toBeNull()
+  })
+})
+
+describe('GalleryLifeListTable with a year picked', () => {
+  const yearData: GalleryLifeListResponse = {
+    ...data,
+    entries: [
+      { ...data.entries[0], isNew: true },
+      { ...data.entries[1], isNew: false },
+      data.entries[2]
+    ],
+    filters: {
+      year: 2025,
+      country: null,
+      years: [2025, 2024],
+      countries: [],
+      newSpecies: 1
+    }
+  }
+
+  it("counts the year's species and the new ones", () => {
+    render(<GalleryLifeListTable data={yearData} />)
+    expect(screen.getByText('Species in 2025')).toBeInTheDocument()
+    expect(screen.getByText('New in 2025')).toBeInTheDocument()
+    expect(screen.queryByText('Not to species')).not.toBeInTheDocument()
+  })
+
+  it('tags only the species first seen in that year', () => {
+    render(<GalleryLifeListTable data={yearData} />)
+    const rows = screen.getAllByRole('row').slice(1)
+    expect(within(rows[0]).getByText('New')).toBeInTheDocument()
+    expect(within(rows[1]).queryByText('New')).not.toBeInTheDocument()
+    expect(within(rows[2]).queryByText('New')).not.toBeInTheDocument()
+  })
+
+  it('says New tags are left out of a list past the row ceiling', () => {
+    render(<GalleryLifeListTable data={{ ...yearData, truncated: true }} />)
+    // No figure rather than a lower bound that was never counted.
+    expect(
+      screen.getByText('New in 2025').parentElement?.querySelector('dd')
+    ).toHaveTextContent(/^—$/)
+    expect(
+      screen.getByText(/New tags are left out, as the oldest sightings/)
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the whole-list figures with no year', () => {
+    render(
+      <GalleryLifeListTable
+        data={{
+          ...yearData,
+          filters: { ...yearData.filters!, year: null, newSpecies: 0 }
+        }}
+      />
+    )
+    expect(screen.getByText('Species')).toBeInTheDocument()
+    expect(screen.getByText('Not to species')).toBeInTheDocument()
   })
 })

@@ -467,6 +467,32 @@ describe('getWebFingerResponse', () => {
     expect(subscribeLink?.template).toContain('{uri}')
   })
 
+  it('advertises the FEP-3b86 Object intent, with a literal {object}', async () => {
+    mockDatabase.getActorFromUsername.mockResolvedValue({
+      id: 'https://example.com/users/test',
+      username: 'test',
+      domain: 'example.com',
+      privateKey: 'private-key'
+    })
+
+    const result = await getWebFingerResponse({
+      database: mockDatabase as unknown as Database,
+      resource: 'acct:test@example.com'
+    })
+
+    expect(
+      result?.links.find(
+        (link) => link.rel === 'https://w3id.org/fep/3b86/Object'
+      )?.template
+    ).toEqual('https://test.example.com/authorize_interaction?uri={object}')
+    // No compose page takes given text, so no Create intent is offered.
+    expect(
+      result?.links.some(
+        (link) => link.rel === 'https://w3id.org/fep/3b86/Create'
+      )
+    ).toBe(false)
+  })
+
   it('advertises the remote follow template for the service instance actor', async () => {
     mockDatabase.getActorFromUsername.mockResolvedValue({
       id: 'https://example.com/users/instance',

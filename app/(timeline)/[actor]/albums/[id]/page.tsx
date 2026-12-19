@@ -5,7 +5,6 @@ import { ComponentProps, FC } from 'react'
 import { MobileCompactHeader } from '@/lib/components/layout/mobile-compact-header'
 import { profileName } from '@/lib/components/navigation-history/backDestination'
 import { getDatabase } from '@/lib/database'
-import { Database } from '@/lib/database/types'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
@@ -14,9 +13,8 @@ import {
   getGalleryAlbumView
 } from '@/lib/services/gallery/galleryAlbumQueries'
 import { getGalleryAlbumPublicUrl } from '@/lib/services/gallery/galleryAlbumUrls'
+import { loadGalleryOwner } from '@/lib/services/gallery/loadGalleryOwner'
 import { resolveGalleryAudience } from '@/lib/services/gallery/resolveGalleryAccount'
-import type { Actor } from '@/lib/types/domain/actor'
-import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { PublicGalleryAlbumView } from './PublicGalleryAlbumView'
@@ -34,29 +32,6 @@ interface Props {
   params: Promise<{ actor: string; id: string }>
 }
 
-/**
- * The album owner named by the `@user@domain` segment: a local actor with an
- * account, or null. Remote actors have no albums here, and a missing actor is
- * indistinguishable from one.
- */
-const loadOwner = async (
-  database: Database,
-  actorParam: string
-): Promise<Actor | null> => {
-  let handle: string
-  try {
-    handle = decodeURIComponent(actorParam)
-  } catch {
-    return null
-  }
-  if (!handle.startsWith('@')) return null
-  const parts = handle.split('@').slice(1)
-  if (parts.length !== 2) return null
-  const [username, domain] = parts
-  const owner = await database.getActorFromUsername({ username, domain })
-  return isLocalAccountActor(owner) ? owner : null
-}
-
 // The link preview is computed for the logged-out audience only, whoever is
 // asking (see `getGalleryAlbumShare`), and an album a logged-out visitor cannot
 // open gets the same bare tags as a missing one.
@@ -67,7 +42,7 @@ export const generateMetadata = async ({
   if (!database) return UNAVAILABLE_ALBUM_METADATA
 
   const { actor, id } = await params
-  const owner = await loadOwner(database, actor)
+  const owner = await loadGalleryOwner(database, actor)
   if (!owner) return UNAVAILABLE_ALBUM_METADATA
 
   const share = await getGalleryAlbumShare({ database, owner, albumId: id })
@@ -90,7 +65,7 @@ const Page: FC<Props> = async ({ params }) => {
   if (!database) throw new Error('Database is not available')
 
   const { actor, id } = await params
-  const owner = await loadOwner(database, actor)
+  const owner = await loadGalleryOwner(database, actor)
   if (!owner) return notFound()
 
   const session = await getServerAuthSession()

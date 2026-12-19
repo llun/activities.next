@@ -1474,6 +1474,70 @@ describe('getMastodonStatus', () => {
       expect(mastodonStatus?.card?.embed_url).toBe('')
     })
 
+    // The page's fediverse:creator credit, as Mastodon's PreviewCard
+    // `authors`: the Account only when the credited actor is stored here and
+    // lists the card's domain among its attribution domains.
+    it('serializes the fediverse:creator credit as card authors', async () => {
+      const creditedUrl = 'https://example.com/credited'
+      const seedCredit = async (statusId: string, urlHash: string) => {
+        await database.createNote({
+          id: statusId,
+          url: statusId,
+          actorId: ACTOR1_ID,
+          text: `Read ${creditedUrl}`,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: []
+        })
+        await database.upsertLinkPreview({
+          urlHash,
+          url: creditedUrl,
+          title: 'A credited article',
+          authorName: 'Test Three',
+          authorUrl: 'https://example.com/test3',
+          fediverseCreator: 'test3@llun.test',
+          fetchStatus: 'completed'
+        })
+        await database.linkStatusLinkPreview({ statusId, urlHash })
+        const status = await database.getStatus({ statusId })
+        return getMastodonStatus(database, status as Status)
+      }
+
+      const unattributed = await seedCredit(
+        `${ACTOR1_ID}/statuses/card-credit-1`,
+        'hash-card-credit'
+      )
+      expect(unattributed?.card?.authors).toEqual([
+        {
+          name: 'Test Three',
+          url: 'https://example.com/test3',
+          account: null
+        }
+      ])
+
+      await database.updateActor({
+        actorId: ACTOR3_ID,
+        attributionDomains: ['example.com']
+      })
+      try {
+        const attributed = await seedCredit(
+          `${ACTOR1_ID}/statuses/card-credit-2`,
+          'hash-card-credit'
+        )
+        const [author] = attributed?.card?.authors ?? []
+        expect(author).toMatchObject({
+          name: 'Test Three',
+          url: 'https://example.com/test3',
+          account: { username: 'test3', acct: 'test3@llun.test' }
+        })
+        expect(author?.account?.id).toBe(await getActorPublicId(ACTOR3_ID))
+      } finally {
+        await database.updateActor({
+          actorId: ACTOR3_ID,
+          attributionDomains: []
+        })
+      }
+    })
+
     it('serializes null for a status with no card', async () => {
       const statusId = `${ACTOR1_ID}/statuses/card-none`
       await database.createNote({

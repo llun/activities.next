@@ -10,6 +10,12 @@ import { parseAccountUrlHandle } from '@/lib/utils/accountHandle'
 export const REMOTE_FOLLOW_SUBSCRIBE_REL =
   'http://ostatus.org/schema/1.0/subscribe'
 
+// FEP-3b86 activity intent for "interact with this object from my server"
+// (follow, reply, boost, like), which Mastodon 4.6 advertises and prefers over
+// the OStatus template. The Create intent (compose with text) is not offered:
+// there is no page here that opens the composer with given text.
+export const OBJECT_INTENT_REL = 'https://w3id.org/fep/3b86/Object'
+
 export interface WebFingerLink {
   rel: string
   type?: string
@@ -174,6 +180,10 @@ export const getWebFingerResponse = async ({
       {
         rel: REMOTE_FOLLOW_SUBSCRIBE_REL,
         template: `${getBaseURL()}/authorize_interaction?uri={uri}`
+      },
+      {
+        rel: OBJECT_INTENT_REL,
+        template: `${getBaseURL()}/authorize_interaction?uri={object}`
       }
     ]
   }

@@ -206,13 +206,22 @@ product or security decision, not a gap to be closed.
   (`reblog`) carries `card: null` at the top level; the card is on the wrapped
   status. Fetching can be turned off entirely by an admin under
   Admin → Network → Lookups (Fetch link previews), in which case `card` stays null for new
-  statuses.
+  statuses. `card.authors` is the page's `fediverse:creator` credit (an empty
+  list when it names none): `name` and `url` from the page's author meta, and
+  `account` the credited Account only when that account is already stored here,
+  lists the card's domain in its attribution domains and may be shown (not
+  moved, suspended, deleting or on a suspended domain), otherwise null.
 
-- **`GET /api/oembed` emits a static blockquote embed.** Activity.next has no
-  per-status embed widget, so the oEmbed `html` field is a `blockquote` linking
-  to the status page rather than Mastodon's `<iframe src=".../embed">`. The
-  provider resolves only this instance's own public or unlisted status URLs
-  (including on configured trusted hosts).
+- **`GET /api/oembed` emits the embed snippet, not an iframe.** For a post hosted
+  here, `html` is the same `blockquote` + `embed.js` snippet the web UI's
+  "Embed post" copies (see [Post Embeds](architecture.md#post-embeds)), with a
+  `height` of 320 (within `maxheight`); the script swaps it for an iframe of
+  `/embed/@user/<id>`. A local post whose author is suspended, disabled,
+  unconfirmed, deleting or moved is a 404. Any other post gets a static
+  `blockquote` linking to its
+  page. The provider resolves only this instance's own public or unlisted
+  status URLs (including on configured trusted hosts). Local profile and status
+  pages carry `<meta name="fediverse:creator">` with the author's handle.
 
 - **Quote approval is consent-gated (FEP-044f) and has no manual-approval
   queue.** Quote posts (Mastodon 4.5) are supported end to end — `quoted_status_id`
@@ -250,7 +259,12 @@ product or security decision, not a gap to be closed.
   `edited_at`). The v2 instance entity advertises `api_versions.mastodon: 7` so
   Mastodon 4.5 clients enable their quote UI (streaming stays unadvertised —
   `configuration.urls.streaming` is empty, so no streaming capability is
-  claimed). Quote cards render only for **stored** statuses: a live
+  claimed). It stays at 7 even though it carries the newer fields apps read
+  (`configuration.accounts.max_display_name_length`, `max_note_length`,
+  `max_profile_fields`, `profile_field_name_limit`, `profile_field_value_limit`,
+  `media_attachments.description_limit` and `thumbnail.description`): version 10
+  promises the Collections API, which this server removed. Quote cards render
+  only for **stored** statuses: a live
   remote-profile view (`getActorPosts` / `fromNote`, which builds unstored
   ephemeral statuses that carry no quote edge) omits quote rendering — those
   posts show their quote once actually ingested and stored. When a user creates
@@ -279,6 +293,12 @@ product or security decision, not a gap to be closed.
   is only a reblog, whatever it boosts. `exclude_replies` keeps a reply to
   the author's own post (a thread), as on account statuses; a reply whose
   parent is not stored here is left out. The other feeds ignore them.
+  Home (both feeds, web and API) also always leaves out the reposts of an
+  account followed with `reblogs: false`, including the ones already in Home
+  when it was turned off (`hiddenRepostFilter.ts`); new ones are not inserted
+  at all. The web sets it from a profile's or a repost's ⋯ menu ("Hide
+  reposts from …"), and the profile's bell sets `notify`, both through
+  `POST /api/v1/accounts/:id/follow`, which updates an existing follow.
   `api_versions.mastodon` stays 7: version 10 promises Collections, which
   are not served here. The web Home (`format=activities_next`) also follows
   the viewer's Reading switches in Settings › Posting & reading, Mastodon
@@ -476,6 +496,54 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
   favourites, boosts, quotes alike. Notifications
   an account raises for itself (activity imports, gear reminders, a poll's own
   author) are exempt.
+
+- **`status`, `poll`, `update` and `admin.report` are stored as `status`,
+  `poll`, `update` and `admin_report`** and served under Mastodon's names in
+  v1, the grouped v2 API, `types[]`/`exclude_types[]` (`status` also covers the
+  account's own notices it already stood for) and Web Push alerts
+  (`notificationTypeMapping.ts`). As Mastodon's `NotifyService`, `status`,
+  `poll` and `admin.report` skip the notification policy (a block or a
+  notification mute still stops them); `update` goes through it. A keyword
+  filter that hides the post hides the notification, as for every type that
+  carries a status. Email for `status`, `poll` and `update` is off until the
+  member turns it on in Settings › Notifications; `admin.report` emails by
+  default (`notificationChannelDefaults.ts`). Push is on for all four.
+  - **`status` (post alerts)** follows Mastodon's `FeedInsertWorker#notify?`:
+    `notifyPostAlert` runs once a new post is stored (local, from the inbox, or
+    a fitness post at its first publish), for each local account that follows
+    the author with `notify` on; a local post queues it as a
+    `NotifyPostAlertJob` when anyone has alerts on, and each email is rendered
+    only when it is sent. A repost, a direct post, a reply to someone
+    else (a thread of the author's own replies alerts) and a post older than
+    Mastodon's six-hour real-time window (a backfilled or fetched post) alert
+    no one, and neither does a post the follower would not get in Home: one
+    they cannot read, from an account they muted (any mute) or a domain they
+    blocked, or outside the languages the follow is limited to.
+  - **`poll`** goes, as Mastodon's `PollExpirationNotifyWorker`, to every
+    local account that voted and to a local author, once the deadline has
+    passed. There is no expiry sweep: each deadline queues one delayed
+    `NotifyPollEndedJob` (job id from the poll and its `endAt`), from a local
+    poll's create or edit, from each local vote (the only time a remote poll's
+    local voters are known) and from a remote poll whose `endAt` moved. The job
+    carries its deadline and does nothing unless the poll still has it and it
+    has passed, and the `poll:<hash>` group key keeps a second run from
+    notifying anyone twice. The author is the source, so the
+    author's own row reads "Your poll has ended".
+  - **`update`** goes, as `FanOutOnWriteService#notify_about_update!`, to the
+    local accounts that reposted a post when its content is edited (text,
+    summary, poll options); an edit of only its policy or tallies notifies no
+    one, nor the author's own repost. `poll` and `update` also skip, as
+    `DismissCondition#domain_blocking?`, a recipient who blocked the source's
+    domain and does not follow the source.
+  - **`admin.report`** goes to one profile per admin account (the default one)
+    when a report is filed here or arrives as a `Flag`, never to the reporter
+    or the reported account. As `ReportService#notify_staff!`, nothing is sent
+    while another unresolved report about the same account is open. Its
+    `report` field (v1 and grouped v2) is the Report entity; the `report:<id>`
+    group key finds it, and a notification whose report is gone is left out.
+    Only a viewer who is an admin now (`isActorActiveAdmin`, the predicate
+    `getAdminFromSession` uses) gets these rows: for anyone else the type is
+    left out of every list, single read and unread count, web and API.
 
 - **Grouped notifications' `most_recent_notification_id` is a synthesized
   integer, not a resolvable id.** In the `GET /api/v2/notifications` response
@@ -1711,7 +1779,14 @@ sharing. The code is in `lib/services/bluesky/`:
   per-process global circuit breaker, answering
   `429 { "error": "Too many requests" }` with `Retry-After`. The inbound half is
   the Mastodon-compatible `/authorize_interaction` **page** (not an API
-  endpoint), which this instance advertises in its own WebFinger document.
+  endpoint), which this instance advertises in its own WebFinger document, both
+  as the OStatus `subscribe` template and as the FEP-3b86
+  `https://w3id.org/fep/3b86/Object` intent. A `uri` that is not an account is
+  tried as a post (`resolveInteractionStatus`: a stored row by permalink, else
+  the store-first action lookup, so blocked servers, non-public notes and posts
+  the viewer can't read stay refused) and the page redirects to that post's own
+  page, where reply, boost and like are. There is no `Create` intent: no page
+  composes a post from a `text` parameter.
 
 - **Remote statuses** — `/api/v1/accounts/:id/remote-statuses` exposes cached
   remote posts for an actor.
@@ -2070,6 +2145,13 @@ class="quote-inline">RE: <a href="…">…</a></p>` — to both emitters' `conte
 - **Keep the Zod schemas liberal, not strict.** Model only the fields you consume; never `.strict()`; tolerate unknown tag/attachment kinds via the `z.looseObject({})` fallback in the `Tag`/`Attachment` unions (`z.looseObject` is valid Zod v4 — see `lib/types/activitypub/actor.ts`); never Zod-validate `@context`. Narrow loose values back to fully-valid known shapes at the consumption boundary with `safeParse` (e.g. `getTags`/`getAttachments` return only valid `KnownTag`/`Document` via `KnownTag.safeParse`/`Document.safeParse`). `getAttachments` reads all four ActivityStreams media attachment types — Mastodon's `Document` and the `Image`/`Video`/`Audio` that Pixelfed, Friendica and Funkwhale send — plus a `url` given as a Link or an array of Link renditions, and normalises each to a `Document`; a missing `mediaType` defaults by kind (`image/jpeg`, `video/mp4`, `audio/mpeg`), except on a `Document`, which is dropped without one.
 - **An actor's `publicKey` may be an array.** The `Actor` schema (`lib/types/activitypub/actor.ts`) still outputs a single key object, chosen by `selectDefaultActorPublicKey`: among the entries shaped as a key (id, owner, `publicKeyPem`; a Multikey is skipped) it prefers the `#main-key` entry, else the first, and an empty or all-invalid array fails the parse. When a signature names a key, `getSenderPublicKey` first narrows the array to the entry whose normalised id equals that `keyId`, so a request signed with a non-default key resolves when the key is fetched (an actor not yet stored, or the throttled refresh below; the stored row keeps only the default key, so for a stored actor this is best effort); the narrowed entry then goes through the same owner checks as a single key, so an entry owned by another actor is rejected.
 - **Inbound HTTP signatures accept RFC 9421 as well as draft-cavage; outbound signs draft-cavage by default and RFC 9421 for hosts that need it.** `ActivityPubVerifyGuard` accepts both, so a peer that has moved to RFC 9421 HTTP Message Signatures still delivers, while every peer can still read what we send: a request with a `Signature-Input` header is verified as RFC 9421 (`rsa-v1_5-sha256` or `ed25519`, `alg` checked against the key type and inferred when absent), any other request as draft-cavage exactly as before. A 9421 `POST` must cover `content-digest` and its RFC 9530 `Content-Digest` must match the body; the target URI and other derived components come from our own view of the request (trusted host, https), so a signature made for another host or path fails. Both schemes share the freshness window, the `keyId` resolution, the domain policy check, the key-rotation refresh below and the forwarded-delivery handling. Outbound, `signedActivityPubRequest` (`lib/activities/signedRequest.ts`) signs draft-cavage by default and RFC 9421 (`sig1`, `@method` + `@target-uri` + `content-digest`, `created`, `rsa-v1_5-sha256`) for a host that has answered the other scheme, with one bounded retry under the alternate scheme on `401` (POST, plus any other `4xx` except `404`/`409`/`410`/`413`/`429` when the POST was signed RFC 9421) or `401`/`403` (GET); a scheme learned by an inbox delivery is persisted per normalized host in `remote_signature_schemes` (other requests learn into the process cache only; 7-day TTL, lazily refreshed at most once per 24 h and pruned by the maintenance sweep, `runActorDeletionSweepSteps`) behind a 5-minute positive/negative in-process LRU cache. RSA-PSS, ECDSA, HMAC, Multikey keys and a nonce replay cache are out of scope. See **Inbound Forwarding & Verification** in [architecture.md](architecture.md#inbound-forwarding--verification) for the required components.
+- **Followers are synchronized with FEP-8fcf (`Collection-Synchronization`), and a wrong, partial or empty answer never removes a follow.** Code in `lib/services/federation/followersSync/`.
+  - Sending: only followers-only deliveries carry it, as on Mastodon (whose `DistributionWorker` sets `synchronize_followers` for private-visibility statuses only): an activity addressed to the sender's stored followers collection (`<actor id>/followers` when none is stored) and to no spelling of Public. Public and unlisted deliveries carry none. The header has `collectionId` (that followers URL), `url` (`<actor id>/followers_synchronization`) and `digest` (XOR of the SHA-256 of each follower id on the inbox's `scheme://host`, hex). It is computed once per fan-out in `enqueueDeliveries` (one follows query) and sent unsigned by `DeliverActivityJob`; an inbox host with none of the sender's followers (a relay) gets no header, and a failure to compute it only drops the header. Only these followers fan-outs carry it: deliveries sent straight to one inbox (Follow, Accept, Undo, and the likes and other interactions `publishInteractionDelivery` in `lib/activities` queues) carry none.
+  - `GET /users/:username/followers_synchronization` needs a signed request (401 unsigned, 403 for a blocked domain) and lists only the accepted followers on the signer's own `scheme://host`, unpaged; the follows query filters on the requester's host (`follows.actorHost`) and the exact `scheme://host` prefix is applied to what it returns.
+  - Receiving: both inboxes hand the header to `scheduleFollowersSync`, which runs after the response and contains every error. It queues `SynchronizeFollowersJob` only for a remote, non-Bluesky sender whose stored followers URL equals `collectionId`, with `url` on the sender's scheme and host and a digest that differs from ours. At most one job per sender and one per sender host is queued per 15 minutes: the window is claimed before the job is published (and released if publishing throws), and is checked before any database read. A "digest matches" answer is cached per sender and digest for 5 minutes. These caches are keyed by the verified signer id and are per process; the backoff below is stored.
+  - The job fetches `url` signed by the federation signer (no cross-host redirect, ActivityPub content type, `id` equal to `url`, at most 50,000 items, a paged collection refused) and acts only when the digest of the listed ids on the signer's host equals the header digest. Then an Accepted follow the list leaves out is undone (`undoFollow`), a listed Requested follow is accepted, and a listed local actor with no follow sends an Undo Follow, only to an inbox on the sender's own scheme and host (the listed ids are matched against local accounts in one batched query). Duplicate Accepted rows for one actor (`follows` has no unique constraint) send one Undo, and every such row is marked Undo. An Undo for a follow we never stored goes to the sender's shared inbox, or to its own inbox when the shared one is on another origin. A collection with `first` or `next`, or with no item list, is refused. Membership ignores case and a trailing slash, so a spelling difference keeps a follow. **Hard invariant:** when the list names none of our accounts on the signer's host, or the header digest is all zeros, while at least one of them has an Accepted follow of the sender, nothing changes: the job logs a warning, records `empty_list_kept_followers` on the trace and backs off.
+  - **Backoff:** after a refused answer (any non-200 other than 429 or a 5xx, a 200 that is not an ActivityPub document, an invalid, paged or oversized collection), a digest mismatch, the empty-list invariant above, or a run that leaves our digest still different from the header's, the sender's `followersSyncBackoff` (actor settings JSON) records that digest for 6 hours, and the same digest queues no job until then; a new digest is not held back.
+  - **Multi-domain limit:** the partial collection is filtered by the signer's host, so a header is acted on only when it arrived on the federation signer's domain; follows by actors on other served domains are not synchronized.
 - **An inbound `Move` is Mastodon's account migration, accepted at the shared and the per-user inbox
   (it is no longer an accepted-and-ignored type).** `actor` and `object` must both be the HTTP
   signer (the origin account) and `target` the new account; anything else is dropped with 202.

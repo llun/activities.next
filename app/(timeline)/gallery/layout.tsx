@@ -7,7 +7,8 @@ import {
   Images,
   ListChecks,
   Lock,
-  MapPin
+  MapPin,
+  Target
 } from 'lucide-react'
 import { FC, ReactNode } from 'react'
 
@@ -30,6 +31,7 @@ const groups: SectionNavGroup[] = [
       { name: 'Albums', url: '/gallery/albums', icon: <FolderOpen /> },
       { name: 'Map', url: '/gallery/map', icon: <MapPin /> },
       { name: 'Life list', url: '/gallery/life-list', icon: <ListChecks /> },
+      { name: 'Suggestions', url: '/gallery/suggestions', icon: <Target /> },
       { name: 'Gear', url: '/gallery/gear', icon: <Camera /> },
       { name: 'Privacy', url: '/gallery/privacy', icon: <Lock /> }
     ]

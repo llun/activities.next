@@ -27,6 +27,7 @@ import { StatusActivity } from '@/lib/activities/statusAction'
 import { UndoFollow } from '@/lib/activities/undoFollow'
 import { HANDLE_QUOTE_REQUEST_JOB_NAME } from '@/lib/jobs/names'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
+import { scheduleFollowersSync } from '@/lib/services/federation/followersSync/inbound'
 import { isFederationSigningActor } from '@/lib/services/federation/instanceActor'
 import { ActivityPubVerifySenderGuard } from '@/lib/services/guards/ActivityPubVerifyGuard'
 import {
@@ -183,6 +184,11 @@ export const POST = traceApiRoute(
     (req, context) =>
       OnlyLocalUserGuard(
         async (database, actor, req) => {
+          // FEP-8fcf: handled after the response, never failing this request.
+          scheduleFollowersSync(req, {
+            database,
+            verifiedSenderActorId: context.verifiedSenderActorId
+          })
           try {
             // A FORWARDED delivery (HTTP signer !== activity actor — AP
             // §7.1.2 inbox forwarding) carries an unverified payload; no

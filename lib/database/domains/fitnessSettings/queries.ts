@@ -97,6 +97,7 @@ const toFitnessSettings = (row: Row): FitnessSettings => ({
   privacyHomeLongitude: row.privacyHomeLongitude ?? undefined,
   privacyHideRadiusMeters: row.privacyHideRadiusMeters ?? undefined,
   generateRouteDescription: row.generateRouteDescription,
+  captionAverages: row.captionAverages,
   maxHeartRate: row.maxHeartRate ?? undefined,
   restingHeartRate: row.restingHeartRate ?? undefined,
   functionalThresholdPower: row.functionalThresholdPower ?? undefined,
@@ -136,6 +137,7 @@ export const createFitnessSettings = async (
     privacyHomeLongitude,
     privacyHideRadiusMeters,
     generateRouteDescription,
+    captionAverages,
     maxHeartRate,
     restingHeartRate,
     functionalThresholdPower
@@ -194,6 +196,7 @@ export const createFitnessSettings = async (
       privacyHomeLongitude,
       privacyHideRadiusMeters,
       generateRouteDescription: generateRouteDescription ?? false,
+      captionAverages: captionAverages ?? false,
       maxHeartRate: maxHeartRate ?? null,
       restingHeartRate: restingHeartRate ?? null,
       functionalThresholdPower: functionalThresholdPower ?? null,
@@ -224,6 +227,7 @@ export const createFitnessSettings = async (
     privacyHomeLongitude,
     privacyHideRadiusMeters,
     generateRouteDescription: generateRouteDescription ?? false,
+    captionAverages: captionAverages ?? false,
     maxHeartRate: maxHeartRate ?? undefined,
     restingHeartRate: restingHeartRate ?? undefined,
     functionalThresholdPower: functionalThresholdPower ?? undefined,
@@ -257,6 +261,7 @@ export const updateFitnessSettings = async (
     privacyHomeLongitude,
     privacyHideRadiusMeters,
     generateRouteDescription,
+    captionAverages,
     maxHeartRate,
     restingHeartRate,
     functionalThresholdPower
@@ -327,6 +332,8 @@ export const updateFitnessSettings = async (
     updateData.privacyHideRadiusMeters = privacyHideRadiusMeters
   if (generateRouteDescription !== undefined)
     updateData.generateRouteDescription = generateRouteDescription ?? false
+  if (captionAverages !== undefined)
+    updateData.captionAverages = captionAverages ?? false
   if (maxHeartRate !== undefined) updateData.maxHeartRate = maxHeartRate
   if (restingHeartRate !== undefined)
     updateData.restingHeartRate = restingHeartRate

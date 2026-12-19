@@ -1,6 +1,22 @@
 // This schema is base on https://docs.joinmastodon.org/entities/PreviewCard/
 import { z } from 'zod'
 
+import { Account } from '@/lib/types/mastodon/account'
+
+// https://docs.joinmastodon.org/entities/PreviewCard/#trends-link (PreviewCardAuthor)
+export const PreviewCardAuthor = z.object({
+  name: z
+    .string()
+    .describe('The original resource author’s name, or empty when unknown'),
+  url: z
+    .string()
+    .describe('A link to the author of the original resource, or empty'),
+  account: Account.nullable().describe(
+    'The fediverse account of the author, when it is known and may be credited'
+  )
+})
+export type PreviewCardAuthor = z.infer<typeof PreviewCardAuthor>
+
 export const PreviewCard = z.object({
   url: z.string().describe('Location of linked resource'),
   title: z.string().describe('Title of linked resource'),
@@ -10,6 +26,9 @@ export const PreviewCard = z.object({
     .describe('The type of the preview card'),
 
   author_name: z.string().describe('The author of the original resource'),
+  authors: PreviewCardAuthor.array().describe(
+    'Fediverse account of the authors of the original resource'
+  ),
   author_url: z
     .string()
     .describe('A link to the author of the original resource'),

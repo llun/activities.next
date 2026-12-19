@@ -20,9 +20,9 @@ import { shouldSendPushForNotification } from './pushNotificationSettings'
 
 // Maps this app's internal NotificationType to the Mastodon WebPushSubscription
 // alert key, so a subscription that disabled an alert (e.g. `mention`) is not
-// sent that notification. `activity_import` maps to the Mastodon `status`
-// alert (see `notificationTypeMapping.ts`, where Mastodon `status` ↔ internal
-// `activity_import`).
+// sent that notification. The account's own notices (`activity_import` and the
+// rest) go under the Mastodon `status` alert, the one their entity type is
+// serialised as (see `notificationTypeMapping.ts`).
 const NOTIFICATION_TYPE_TO_ALERT: Partial<
   Record<NotificationType, keyof PushAlerts>
 > = {
@@ -38,7 +38,11 @@ const NOTIFICATION_TYPE_TO_ALERT: Partial<
   activity_import: 'status',
   gear_service_due: 'status',
   bluesky_reply_failed: 'status',
-  bluesky_edit_not_shown: 'status'
+  bluesky_edit_not_shown: 'status',
+  status: 'status',
+  poll: 'poll',
+  update: 'update',
+  admin_report: 'admin.report'
 }
 
 let vapidInitialized = false
@@ -85,7 +89,8 @@ interface MastodonPushPayload {
 
 const getNotificationContent = (
   type: NotificationType,
-  sourceActor: Actor
+  sourceActor: Actor,
+  recipientActorId: string
 ): PushNotificationContent => {
   const displayName = sourceActor.name || sourceActor.username
 
@@ -134,6 +139,31 @@ const getNotificationContent = (
       return {
         title: 'Quote updated',
         body: `${displayName} edited a post you quoted`
+      }
+    case 'status':
+      return {
+        title: 'New post',
+        body: `${displayName} posted`
+      }
+    // The poll's author is the source; when that is the recipient, it was
+    // their own poll.
+    case 'poll':
+      return {
+        title: 'Poll ended',
+        body:
+          sourceActor.id === recipientActorId
+            ? 'Your poll has ended'
+            : 'A poll you voted in has ended'
+      }
+    case 'update':
+      return {
+        title: 'Post edited',
+        body: `${displayName} edited a post you reposted`
+      }
+    case 'admin_report':
+      return {
+        title: 'New report',
+        body: `${displayName} filed a report`
       }
     // Self-addressed: the source actor is the recipient, so the body talks
     // about their gear rather than naming them.
@@ -262,7 +292,7 @@ export const sendPushNotification = async (params: {
 
   initVapid()
 
-  const content = getNotificationContent(type, sourceActor)
+  const content = getNotificationContent(type, sourceActor, actorId)
 
   await Promise.allSettled(
     subscriptions.map(async (sub) => {

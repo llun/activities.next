@@ -134,6 +134,48 @@ describe('Notification settings', () => {
     await waitFor(() => expect(channels).toHaveTextContent('Saved'))
   })
 
+  it('leaves New posts, Polls ended and Edits off email by default, New reports on', () => {
+    render(
+      <NotificationSettings
+        actorId="actor-1"
+        accountEmail="alice@llun.test"
+        actors={actors}
+        emailNotifications={{ update: true }}
+        notificationTypes={[
+          { key: 'status', label: 'New posts', description: '' },
+          { key: 'poll', label: 'Polls ended', description: '' },
+          { key: 'update', label: 'Edits', description: '' },
+          { key: 'admin_report', label: 'New reports', description: '' }
+        ]}
+      />
+    )
+    const state = (label: string) =>
+      screen
+        .getByRole('switch', { name: `${label} email notifications` })
+        .getAttribute('aria-checked')
+    expect(state('New posts')).toBe('false')
+    expect(state('Polls ended')).toBe('false')
+    expect(state('Edits')).toBe('true')
+    expect(state('New reports')).toBe('true')
+  })
+
+  it('shows the Email channel off when only off-by-default kinds are listed and unset', () => {
+    render(
+      <NotificationSettings
+        actorId="actor-1"
+        accountEmail="alice@llun.test"
+        actors={actors}
+        notificationTypes={[
+          { key: 'status', label: 'New posts', description: '' }
+        ]}
+      />
+    )
+    expect(screen.getByRole('switch', { name: 'Email' })).toHaveAttribute(
+      'aria-checked',
+      'false'
+    )
+  })
+
   it('renders a link to change email address pointing to /account', async () => {
     render(
       <NotificationSettings

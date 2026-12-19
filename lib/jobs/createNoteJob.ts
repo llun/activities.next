@@ -26,6 +26,7 @@ import {
 import { forwardToNoOneWhenFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
 import { syncStatusLinkPreview } from '@/lib/services/link-previews/syncStatusLinkPreview'
+import { notifyPostAlert } from '@/lib/services/notifications/notifyPostAlert'
 import { getQueue } from '@/lib/services/queue'
 import {
   persistInboundQuoteEdge,
@@ -274,6 +275,12 @@ export const createNoteJob = createJobHandle(
       addStatusToTimelines(database, status),
       createRemoteAttachments({ database, statusId: note.id, note })
     ])
+
+    // Post alerts for the local accounts that turned them on for the author.
+    // A post fetched long after it was published (an outbox backfill, a
+    // thread resolved on read) is outside the real-time window and alerts no
+    // one. Never throws.
+    await notifyPostAlert({ database, status })
 
     // A remote status gets a card too — most of a timeline is remote, so
     // without this the feature barely exists. The fetch is delayed by a random

@@ -212,3 +212,43 @@ export const sortStatusFitnessFiles = <
     return first.id.localeCompare(second.id)
   })
 }
+
+/**
+ * A fitness post's headline figures in the design's order — Distance,
+ * Duration, pace or speed, Elevation — dropping any metric the file does not
+ * provide. The timeline chip and the post embed card both show these.
+ */
+export const getFitnessHeadlineStats = (
+  fitnessFile:
+    | {
+        totalDistanceMeters?: number
+        totalDurationSeconds?: number
+        movingTimeSeconds?: number
+        elevationGainMeters?: number
+        activityType?: string
+      }
+    | null
+    | undefined
+): { label: string; value: string }[] =>
+  [
+    {
+      label: 'Distance',
+      value: formatFitnessDistance(fitnessFile?.totalDistanceMeters)
+    },
+    {
+      label: 'Duration',
+      value: formatFitnessDuration(fitnessFile?.totalDurationSeconds)
+    },
+    getFitnessPaceOrSpeed({
+      distanceMeters: fitnessFile?.totalDistanceMeters,
+      durationSeconds: fitnessFile?.totalDurationSeconds,
+      movingTimeSeconds: fitnessFile?.movingTimeSeconds,
+      activityType: fitnessFile?.activityType
+    }),
+    {
+      label: 'Elevation',
+      value: formatFitnessElevation(fitnessFile?.elevationGainMeters)
+    }
+  ].filter((stat): stat is { label: string; value: string } =>
+    Boolean(stat?.value)
+  )

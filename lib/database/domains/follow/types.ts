@@ -42,7 +42,17 @@ export type GetAcceptedFollowTargetActorIdsParams = {
   actorId: string
   targetActorIds: string[]
 }
+export type GetReblogHiddenTargetActorIdsParams = {
+  actorId: string
+  targetActorIds: string[]
+}
+export type GetPostAlertFollowerIdsParams = { targetActorId: string }
 export type GetFollowersInboxParams = { targetActorId: string }
+export type GetAcceptedFollowerIdsParams = {
+  targetActorId: string
+  // Only followers whose stored `actorHost` (`new URL(actorId).host`) is this.
+  actorHost?: string
+}
 export type UpdateFollowStatusParams = {
   followId: string
   status: FollowStatus
@@ -113,7 +123,20 @@ export interface FollowDatabase {
   getAcceptedFollowTargetActorIds(
     params: GetAcceptedFollowTargetActorIdsParams
   ): Promise<string[]>
+  // The targets among targetActorIds that actorId follows with reblogs off.
+  getReblogHiddenTargetActorIds(
+    params: GetReblogHiddenTargetActorIdsParams
+  ): Promise<string[]>
+  // Local accepted followers of targetActorId with post alerts (notify) on.
+  getPostAlertFollowerIds(
+    params: GetPostAlertFollowerIdsParams
+  ): Promise<string[]>
   getFollowersInbox(params: GetFollowersInboxParams): Promise<string[]>
+  // Distinct ids of every actor with an Accepted follow of the target,
+  // optionally only those on one host.
+  getAcceptedFollowerIds(
+    params: GetAcceptedFollowerIdsParams
+  ): Promise<string[]>
   // Resolves to whether the status actually changed: false for a missing
   // follow, a concurrent writer that got there first, or the same status.
   updateFollowStatus(params: UpdateFollowStatusParams): Promise<boolean>

@@ -4,6 +4,7 @@ import {
   MEDIA_SELECT,
   asMediaRow,
   parseMediaRow,
+  parseSubjectSuggestions,
   toMediaRowId
 } from '@/lib/database/domains/media/rows'
 import {
@@ -18,10 +19,12 @@ import {
   type GetMediaByIdsForAccountParams,
   type GetMediaWithAttachedStatusIdsParams,
   type GetMediasForAccountParams,
+  type GetSavedSubjectSuggestionsParams,
   type GetStorageUsageForAccountParams,
   type Media,
   type MediaWithAttachedStatusIds,
-  type PaginatedMediaWithStatus
+  type PaginatedMediaWithStatus,
+  type SavedSubjectSuggestionRow
 } from '@/lib/database/domains/media/types'
 import {
   createAttachment,
@@ -47,6 +50,10 @@ import { selectInChunks } from '@/lib/database/kysely/inList'
 import { actorVisibleStatusIds } from '@/lib/database/kysely/visibility/actorVisible'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
+import {
+  MEDIA_SUBJECT_CATEGORIES,
+  type MediaSubjectCategory
+} from '@/lib/types/database/gallery'
 import { Attachment } from '@/lib/types/domain/attachment'
 
 // The media reads. The writes (create, upload verification, updates, the
@@ -456,6 +463,72 @@ export const getStorageUsageForAccount = (
   { accountId }: GetStorageUsageForAccountParams
 ): Promise<number> => getCounterValue(db, CounterKey.mediaUsage(accountId))
 
+const toSubjectCategory = (
+  value: string | null
+): MediaSubjectCategory | null =>
+  (MEDIA_SUBJECT_CATEGORIES as readonly string[]).includes(value ?? '')
+    ? (value as MediaSubjectCategory)
+    : null
+
+// The owner's own media with stored suggestions and a saved subject, oldest id
+// first. Scoped to `medias.actorId` by construction: no other actor's rows can
+// be read through it. A blob that no longer parses comes back as null, as every
+// other read treats it, rather than dropped, so a full page stays full.
+export const getSavedSubjectSuggestions = async (
+  db: Db,
+  { actorId, afterId, limit }: GetSavedSubjectSuggestionsParams
+): Promise<SavedSubjectSuggestionRow[]> => {
+  const pageSize = pagingInteger(limit)
+  if (pageSize === null || pageSize <= 0) return []
+  let after: number | null = null
+  if (afterId !== undefined && afterId !== null) {
+    after = toMediaRowId(afterId)
+    if (after === null) return []
+  }
+
+  let query = db
+    .selectFrom('medias')
+    .select([
+      'id',
+      'takenAt',
+      'createdAt',
+      'subjectName',
+      'subjectScientificName',
+      'subjectCategory',
+      'subjectTaxonKey',
+      'subjectTaxonRank',
+      'subjectSuggestions'
+    ])
+    .where('actorId', '=', actorId)
+    .where('subjectSuggestions', 'is not', null)
+    .where((eb) =>
+      eb.or([
+        eb.and([
+          eb('subjectName', 'is not', null),
+          eb('subjectName', '<>', '')
+        ]),
+        eb.and([
+          eb('subjectScientificName', 'is not', null),
+          eb('subjectScientificName', '<>', '')
+        ])
+      ])
+    )
+  if (after !== null) query = query.where('id', '>', after)
+  const rows = await query.orderBy('id', 'asc').limit(pageSize).execute()
+
+  return rows.map((row) => ({
+    id: String(row.id),
+    takenAt: row.takenAt ? getCompatibleTime(row.takenAt) : null,
+    createdAt: row.createdAt ? getCompatibleTime(row.createdAt) : 0,
+    subjectName: row.subjectName,
+    subjectScientificName: row.subjectScientificName,
+    subjectCategory: toSubjectCategory(row.subjectCategory),
+    subjectTaxonKey: row.subjectTaxonKey,
+    subjectTaxonRank: row.subjectTaxonRank,
+    subjectSuggestions: parseSubjectSuggestions(row.subjectSuggestions)
+  }))
+}
+
 // The facade getSQLDatabase binds with bindDb().
 export const mediaQueries = {
   setMediaSubjectLookup,
@@ -476,6 +549,7 @@ export const mediaQueries = {
   getMediaByIdsForAccount,
   updateMedia,
   getStorageUsageForAccount,
+  getSavedSubjectSuggestions,
   deleteAttachmentsByIds,
   deleteMedia,
   deleteMediaWithFiles,

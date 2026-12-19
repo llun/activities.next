@@ -33,6 +33,7 @@ import {
   retryBlueskyCrosspost,
   retryFitnessProcessing,
   revokeStatusQuote,
+  toStatusLinkPreviewFromCard,
   translateStatus,
   undoBookmarkStatus,
   undoLikeStatus,
@@ -355,7 +356,8 @@ describe('client statuses module', () => {
         imageUrl: 'https://example.com/thumb.jpg',
         imageWidth: 800,
         imageHeight: 400,
-        publishedAt: null
+        publishedAt: null,
+        authors: []
       })
 
       fetchMock.mockResponseOnce(
@@ -601,7 +603,8 @@ describe('client statuses module', () => {
           imageUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
           imageWidth: 480,
           imageHeight: 360,
-          publishedAt: null
+          publishedAt: null,
+          authors: []
         })
       }
     })
@@ -2319,5 +2322,92 @@ describe('client statuses module', () => {
         reconcileCachedStatuses({ statusIds: ['status-1'] })
       ).rejects.toThrow('Reconciliation failed')
     })
+  })
+})
+
+describe('toStatusLinkPreviewFromCard', () => {
+  const card = {
+    url: 'https://blog.example/post',
+    title: 'A post',
+    description: '',
+    type: 'link' as const,
+    author_name: '',
+    author_url: '',
+    provider_name: '',
+    provider_url: '',
+    html: '',
+    width: 0,
+    height: 0,
+    image: null,
+    embed_url: '',
+    blurhash: null
+  }
+
+  const account = (acct: string, url: string) =>
+    ({
+      id: 'account-ada',
+      username: 'ada',
+      acct,
+      url,
+      display_name: 'Ada',
+      avatar: 'https://blog.example/ada.png'
+    }) as never
+
+  it('maps a remote credited account to its handle', () => {
+    expect(
+      toStatusLinkPreviewFromCard({
+        ...card,
+        authors: [
+          {
+            name: 'Ada L',
+            url: 'https://blog.example/ada',
+            account: account('ada@blog.example', 'https://blog.example/@ada')
+          }
+        ]
+      })?.authors
+    ).toEqual([
+      {
+        name: 'Ada L',
+        url: 'https://blog.example/ada',
+        handle: 'ada@blog.example',
+        account: {
+          id: 'account-ada',
+          username: 'ada',
+          domain: 'blog.example',
+          name: 'Ada',
+          iconUrl: 'https://blog.example/ada.png'
+        }
+      }
+    ])
+  })
+
+  it('takes a local account domain from its profile url', () => {
+    expect(
+      toStatusLinkPreviewFromCard({
+        ...card,
+        authors: [
+          {
+            name: '',
+            url: '',
+            account: account('ada', 'https://llun.test/@ada')
+          }
+        ]
+      })?.authors?.[0]
+    ).toMatchObject({
+      handle: 'ada@llun.test',
+      account: { domain: 'llun.test' }
+    })
+  })
+
+  it('keeps a credit with no account, and no authors as an empty list', () => {
+    expect(
+      toStatusLinkPreviewFromCard({
+        ...card,
+        authors: [{ name: 'Ada', url: '', account: null }]
+      })?.authors
+    ).toEqual([{ name: 'Ada', url: '', handle: '', account: null }])
+    expect(
+      toStatusLinkPreviewFromCard({ ...card, authors: [] })?.authors
+    ).toEqual([])
   })
 })

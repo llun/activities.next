@@ -39,7 +39,7 @@ const hoisted = vi.hoisted(() => ({
   sendNoteSnapshots: [] as {
     statusId: string
     text: string
-    attachmentNames: string[]
+    routeMapCount: number
   }[]
 }))
 
@@ -61,10 +61,11 @@ vi.mock('@/lib/services/queue', () => ({
         hoisted.sendNoteSnapshots.push({
           statusId,
           text: status && 'text' in status ? status.text : '',
-          attachmentNames:
+          routeMapCount:
             status && 'attachments' in status
-              ? status.attachments.map((attachment) => attachment.name ?? '')
-              : []
+              ? status.attachments.filter((attachment) => attachment.isRouteMap)
+                  .length
+              : 0
         })
         return
       }
@@ -305,7 +306,7 @@ describe('importStravaActivityJob federation', () => {
     // Both were written before the Create was queued. Federating first would
     // deliver an empty note that no later job re-sends.
     expect(snapshot.text).toContain(ACTIVITY_NAME)
-    expect(snapshot.attachmentNames).toContain('Activity route map')
+    expect(snapshot.routeMapCount).toBe(1)
   })
 
   it('does not federate an import that did not opt in', async () => {

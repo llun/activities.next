@@ -688,6 +688,27 @@ describe('proxy', () => {
     expect(response?.headers.get('x-middleware-request-x-nonce')).toBe(nonce)
   })
 
+  it('gives a post embed card a short private cache and a framable policy', async () => {
+    for (const path of ['/embed/@llun/post-1', '/embed/%40llun/post-1']) {
+      const response = await proxy(
+        new NextRequest(`https://llun.social${path}`, { method: 'GET' })
+      )
+
+      // Never `public`: the proxy cannot tell the card's 200 from its 404.
+      expect(response?.headers.get('Cache-Control')).toBe('private, max-age=60')
+      expect(response?.headers.get('Content-Security-Policy')).toContain(
+        'frame-ancestors *'
+      )
+    }
+
+    for (const path of ['/embed/heatmap/tok123', '/EMBED/@llun/post-1']) {
+      const other = await proxy(
+        new NextRequest(`https://llun.social${path}`, { method: 'GET' })
+      )
+      expect(other?.headers.get('Cache-Control')).toBeNull()
+    }
+  })
+
   it('does not put a nonce on a non-document response', async () => {
     const request = new NextRequest('https://llun.social/api/v1/statuses', {
       method: 'GET'

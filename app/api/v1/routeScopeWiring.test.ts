@@ -327,6 +327,11 @@ const EXPECTED: Array<{
     guard: 'OAuthGuard'
   },
   {
+    module: '@/app/api/v1/statuses/[id]/photo-places/route',
+    scopes: ['read', 'write'],
+    guard: 'OAuthGuard'
+  },
+  {
     module: '@/app/api/v1/statuses/reconcile/route',
     scopes: ['read', 'read:statuses']
   },
@@ -569,6 +574,11 @@ const EXPECTED: Array<{
   },
   {
     module: '@/app/api/v1/accounts/[id]/gallery/life-list/route',
+    scopes: ['read', 'read:statuses'],
+    guard: 'OptionalOAuthGuard:any'
+  },
+  {
+    module: '@/app/api/v1/accounts/[id]/gallery/lifers/route',
     scopes: ['read', 'read:statuses'],
     guard: 'OptionalOAuthGuard:any'
   },

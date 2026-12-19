@@ -262,7 +262,7 @@ describe('importStravaActivityJob same-ride merge', () => {
       withReplies: false
     })) as StatusNote
     const mapAttachments = status?.attachments.filter(
-      (attachment) => attachment.name === 'Activity route map'
+      (attachment) => attachment.isRouteMap
     )
     expect(mapAttachments).toHaveLength(1)
   })

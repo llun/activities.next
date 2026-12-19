@@ -299,8 +299,44 @@ export type GalleryLifeListEntry = Omit<GallerySubjectEntry, 'cover'> & {
   taxonRank?: string | null
   identificationLevel?: 'species' | 'group' | 'unknown'
   coverMediaId: string
+  // Server only (`getGalleryLifers`): the photo of the first sighting.
+  firstMediaId?: string | null
   // The place name of the earliest photo that has one the viewer is shown.
   firstPlaceName: string | null
+  // The country code of the earliest photo that has one the viewer is shown.
+  firstCountryCode?: string | null
+  // Only on a list filtered to a year: the subject's first sighting ever, in
+  // any country, falls in that year.
+  isNew?: boolean
+}
+
+/** A photo that is the first sighting of a species on the life list. */
+export interface GalleryLifer {
+  mediaId: string
+  /** The species' number on the list, as the life list table numbers it. */
+  number: number
+  key: string
+  name: string | null
+  scientificName: string | null
+  /** The species page, or null when another row already has its address. */
+  path: string | null
+}
+
+// A life list narrowed to one UTC year and/or one country (the owner's Life
+// list page). Null fields mean "all".
+export interface GalleryLifeListFilter {
+  year: number | null
+  country: string | null
+}
+
+export interface GalleryLifeListFilters extends GalleryLifeListFilter {
+  // Every year and country code with a sighting on the unfiltered list,
+  // newest year first and codes in code order.
+  years: number[]
+  countries: string[]
+  // Confirmed species on the filtered list whose first sighting ever falls in
+  // the picked year; 0 with no year.
+  newSpecies: number
 }
 
 export interface GalleryIdentificationCounts {
@@ -321,6 +357,8 @@ export interface GalleryLifeListResponse {
   // Oldest first-seen first. Landscapes and unnamed media are left out.
   entries: GalleryLifeListEntry[]
   truncated: boolean
+  // Only when the list was asked for with a filter (the owner's page).
+  filters?: GalleryLifeListFilters
 }
 
 export type GalleryMapPrecision = MediaPlacePrecision | null

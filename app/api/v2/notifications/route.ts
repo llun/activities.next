@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { getDatabase } from '@/lib/database'
 import { getActiveFilters } from '@/lib/services/filters/applyFilters'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
+import { isActorActiveAdmin } from '@/lib/services/guards/accountState'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { collectNotificationGroups } from '@/lib/services/notifications/collectNotificationGroups'
@@ -16,6 +17,7 @@ import {
   DEFAULT_GROUPABLE_TYPES,
   mastodonTypesToInternal
 } from '@/lib/services/notifications/notificationTypeMapping'
+import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { NotificationType, Scope } from '@/lib/types/database/operations'
 import { clampedLimit } from '@/lib/utils/clampedLimit'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -153,7 +155,10 @@ export const GET = traceApiRoute(
           minNotificationId: minId,
           sinceNotificationId: sinceId,
           types: mastodonTypesToInternal(types),
-          excludeTypes: mastodonTypesToInternal(excludeTypes),
+          excludeTypes: notificationExcludeTypesFor(
+            currentActor,
+            mastodonTypesToInternal(excludeTypes)
+          ),
           includeFiltered
         },
         limit,
@@ -183,7 +188,8 @@ export const GET = traceApiRoute(
         database,
         allGroups,
         currentActor.id,
-        filterRecords
+        filterRecords,
+        isActorActiveAdmin(currentActor)
       )
       // min_id scans ascending, so the accumulated envelope (newest-first) holds
       // the groups just above the cursor: the adjacent page is its OLDEST `limit`

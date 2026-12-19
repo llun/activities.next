@@ -268,7 +268,8 @@ describe('idempotent status lookup', () => {
     await expect(load('stale-poll', statusId)).resolves.toMatchObject({
       id: statusId
     })
-    expect(mockPublish).toHaveBeenCalledTimes(2)
+    // Create, the expiration Update and the poll's `poll` notification.
+    expect(mockPublish).toHaveBeenCalledTimes(3)
     expect(mockPublish).toHaveBeenCalledWith({
       id: getHashFromString(statusId),
       name: SEND_NOTE_JOB_NAME,

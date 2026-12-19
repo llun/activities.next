@@ -20,6 +20,7 @@ import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
 import { ProfileMovedBanner } from '@/app/(timeline)/[actor]/ProfileMovedBanner'
 import { ProfileRelationshipActions } from '@/app/(timeline)/[actor]/ProfileRelationshipActions'
 import { ProfileRssLink } from '@/app/(timeline)/[actor]/ProfileRssLink'
+import { getActorFromUsernameCached } from '@/app/(timeline)/[actor]/[status]/resolveStatusFromPath'
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { getNonLocalActorRedirectTarget } from '@/app/(timeline)/[actor]/resolveActorRedirect'
 import { getActorEmojiTags } from '@/lib/actions/utils'
@@ -40,6 +41,7 @@ import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { getRelationship } from '@/lib/services/accounts/relationship'
 import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
+import { getFediverseCreatorMetadata } from '@/lib/services/fediverseCreator/metadata'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import { getMastodonFeaturedTag } from '@/lib/services/mastodon/getMastodonFeaturedTag'
 import {
@@ -145,7 +147,28 @@ export const generateMetadata = async ({
             }
           }
         }
-      : null)
+      : null),
+    ...(await getProfileCreatorMetadata(parts))
+  }
+}
+
+// The `fediverse:creator` meta for a profile this server hosts (see
+// getFediverseCreatorMetadata). Best-effort: a failed lookup costs the tag,
+// never the page.
+const getProfileCreatorMetadata = async (parts: string[]) => {
+  if (parts.length !== 2) return {}
+  const database = getDatabase()
+  if (!database) return {}
+  const [username, domain] = parts
+  try {
+    const actor = await getActorFromUsernameCached(
+      database,
+      username,
+      domain.toLowerCase()
+    )
+    return getFediverseCreatorMetadata(actor)
+  } catch {
+    return {}
   }
 }
 
@@ -461,9 +484,9 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
       ? await getProfileFeedUrl(actorUsername, actorDomain)
       : null
 
-  // The feed link ends the actions' button row, inside it, so the notice
-  // column the actions keep under that row (a follow-unavailable reason, an
-  // error Alert) still spans every button.
+  // On your own profile the feed link ends the button row. On someone else's
+  // it is in the ⋯ menu for a signed-in viewer and ends the row for a
+  // signed-out one (ProfileRelationshipActions).
   const rssLink = feedUrl ? <ProfileRssLink href={feedUrl} /> : null
 
   const relationshipActions = isCurrentUser ? (
@@ -514,7 +537,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
           </>
         ) : undefined
       }
-      trailingAction={rssLink}
+      feedUrl={feedUrl}
     />
   )
 

@@ -4,6 +4,7 @@ import { formatDistance } from 'date-fns/formatDistance'
 import Link from 'next/link'
 import { ReactNode, useEffect, useRef } from 'react'
 
+import type { AdminReportNotice } from '@/app/(timeline)/notifications/adminReport'
 import type { BlueskyEditNotShown } from '@/app/(timeline)/notifications/blueskyEditNotShown'
 import type { FailedBlueskyReply } from '@/app/(timeline)/notifications/failedBlueskyReply'
 import { getNotificationStatusPath } from '@/app/(timeline)/notifications/getNotificationStatusPath'
@@ -17,11 +18,14 @@ import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
 import { BlueskyMark } from '@/lib/components/bluesky-mark'
 import { FormattedTime } from '@/lib/components/formatted-time'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
+import { Badge } from '@/lib/components/ui/badge'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
+import { getPollResultSummary } from '@/lib/services/polls/pollResult'
 import type { Mastodon } from '@/lib/types/activitypub'
 import type { Status } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
 import { formatCompactRelativeTime } from '@/lib/utils/formatDate'
+import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { ActivityImportNotification } from './components/ActivityImportNotification'
 import { BlueskyEditNotShownNotification } from './components/BlueskyEditNotShownNotification'
@@ -33,6 +37,7 @@ import { StatusNotification } from './components/StatusNotification'
 import {
   NOTIFICATION_TYPE_CONFIG,
   type NotificationTypeConfig,
+  OWN_POLL_ENDED_VERB,
   getGroupedName,
   getInitials
 } from './notificationConfig'
@@ -51,6 +56,9 @@ interface Props {
     // For bluesky_edit_not_shown rows: why Bluesky kept the earlier version and
     // where that version is.
     blueskyEditNotShown?: BlueskyEditNotShown
+    // For admin_report rows: the report's target, summary and admin page,
+    // resolved only while the viewer is still an admin.
+    adminReport?: AdminReportNotice
   }
   host: string
   isRead: boolean
@@ -163,7 +171,9 @@ export const NotificationItem = ({
             host={host}
             notification={withStatus}
             emphasizePreview={
-              notification.type === 'mention' || notification.type === 'reply'
+              notification.type === 'mention' ||
+              notification.type === 'reply' ||
+              notification.type === 'status'
             }
           />
         )
@@ -171,6 +181,76 @@ export const NotificationItem = ({
         body = (
           <p className="mt-1.5 text-sm text-muted-foreground">
             This post is no longer available.
+          </p>
+        )
+      }
+    } else if (cfg.kind === 'poll') {
+      // The row is about the poll, not its author, so line 1 is the event; the
+      // author's avatar leads it. The author's own poll reads "Your poll".
+      line1 = (
+        <span className="font-semibold text-foreground">
+          {notification.sourceActorId === notification.actorId
+            ? OWN_POLL_ENDED_VERB
+            : cfg.verb}
+        </span>
+      )
+      const withStatus = hasStatusActor(withAccount) ? withAccount : null
+      if (withStatus) {
+        statusPath = getNotificationStatusPath(withStatus.status)
+        overlayAccessible = true
+        const poll = getActualStatus(withStatus.status)
+        body = (
+          <>
+            <StatusNotification
+              host={host}
+              notification={withStatus}
+              emphasizePreview={false}
+            />
+            {poll.type === 'Poll' && (
+              <p className="mt-1 text-sm text-foreground">
+                {getPollResultSummary({
+                  choices: poll.choices,
+                  pollType: poll.pollType,
+                  votersCount: poll.votersCount
+                })}
+              </p>
+            )}
+          </>
+        )
+      } else {
+        body = (
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            This poll is no longer available.
+          </p>
+        )
+      }
+    } else if (cfg.kind === 'report') {
+      const report = notification.adminReport
+      line1 = (
+        <span className="text-muted-foreground">
+          {nameLink} {cfg.verb}{' '}
+          {report ? (
+            <span className="font-semibold text-foreground">
+              {report.targetHandle}
+            </span>
+          ) : (
+            'an account'
+          )}{' '}
+          <Badge tone="gray" className="align-[0.0625em]">
+            Admin
+          </Badge>
+        </span>
+      )
+      if (report) {
+        statusPath = report.href
+        overlayAccessible = true
+        body = (
+          <p className="mt-1 text-sm text-muted-foreground">{report.summary}</p>
+        )
+      } else {
+        body = (
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            This report is no longer available.
           </p>
         )
       }
@@ -266,7 +346,12 @@ export const NotificationItem = ({
   // kind's glyph on its corner; a notice about the account's own data (gear,
   // a failed reply, an import) leads with the glyph alone.
   const leadingAccount =
-    cfg && account && (cfg.kind === 'status' || cfg.kind === 'relationship')
+    cfg &&
+    account &&
+    (cfg.kind === 'status' ||
+      cfg.kind === 'relationship' ||
+      cfg.kind === 'poll' ||
+      cfg.kind === 'report')
       ? account
       : null
   // A `plain` row is self-addressed, so its account IS the recipient — naming
@@ -274,13 +359,19 @@ export const NotificationItem = ({
   // service" for a row whose visible text is just the verb. Its overlay is also
   // the row's only focusable element, so that label is all assistive tech gets.
   const overlayLabel =
-    cfg?.kind === 'plain' ||
-    cfg?.kind === 'reply_failed' ||
-    cfg?.kind === 'edit_not_shown'
-      ? cfg.verb
-      : cfg && account
-        ? `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`
-        : 'Open notification'
+    cfg?.kind === 'poll'
+      ? notification.sourceActorId === notification.actorId
+        ? OWN_POLL_ENDED_VERB
+        : cfg.verb
+      : cfg?.kind === 'report' && account && notification.adminReport
+        ? `${account.display_name || account.username} reported ${notification.adminReport.targetHandle}`
+        : cfg?.kind === 'plain' ||
+            cfg?.kind === 'reply_failed' ||
+            cfg?.kind === 'edit_not_shown'
+          ? cfg.verb
+          : cfg && account
+            ? `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`
+            : 'Open notification'
 
   return (
     <div
