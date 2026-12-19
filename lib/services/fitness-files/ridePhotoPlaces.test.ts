@@ -1,11 +1,17 @@
+import type { Database } from '@/lib/database/types'
 import { toPhotoPlacementTrack } from '@/lib/fitness/photoPlacement'
 
 import {
   type RidePhotoCandidate,
   getMajorityCameraId,
   placeRidePhotos,
+  saveRidePhotoPlaces,
   suggestClockOffsetSeconds
 } from './ridePhotoPlaces'
+
+vi.mock('@/lib/services/gallery/lookups/publishLookups', () => ({
+  publishPlaceLookup: vi.fn()
+}))
 
 const START = Date.parse('2026-06-01T08:00:00.000Z')
 // One hour, a sample a minute, heading east.
@@ -92,5 +98,40 @@ describe('getMajorityCameraId', () => {
   it('answers null when no photo names a camera', () => {
     expect(getMajorityCameraId(taken(null, null))).toBeNull()
     expect(getMajorityCameraId([])).toBeNull()
+  })
+})
+
+describe('saveRidePhotoPlaces', () => {
+  it('keeps the camera offset when writing a place fails', async () => {
+    const setGalleryGearClockOffset = vi.fn().mockResolvedValue(undefined)
+    const database = {
+      getGallerySettings: vi
+        .fn()
+        .mockResolvedValue({ defaultPlacePrecision: 'area' }),
+      setGalleryGearClockOffset,
+      updateMedia: vi.fn().mockRejectedValue(new Error('database down'))
+    } as unknown as Database
+
+    await expect(
+      saveRidePhotoPlaces(database, {
+        places: {
+          trackState: 'ready',
+          photos: [
+            { ...photo('mid', START + 30 * 60_000), cameraGearId: 'camera' }
+          ],
+          rememberedClockOffsetSeconds: null,
+          track,
+          privacyLocations: []
+        },
+        clockOffsetSeconds: -180,
+        actorId: 'actor',
+        accountId: 'account'
+      })
+    ).rejects.toThrow('database down')
+    expect(setGalleryGearClockOffset).toHaveBeenCalledWith({
+      id: 'camera',
+      actorId: 'actor',
+      clockOffsetSeconds: -180
+    })
   })
 })

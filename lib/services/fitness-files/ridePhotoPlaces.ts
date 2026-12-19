@@ -271,11 +271,11 @@ export interface SaveRidePhotoPlacesResult {
 }
 
 /**
- * Writes the place of every photo that lands on the ride, with the owner's
- * default place precision (or the photo's own, when that is stricter), or
- * `hidden` inside a fitness privacy zone, then remembers the offset on each
- * camera the photos came from. A photo that lands before or after the ride is
- * left as it is.
+ * Remembers the offset on each camera the photos came from, then writes the
+ * place of every photo that lands on the ride, with the owner's default place
+ * precision (or the photo's own, when that is stricter), or `hidden` inside a
+ * fitness privacy zone. A photo that lands before or after the ride is left as
+ * it is.
  *
  * The photos were read as unplaced by `loadRidePhotoPlaces` in the same
  * request; a place the owner sets in that instant is overwritten, a window
