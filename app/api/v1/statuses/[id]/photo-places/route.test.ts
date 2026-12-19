@@ -13,7 +13,7 @@ import {
   ACTOR1_ID,
   seedActor1
 } from '@/lib/stub/seed/actor1'
-import { seedActor2 } from '@/lib/stub/seed/actor2'
+import { ACTOR2_ID, seedActor2 } from '@/lib/stub/seed/actor2'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { urlToId } from '@/lib/utils/urlToId'
 
@@ -100,12 +100,27 @@ interface PhotoEntity {
 
 describe('/api/v1/statuses/[id]/photo-places', () => {
   const { database, prepare } = createTestDatabase()
-  let cameraId: string
 
+  // Each ride gets its own camera, so no test sees an offset another saved.
   const seedRide = async (
     suffix: string,
-    { cached = true }: { cached?: boolean } = {}
+    {
+      cached = true,
+      withRide = true,
+      samples = routeSamples
+    }: {
+      cached?: boolean
+      withRide?: boolean
+      samples?: Array<Record<string, number>>
+    } = {}
   ) => {
+    const cameraId = (
+      await database.createGalleryGear({
+        actorId: ACTOR1_ID,
+        kind: 'camera',
+        name: `Photo places camera ${suffix}`
+      })
+    ).id
     const statusId = `${ACTOR1_ID}/statuses/photo-places-${suffix}`
     const status = await database.createNote({
       id: statusId,
@@ -115,35 +130,38 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
       to: [ACTIVITY_STREAM_PUBLIC],
       cc: [ACTOR1_FOLLOWER_URL]
     })
-    const file = await database.createFitnessFile({
-      actorId: ACTOR1_ID,
-      statusId: status.id,
-      path: `fitness/photo-places-${suffix}.fit`,
-      fileName: `photo-places-${suffix}.fit`,
-      fileType: 'fit',
-      mimeType: 'application/vnd.ant.fit',
-      bytes: 1_024
-    })
-    await database.updateFitnessFileProcessingStatus(file!.id, 'completed')
-    if (cached) {
-      await savePreParsedRouteData(database, {
-        fitnessFileId: file!.id,
+    if (withRide) {
+      const file = await database.createFitnessFile({
         actorId: ACTOR1_ID,
-        payload: {
-          version: PRE_PARSED_ROUTE_DATA_VERSION,
-          totalDurationSeconds: 1_990,
-          routeSamples
-        }
+        statusId: status.id,
+        path: `fitness/photo-places-${suffix}.fit`,
+        fileName: `photo-places-${suffix}.fit`,
+        fileType: 'fit',
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 1_024
       })
+      await database.updateFitnessFileProcessingStatus(file!.id, 'completed')
+      if (cached) {
+        await savePreParsedRouteData(database, {
+          fitnessFileId: file!.id,
+          actorId: ACTOR1_ID,
+          payload: {
+            version: PRE_PARSED_ROUTE_DATA_VERSION,
+            totalDurationSeconds: 1_990,
+            routeSamples: samples as typeof routeSamples
+          }
+        })
+      }
     }
 
     const photo = async (
       name: string,
       details: Record<string, unknown>,
-      attachment: { isRouteMap?: boolean } = {}
+      attachment: { isRouteMap?: boolean } = {},
+      owner = ACTOR1_ID
     ) => {
       const media = await database.createMedia({
-        actorId: ACTOR1_ID,
+        actorId: owner,
         original: {
           path: `medias/photo-places-${suffix}-${name}.jpg`,
           bytes: 1_000,
@@ -190,9 +208,16 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
         'route-map',
         { takenAt: RIDE_START + 600_000 },
         { isRouteMap: true }
+      ),
+      // Another account's photo on the post: never offered or written.
+      foreign: await photo(
+        'foreign',
+        { takenAt: RIDE_START + 700_000 },
+        {},
+        ACTOR2_ID
       )
     }
-    return { statusId: status.id, ids }
+    return { statusId: status.id, ids, cameraId }
   }
 
   beforeAll(async () => {
@@ -201,13 +226,6 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     await seedDatabase(database)
     mockDatabase = database
 
-    cameraId = (
-      await database.createGalleryGear({
-        actorId: ACTOR1_ID,
-        kind: 'camera',
-        name: 'Photo places camera'
-      })
-    ).id
     await database.updateGallerySettings({
       actorId: ACTOR1_ID,
       defaultPlacePrecision: 'area'
@@ -242,8 +260,18 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     })
   })
 
-  it('offers the post’s unplaced, timed photos, each placed on the ride', async () => {
-    const { statusId, ids } = await seedRide('get')
+  const accountId = async () =>
+    (await database.getActorFromId({ id: ACTOR1_ID }))!.account!.id
+  const readDetails = async (ids: Record<string, string>) => {
+    const medias = await database.getMediaByIdsForAccount({
+      mediaIds: Object.values(ids),
+      accountId: await accountId()
+    })
+    return new Map(medias.map((media) => [media.id, media.details]))
+  }
+
+  it('offers the post’s unplaced, timed photos, each placed on the ride, and writes nothing', async () => {
+    const { statusId, ids, cameraId } = await seedRide('get')
 
     const response = await callGet(statusId)
     expect(response.status).toBe(200)
@@ -282,6 +310,17 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
       status: 'placed',
       hidden_by_privacy: true
     })
+
+    // A preview only.
+    expect(getQueue().publish).not.toHaveBeenCalled()
+    const details = await readDetails(ids)
+    expect(details.get(ids.middle)?.placeLatitude).toBeNull()
+    expect(details.get(ids.start)?.placeLatitude).toBeNull()
+    const gear = await database.getGalleryGear({
+      id: cameraId,
+      actorId: ACTOR1_ID
+    })
+    expect(gear?.clockOffsetSeconds).toBeUndefined()
   })
 
   it('places the photos at the asked clock offset', async () => {
@@ -290,37 +329,55 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     // Two hours later: the early photo lands at the ride's start, and the
     // middle photo after the ride.
     const response = await callGet(statusId, '?clock_offset_seconds=7200')
-    const json = (await response.json()) as { photos: PhotoEntity[] }
+    const json = (await response.json()) as {
+      clock_offset_seconds: number
+      photos: PhotoEntity[]
+    }
+    expect(json.clock_offset_seconds).toBe(7_200)
     const byId = new Map(json.photos.map((photo) => [photo.id, photo]))
     expect(byId.get(ids.early)?.placement.status).toBe('placed')
     expect(byId.get(ids.middle)?.placement).toEqual({ status: 'after' })
   })
 
-  it('refuses a clock offset past two days or a fraction', async () => {
-    const { statusId } = await seedRide('bad-offset')
-    for (const value of ['172801', '1.5', 'soon']) {
+  it('refuses a clock offset that is not a whole number within two days', async () => {
+    const { statusId, cameraId } = await seedRide('bad-offset')
+    for (const value of ['172801', '1.5', 'soon', '', '%20', '0x10']) {
       const response = await callGet(statusId, `?clock_offset_seconds=${value}`)
       expect(response.status).toBe(422)
     }
-    const response = await callPost(statusId, {
-      clock_offset_seconds: -172_801
+    for (const value of [-172_801, 1.5, null, '', '60', true, [5]]) {
+      const response = await callPost(statusId, {
+        clock_offset_seconds: value
+      })
+      expect(response.status).toBe(422)
+    }
+    expect(getQueue().publish).not.toHaveBeenCalled()
+    const gear = await database.getGalleryGear({
+      id: cameraId,
+      actorId: ACTOR1_ID
     })
-    expect(response.status).toBe(422)
+    expect(gear?.clockOffsetSeconds).toBeUndefined()
   })
 
-  it('is the owner’s alone', async () => {
+  it('answers 404 to anyone but the owner, as for a missing post', async () => {
     const { statusId } = await seedRide('other-actor')
     mockGetServerSession.mockResolvedValue({
       user: { email: seedActor2.email }
     })
-    expect((await callGet(statusId)).status).toBe(403)
+    expect((await callGet(statusId)).status).toBe(404)
     expect((await callPost(statusId, { clock_offset_seconds: 0 })).status).toBe(
-      403
+      404
     )
+
+    mockGetServerSession.mockResolvedValue({
+      user: { email: seedActor1.email }
+    })
+    const missing = `${ACTOR1_ID}/statuses/photo-places-missing`
+    expect((await callGet(missing)).status).toBe(404)
   })
 
   it('saves each place with the default precision, hidden in a privacy zone, and remembers the camera’s offset', async () => {
-    const { statusId, ids } = await seedRide('save')
+    const { statusId, ids, cameraId } = await seedRide('save')
 
     const response = await callPost(statusId, { clock_offset_seconds: 0 })
     expect(response.status).toBe(200)
@@ -333,11 +390,7 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     )
     expect(json.skipped.map((photo) => photo.id)).toEqual([ids.early])
 
-    const medias = await database.getMediaByIdsForAccount({
-      mediaIds: Object.values(ids),
-      accountId: (await database.getActorFromId({ id: ACTOR1_ID }))!.account!.id
-    })
-    const details = new Map(medias.map((media) => [media.id, media.details]))
+    const details = await readDetails(ids)
     expect(details.get(ids.middle)).toMatchObject({
       placeLatitude: 52.01,
       placeLongitude: 13,
@@ -349,6 +402,9 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
       placeLatitude: 1,
       placeLongitude: 2
     })
+    expect(details.get(ids.routeMap)?.placeLatitude).toBeNull()
+    // Another account's photo is not even read.
+    expect(details.has(ids.foreign)).toBe(false)
     expect(getQueue().publish).toHaveBeenCalledTimes(2)
 
     const gear = await database.getGalleryGear({
@@ -357,33 +413,60 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     })
     expect(gear?.clockOffsetSeconds).toBe(0)
 
-    // Placed photos are no longer offered; the camera's offset is.
+    // Placed photos are no longer offered.
     const after = (await (await callGet(statusId)).json()) as {
       photos: PhotoEntity[]
     }
     expect(after.photos.map((photo) => photo.id)).toEqual([ids.early])
   })
 
-  it('places only the photos the owner saw, and remembers a camera’s offset for the next ride', async () => {
+  it('keeps a stricter precision the photo already had', async () => {
+    const { statusId, ids } = await seedRide('stricter')
+    // A typed place name saved as `country`, with no coordinates.
+    await database.updateMedia({
+      mediaId: ids.middle,
+      accountId: await accountId(),
+      details: { placeName: 'Near home', placePrecision: 'country' }
+    })
+
+    await callPost(statusId, { clock_offset_seconds: 0 })
+    const details = await readDetails(ids)
+    expect(details.get(ids.middle)).toMatchObject({
+      placeLatitude: 52.01,
+      placePrecision: 'country'
+    })
+  })
+
+  it('places only the photos the owner saw, by media or attachment id', async () => {
+    const { statusId, ids, cameraId } = await seedRide('subset')
     await database.setGalleryGearClockOffset({
       id: cameraId,
       actorId: ACTOR1_ID,
       clockOffsetSeconds: 60
     })
-    const { statusId, ids } = await seedRide('subset')
 
     const panel = (await (await callGet(statusId)).json()) as {
       clock_offset_seconds: number
       remembered_clock_offset_seconds: number | null
       suggested_clock_offset_seconds: number | null
+      photos: Array<PhotoEntity & { attachment_id: string }>
     }
     expect(panel.remembered_clock_offset_seconds).toBe(60)
     expect(panel.suggested_clock_offset_seconds).toBeNull()
     expect(panel.clock_offset_seconds).toBe(60)
 
+    // Ids the panel never offered are ignored.
+    const ignored = await callPost(statusId, {
+      clock_offset_seconds: 0,
+      media_ids: [ids.placed, ids.routeMap, ids.foreign, ids.untimed, 'nope']
+    })
+    expect(await ignored.json()).toMatchObject({ placed: [], skipped: [] })
+    expect(getQueue().publish).not.toHaveBeenCalled()
+
+    const start = panel.photos.find((photo) => photo.id === ids.start)!
     const response = await callPost(statusId, {
       clock_offset_seconds: -120,
-      media_ids: [ids.start]
+      media_ids: [start.attachment_id]
     })
     const json = (await response.json()) as { placed: PhotoEntity[] }
     expect(json.placed.map((photo) => photo.id)).toEqual([ids.start])
@@ -396,15 +479,67 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     expect(gear?.clockOffsetSeconds).toBe(60)
   })
 
-  it('answers 409 until the ride’s route data is cached', async () => {
-    const { statusId } = await seedRide('not-cached', { cached: false })
-    const panel = (await (await callGet(statusId)).json()) as {
-      track: string
+  it('remembers the offset of the camera most photos came from', async () => {
+    const { statusId, ids, cameraId } = await seedRide('two-cameras')
+    const other = (
+      await database.createGalleryGear({
+        actorId: ACTOR1_ID,
+        kind: 'camera',
+        name: 'Photo places second camera'
+      })
+    ).id
+    await database.setGalleryGearClockOffset({
+      id: other,
+      actorId: ACTOR1_ID,
+      clockOffsetSeconds: -3_600
+    })
+    // Two photos from the camera with no offset, one from the other.
+    for (const [mediaId, gearId] of [
+      [ids.early, cameraId],
+      [ids.start, other]
+    ]) {
+      await database.updateMedia({
+        mediaId,
+        accountId: await accountId(),
+        details: { cameraGearId: gearId }
+      })
     }
-    expect(panel.track).toBe('not_ready')
 
-    const response = await callPost(statusId, { clock_offset_seconds: 0 })
-    expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({ track: 'not_ready' })
+    const panel = (await (await callGet(statusId)).json()) as {
+      remembered_clock_offset_seconds: number | null
+      suggested_clock_offset_seconds: number | null
+    }
+    expect(panel.remembered_clock_offset_seconds).toBeNull()
+    expect(panel.suggested_clock_offset_seconds).toBe(0)
+  })
+
+  it('answers 409 while the ride cannot place photos', async () => {
+    const cases = [
+      ['not_ready', await seedRide('not-cached', { cached: false })],
+      ['no_ride', await seedRide('no-ride', { withRide: false })],
+      [
+        'no_timestamps',
+        await seedRide('untimed-track', {
+          samples: routeSamples.map(
+            ({ timestamp: _timestamp, ...rest }) => rest
+          )
+        })
+      ]
+    ] as const
+    for (const [track, { statusId }] of cases) {
+      const panel = (await (await callGet(statusId)).json()) as {
+        track: string
+        photos: PhotoEntity[]
+      }
+      expect(panel.track).toBe(track)
+      expect(
+        panel.photos.every((photo) => photo.placement.status === 'unknown')
+      ).toBe(true)
+
+      const response = await callPost(statusId, { clock_offset_seconds: 0 })
+      expect(response.status).toBe(409)
+      expect(await response.json()).toMatchObject({ track })
+    }
+    expect(getQueue().publish).not.toHaveBeenCalled()
   })
 })

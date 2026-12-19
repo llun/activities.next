@@ -13,7 +13,10 @@ import {
   isPointInsideAnyPrivacyLocation
 } from '@/lib/services/fitness-files/privacy'
 import { publishPlaceLookup } from '@/lib/services/gallery/lookups/publishLookups'
-import type { MediaPlacePrecision } from '@/lib/types/database/gallery'
+import {
+  MEDIA_PLACE_PRECISIONS,
+  type MediaPlacePrecision
+} from '@/lib/types/database/gallery'
 import type { Attachment } from '@/lib/types/domain/attachment'
 
 /**
@@ -34,6 +37,9 @@ export interface RidePhotoCandidate {
   // Epoch milliseconds of EXIF `DateTimeOriginal`, as stored.
   takenAt: number
   cameraGearId: string | null
+  // A precision the owner already chose without coordinates (with a typed
+  // place name, say): saving never discloses more than it.
+  placePrecision: MediaPlacePrecision | null
 }
 
 export interface RidePhotoPlaces {
@@ -41,7 +47,8 @@ export interface RidePhotoPlaces {
   // The post's own photos that have a time and no place: the only ones the
   // panel offers to place. A photo with its own location is left alone.
   photos: RidePhotoCandidate[]
-  // The offset last saved for the camera most of these photos came from.
+  // The offset last saved for the camera most of these photos came from;
+  // null when that camera has none (or the photos name no camera).
   rememberedClockOffsetSeconds: number | null
   track: PhotoPlacementTrack | null
   privacyLocations: FitnessPrivacyLocation[]
@@ -53,8 +60,28 @@ export interface PlacedRidePhoto {
 }
 
 // Whole hours a camera kept in local time without an EXIF offset can be off
-// by: the widest gap between two time zones is 26 hours.
+// by: its local time is read as UTC, and time zones run from UTC-12 to UTC+14.
 const SUGGESTION_HOURS = 14
+// 0, +1, -1, +2, -2, ...: the first best is the smallest shift.
+const SUGGESTION_OFFSETS = [
+  0,
+  ...Array.from({ length: SUGGESTION_HOURS }, (_, index) => [
+    (index + 1) * 3_600,
+    -(index + 1) * 3_600
+  ]).flat()
+]
+
+const PRECISION_ORDER: readonly MediaPlacePrecision[] = MEDIA_PLACE_PRECISIONS
+
+// The one that discloses less: `hidden` < `country` < `area` < `exact`.
+const stricterPrecision = (
+  first: MediaPlacePrecision,
+  second: MediaPlacePrecision | null
+): MediaPlacePrecision =>
+  second !== null &&
+  PRECISION_ORDER.indexOf(second) < PRECISION_ORDER.indexOf(first)
+    ? second
+    : first
 
 const isPlaceablePhoto = (attachment: Attachment) =>
   Boolean(attachment.mediaId) &&
@@ -139,7 +166,8 @@ export const loadRidePhotoPlaces = async (
       attachmentId: attachment.id,
       previewUrl: attachment.thumbnailUrl ?? attachment.url,
       takenAt: details.takenAt,
-      cameraGearId: details.cameraGearId
+      cameraGearId: details.cameraGearId,
+      placePrecision: details.placePrecision
     })
   }
 
@@ -161,23 +189,23 @@ const getRememberedClockOffset = async (
   actorId: string,
   photos: RidePhotoCandidate[]
 ): Promise<number | null> => {
+  // The camera most of the photos came from; on a tie, the first photo's.
   const counts = new Map<string, number>()
+  let cameraId: string | null = null
   for (const photo of photos) {
     if (!photo.cameraGearId) continue
-    counts.set(photo.cameraGearId, (counts.get(photo.cameraGearId) ?? 0) + 1)
-  }
-  if (counts.size === 0) return null
-
-  const gears = await database.getGalleryGearsByActor({ actorId })
-  let best: { offset: number; count: number } | null = null
-  for (const gear of gears) {
-    const count = counts.get(gear.id)
-    if (!count || typeof gear.clockOffsetSeconds !== 'number') continue
-    if (!best || count > best.count) {
-      best = { offset: gear.clockOffsetSeconds, count }
+    const count = (counts.get(photo.cameraGearId) ?? 0) + 1
+    counts.set(photo.cameraGearId, count)
+    if (cameraId === null || count > (counts.get(cameraId) ?? 0)) {
+      cameraId = photo.cameraGearId
     }
   }
-  return best?.offset ?? null
+  if (cameraId === null) return null
+
+  const gear = await database.getGalleryGear({ id: cameraId, actorId })
+  return gear?.kind === 'camera' && typeof gear.clockOffsetSeconds === 'number'
+    ? gear.clockOffsetSeconds
+    : null
 }
 
 /** Each photo's place on the ride at one clock offset. */
@@ -213,21 +241,15 @@ export const placeRidePhotos = (
  * Null when no shift puts any photo on it.
  */
 export const suggestClockOffsetSeconds = (
-  places: Pick<RidePhotoPlaces, 'photos' | 'track' | 'privacyLocations'>
+  places: Pick<RidePhotoPlaces, 'photos' | 'track'>
 ): number | null => {
-  if (!places.track || places.photos.length === 0) return null
+  const { track, photos } = places
+  if (!track || photos.length === 0) return null
   let best: { offset: number; placed: number } | null = null
-  for (let step = 0; step <= SUGGESTION_HOURS * 2; step += 1) {
-    // 0, +1, -1, +2, -2, ...: the first best is the smallest shift.
-    const hours = step % 2 === 1 ? (step + 1) / 2 : step === 0 ? 0 : -step / 2
-    const offset = hours * 60 * 60
-    const placed = places.photos.filter(
+  for (const offset of SUGGESTION_OFFSETS) {
+    const placed = photos.filter(
       (photo) =>
-        placePhotoOnTrack(
-          places.track as PhotoPlacementTrack,
-          photo.takenAt,
-          offset
-        ).status === 'placed'
+        placePhotoOnTrack(track, photo.takenAt, offset).status === 'placed'
     ).length
     if (placed > 0 && (!best || placed > best.placed)) {
       best = { offset, placed }
@@ -243,9 +265,14 @@ export interface SaveRidePhotoPlacesResult {
 
 /**
  * Writes the place of every photo that lands on the ride, with the owner's
- * default place precision, or `hidden` inside a fitness privacy zone, then
- * remembers the offset on each camera the photos came from. A photo that
- * lands before or after the ride is left as it is.
+ * default place precision (or the photo's own, when that is stricter), or
+ * `hidden` inside a fitness privacy zone, then remembers the offset on each
+ * camera the photos came from. A photo that lands before or after the ride is
+ * left as it is.
+ *
+ * The photos were read as unplaced by `loadRidePhotoPlaces` in the same
+ * request; a place the owner sets in that instant is overwritten, a window
+ * `updateMedia` has no condition to close.
  */
 export const saveRidePhotoPlaces = async (
   database: Database,
@@ -260,7 +287,8 @@ export const saveRidePhotoPlaces = async (
     clockOffsetSeconds: number
     actorId: string
     accountId: string
-    // Only these photos, when given: the ones the owner saw in the panel.
+    // Only these photos, when given: the ones the owner saw in the panel, by
+    // `medias` id or by attachment id.
     mediaIds?: string[]
   }
 ): Promise<SaveRidePhotoPlacesResult> => {
@@ -268,7 +296,8 @@ export const saveRidePhotoPlaces = async (
   const batch = {
     ...places,
     photos: places.photos.filter(
-      (photo) => !wanted || wanted.has(photo.mediaId)
+      (photo) =>
+        !wanted || wanted.has(photo.mediaId) || wanted.has(photo.attachmentId)
     )
   }
   const settings = await database.getGallerySettings({ actorId })
@@ -282,7 +311,10 @@ export const saveRidePhotoPlaces = async (
     }
     const placePrecision: MediaPlacePrecision = placement.isHiddenByPrivacy
       ? 'hidden'
-      : settings.defaultPlacePrecision
+      : stricterPrecision(
+          settings.defaultPlacePrecision,
+          candidate.placePrecision
+        )
     const updated = await database.updateMedia({
       mediaId: candidate.mediaId,
       accountId,
@@ -293,7 +325,8 @@ export const saveRidePhotoPlaces = async (
       }
     })
     if (!updated) {
-      result.skipped.push(item)
+      // Deleted or no longer this account's meanwhile: nothing was written.
+      result.skipped.push({ candidate, placement: { status: 'unknown' } })
       continue
     }
     // `fresh`: an earlier place of this photo, since cleared, must not reuse

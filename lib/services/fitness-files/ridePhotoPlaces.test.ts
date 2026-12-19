@@ -21,7 +21,8 @@ const photo = (name: string, takenAt: number): RidePhotoCandidate => ({
   attachmentId: `${name}-attachment`,
   previewUrl: `https://llun.test/${name}.jpg`,
   takenAt,
-  cameraGearId: null
+  cameraGearId: null,
+  placePrecision: null
 })
 
 describe('suggestClockOffsetSeconds', () => {
@@ -31,26 +32,18 @@ describe('suggestClockOffsetSeconds', () => {
     const photos = [10, 20, 30].map((minute) =>
       photo(`p${minute}`, START + 2 * 3_600_000 + minute * 60_000)
     )
-    expect(
-      suggestClockOffsetSeconds({ photos, track, privacyLocations: [] })
-    ).toBe(-7_200)
+    expect(suggestClockOffsetSeconds({ photos, track })).toBe(-7_200)
   })
 
   it('prefers no shift when it already places the most photos', () => {
     const photos = [photo('a', START + 600_000), photo('b', START + 900_000)]
-    expect(
-      suggestClockOffsetSeconds({ photos, track, privacyLocations: [] })
-    ).toBe(0)
+    expect(suggestClockOffsetSeconds({ photos, track })).toBe(0)
   })
 
   it('answers null when no shift within 14 hours reaches the ride', () => {
     const photos = [photo('far', START - 3 * 24 * 3_600_000)]
-    expect(
-      suggestClockOffsetSeconds({ photos, track, privacyLocations: [] })
-    ).toBeNull()
-    expect(
-      suggestClockOffsetSeconds({ photos, track: null, privacyLocations: [] })
-    ).toBeNull()
+    expect(suggestClockOffsetSeconds({ photos, track })).toBeNull()
+    expect(suggestClockOffsetSeconds({ photos, track: null })).toBeNull()
   })
 })
 

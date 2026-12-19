@@ -20,7 +20,6 @@ import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
   ERROR_400,
-  ERROR_403,
   ERROR_409,
   ERROR_422,
   apiCorsError,
@@ -45,9 +44,16 @@ interface Params {
 const MAX_BODY_BYTES = 16 * 1024
 const MAX_PHOTOS = 100
 
-const ClockOffsetSeconds = z.coerce
+// No coercion: `''`, `null` or `true` must not read as an offset of 0 or 1.
+const ClockOffsetSeconds = z
   .number()
   .refine(isClockOffsetSeconds, 'Not a clock offset')
+const ClockOffsetQuery = z
+  .string()
+  .trim()
+  .regex(/^-?\d{1,9}$/)
+  .transform(Number)
+  .pipe(ClockOffsetSeconds)
 
 const SavePhotoPlacesRequest = z.object({
   clock_offset_seconds: ClockOffsetSeconds,
@@ -80,7 +86,9 @@ type OwnedStatus =
   { error: Response } | { statusId: string; actor: Actor; accountId: string }
 
 // The post's owner only: the photos' times and the ride's whole track,
-// privacy zones included, are theirs alone.
+// privacy zones included, are theirs alone. Anyone else gets the 404 a
+// missing post gets, so the answer does not say whether a post they cannot
+// read exists.
 const resolveOwnedStatus = async (
   req: NextRequest,
   database: Database,
@@ -96,14 +104,7 @@ const resolveOwnedStatus = async (
 
   const accountId = currentActor.account?.id
   if (status.actorId !== currentActor.id || !accountId) {
-    return {
-      error: apiResponse({
-        req,
-        allowedMethods: CORS_HEADERS,
-        data: ERROR_403,
-        responseStatusCode: 403
-      })
-    }
+    return { error: apiCorsError(req, CORS_HEADERS, 404) }
   }
   return { statusId: status.id, actor: currentActor, accountId }
 }
@@ -145,7 +146,7 @@ export const GET = traceApiRoute(
     const rawOffset = req.nextUrl.searchParams.get('clock_offset_seconds')
     let offset: number | null = null
     if (rawOffset !== null) {
-      const parsed = ClockOffsetSeconds.safeParse(rawOffset)
+      const parsed = ClockOffsetQuery.safeParse(rawOffset)
       if (!parsed.success) {
         return apiResponse({
           req,

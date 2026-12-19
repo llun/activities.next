@@ -37,6 +37,47 @@ describe('placePhotoOnTrack', () => {
     })
   })
 
+  it('puts a photo taken on a sample exactly there', () => {
+    expect(placePhotoOnTrack(track(10), START + 40_000, 0)).toMatchObject({
+      status: 'placed',
+      longitude: 6.604,
+      distanceMeters: 400
+    })
+  })
+
+  it('takes a camera running ahead back with a negative offset', () => {
+    // The camera is two minutes fast: its 09:45:10 photo was taken at 09:43:10.
+    expect(placePhotoOnTrack(track(10), START + 70_000, -120)).toMatchObject({
+      status: 'placed',
+      longitude: 6.6,
+      at: START - 50_000
+    })
+    expect(placePhotoOnTrack(track(10), START + 70_000, 0)).toMatchObject({
+      longitude: 6.607
+    })
+  })
+
+  it('answers unknown for a photo time that is not a number', () => {
+    expect(placePhotoOnTrack(track(10), Number.NaN, 0)).toEqual({
+      status: 'unknown'
+    })
+    expect(placePhotoOnTrack(track(10), undefined, 0)).toEqual({
+      status: 'unknown'
+    })
+  })
+
+  it('takes the earlier sample half way across a long gap', () => {
+    // Stopped for 10 minutes between the second and third samples.
+    const paused = toPhotoPlacementTrack([
+      sample(0),
+      sample(1),
+      sample(2, { timestamp: START + 10_000 + 600_000 })
+    ])
+    expect(
+      placePhotoOnTrack(paused, START + 10_000 + 300_000, 0)
+    ).toMatchObject({ status: 'placed', longitude: 6.601 })
+  })
+
   it('adds the camera clock offset before placing', () => {
     // The camera is a minute behind: its 09:43:30 photo was taken at 09:44:30.
     const placed = placePhotoOnTrack(track(10), START - 30_000, 60)
