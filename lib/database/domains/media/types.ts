@@ -319,6 +319,30 @@ export type SetMediaSubjectSuggestionsParams = {
   suggestions: MediaSubjectSuggestions | null
 }
 
+// The owner's own photos that have both stored subject suggestions and a saved
+// subject, for the Gallery's Suggestions page. Keyset paged by media id.
+export type GetSavedSubjectSuggestionsParams = {
+  actorId: string
+  // Only rows with a larger media id; the first page leaves it out.
+  afterId?: string | null
+  limit: number
+}
+export interface SavedSubjectSuggestionRow {
+  id: string
+  // Epoch milliseconds of EXIF `DateTimeOriginal`.
+  takenAt: number | null
+  // Epoch milliseconds of the upload.
+  createdAt: number
+  subjectName: string | null
+  subjectScientificName: string | null
+  subjectCategory: MediaSubjectCategory | null
+  subjectTaxonKey: string | null
+  subjectTaxonRank: string | null
+  // Null when the stored JSON no longer parses: the row is still returned so
+  // the keyset paging moves past it.
+  subjectSuggestions: MediaSubjectSuggestions | null
+}
+
 export interface MediaDatabase {
   setMediaSubjectLookup(params: SetMediaSubjectLookupParams): Promise<boolean>
   setMediaPlaceLookup(params: SetMediaPlaceLookupParams): Promise<boolean>
@@ -363,6 +387,10 @@ export interface MediaDatabase {
   getStorageUsageForAccount(
     params: GetStorageUsageForAccountParams
   ): Promise<number>
+  // Owner-scoped by `actorId`: only that actor's own media rows.
+  getSavedSubjectSuggestions(
+    params: GetSavedSubjectSuggestionsParams
+  ): Promise<SavedSubjectSuggestionRow[]>
   deleteAttachmentsByIds(params: DeleteAttachmentsByIdsParams): Promise<number>
   deleteMedia(params: DeleteMediaParams): Promise<boolean>
   // Unscoped delete, like `deleteMedia`, that also returns every stored path

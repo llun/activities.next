@@ -29,6 +29,7 @@ describe('Gallery Layout', () => {
     ['/gallery/albums/abc123', 'Albums'],
     ['/gallery/map', 'Map'],
     ['/gallery/life-list', 'Life list'],
+    ['/gallery/suggestions', 'Suggestions'],
     ['/gallery/gear', 'Gear'],
     ['/gallery/gear/abc123', 'Gear'],
     ['/gallery/privacy', 'Privacy']
@@ -55,7 +56,7 @@ describe('Gallery Layout', () => {
     expect(screen.getByText('content')).toBeInTheDocument()
   })
 
-  it('lists the seven sections, in order, with Albums after All media', async () => {
+  it('lists the eight sections, in order, with Albums after All media', async () => {
     ;(usePathname as jest.Mock).mockReturnValue('/gallery')
     renderLayout()
 
@@ -70,6 +71,7 @@ describe('Gallery Layout', () => {
       'Albums',
       'Map',
       'Life list',
+      'Suggestions',
       'Gear',
       'Privacy'
     ])
@@ -79,6 +81,7 @@ describe('Gallery Layout', () => {
       '/gallery/albums',
       '/gallery/map',
       '/gallery/life-list',
+      '/gallery/suggestions',
       '/gallery/gear',
       '/gallery/privacy'
     ])
@@ -107,6 +110,7 @@ describe('Gallery Layout', () => {
       '/gallery/albums/abc123',
       '/gallery/map',
       '/gallery/life-list',
+      '/gallery/suggestions',
       '/gallery/gear',
       '/gallery/gear/abc123',
       // Privacy too: its form stays narrow inside the wide column, so the

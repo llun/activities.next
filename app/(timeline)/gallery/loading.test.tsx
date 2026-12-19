@@ -17,6 +17,7 @@ import MapLoading from './map/loading'
 import AllMediaLoading from './media/loading'
 import PrivacyLoading from './privacy/loading'
 import SubjectLoading from './subjects/[key]/loading'
+import SuggestionsLoading from './suggestions/loading'
 
 // The section layouts wrap their pages in this provider, which makes a page's
 // own title an h2 under the layout's one h1.
@@ -32,6 +33,7 @@ describe.each([
   ['an album', AlbumDetailLoading],
   ['map', MapLoading],
   ['life list', LifeListLoading],
+  ['suggestions', SuggestionsLoading],
   ['gear', GearLoading],
   ['a piece of gear', GearDetailLoading],
   ['privacy', PrivacyLoading],
