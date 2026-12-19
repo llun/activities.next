@@ -101,8 +101,22 @@ export const getFitnessRouteHeatmapTileTotals = async (
   }
 }
 
+export const getFitnessRouteHeatmapPyramidVariantKeys = async (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<string[]> =>
+  (
+    await db
+      .selectFrom('fitness_route_heatmap_pyramids')
+      .select('variantKey')
+      .where('actorId', '=', actorId)
+      .orderBy('variantKey')
+      .execute()
+  ).map((row) => row.variantKey)
+
 export const fitnessRouteHeatmapTileQueries = {
   getFitnessRouteHeatmapPyramid,
+  getFitnessRouteHeatmapPyramidVariantKeys,
   claimFitnessRouteHeatmapPyramidBuild,
   getFitnessRouteHeatmapTilesByKeys,
   getFitnessRouteHeatmapTilesInRange,

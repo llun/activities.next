@@ -1,14 +1,23 @@
 import type {
+  EvictFitnessRouteHeatmapVariantPyramidsParams,
+  TouchFitnessRouteHeatmapPyramidOpenedParams,
   UpdateFitnessRouteHeatmapPyramidParams,
   UpsertFitnessRouteHeatmapTilesParams
 } from '@/lib/database/domains/fitnessRouteHeatmapTile/types'
 import { type Db, inTransaction } from '@/lib/database/kysely'
+import { timestampValue } from '@/lib/database/kysely/dialect'
 import { insertInChunks } from '@/lib/database/kysely/inList'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
 // The route heatmap pyramid writes other than the claim (./claim.ts). The
-// progress write is one statement; the tile upsert, the stale-tile sweep and
-// the delete of an actor's pyramids each run their ownership check or row lock and their
-// writes in one transaction.
+// progress write and the opened-at touch are one statement each; the tile
+// upsert, the stale-tile sweep, the eviction and the delete of an actor's
+// pyramids each run their ownership check or row lock and their writes in one
+// transaction.
+
+// How often opening a map may write its `lastOpenedAt`: every view would
+// otherwise be a write, and eviction only needs the order.
+const OPENED_AT_RESOLUTION_MS = 60 * 60 * 1000
 
 export const updateFitnessRouteHeatmapPyramid = async (
   db: Db,
@@ -208,7 +217,97 @@ export const deleteFitnessRouteHeatmapPyramidAndTilesForActor = async (
     return Number(deletedTiles.numDeletedRows)
   })
 
+export const touchFitnessRouteHeatmapPyramidOpened = async (
+  db: Db,
+  { actorId, variantKey, openedAt }: TouchFitnessRouteHeatmapPyramidOpenedParams
+): Promise<boolean> => {
+  // Only `lastOpenedAt`. `updatedAt` is the build's heartbeat, so touching it
+  // here would make an abandoned build look alive to every claimant for as
+  // long as the owner kept the page open; `status` and `claimSeq` are the
+  // build's own.
+  const result = await db
+    .updateTable('fitness_route_heatmap_pyramids')
+    .set({ lastOpenedAt: new Date(openedAt) })
+    .where('actorId', '=', actorId)
+    .where('variantKey', '=', variantKey)
+    .where((eb) =>
+      eb.or([
+        eb('lastOpenedAt', 'is', null),
+        eb(
+          'lastOpenedAt',
+          '<',
+          timestampValue(openedAt - OPENED_AT_RESOLUTION_MS)
+        )
+      ])
+    )
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows) > 0
+}
+
+export const evictFitnessRouteHeatmapVariantPyramids = async (
+  db: Db,
+  {
+    actorId,
+    keep,
+    protectPyramidId,
+    staleBefore
+  }: EvictFitnessRouteHeatmapVariantPyramidsParams
+): Promise<number> => {
+  const variants = await db
+    .selectFrom('fitness_route_heatmap_pyramids')
+    .select(['id', 'claimSeq', 'lastOpenedAt', 'completedAt', 'createdAt'])
+    .where('actorId', '=', actorId)
+    .where('variantKey', '<>', FULL_MAP_PYRAMID_VARIANT)
+    .where('id', '<>', protectPyramidId)
+    .execute()
+
+  // The protected row is the build that just completed, so it counts as the
+  // newest; the others keep their places by when they were last opened, else
+  // built, else created. Sorted here rather than in SQL: an actor has a
+  // handful of rows, and the timestamps read as numbers on both backends.
+  const lastUsed = (row: (typeof variants)[number]) =>
+    Number(row.lastOpenedAt ?? row.completedAt ?? row.createdAt ?? 0)
+  const candidates = variants
+    .sort((a, b) => lastUsed(b) - lastUsed(a) || a.id.localeCompare(b.id))
+    .slice(Math.max(keep - 1, 0))
+
+  let evicted = 0
+  for (const candidate of candidates) {
+    // One transaction per row, deleting the row and then its tiles, as the
+    // clear does. The row delete is a compare-and-swap like a claim's: it
+    // names the token it read and refuses a build that is still running, so
+    // a claim racing it has exactly one winner either way. A claim that moved
+    // the token first leaves this matching nothing; one that comes after finds
+    // no row and starts a new one with a new id.
+    const deleted = await inTransaction(db, async (trx) => {
+      const removed = await trx
+        .deleteFrom('fitness_route_heatmap_pyramids')
+        .where('id', '=', candidate.id)
+        .where('actorId', '=', actorId)
+        .where('claimSeq', '=', Number(candidate.claimSeq))
+        .where((eb) =>
+          eb.or([
+            eb('status', '<>', 'generating'),
+            eb('updatedAt', '<', timestampValue(staleBefore))
+          ])
+        )
+        .executeTakeFirst()
+      if (Number(removed.numDeletedRows) === 0) return false
+
+      await trx
+        .deleteFrom('fitness_route_heatmap_tiles')
+        .where('pyramidId', '=', candidate.id)
+        .execute()
+      return true
+    })
+    if (deleted) evicted += 1
+  }
+  return evicted
+}
+
 export const fitnessRouteHeatmapTileWrites = {
+  touchFitnessRouteHeatmapPyramidOpened,
+  evictFitnessRouteHeatmapVariantPyramids,
   updateFitnessRouteHeatmapPyramid,
   upsertFitnessRouteHeatmapTiles,
   deleteStaleFitnessRouteHeatmapTiles,

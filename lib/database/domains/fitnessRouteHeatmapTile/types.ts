@@ -105,6 +105,22 @@ export interface UpdateFitnessRouteHeatmapPyramidParams {
   completedAt?: number | null
 }
 
+export interface TouchFitnessRouteHeatmapPyramidOpenedParams {
+  actorId: string
+  variantKey: string
+  openedAt: number
+}
+
+export interface EvictFitnessRouteHeatmapVariantPyramidsParams {
+  actorId: string
+  /** How many sport and year pyramids to keep, `protectPyramidId` included. */
+  keep: number
+  /** The build that just completed: never evicted, and counted as newest. */
+  protectPyramidId: string
+  /** A `generating` row heartbeating at or after this is live and kept. */
+  staleBefore: number
+}
+
 export interface UpsertFitnessRouteHeatmapTilesParams {
   actorId: string
   /**
@@ -286,4 +302,29 @@ export interface FitnessRouteHeatmapTileDatabase {
   deleteFitnessRouteHeatmapPyramidAndTilesForActor(params: {
     actorId: string
   }): Promise<number>
+  /**
+   * The variant keys of the actor's pyramid rows, the full map's `''`
+   * included. A recreate rebuilds the tiles of exactly these.
+   */
+  getFitnessRouteHeatmapPyramidVariantKeys(params: {
+    actorId: string
+  }): Promise<string[]>
+  /**
+   * Records that the owner opened a variant's map, for eviction's order. Writes
+   * `lastOpenedAt` only — never `updatedAt`, the build's heartbeat — and at
+   * most once an hour per row. Returns whether it wrote.
+   */
+  touchFitnessRouteHeatmapPyramidOpened(
+    params: TouchFitnessRouteHeatmapPyramidOpenedParams
+  ): Promise<boolean>
+  /**
+   * Deletes the actor's sport and year pyramids, with their tiles, past the
+   * `keep` most recently used (`protectPyramidId` counts as the newest). The
+   * full map is never a candidate, and a build still heartbeating is kept.
+   * Each row goes in its own transaction, fenced on the token it was read at,
+   * so a claim racing an eviction has one winner. Returns the rows evicted.
+   */
+  evictFitnessRouteHeatmapVariantPyramids(
+    params: EvictFitnessRouteHeatmapVariantPyramidsParams
+  ): Promise<number>
 }

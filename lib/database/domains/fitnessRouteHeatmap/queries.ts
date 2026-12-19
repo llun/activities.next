@@ -17,7 +17,8 @@ import type { Db } from '@/lib/database/kysely'
 import type {
   FitnessRouteHeatmap,
   FitnessRouteHeatmapRegionName,
-  FitnessRouteHeatmapSummary
+  FitnessRouteHeatmapSummary,
+  RouteHeatmapFilterOptions
 } from '@/lib/types/database/fitnessRouteHeatmap'
 
 // The route heatmap reads. The writes are in ./writes.ts.
@@ -185,6 +186,73 @@ export const getDistinctActivityTypesForActor = async (
   return rows.map((row) => row.activityType as string)
 }
 
+export const getRouteHeatmapFilterOptions = async (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<RouteHeatmapFilterOptions> => {
+  // The activities a heatmap of the actor's would fold (completed, primary,
+  // not deleted) that have a route: a map image, or a cached route with
+  // points. Either alone misses some — the image is skipped for a private
+  // activity's map, the cache is best-effort — so a route is either.
+  const rows = await db
+    .selectFrom('fitness_files')
+    .select(['activityType', 'activityStartTime'])
+    .where('fitness_files.actorId', '=', actorId)
+    .where('processingStatus', '=', 'completed')
+    .where('isPrimary', '=', true)
+    .where('deletedAt', 'is', null)
+    .where((eb) =>
+      eb.or([
+        eb('hasMapData', '=', true),
+        eb.exists(
+          eb
+            .selectFrom('fitness_file_routes')
+            .select('fitness_file_routes.fitnessFileId')
+            .whereRef(
+              'fitness_file_routes.fitnessFileId',
+              '=',
+              'fitness_files.id'
+            )
+            .where('fitness_file_routes.pointCount', '>', 0)
+        )
+      ])
+    )
+    .execute()
+
+  // Years are UTC calendar years of the start, as the yearly heatmap scopes
+  // them. Bucketed here rather than in SQL, which has no portable year
+  // extraction across the two backends.
+  const yearsBySport = new Map<string, Set<number>>()
+  const years = new Set<number>()
+  for (const row of rows) {
+    const startedAt =
+      row.activityStartTime === null ? null : Number(row.activityStartTime)
+    const year =
+      startedAt && Number.isFinite(startedAt)
+        ? new Date(startedAt).getUTCFullYear()
+        : null
+    if (year !== null) years.add(year)
+    // As stored, untrimmed: the heatmap matches the type exactly, so a menu
+    // entry has to name it the same way.
+    const sport = row.activityType
+    if (!sport) continue
+    const sportYears = yearsBySport.get(sport) ?? new Set<number>()
+    if (year !== null) sportYears.add(year)
+    yearsBySport.set(sport, sportYears)
+  }
+
+  const newestFirst = (values: Set<number>) => [...values].sort((a, b) => b - a)
+  return {
+    sports: [...yearsBySport.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([activityType, sportYears]) => ({
+        activityType,
+        years: newestFirst(sportYears)
+      })),
+    years: newestFirst(years)
+  }
+}
+
 export const getDistinctRouteHeatmapRegionsForActor = async (
   db: Db,
   { actorId, includeDeleted }: { actorId: string; includeDeleted?: boolean }
@@ -230,6 +298,7 @@ export const fitnessRouteHeatmapQueries = {
   getFitnessRouteHeatmapsForActor,
   getFitnessRouteHeatmapSummariesForActor,
   getDistinctActivityTypesForActor,
+  getRouteHeatmapFilterOptions,
   getDistinctRouteHeatmapRegionsForActor,
   getFitnessRouteHeatmapRegionNames,
   ...fitnessRouteHeatmapWrites
