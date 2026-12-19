@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { Database } from '@/lib/database/types'
 import { GENERATE_FITNESS_ROUTE_HEATMAP_JOB_NAME } from '@/lib/jobs/names'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 
@@ -178,6 +179,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
     it('reports the ladder once the pyramid has completed a build', async () => {
       mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue(allTimeHeatmap)
       mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue({
+        variantKey: FULL_MAP_PYRAMID_VARIANT,
         id: 'pyramid-1',
         actorId: ACTOR1_ID,
         status: 'completed',
@@ -210,6 +212,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
     it('reports none while the pyramid is still building', async () => {
       mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue(allTimeHeatmap)
       mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue({
+        variantKey: FULL_MAP_PYRAMID_VARIANT,
         id: 'pyramid-1',
         actorId: ACTOR1_ID,
         status: 'generating',

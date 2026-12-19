@@ -78,6 +78,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
   ): FitnessRouteHeatmapPyramid => ({
     id: 'pyramid-1',
     actorId: ACTOR_ID,
+    variantKey: '',
     status: 'completed',
     version: 5,
     claimSeq: 1,
@@ -93,6 +94,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
 
   const tileRow = (x: number, y: number, segments: string, version = 5) => ({
     actorId: ACTOR_ID,
+    pyramidId: 'pyramid-1',
     tileKey: tileKey(Z, x, y),
     z: Z,
     x,
@@ -145,7 +147,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
         tiles: { [`${IN_X}:${IN_Y}`]: null, [`${OUT_X}:${OUT_Y}`]: null }
       })
       expect(mockDb.getFitnessRouteHeatmapTilesByKeys).toHaveBeenCalledWith({
-        actorId: ACTOR_ID,
+        pyramidId: 'pyramid-1',
         tileKeys: [tileKey(Z, IN_X, IN_Y)]
       })
     })

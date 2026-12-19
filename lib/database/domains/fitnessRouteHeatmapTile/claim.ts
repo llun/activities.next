@@ -10,7 +10,8 @@ import type { ClaimFitnessRouteHeatmapPyramidBuildParams } from '@/lib/database/
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import type { FitnessRouteHeatmapPyramidClaim } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
-// Taking ownership of an actor's pyramid build. The compare-and-swap and the
+// Taking ownership of one of an actor's pyramid builds (one row per map
+// variant). The compare-and-swap and the
 // read that confirms it run in one transaction; the row creation and the
 // first read before them do not.
 
@@ -20,11 +21,12 @@ import type { FitnessRouteHeatmapPyramidClaim } from '@/lib/types/database/fitne
 // to stop it. Three makes that pathological rather than merely unlucky.
 const PYRAMID_ROW_CREATE_ATTEMPTS = 3
 
-export const readPyramidRow = (db: Db, actorId: string) =>
+export const readPyramidRow = (db: Db, actorId: string, variantKey: string) =>
   db
     .selectFrom('fitness_route_heatmap_pyramids')
     .selectAll()
     .where('actorId', '=', actorId)
+    .where('variantKey', '=', variantKey)
     .limit(1)
     .executeTakeFirst()
 
@@ -32,6 +34,7 @@ export const claimFitnessRouteHeatmapPyramidBuild = async (
   db: Db,
   {
     actorId,
+    variantKey,
     requestedAt,
     staleBefore,
     resumeBuild
@@ -53,8 +56,8 @@ export const claimFitnessRouteHeatmapPyramidBuild = async (
     const insertRow = () =>
       db
         .insertInto('fitness_route_heatmap_pyramids')
-        .values(newPyramidRow(actorId, currentTime, currentTime))
-        .onConflict((oc) => oc.column('actorId').doNothing())
+        .values(newPyramidRow(actorId, variantKey, currentTime, currentTime))
+        .onConflict((oc) => oc.columns(['actorId', 'variantKey']).doNothing())
         .execute()
 
     for (
@@ -63,7 +66,7 @@ export const claimFitnessRouteHeatmapPyramidBuild = async (
       attempt += 1
     ) {
       await insertRow()
-      const row = await readPyramidRow(db, actorId)
+      const row = await readPyramidRow(db, actorId, variantKey)
       if (row) return row
     }
     return null
@@ -75,7 +78,7 @@ export const claimFitnessRouteHeatmapPyramidBuild = async (
   // by nature: the caller's next run creates the row uncontended.
   if (!existing) {
     throw new Error(
-      `Route heatmap pyramid row for actor ${actorId} was cleared during every claim attempt`
+      `Route heatmap pyramid row ${JSON.stringify(variantKey)} for actor ${actorId} was cleared during every claim attempt`
     )
   }
 
@@ -173,7 +176,7 @@ export const claimFitnessRouteHeatmapPyramidBuild = async (
       // owner committed between this claim's read and its CAS, which a resume
       // needs; on failure it is what says WHY, since the row now holds
       // whatever the winner wrote.
-      const current = await readPyramidRow(trx, actorId)
+      const current = await readPyramidRow(trx, actorId, variantKey)
       return {
         claimedRows: Number(result.numUpdatedRows),
         currentPyramid: current ? toFitnessRouteHeatmapPyramid(current) : null

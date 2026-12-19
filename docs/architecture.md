@@ -1126,7 +1126,9 @@ the same snippet as the `html` of a local post, and 404s one whose author fails
 A fitness route heatmap row can be tile-backed:
 `fitness_route_heatmap_pyramids` and `fitness_route_heatmap_tiles` hold a
 per-actor tile pyramid, and every surface that draws a heatmap reads tiles when
-the row has them. The stored geometry blob the row also carries is simplified
+the row has them. A pyramid row is one variant of the map (`variantKey`, `''`
+for the full map, the only one built today) and tiles are keyed by the row that
+built them, so every tile read names a pyramid row rather than an actor. The stored geometry blob the row also carries is simplified
 once against a single global budget set by the actor's whole history, so it can
 only ever be drawn at one fidelity — zooming in reveals nothing the blob does
 not already contain.

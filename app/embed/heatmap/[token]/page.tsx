@@ -13,6 +13,7 @@ import {
   toPublicHeatmap
 } from '@/lib/services/fitness-files/publicHeatmap'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -64,7 +65,10 @@ const Page: FC<PageProps> = async ({ params }) => {
   // failure costs detail on zoom rather than the whole map.
   const pyramid = isPyramidVariantHeatmap(heatmap)
     ? await database
-        .getFitnessRouteHeatmapPyramid({ actorId: heatmap.actorId })
+        .getFitnessRouteHeatmapPyramid({
+          actorId: heatmap.actorId,
+          variantKey: FULL_MAP_PYRAMID_VARIANT
+        })
         .catch((error) => {
           logger.warn({
             message: 'Failed to read the route heatmap pyramid for an embed',

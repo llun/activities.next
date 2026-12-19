@@ -769,7 +769,9 @@ CREATE TABLE public.fitness_route_heatmap_pyramids (
     "cursorId" character varying(255),
     "completedAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "variantKey" character varying(255) DEFAULT ''::character varying NOT NULL,
+    "lastOpenedAt" timestamp with time zone
 );
 
 CREATE TABLE public.fitness_route_heatmap_region_names (
@@ -790,7 +792,8 @@ CREATE TABLE public.fitness_route_heatmap_tiles (
     segments text,
     "pointCount" integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "pyramidId" character varying(255) NOT NULL
 );
 
 CREATE TABLE public.fitness_route_heatmaps (
@@ -2131,7 +2134,7 @@ ALTER TABLE ONLY public.fitness_planned_routes
     ADD CONSTRAINT fitness_planned_routes_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.fitness_route_heatmap_pyramids
-    ADD CONSTRAINT fitness_route_heatmap_pyramids_actor_unique UNIQUE ("actorId");
+    ADD CONSTRAINT fitness_route_heatmap_pyramids_actor_variant_unique UNIQUE ("actorId", "variantKey");
 
 ALTER TABLE ONLY public.fitness_route_heatmap_pyramids
     ADD CONSTRAINT fitness_route_heatmap_pyramids_pkey PRIMARY KEY (id);
@@ -2140,7 +2143,7 @@ ALTER TABLE ONLY public.fitness_route_heatmap_region_names
     ADD CONSTRAINT fitness_route_heatmap_region_names_pkey PRIMARY KEY ("actorId", region);
 
 ALTER TABLE ONLY public.fitness_route_heatmap_tiles
-    ADD CONSTRAINT fitness_route_heatmap_tiles_pkey PRIMARY KEY ("actorId", "tileKey");
+    ADD CONSTRAINT fitness_route_heatmap_tiles_pkey PRIMARY KEY ("pyramidId", "tileKey");
 
 ALTER TABLE ONLY public.fitness_route_heatmaps
     ADD CONSTRAINT fitness_route_heatmaps_actorid_activitytypekey_periodtype_perio UNIQUE ("actorId", "activityTypeKey", "periodType", "periodKey", region);
@@ -2635,9 +2638,11 @@ CREATE INDEX fitness_planned_routes_actor_updated_idx ON public.fitness_planned_
 
 CREATE UNIQUE INDEX fitness_planned_routes_sharetoken_unique ON public.fitness_planned_routes USING btree ("shareToken");
 
-CREATE INDEX fitness_route_heatmap_tiles_actor_version_idx ON public.fitness_route_heatmap_tiles USING btree ("actorId", version);
+CREATE INDEX fitness_route_heatmap_tiles_actor_idx ON public.fitness_route_heatmap_tiles USING btree ("actorId");
 
-CREATE INDEX fitness_route_heatmap_tiles_actor_z_x_y_idx ON public.fitness_route_heatmap_tiles USING btree ("actorId", z, x, y);
+CREATE INDEX fitness_route_heatmap_tiles_pyramid_version_idx ON public.fitness_route_heatmap_tiles USING btree ("pyramidId", version);
+
+CREATE INDEX fitness_route_heatmap_tiles_pyramid_z_x_y_idx ON public.fitness_route_heatmap_tiles USING btree ("pyramidId", z, x, y);
 
 CREATE INDEX fitness_route_heatmaps_actorid_periodtype_index ON public.fitness_route_heatmaps USING btree ("actorId", "periodType");
 

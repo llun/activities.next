@@ -13,9 +13,18 @@ export interface FitnessRouteHeatmapPyramidCursor {
   id: string
 }
 
+/**
+ * The `variantKey` of an actor's full route heatmap (every sport, all time).
+ * An actor has at most one pyramid per variant; today only the full map is
+ * built, and only it is ever served to anyone but the owner.
+ */
+export const FULL_MAP_PYRAMID_VARIANT = ''
+
 export interface FitnessRouteHeatmapPyramid {
   id: string
   actorId: string
+  /** Which map this pyramid is (`FULL_MAP_PYRAMID_VARIANT` for the full map). */
+  variantKey: string
   status: FitnessRouteHeatmapPyramidStatus
   error?: string
   /**
@@ -45,6 +54,8 @@ export interface FitnessRouteHeatmapPyramid {
 
 export interface FitnessRouteHeatmapTileRow {
   actorId: string
+  /** The pyramid row whose build wrote this tile. */
+  pyramidId: string
   tileKey: string
   z: number
   x: number

@@ -57,6 +57,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap/tiles', () => {
   ): FitnessRouteHeatmapPyramid => ({
     id: 'pyramid-1',
     actorId: ACTOR1_ID,
+    variantKey: '',
     status: 'completed',
     version: 7,
     claimSeq: 1,
@@ -91,6 +92,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap/tiles', () => {
     mockDb.getFitnessRouteHeatmapTilesByKeys.mockResolvedValue([
       {
         actorId: ACTOR1_ID,
+        pyramidId: 'pyramid-1',
         tileKey: tileKey(Z, IN_X, IN_Y),
         z: Z,
         x: IN_X,
@@ -140,7 +142,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap/tiles', () => {
       tiles: { [`${IN_X}:${IN_Y}`]: storedTile, [`${OUT_X}:${OUT_Y}`]: null }
     })
     expect(mockDb.getFitnessRouteHeatmapTilesByKeys).toHaveBeenCalledWith({
-      actorId: ACTOR1_ID,
+      pyramidId: 'pyramid-1',
       tileKeys: [tileKey(Z, IN_X, IN_Y)]
     })
   })

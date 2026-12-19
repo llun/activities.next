@@ -96,6 +96,7 @@ import { saveMedia } from '@/lib/services/medias'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { forceInlineQueueForTooling } from '@/lib/services/queue'
 import { addStatusToTimelines } from '@/lib/services/timelines'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { Actor, getMention } from '@/lib/types/domain/actor'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -1399,7 +1400,8 @@ async function main() {
   })
   if (!shared) throw new Error('Could not set the heatmap share token')
   const pyramid = await database.getFitnessRouteHeatmapPyramid({
-    actorId: main.id
+    actorId: main.id,
+    variantKey: FULL_MAP_PYRAMID_VARIANT
   })
 
   // --- verification ----------------------------------------------------------

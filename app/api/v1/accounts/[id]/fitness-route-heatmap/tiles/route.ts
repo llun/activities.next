@@ -14,6 +14,7 @@ import {
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import { AppRouterParams } from '@/lib/services/guards/types'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
   ERROR_400,
@@ -112,7 +113,8 @@ export const GET = traceApiRoute(
     }
 
     const pyramid = await database.getFitnessRouteHeatmapPyramid({
-      actorId: id
+      actorId: id,
+      variantKey: FULL_MAP_PYRAMID_VARIANT
     })
 
     // The owner may see every tile, so clipping here is not a privacy boundary
@@ -125,7 +127,6 @@ export const GET = traceApiRoute(
     // no `tileSource`, so nothing points a client here for one.
     const served = await serveHeatmapTiles({
       database,
-      actorId: id,
       pyramid,
       z: query.z,
       tiles: query.tiles,

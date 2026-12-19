@@ -52,9 +52,10 @@ import { getQueue } from '@/lib/services/queue'
 import type { JobMessage } from '@/lib/services/queue/type'
 import type { FitnessFileRoute } from '@/lib/types/database/fitnessFileRoute'
 import type { FitnessRouteHeatmapSegment } from '@/lib/types/database/fitnessRouteHeatmap'
-import type {
-  FitnessRouteHeatmapPyramidClaim,
-  FitnessRouteHeatmapPyramidCursor
+import {
+  FULL_MAP_PYRAMID_VARIANT,
+  type FitnessRouteHeatmapPyramidClaim,
+  type FitnessRouteHeatmapPyramidCursor
 } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -713,6 +714,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
         try {
           pyramidClaim = await database.claimFitnessRouteHeatmapPyramidBuild({
             actorId,
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             requestedAt: requestedAt ?? startedAt,
             staleBefore: startedAt - PYRAMID_HEARTBEAT_STALE_MS,
             // The token this run's own predecessor handed it, and the only way
@@ -904,7 +906,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
             keys.length === 0
               ? []
               : await database.getFitnessRouteHeatmapTilesByKeys({
-                  actorId,
+                  pyramidId: build.pyramidId,
                   tileKeys: keys
                 })
           const storedByKey = new Map(stored.map((row) => [row.tileKey, row]))
@@ -1392,7 +1394,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
             // flushes is still one row, and a build spanning continuations has
             // no single process that saw them all.
             const totals = await database.getFitnessRouteHeatmapTileTotals({
-              actorId,
+              pyramidId: build.pyramidId,
               version: build.version
             })
 

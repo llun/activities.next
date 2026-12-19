@@ -44,6 +44,7 @@ export const toFitnessRouteHeatmapPyramid = (
 ): FitnessRouteHeatmapPyramid => ({
   id: row.id,
   actorId: row.actorId,
+  variantKey: row.variantKey ?? '',
   status: row.status as FitnessRouteHeatmapPyramidStatus,
   error: row.error ?? undefined,
   version: Number(row.version ?? 0),
@@ -91,6 +92,7 @@ export const toFitnessRouteHeatmapTileRow = (
   row: FitnessRouteHeatmapTileStoredRow
 ): FitnessRouteHeatmapTileRow => ({
   actorId: row.actorId,
+  pyramidId: row.pyramidId,
   tileKey: row.tileKey,
   z: Number(row.z),
   x: Number(row.x),
@@ -103,17 +105,18 @@ export const toFitnessRouteHeatmapTileRow = (
 })
 
 /**
- * The values of a pyramid row nobody has built into yet. The claim creates it
- * on first use, and the per-actor delete creates it so that its DELETE always
- * has a row to lock.
+ * The values of a pyramid row nobody has built into yet: the claim creates it
+ * on first use of a variant.
  */
 export const newPyramidRow = (
   actorId: string,
+  variantKey: string,
   createdAt: Date,
   updatedAt: Date
 ) => ({
   id: crypto.randomUUID(),
   actorId,
+  variantKey,
   status: 'idle',
   error: null,
   version: 0,
@@ -280,10 +283,10 @@ export const applyResumePremiseFilter = (
  */
 export const applyTileRange = <O>(
   query: SelectQueryBuilder<DB, 'fitness_route_heatmap_tiles', O>,
-  { actorId, z, minX, maxX, minY, maxY }: FitnessRouteHeatmapTileRangeParams
+  { pyramidId, z, minX, maxX, minY, maxY }: FitnessRouteHeatmapTileRangeParams
 ) =>
   query
-    .where('actorId', '=', actorId)
+    .where('pyramidId', '=', pyramidId)
     .where('z', '=', z)
     .where((eb) => eb.between('x', minX, maxX))
     .where((eb) => eb.between('y', minY, maxY))

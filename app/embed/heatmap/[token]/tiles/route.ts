@@ -8,6 +8,7 @@ import {
 import { buildHeatmapTileSource } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
 import { resolveSharedHeatmapRegionBounds } from '@/lib/services/fitness-files/publicHeatmap'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 export const dynamic = 'force-dynamic'
@@ -87,7 +88,8 @@ export const GET = traceApiRoute(
     if (!query) return refusal(400)
 
     const pyramid = await database.getFitnessRouteHeatmapPyramid({
-      actorId: heatmap.actorId
+      actorId: heatmap.actorId,
+      variantKey: FULL_MAP_PYRAMID_VARIANT
     })
 
     // The SAME predicate that decides whether a heatmap advertises a
@@ -121,7 +123,6 @@ export const GET = traceApiRoute(
 
     const served = await serveHeatmapTiles({
       database,
-      actorId: heatmap.actorId,
       pyramid,
       z: query.z,
       tiles: query.tiles,

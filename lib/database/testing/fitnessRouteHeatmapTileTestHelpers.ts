@@ -5,6 +5,7 @@ import { type MockInstance, expect, onTestFinished, vi } from 'vitest'
 import { InstrumentedConnection } from '@/lib/database/connection'
 import type { OnQuery } from '@/lib/database/testing/queryCapture'
 import { Database } from '@/lib/database/types'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
 // The pyramid is keyed one-per-actor and the tile assertions are exact
 // counts and sums, so every test gets an actor nothing else touches
@@ -30,14 +31,30 @@ export const createActor = async (db: Database) => {
 
 // Tile writes are fenced on the build's ownership token, so a test that
 // wants to write tiles has to own a build first.
-export const claimBuild = async (db: Database, actorId: string) => {
+export const claimBuild = async (
+  db: Database,
+  actorId: string,
+  variantKey: string = FULL_MAP_PYRAMID_VARIANT
+) => {
   const claim = await db.claimFitnessRouteHeatmapPyramidBuild({
     actorId,
+    variantKey,
     requestedAt: Date.now(),
     staleBefore: Date.now() - 120_000
   })
   expect(claim.claimed).toBe(true)
   return claim.pyramid
+}
+
+// Tile reads are scoped to a pyramid ROW. These name the actor's full map,
+// or a row that cannot exist when the actor has none (never built, or
+// cleared), so the read finds nothing.
+export const fullMapTiles = async (db: Database, actorId: string) => {
+  const pyramid = await db.getFitnessRouteHeatmapPyramid({
+    actorId,
+    variantKey: FULL_MAP_PYRAMID_VARIANT
+  })
+  return { pyramidId: pyramid?.id ?? `no-pyramid:${actorId}` }
 }
 
 // Every guarded write names the build ROW as well as the token, because
