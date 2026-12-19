@@ -573,6 +573,11 @@ const EXPECTED: Array<{
     guard: 'OptionalOAuthGuard:any'
   },
   {
+    module: '@/app/api/v1/accounts/[id]/gallery/lifers/route',
+    scopes: ['read', 'read:statuses'],
+    guard: 'OptionalOAuthGuard:any'
+  },
+  {
     module: '@/app/api/v1/accounts/[id]/gallery/map/route',
     scopes: ['read', 'read:statuses'],
     guard: 'OptionalOAuthGuard:any'

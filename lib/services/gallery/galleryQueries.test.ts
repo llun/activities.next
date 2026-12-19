@@ -22,6 +22,7 @@ import {
   GALLERY_INDEX_BATCH,
   GALLERY_MAP_POINT_CAP,
   getGalleryLifeList,
+  getGalleryLifers,
   getGalleryMapPoints,
   getGalleryMediaIds,
   getGalleryMediaPage,
@@ -229,6 +230,7 @@ describe('gallery queries', () => {
           expect(subject).not.toHaveProperty('firstCountryCode')
           expect(subject).not.toHaveProperty('firstPlaceName')
           expect(subject).not.toHaveProperty('isNew')
+          expect(subject).not.toHaveProperty('firstMediaId')
         }
       })
 
@@ -542,6 +544,8 @@ describe('gallery queries', () => {
         for (const entry of plain.entries) {
           expect(entry).not.toHaveProperty('firstCountryCode')
           expect(entry).not.toHaveProperty('isNew')
+          // Which photo was the first sighting stays on the server.
+          expect(entry).not.toHaveProperty('firstMediaId')
         }
       })
     })
@@ -2036,6 +2040,141 @@ describe('gallery queries at the row ceiling and caps', () => {
       expect(truncated.truncated).toBeTrue()
       expect(truncated.entries[0].isNew).toBeFalse()
       expect(truncated.filters?.newSpecies).toBe(0)
+    })
+  })
+
+  describe('getGalleryLifers', () => {
+    // Newest first, as the index returns them; ids descend.
+    const rows = (...partial: Partial<GalleryIndexRow>[]): GalleryIndexRow[] =>
+      partial.map((row, index) => ({
+        ...indexRows(1)[0],
+        subjectTaxonRank: 'SPECIES',
+        subjectLookupStatus: 'resolved',
+        ...row,
+        id: String(partial.length - index)
+      }))
+    const owner = { id: 'owner', username: 'rider', domain: 'llun.test' }
+    const lifers = (
+      database: ReturnType<typeof fakeDatabase>,
+      mediaIds: string[]
+    ) =>
+      getGalleryLifers({
+        database,
+        owner,
+        audience: OWNER_GALLERY_AUDIENCE,
+        mediaIds
+      })
+
+    it('tags the photo of each species’ first sighting, numbered as the list', async () => {
+      const database = fakeDatabase(
+        rows(
+          // ids 4..1, newest first.
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: Date.UTC(2026, 5, 1)
+          },
+          {
+            subjectName: 'Robin',
+            subjectScientificName: 'Erithacus rubecula',
+            takenAt: Date.UTC(2026, 3, 1)
+          },
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: Date.UTC(2026, 1, 1)
+          },
+          {
+            subjectName: 'Gull',
+            subjectScientificName: 'Larus',
+            subjectTaxonRank: 'GENUS',
+            takenAt: Date.UTC(2026, 0, 1)
+          }
+        )
+      )
+      expect(await lifers(database, ['1', '2', '3', '4'])).toEqual([
+        {
+          mediaId: '2',
+          number: 1,
+          key: 'sci:fratercula arctica',
+          name: 'Puffin',
+          scientificName: 'Fratercula arctica',
+          path: '/@rider@llun.test/species/fratercula-arctica'
+        },
+        {
+          mediaId: '3',
+          number: 2,
+          key: 'sci:erithacus rubecula',
+          name: 'Robin',
+          scientificName: 'Erithacus rubecula',
+          path: '/@rider@llun.test/species/erithacus-rubecula'
+        }
+      ])
+      // A later photo of a species, and a genus, are not Lifers.
+      expect(await lifers(database, ['4', '1'])).toEqual([])
+      expect(await lifers(database, [])).toEqual([])
+    })
+
+    it('gives two photos of the same moment’s first sighting to the older one', async () => {
+      const at = Date.UTC(2026, 1, 1)
+      const database = fakeDatabase(
+        rows(
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: at
+          },
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: at
+          }
+        )
+      )
+      expect(
+        (await lifers(database, ['1', '2'])).map((lifer) => lifer.mediaId)
+      ).toEqual(['1'])
+    })
+
+    it('links only the first of two rows that share an address', async () => {
+      const database = fakeDatabase(
+        rows(
+          {
+            subjectName: null,
+            subjectScientificName: 'Capsella Bursa pastoris',
+            takenAt: Date.UTC(2026, 2, 1)
+          },
+          {
+            subjectName: null,
+            subjectScientificName: 'Capsella bursa-pastoris',
+            takenAt: Date.UTC(2026, 1, 1)
+          }
+        )
+      )
+      expect(
+        (await lifers(database, ['1', '2'])).map(({ mediaId, path }) => ({
+          mediaId,
+          path
+        }))
+      ).toEqual([
+        {
+          mediaId: '1',
+          path: '/@rider@llun.test/species/capsella-bursa-pastoris'
+        },
+        { mediaId: '2', path: null }
+      ])
+    })
+
+    it('tags nothing past the row ceiling, where the numbers are unknown', async () => {
+      const database = fakeDatabase(
+        indexRows(GALLERY_AGGREGATE_ROW_CEILING + 10).map((row) => ({
+          ...row,
+          subjectScientificName: row.subjectName ? 'Erithacus rubecula' : null,
+          subjectTaxonRank: 'SPECIES',
+          subjectLookupStatus: 'resolved'
+        }))
+      )
+      expect(await lifers(database, ['1', '2', '3'])).toEqual([])
     })
   })
 
