@@ -11,9 +11,8 @@ import { type Db, inTransaction } from '@/lib/database/kysely'
 import type { FitnessRouteHeatmapPyramidClaim } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
 // Taking ownership of one of an actor's pyramid builds (one row per map
-// variant). The compare-and-swap and the
-// read that confirms it run in one transaction; the row creation and the
-// first read before them do not.
+// variant). The compare-and-swap and the read that confirms it run in one
+// transaction; the row creation and the first read before them do not.
 
 // Attempts to get the actor's build-state row created and read back before
 // giving up. One is not enough: clearing an actor's heatmaps can delete the row

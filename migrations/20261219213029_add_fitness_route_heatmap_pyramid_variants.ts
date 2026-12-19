@@ -18,7 +18,8 @@ import { type Kysely, SqliteAdapter, sql } from 'kysely'
 // SQLite cannot change a primary key in place, so on SQLite the tiles table is
 // rebuilt in this migration's transaction (docs/maintenance.md, "Migrations &
 // schema dumps"): rename, create, copy with a row-count check, drop, index.
-// PostgreSQL rewrites the table once under its lock.
+// PostgreSQL alters it in place: it fills the new column with one UPDATE and
+// rebuilds the key and indexes, holding the table's lock throughout.
 //
 // `down` deletes every variant pyramid and its tiles, then restores the old
 // keys; the full maps survive it. Both directions are guarded, so a second run
@@ -171,8 +172,6 @@ export const up = async (db: AnyDb): Promise<void> => {
     `ALTER TABLE "${PYRAMIDS}" DROP CONSTRAINT "${PYRAMIDS}_actor_unique"`,
     `ALTER TABLE "${PYRAMIDS}" ADD CONSTRAINT "${PYRAMIDS}_actor_variant_unique" UNIQUE ("actorId", "variantKey")`,
     `ALTER TABLE "${TILES}" ADD COLUMN "pyramidId" character varying(255)`,
-    // A correlated subquery rather than UPDATE ... FROM, which SQLite lacks
-    // before 3.33 and the dumps keep portable.
     `UPDATE "${TILES}" SET "pyramidId" = (select p."id" from "${PYRAMIDS}" p where p."actorId" = "${TILES}"."actorId" and p."variantKey" = '')`,
     `DELETE FROM "${TILES}" WHERE "pyramidId" IS NULL`,
     `ALTER TABLE "${TILES}" ALTER COLUMN "pyramidId" SET NOT NULL`,

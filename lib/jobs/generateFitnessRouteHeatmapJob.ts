@@ -1408,7 +1408,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
             //
             // Withholding the SWEEP does not protect the missing geometry, which
             // was the first thing tried: tiles are one row per
-            // `(actorId, tileKey)` and `mergeTileDelta` REPLACES a tile whose
+            // `(pyramidId, tileKey)` and `mergeTileDelta` REPLACES a tile whose
             // stored version is older, so the moment a readable activity folds
             // into a tile the unreadable one's contribution to that tile is
             // gone. The only tiles a skipped sweep preserves are the ones no

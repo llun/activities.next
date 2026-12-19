@@ -44,7 +44,7 @@ export const toFitnessRouteHeatmapPyramid = (
 ): FitnessRouteHeatmapPyramid => ({
   id: row.id,
   actorId: row.actorId,
-  variantKey: row.variantKey ?? '',
+  variantKey: row.variantKey,
   status: row.status as FitnessRouteHeatmapPyramidStatus,
   error: row.error ?? undefined,
   version: Number(row.version ?? 0),
