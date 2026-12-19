@@ -156,9 +156,12 @@ describe('PublicSpeciesView', () => {
   })
 
   it('links the subject’s hashtags', () => {
-    renderView({ commonTag: 'AtlanticPuffin' })
+    renderView({
+      commonTag: 'AtlanticPuffin',
+      entry: { ...entry, taxonKey: '2481139' }
+    })
     // Text links grow to a 44px row under a coarse pointer.
-    for (const name of ['View #FraterculaArctica', 'Browse posts']) {
+    for (const name of ['View #FraterculaArctica', /^GBIF/, 'Browse posts']) {
       expect(screen.getByRole('link', { name })).toHaveClass(
         'pointer-coarse:min-h-11'
       )

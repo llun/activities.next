@@ -231,10 +231,12 @@ describe('public species page', () => {
     })
   })
 
-  it('pads the page under the signed-in desktop bar only', async () => {
-    expect((await render('alcedo-atthis')).className).toBeUndefined()
-    signIn(matrix.viewers.stranger)
-    expect((await render('alcedo-atthis')).className).toBe('md:pt-8')
+  it('lets the shell decide the desktop padding, as the skeleton does', async () => {
+    const padding = 'md:pt-8 group-data-[shell=public]/shell:md:pt-0'
+    expect((await render('alcedo-atthis')).className).toBe(padding)
+    // A session the page reads as logged out still gets the signed-in shell.
+    signIn({ ...matrix.viewers.stranger, suspendedAt: Date.now() })
+    expect((await render('alcedo-atthis')).className).toBe(padding)
   })
 
   it('names the page after the species and the owner', async () => {

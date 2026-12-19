@@ -73,7 +73,7 @@ export const GallerySubjectFacts: FC<FactsProps> = ({
       ) : null}
 
       {taxonPath || gbifHref || scientificTag ? (
-        <div className="text-muted-foreground -mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm pointer-coarse:gap-y-6">
+        <div className="text-muted-foreground -mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm pointer-coarse:gap-y-3">
           {taxonPath ? <span>{taxonPath}</span> : null}
           {scientificTag ? (
             <Link
