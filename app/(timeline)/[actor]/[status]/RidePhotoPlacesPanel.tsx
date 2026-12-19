@@ -151,6 +151,14 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
           return
         }
         if (next.track !== 'not_ready') loadedForRef.current = statusId
+        // After the owner's Retry, an answer with nothing to place is said,
+        // not just dropped.
+        if (
+          firstReadAttempt > 0 &&
+          (next.track !== 'ready' || next.photos.length === 0)
+        ) {
+          setAnnouncement('There are no photos to place on this ride.')
+        }
         setFirstReadError(false)
         setData(next)
         setOffset(next.clockOffsetSeconds)
@@ -198,17 +206,36 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
     }
   }
 
+  const statusRegion = (
+    <p role="status" className="sr-only">
+      {announcement}
+    </p>
+  )
+
   if (!data || offset === null) {
     return firstReadError ? (
-      <Alert
-        title="Couldn't read the photos to place on this ride"
-        onRetry={() => setFirstReadAttempt((attempt) => attempt + 1)}
-      >
-        Check your connection and try again.
-      </Alert>
+      <div ref={wrapperRef} tabIndex={-1} className="outline-none">
+        {statusRegion}
+        <Alert
+          title="Couldn't read the photos to place on this ride"
+          onRetry={() => {
+            keepFocus()
+            setFirstReadAttempt((attempt) => attempt + 1)
+          }}
+        >
+          Check your connection and try again.
+        </Alert>
+      </div>
     ) : null
   }
-  if (data.track !== 'ready' || data.photos.length === 0) return null
+  if (data.track !== 'ready' || data.photos.length === 0) {
+    // Kept after a Retry, so focus and the announcement have a place.
+    return firstReadAttempt > 0 ? (
+      <div ref={wrapperRef} tabIndex={-1} className="sr-only">
+        {statusRegion}
+      </div>
+    ) : null
+  }
 
   const isCurrent = data.clockOffsetSeconds === offset
   const placedRows = data.photos.filter(
@@ -262,12 +289,6 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
       setIsSaving(false)
     }
   }
-
-  const statusRegion = (
-    <p role="status" className="sr-only">
-      {announcement}
-    </p>
-  )
 
   if (isDismissed) {
     return (
@@ -345,7 +366,10 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
+                  // A save in flight would fail unseen behind a hidden panel.
+                  aria-disabled={isSaving || undefined}
                   onClick={() => {
+                    if (isSaving) return
                     keepFocus()
                     setAnnouncement(
                       'Placing photos is hidden until your next visit.'

@@ -690,10 +690,56 @@ describe('RidePhotoPlacesPanel', () => {
     mockGet.mockResolvedValueOnce(panelData())
     renderPanel()
     await flush()
-    fireEvent.click(
-      within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })
-    )
+    const retry = within(screen.getByRole('alert')).getByRole('button', {
+      name: 'Retry'
+    })
+    retry.focus()
+    fireEvent.click(retry)
     await flush()
     expect(screen.getByTestId('ride-photo-places')).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByTestId('ride-photo-places'))
+  })
+
+  it('says so when a retried read has nothing to place', async () => {
+    mockGet.mockRejectedValueOnce(new Error('offline'))
+    mockGet.mockResolvedValueOnce(panelData({ photos: [] }))
+    renderPanel()
+    await flush()
+    const retry = within(screen.getByRole('alert')).getByRole('button', {
+      name: 'Retry'
+    })
+    retry.focus()
+    fireEvent.click(retry)
+    await flush()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'There are no photos to place on this ride.'
+    )
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('waits for a save in flight before Not now', async () => {
+    mockGet.mockResolvedValue(panelData())
+    let rejectSave: (error: Error) => void = () => {}
+    mockSave.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectSave = reject
+      })
+    )
+    renderPanel()
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save places' }))
+    await flush()
+    const notNow = screen.getByRole('button', { name: 'Not now' })
+    expect(notNow).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(notNow)
+    expect(screen.getByTestId('ride-photo-places')).toBeInTheDocument()
+
+    rejectSave(new Error('Failed to fetch'))
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "Couldn't save the places"
+    )
   })
 })
