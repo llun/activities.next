@@ -44,7 +44,7 @@ const readMediaIds = (url: URL) =>
 // photos are a Lifer on the account's life list: the first sighting of a
 // species, with its number. Posts on this site ask for their own photos; the
 // federated post carries nothing. Like the life list, anyone but the owner
-// gets a 404 unless the owner made the list public.
+// gets no tags unless the owner made the list public (`lifeListHidden`).
 export const GET = traceApiRoute(
   'getAccountGalleryLifers',
   OptionalOAuthGuard<Params>(
@@ -81,12 +81,13 @@ export const GET = traceApiRoute(
         const settings = await database.getGallerySettings({
           actorId: owner.id
         })
+        // Not a 404: every post of the author asks, and a hidden list is the
+        // common case, so it is a plain answer the browser need not log.
         if (!settings.lifeListPublic) {
           return apiResponse({
             req,
             allowedMethods: CORS_HEADERS,
-            data: ERROR_404,
-            responseStatusCode: 404
+            data: { lifers: [], lifeListHidden: true }
           })
         }
       }

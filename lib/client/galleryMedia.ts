@@ -239,7 +239,7 @@ export const getGalleryLifeList = async (
 /**
  * Which of the account's photos (`mediaIds`, at most
  * `GALLERY_LIFERS_MAX_MEDIA_IDS`) are a Lifer on its life list, or null when
- * the life list is not public.
+ * its life list is not for this viewer (hidden, or no such account).
  */
 export const getGalleryLifers = async (
   actorId: string,
@@ -247,11 +247,12 @@ export const getGalleryLifers = async (
 ): Promise<GalleryLifer[] | null> => {
   const query = new URLSearchParams()
   for (const id of mediaIds) query.append('media_ids[]', id)
-  const response = await readGalleryOrNull<{ lifers: GalleryLifer[] }>(
-    galleryUrl(actorId, 'lifers', query),
-    'Failed to load Lifer tags.'
-  )
-  return response?.lifers ?? null
+  const response = await readGalleryOrNull<{
+    lifers: GalleryLifer[]
+    lifeListHidden?: boolean
+  }>(galleryUrl(actorId, 'lifers', query), 'Failed to load Lifer tags.')
+  if (!response || response.lifeListHidden) return null
+  return response.lifers
 }
 
 /**

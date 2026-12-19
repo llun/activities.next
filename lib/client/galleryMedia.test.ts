@@ -331,7 +331,15 @@ describe('gallery media client module', () => {
       )
     })
 
-    it('returns null on 404, when the life list is not public', async () => {
+    it('returns null when the life list is hidden from this viewer', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ lifers: [], lifeListHidden: true })
+      )
+
+      expect(await getGalleryLifers(ACTOR_ID, ['12'])).toBeNull()
+    })
+
+    it('returns null on 404, for an account with no life list', async () => {
       fetchMock.mockResponseOnce(JSON.stringify({ error: 'Not Found' }), {
         status: 404
       })

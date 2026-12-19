@@ -147,14 +147,19 @@ describe('GET /api/v1/accounts/:id/gallery/lifers', () => {
     ])
   })
 
-  it('answers 404 to anyone but the owner while the life list is private', async () => {
+  it('tags nothing for anyone but the owner while the life list is private', async () => {
     await database.updateGallerySettings({
       actorId: matrix.ownerId,
       lifeListPublic: false
     })
-    expect((await call(matrix.ownerId, allMedia())).status).toBe(404)
+    const hidden = { lifers: [], lifeListHidden: true }
+    expect(await (await call(matrix.ownerId, allMedia())).json()).toEqual(
+      hidden
+    )
     signIn(seedActor2.email)
-    expect((await call(matrix.ownerId, allMedia())).status).toBe(404)
+    expect(await (await call(matrix.ownerId, allMedia())).json()).toEqual(
+      hidden
+    )
 
     signIn(MATRIX_OWNER_EMAIL)
     expect(
