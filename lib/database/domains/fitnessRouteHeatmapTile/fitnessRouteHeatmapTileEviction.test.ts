@@ -477,7 +477,8 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
       expect(
         await database.deleteFitnessRouteHeatmapVariantPyramids({
           actorId,
-          variantKeys: [FULL_MAP_PYRAMID_VARIANT, 'all_time:all:hiking']
+          variantKeys: [FULL_MAP_PYRAMID_VARIANT, 'all_time:all:hiking'],
+          staleBefore: Date.now() - STALE_MS
         })
       ).toBe(1)
       expect(
@@ -487,6 +488,31 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
       for (const left of [full, kept, theirs]) {
         expect(await tileCount(left.id)).toBe(1)
       }
+    })
+
+    it('leaves a build of the variant that is still heartbeating', async () => {
+      // The caller read "no activities" a moment ago; a live build says the
+      // scope has some again.
+      const actorId = await createActor(database)
+      const now = Date.now()
+      const live = await seedPyramid(actorId, 'all_time:all:hiking', {
+        status: 'generating',
+        updatedAt: now
+      })
+      const abandoned = await seedPyramid(actorId, 'yearly:2019:', {
+        status: 'generating',
+        updatedAt: now - 10 * STALE_MS
+      })
+
+      expect(
+        await database.deleteFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          variantKeys: ['all_time:all:hiking', 'yearly:2019:'],
+          staleBefore: now - STALE_MS
+        })
+      ).toBe(1)
+      expect(await tileCount(live.id)).toBe(1)
+      expect(await tileCount(abandoned.id)).toBe(0)
     })
   })
 })

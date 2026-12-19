@@ -166,7 +166,7 @@ async function recreateFitnessRouteHeatmaps(args = process.argv.slice(2)) {
     )
     if (result.removedPyramidVariantKeys.length > 0) {
       console.log(
-        `Removed ${result.removedPyramidVariantKeys.length} tile pyramid(s) with no activities left: ${result.removedPyramidVariantKeys.join(', ')}.`
+        `Removed ${result.removedPyramidCount} of ${result.removedPyramidVariantKeys.length} tile pyramid(s) with no activities left (${result.removedPyramidVariantKeys.join(', ')}).`
       )
     }
     console.log(

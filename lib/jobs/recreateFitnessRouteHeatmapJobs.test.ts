@@ -16,7 +16,10 @@ vi.mock('@/lib/services/queue', () => ({
 }))
 vi.mock('@/lib/utils/logger', () => ({
   logger: {
-    warn: vi.fn()
+    warn: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn()
   }
 }))
 
@@ -79,11 +82,13 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
     // The hike pyramid's activities are all gone, so no rebuild would ever
     // sweep its routes out: it goes, and the full map never does.
     expect(result.removedPyramidVariantKeys).toEqual(['all_time:all:hike'])
+    expect(result.removedPyramidCount).toBe(1)
     expect(
       database.deleteFitnessRouteHeatmapVariantPyramids
     ).toHaveBeenCalledWith({
       actorId: 'actor-1',
-      variantKeys: ['all_time:all:hike']
+      variantKeys: ['all_time:all:hike'],
+      staleBefore: expect.any(Number)
     })
     // Only the unregioned yearly run variant had a pyramid; the hike pyramid
     // has no activities left to scope a run to, and the full map always builds.
@@ -107,6 +112,46 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
       })
     ])
     expect(flagged[0]).not.toHaveProperty('region')
+  })
+
+  it('still queues every rebuild when removing a pyramid fails', async () => {
+    const database = {
+      getFitnessRouteHeatmapPyramidVariantKeys: vi
+        .fn()
+        .mockResolvedValue(['', 'yearly:2019:']),
+      getDistinctRouteHeatmapRegionsForActor: vi.fn().mockResolvedValue([]),
+      getFitnessFilesByActor: vi
+        .fn()
+        .mockResolvedValueOnce([
+          makeFitnessFile({
+            id: 'run-2026-01',
+            activityType: 'run',
+            activityStartTime: Date.UTC(2026, 0, 15, 8)
+          })
+        ])
+        .mockResolvedValueOnce([]),
+      deleteFitnessRouteHeatmapsForActor: vi.fn().mockResolvedValue(3),
+      deleteFitnessRouteHeatmapVariantPyramids: vi
+        .fn()
+        .mockRejectedValue(new Error('lock timeout'))
+    }
+
+    const result = await recreateFitnessRouteHeatmapJobs({
+      database,
+      actorId: 'actor-1',
+      runId: 'test-run'
+    })
+
+    expect(result.queuedCount).toBe(result.variants.length)
+    expect(result.failedCount).toBe(0)
+    expect(result.removedPyramidVariantKeys).toEqual(['yearly:2019:'])
+    expect(result.removedPyramidCount).toBe(0)
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'actor-1',
+        err: expect.objectContaining({ message: 'lock timeout' })
+      })
+    )
   })
 
   it('lists the pyramids it would remove on a dry run, and removes nothing', async () => {

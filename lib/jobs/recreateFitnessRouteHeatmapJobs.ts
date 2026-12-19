@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { Database } from '@/lib/database/types'
+import { PYRAMID_HEARTBEAT_STALE_MS } from '@/lib/jobs/generateFitnessRouteHeatmapJob'
 import { GENERATE_FITNESS_ROUTE_HEATMAP_JOB_NAME } from '@/lib/jobs/names'
 import {
   FULL_MAP_PYRAMID_VARIANT,
@@ -12,6 +13,7 @@ import type { FitnessFile } from '@/lib/types/database/fitnessFile'
 import type { FitnessRouteHeatmapPeriodType } from '@/lib/types/database/fitnessRouteHeatmap'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 const FITNESS_FILE_PAGE_SIZE = 500
 const ROUTE_HEATMAP_RECREATE_PUBLISH_CONCURRENCY = 4
@@ -59,6 +61,8 @@ export interface RecreateFitnessRouteHeatmapJobsResult {
    * Listed but not deleted on a dry run.
    */
   removedPyramidVariantKeys: string[]
+  /** How many of those rows were deleted: 0 on a dry run or a failure. */
+  removedPyramidCount: number
   deletedCount: number
   queuedCount: number
   failedCount: number
@@ -384,6 +388,7 @@ export const recreateFitnessRouteHeatmapJobs = async ({
     return {
       variants,
       removedPyramidVariantKeys,
+      removedPyramidCount: 0,
       deletedCount: 0,
       queuedCount: 0,
       failedCount: 0,
@@ -394,12 +399,6 @@ export const recreateFitnessRouteHeatmapJobs = async ({
   const deletedCount = await database.deleteFitnessRouteHeatmapsForActor({
     actorId
   })
-  if (removedPyramidVariantKeys.length > 0) {
-    await database.deleteFitnessRouteHeatmapVariantPyramids({
-      actorId,
-      variantKeys: removedPyramidVariantKeys
-    })
-  }
   const queue = getQueue()
   const requestedAt = Date.now()
   const errors: RecreateFitnessRouteHeatmapJobError[] = []
@@ -439,9 +438,31 @@ export const recreateFitnessRouteHeatmapJobs = async ({
     }
   })
 
+  // After publishing, and contained: cleanup the rebuild does not need, so a
+  // failure here must not stop the rebuild of rows already soft-deleted.
+  let removedPyramidCount = 0
+  if (removedPyramidVariantKeys.length > 0) {
+    try {
+      removedPyramidCount =
+        await database.deleteFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          variantKeys: removedPyramidVariantKeys,
+          staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS
+        })
+    } catch (removeError) {
+      logger.error({
+        message: 'Failed to remove route heatmap pyramids with no activities',
+        actorId,
+        variantKeys: removedPyramidVariantKeys,
+        err: toLoggableError(removeError)
+      })
+    }
+  }
+
   return {
     variants,
     removedPyramidVariantKeys,
+    removedPyramidCount,
     deletedCount,
     queuedCount,
     failedCount: errors.length,

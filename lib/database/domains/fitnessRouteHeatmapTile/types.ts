@@ -311,13 +311,15 @@ export interface FitnessRouteHeatmapTileDatabase {
   }): Promise<string[]>
   /**
    * Deletes the actor's sport and year pyramids with these keys, with their
-   * tiles, in one transaction; the full map's `''` is ignored. A recreate
-   * uses it for the variants the actor no longer has activities for, which no
+   * tiles, in one transaction; the full map's `''` is ignored, and so is a
+   * `generating` row heartbeating at or after `staleBefore`. A recreate uses
+   * it for the variants the actor no longer has activities for, which no
    * rebuild would ever reach. Returns the rows deleted.
    */
   deleteFitnessRouteHeatmapVariantPyramids(params: {
     actorId: string
     variantKeys: string[]
+    staleBefore: number
   }): Promise<number>
   /**
    * Records that the owner opened a variant's map, for eviction's order. Writes

@@ -219,19 +219,32 @@ export const deleteFitnessRouteHeatmapPyramidAndTilesForActor = async (
 
 export const deleteFitnessRouteHeatmapVariantPyramids = async (
   db: Db,
-  { actorId, variantKeys }: { actorId: string; variantKeys: string[] }
+  {
+    actorId,
+    variantKeys,
+    staleBefore
+  }: { actorId: string; variantKeys: string[]; staleBefore: number }
 ): Promise<number> => {
   // Never the full map, whatever the caller passed: it is the one pyramid
   // every map falls back to, and only a clear removes it.
   const keys = variantKeys.filter((key) => key !== FULL_MAP_PYRAMID_VARIANT)
   if (keys.length === 0) return 0
   // As the clear does, for the reasons given there: rows first, holding their
-  // locks, and then only the tiles of the rows deleted here.
+  // locks, and then only the tiles of the rows deleted here. Unlike the clear
+  // it leaves a build that still heartbeats, as eviction does: the caller
+  // decided from a read that can be stale, and a live build means the scope
+  // has activities again.
   return inTransaction(db, async (trx) => {
     const deletedPyramids = await trx
       .deleteFrom('fitness_route_heatmap_pyramids')
       .where('actorId', '=', actorId)
       .where('variantKey', 'in', keys)
+      .where((eb) =>
+        eb.or([
+          eb('status', '<>', 'generating'),
+          eb('updatedAt', '<', timestampValue(staleBefore))
+        ])
+      )
       .returning('id')
       .execute()
     const pyramidIds = deletedPyramids.map((row) => row.id)
@@ -291,9 +304,10 @@ export const evictFitnessRouteHeatmapVariantPyramids = async (
 
   // The protected row is the build that just completed, so it counts as the
   // newest; the others keep their places by when they were last opened, else
-  // built. A row never opened and never built (a failed or abandoned first
-  // build) ranks oldest, however recently it was created, so it cannot push
-  // out a map the owner actually has. Sorted here rather than in SQL: an
+  // built. A row with neither (a build never finished, or a rebuild in
+  // progress, failed or abandoned — a claim clears `completedAt`) ranks
+  // oldest, however recently it was created: it serves nothing, so it must
+  // not push out a map the owner actually has. Sorted here rather than in SQL: an
   // actor has a handful of rows, and the timestamps read as numbers on both
   // backends.
   const lastUsed = (row: (typeof variants)[number]) =>
