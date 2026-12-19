@@ -142,7 +142,7 @@ describe('GalleryLifeListView', () => {
     )
     expect(screen.getByText('No sightings for this pick')).toBeInTheDocument()
     expect(
-      screen.getByText('Nothing on your life list was seen in 2025 in Norway.')
+      screen.getByText('Nothing on your life list matches 2025, Norway.')
     ).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: 'Show all years and countries' })

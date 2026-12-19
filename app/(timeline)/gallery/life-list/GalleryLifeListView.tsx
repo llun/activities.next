@@ -25,14 +25,14 @@ interface Props {
   data: GalleryLifeListResponse
 }
 
-/** "in 2025 in Norway", naming only what was picked. */
+/** "2025, Norway", naming only what was picked (no "in the …" to get wrong). */
 const describePick = ({ year, country }: GalleryLifeListFilter) =>
   [
-    year !== null ? `in ${year}` : null,
-    country !== null ? `in ${getCountryName(country) ?? country}` : null
+    year !== null ? `${year}` : null,
+    country !== null ? (getCountryName(country) ?? country) : null
   ]
     .filter(Boolean)
-    .join(' ')
+    .join(', ')
 
 export const GalleryLifeListView: FC<Props> = ({ data }) => {
   const router = useRouter()
@@ -92,7 +92,7 @@ export const GalleryLifeListView: FC<Props> = ({ data }) => {
               </Link>
             }
           >
-            Nothing on your life list was seen {describePick(filters)}.
+            Nothing on your life list matches {describePick(filters)}.
           </EmptyState>
         ) : (
           <EmptyState icon={ListChecks} title="No subjects yet">
