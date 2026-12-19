@@ -97,3 +97,7 @@ export const findLifeListSpecies = (
   }
   return null
 }
+
+// The most photos one Lifer request asks about (`media_ids[]`): the browser
+// asks for the photos on screen, an author at a time.
+export const GALLERY_LIFERS_MAX_MEDIA_IDS = 40

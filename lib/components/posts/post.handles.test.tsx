@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react'
 import { ReactNode } from 'react'
 
 import { Post } from './post'
-import { boostedStatus, currentTime } from './post.testUtils'
+import { boostedStatus, currentTime, status } from './post.testUtils'
 
 vi.mock('./collapsible-content', () => ({
   CollapsibleContent: ({ children }: { children: ReactNode }) => (
@@ -18,8 +18,12 @@ vi.mock('./poll', () => ({
   Poll: () => null
 }))
 
+const mockAttachments = vi.fn()
 vi.mock('./attachments', () => ({
-  Attachments: () => null
+  Attachments: (props: unknown) => {
+    mockAttachments(props)
+    return null
+  }
 }))
 
 vi.mock('next/navigation', () => ({
@@ -56,6 +60,32 @@ vi.mock('@/lib/client', () => ({
 describe('Post', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('hands a boost’s photos the boosted post, so its author’s Lifer tags are asked for', () => {
+    // A remote booster reposts a local author's post: the tags belong to the
+    // local author's life list, never to the booster.
+    render(
+      <Post
+        host="activities.local"
+        currentTime={currentTime}
+        status={{
+          ...boostedStatus,
+          originalStatus: { ...status, summary: '' }
+        }}
+        onShowAttachment={vi.fn()}
+      />
+    )
+
+    expect(mockAttachments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: expect.objectContaining({
+          id: status.id,
+          actorId: status.actorId,
+          isLocalActor: true
+        })
+      })
+    )
   })
 
   it('renders boosts with the booster label and original post actor', () => {

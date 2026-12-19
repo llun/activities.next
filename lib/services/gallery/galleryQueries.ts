@@ -15,7 +15,10 @@ import {
   type GalleryAudience,
   PUBLIC_GALLERY_AUDIENCE
 } from '@/lib/services/gallery/galleryAudience'
-import type { GalleryIdentificationCounts } from '@/lib/services/gallery/galleryEntities'
+import type {
+  GalleryIdentificationCounts,
+  GalleryLifer
+} from '@/lib/services/gallery/galleryEntities'
 import {
   GalleryDayKey,
   GalleryDayStats,
@@ -43,6 +46,7 @@ import {
   toGalleryMapPoint,
   toGalleryProjectionViewer
 } from '@/lib/services/gallery/galleryProjection'
+import { getLifeListSpeciesPaths } from '@/lib/services/gallery/gallerySpecies'
 import {
   getPublicPlace,
   toCountryCode
@@ -786,6 +790,8 @@ interface SubjectAccumulator {
   first: number | null
   last: number | null
   coverMediaId: string
+  // The photo of the first sighting (`first`): a Lifer tag's photo.
+  firstMediaId: string | null
   firstPlaceName: string | null
   firstPlaceSeenAt: number | null
   // The code of the row `firstPlaceName` came from, so the two never name
@@ -841,6 +847,10 @@ const foldRow = (
   if (code) subject.countries.set(code, (subject.countries.get(code) ?? 0) + 1)
   const seenAt = row.takenAt ?? row.createdAt
   if (!Number.isFinite(seenAt)) return
+  // Rows are newest first, so `<=` lets an older row with the same time win.
+  if (subject.first === null || seenAt <= subject.first) {
+    subject.firstMediaId = row.id
+  }
   if (subject.first === null || seenAt < subject.first) subject.first = seenAt
   if (subject.last === null || seenAt > subject.last) subject.last = seenAt
   const placeName = place?.name ?? null
@@ -910,6 +920,7 @@ const toLifeListEntry = (
   firstSeenAt: toIso(subject.first),
   lastSeenAt: toIso(subject.last),
   coverMediaId: subject.coverMediaId,
+  firstMediaId: subject.firstMediaId,
   firstPlaceName: subject.firstPlaceName,
   firstCountryCode:
     subject.firstPlaceName !== null
@@ -982,6 +993,7 @@ const summarizeSubjects = async (
         first: null,
         last: null,
         coverMediaId: row.id,
+        firstMediaId: null,
         firstPlaceName: null,
         firstPlaceSeenAt: null,
         firstPlaceCountryCode: null,
@@ -1029,6 +1041,7 @@ export const getGallerySubjects = async ({
     coverMediaId,
     firstPlaceName: _firstPlaceName,
     firstCountryCode: _firstCountryCode,
+    firstMediaId: _firstMediaId,
     isNew: _isNew,
     taxonRank: _taxonRank,
     identificationLevel: _identificationLevel,
@@ -1067,7 +1080,74 @@ interface GetGalleryLifeListParams extends GalleryQueryBase {
   filter?: GalleryLifeListFilter
 }
 
-export const getGalleryLifeList = async ({
+export const getGalleryLifeList = async (
+  params: GetGalleryLifeListParams
+): Promise<GalleryLifeListResponse> => {
+  const list = await buildGalleryLifeList(params)
+  return {
+    ...list,
+    // Which photo was the first sighting stays on the server: posts ask for
+    // their own photos' tags (`getGalleryLifers`).
+    entries: list.entries.map(
+      ({ firstMediaId: _firstMediaId, ...entry }) => entry
+    )
+  }
+}
+
+/**
+ * Which of `mediaIds` are a Lifer photo on the owner's life list as the
+ * audience sees it: the first sighting of a confirmed species. The list holds
+ * only photos the audience may see, so a media id they may not see, or one
+ * that is not the owner's, is never answered. A list cut short by the row
+ * ceiling has no numbers, so it gives no tags.
+ */
+export const getGalleryLifers = async ({
+  mediaIds,
+  ...params
+}: GalleryQueryBase & {
+  owner: { id: string; username: string; domain: string }
+  mediaIds: readonly string[]
+}): Promise<GalleryLifer[]> => {
+  const wanted = new Set(mediaIds)
+  if (wanted.size === 0) return []
+  // Most photos in a timeline name no subject: read the asked photos first,
+  // through the same audience, and skip the whole-gallery scan when none of
+  // them could be a Lifer.
+  const asked = await params.database.getGalleryMediaByIds({
+    actorId: params.owner.id,
+    audience: params.audience,
+    mediaIds: [...wanted]
+  })
+  const couldBeLifer = asked.some((row) =>
+    toSubjectKey({
+      name: row.media.details?.subjectName,
+      scientificName: row.media.details?.subjectScientificName
+    })
+  )
+  if (!couldBeLifer) return []
+  const list = await buildGalleryLifeList(params)
+  if (list.truncated || !list.counts) return []
+  const handle = `@${params.owner.username}@${params.owner.domain}`
+  const paths = getLifeListSpeciesPaths(list.entries, handle)
+  const lifers: GalleryLifer[] = []
+  let number = 0
+  for (const entry of list.entries) {
+    if (entry.identificationLevel !== 'species') continue
+    number++
+    if (!entry.firstMediaId || !wanted.has(entry.firstMediaId)) continue
+    lifers.push({
+      mediaId: entry.firstMediaId,
+      number,
+      key: entry.key,
+      name: entry.name,
+      scientificName: entry.scientificName,
+      path: paths.get(entry.key) ?? null
+    })
+  }
+  return lifers
+}
+
+const buildGalleryLifeList = async ({
   database,
   owner,
   audience,

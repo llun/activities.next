@@ -16,6 +16,7 @@ import {
 } from 'react'
 
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
+import { useGalleryLifer } from '@/lib/components/gallery/useGalleryLifer'
 import { Button } from '@/lib/components/ui/button'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import {
@@ -29,6 +30,7 @@ import { cn } from '@/lib/utils'
 import { isGeneratedRouteMapName } from '@/lib/utils/routeMapAttachmentName'
 
 import { BlurhashCanvas } from './BlurhashCanvas'
+import { LiferCaption, isCaptionOfLifer } from './LiferCaption'
 import { MediaStripEdges } from './MediaStripEdges'
 import { Media } from './media'
 import {
@@ -209,6 +211,32 @@ const Caption: FC<CaptionProps> = ({ identity, text, tags }) => {
         </button>
       ) : null}
     </div>
+  )
+}
+
+interface PhotoCaptionProps {
+  status: StatusNote
+  attachment: Attachment
+}
+
+/**
+ * Under a photo: its caption, and on a local post the Lifer line when the
+ * photo is the first sighting of a species on its author's life list.
+ */
+const PhotoCaption: FC<PhotoCaptionProps> = ({ status, attachment }) => {
+  const caption = getCaption(attachment)
+  const lifer = useGalleryLifer(
+    status.actorId,
+    status.isLocalActor ? attachment.mediaId : null
+  )
+  const showCaption = caption && !(lifer && isCaptionOfLifer(caption, lifer))
+  return (
+    <>
+      {showCaption ? (
+        <Caption identity={attachment.id} text={caption} tags={status.tags} />
+      ) : null}
+      {lifer ? <LiferCaption lifer={lifer} /> : null}
+    </>
   )
 }
 
@@ -574,7 +602,6 @@ export const Attachments: FC<Props> = ({
         Math.round(SINGLE_MAX_HEIGHT * ratio)
       )
     )
-    const caption = getCaption(attachment)
     const isAnimation = isAnimationAttachment(attachment)
     return (
       <>
@@ -625,13 +652,7 @@ export const Attachments: FC<Props> = ({
               />
             </button>
           )}
-          {caption ? (
-            <Caption
-              identity={attachment.id}
-              text={caption}
-              tags={status.tags}
-            />
-          ) : null}
+          <PhotoCaption status={status} attachment={attachment} />
         </div>
         {audioPlayers}
       </>
@@ -667,7 +688,6 @@ export const Attachments: FC<Props> = ({
               style={stripStyle}
             >
               {items.map(({ attachment, width }, index) => {
-                const caption = getCaption(attachment)
                 const cornerClass = getStripItemCornerClass(index, items.length)
                 const isAnimation = isAnimationAttachment(attachment)
                 return (
@@ -749,13 +769,7 @@ export const Attachments: FC<Props> = ({
                         />
                       </button>
                     )}
-                    {caption ? (
-                      <Caption
-                        identity={attachment.id}
-                        text={caption}
-                        tags={status.tags}
-                      />
-                    ) : null}
+                    <PhotoCaption status={status} attachment={attachment} />
                   </div>
                 )
               })}
