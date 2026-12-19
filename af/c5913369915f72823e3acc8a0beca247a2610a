@@ -1,0 +1,20 @@
+app/(timeline)/[actor]/[status]/page.layout.test.tsx
+  h_580a04e334fef4 11-12,540-542,550-734,980,983-984,1007
+app/(timeline)/[actor]/[status]/page.tsx
+  h_580a04e334fef4 83,634-642
+app/(timeline)/[actor]/[status]/statusJsonLd.test.ts
+  h_580a04e334fef4 1-342
+app/(timeline)/[actor]/[status]/statusJsonLd.ts
+  h_580a04e334fef4 1-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "afc5913369915f72823e3acc8a0beca247a2610a",
+  "prompts": {},
+  "humans": {
+    "h_580a04e334fef4": {
+      "author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
