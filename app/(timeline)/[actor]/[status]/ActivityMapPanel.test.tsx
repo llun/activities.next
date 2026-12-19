@@ -64,16 +64,19 @@ vi.mock('@/lib/components/fitness/ActivityRouteMapKit', () => ({
     routeSamples,
     highlightedElapsedSeconds,
     onUnavailable,
-    onDrawn
+    onDrawn,
+    photoPins
   }: {
     routeSegments: FitnessRouteSegment[]
     routeSamples: FitnessRouteSample[]
     highlightedElapsedSeconds?: number | null
     onUnavailable?: () => void
     onDrawn?: () => void
+    photoPins?: unknown[]
   }) => (
     <div
       data-testid="mapkit-route-map"
+      data-photo-pins-count={photoPins?.length ?? 0}
       data-segments-count={routeSegments.length}
       data-samples-count={routeSamples.length}
       data-highlighted-elapsed={
@@ -167,6 +170,11 @@ interface GlMockHarness {
   layers: string[]
   sources: Map<string, { setData: ReturnType<typeof vi.fn> }>
   MapConstructor: ReturnType<typeof vi.fn>
+  markers: Array<{
+    element: HTMLElement
+    lngLat: [number, number] | null
+    remove: ReturnType<typeof vi.fn<() => void>>
+  }>
 }
 
 const setupGlMock = (autoFireLoad = true): GlMockHarness => {
@@ -236,12 +244,32 @@ const setupGlMock = (autoFireLoad = true): GlMockHarness => {
     }
   }
 
+  const markers: GlMockHarness['markers'] = []
+  class MarkerStub {
+    entry: GlMockHarness['markers'][number]
+    constructor({ element }: { element: HTMLElement }) {
+      this.entry = { element, lngLat: null, remove: vi.fn() }
+      markers.push(this.entry)
+    }
+    setLngLat(lngLat: [number, number]) {
+      this.entry.lngLat = lngLat
+      return this
+    }
+    addTo() {
+      return this
+    }
+    remove() {
+      this.entry.remove()
+    }
+  }
+
   vi.mocked(loadMaplibreModule).mockResolvedValue({
     Map: MapConstructor,
-    LngLatBounds: LngLatBoundsStub
+    LngLatBounds: LngLatBoundsStub,
+    Marker: MarkerStub
   } as never)
 
-  return { map, canvas, handlers, layers, sources, MapConstructor }
+  return { map, canvas, handlers, layers, sources, MapConstructor, markers }
 }
 
 describe('ActivityMapPanel', () => {
@@ -581,6 +609,83 @@ describe('ActivityMapPanel', () => {
       expect(screen.getByRole('status')).toHaveClass('sr-only')
       expect(screen.getByRole('status')).toHaveTextContent(
         'Loading interactive route'
+      )
+    })
+  })
+
+  describe('photo pins', () => {
+    const pins = [
+      {
+        attachmentId: 'photo-1',
+        latitude: 37.7755,
+        longitude: -122.418,
+        thumbnailUrl: 'https://media.activities.local/photo-1.jpg',
+        label: 'A heron by the river'
+      }
+    ]
+
+    it('draws each pin on the GL map and opens its photo on click', async () => {
+      const { markers, MapConstructor } = setupGlMock()
+      const onOpenPhoto = vi.fn()
+      render(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          photoPins={pins}
+          onOpenPhoto={onOpenPhoto}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(markers).toHaveLength(1))
+
+      const [marker] = markers
+      expect(marker.lngLat).toEqual([-122.418, 37.7755])
+      // A pointer shortcut only: the map is one image to assistive
+      // technology, and the photo stays in the post's media.
+      expect(marker.element).toHaveAttribute('aria-hidden', 'true')
+      const button = marker.element.querySelector('button')!
+      expect(button.tabIndex).toBe(-1)
+      expect(button.querySelector('img')).toHaveAttribute(
+        'src',
+        'https://media.activities.local/photo-1.jpg'
+      )
+      fireEvent.click(button)
+      expect(onOpenPhoto).toHaveBeenCalledWith('photo-1')
+    })
+
+    it('takes the pins away when they change', async () => {
+      const { markers, MapConstructor } = setupGlMock()
+      const { rerender } = render(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          photoPins={pins}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(markers).toHaveLength(1))
+      rerender(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          photoPins={[]}
+        />
+      )
+      expect(markers[0].remove).toHaveBeenCalled()
+      expect(markers).toHaveLength(1)
+    })
+
+    it('hands the pins to the Apple map', () => {
+      render(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'apple' }}
+          photoPins={pins}
+        />
+      )
+      expect(screen.getByTestId('mapkit-route-map')).toHaveAttribute(
+        'data-photo-pins-count',
+        '1'
       )
     })
   })

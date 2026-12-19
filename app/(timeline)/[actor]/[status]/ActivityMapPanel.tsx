@@ -15,6 +15,10 @@ import {
   isHoverCapablePointer
 } from '@/lib/components/fitness/RoutePrivacyHint'
 import {
+  type ActivityPhotoPinView,
+  createActivityPhotoPinElement
+} from '@/lib/components/fitness/activityPhotoPin'
+import {
   findRouteSampleForElapsed,
   getRouteSamplesInRange
 } from '@/lib/components/fitness/mapGeometry'
@@ -141,12 +145,19 @@ interface GlMap {
 
 // The MapLibre GL surface this panel drives — both libraries expose
 // the same `Map` + `LngLatBounds` constructors, so one code path renders either.
+interface GlMarker {
+  setLngLat: (lngLat: [number, number]) => GlMarker
+  addTo: (map: GlMap) => GlMarker
+  remove: () => void
+}
+
 interface GlModule {
   Map: new (options: Record<string, unknown>) => GlMap
   LngLatBounds: new (
     sw: [number, number],
     ne: [number, number]
   ) => GlLngLatBounds
+  Marker: new (options: { element: HTMLElement }) => GlMarker
 }
 
 export const MAP_ROUTE_SOURCE_ID = 'activity-route'
@@ -278,8 +289,13 @@ export interface ActivityMapPanelProps {
   coverWhileDrawing?: boolean
   onRequestInteractive?: () => void
   onOpenMap?: () => void
+  /** The post's photos the viewer may see, drawn as thumbnail pins. */
+  photoPins?: ActivityPhotoPinView[]
+  /** Opens a pinned photo in the post's media viewer. */
+  onOpenPhoto?: (attachmentId: string) => void
 }
 
+const NO_PHOTO_PINS: ActivityPhotoPinView[] = []
 const EMPTY_ROUTE_SAMPLES: FitnessRouteSample[] = []
 const EMPTY_ROUTE_SEGMENTS: FitnessRouteSegment[] = []
 
@@ -297,10 +313,19 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   announceLoading = true,
   coverWhileDrawing = true,
   onRequestInteractive,
-  onOpenMap
+  onOpenMap,
+  photoPins = NO_PHOTO_PINS,
+  onOpenPhoto
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<GlMap | null>(null)
+  // The loaded GL module and whether its map has loaded, for the photo pins.
+  const glModuleRef = useRef<GlModule | null>(null)
+  const [isGlMapLoaded, setIsGlMapLoaded] = useState(false)
+  const onOpenPhotoRef = useRef(onOpenPhoto)
+  useEffect(() => {
+    onOpenPhotoRef.current = onOpenPhoto
+  }, [onOpenPhoto])
   const [mapLoadError, setMapLoadError] = useState<string | null>(null)
   // The interactive map has drawn its first framed view, so the route image
   // laid over it can fade out; then it is taken away.
@@ -463,6 +488,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
       try {
         const maplibre = (await glProvider.loadModule()) as GlModule
         if (cancelled || !mapContainerRef.current) return
+        glModuleRef.current = maplibre
 
         setMapLoadError(null)
 
@@ -704,6 +730,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
           }
           map.once('idle', markDrawn)
           coverTimeout = window.setTimeout(markDrawn, MAP_COVER_MAX_MS)
+          setIsGlMapLoaded(true)
         })
       } catch (_error) {
         failToStaticPreview()
@@ -726,6 +753,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
       window.clearTimeout(privacyHintTimeoutRef.current)
       privacyHintTimeoutRef.current = undefined
       setPrivacyHintPoint(null)
+      setIsGlMapLoaded(false)
     }
   }, [
     glProvider,
@@ -799,6 +827,26 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
     return () => window.clearTimeout(timeout)
   }, [isInteractiveMapDrawn])
 
+  // The photo pins, as DOM markers above the route's layers.
+  useEffect(() => {
+    const map = mapRef.current
+    const maplibre = glModuleRef.current
+    if (!isGlMapLoaded || !map || !maplibre || photoPins.length === 0) return
+
+    const markers = photoPins.map((pin) =>
+      new maplibre.Marker({
+        element: createActivityPhotoPinElement(pin, () =>
+          onOpenPhotoRef.current?.(pin.attachmentId)
+        )
+      })
+        .setLngLat([pin.longitude, pin.latitude])
+        .addTo(map)
+    )
+    return () => {
+      for (const marker of markers) marker.remove()
+    }
+  }, [isGlMapLoaded, photoPins])
+
   useEffect(() => {
     return () => {
       if (privacyHintTimeoutRef.current !== undefined) {
@@ -832,6 +880,8 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
             )
           }
           onDrawn={() => setIsInteractiveMapDrawn(true)}
+          photoPins={photoPins}
+          onOpenPhoto={onOpenPhoto}
         />
       ) : shouldRenderInteractiveMap ? (
         <div

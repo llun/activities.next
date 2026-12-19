@@ -83,7 +83,8 @@ const stricterPrecision = (
     ? second
     : first
 
-const isPlaceablePhoto = (attachment: Attachment) =>
+// The post's own photos: images with a media row, never the route map.
+export const isPlaceablePhoto = (attachment: Attachment) =>
   Boolean(attachment.mediaId) &&
   !attachment.isRouteMap &&
   attachment.mediaType.startsWith('image/')

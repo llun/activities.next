@@ -17,6 +17,10 @@ import {
   isHoverCapablePointer
 } from '@/lib/components/fitness/RoutePrivacyHint'
 import {
+  type ActivityPhotoPinView,
+  createActivityPhotoPinElement
+} from '@/lib/components/fitness/activityPhotoPin'
+import {
   findRouteSampleForElapsed,
   getDistanceToHiddenSegments,
   getRouteSamplesInRange,
@@ -227,7 +231,13 @@ export interface ActivityRouteMapKitProps {
   onUnavailable: () => void
   /** Called once the route is drawn and framed, so a cover can fade out. */
   onDrawn?: () => void
+  /** The post's photos the viewer may see, drawn as thumbnail pins. */
+  photoPins?: ActivityPhotoPinView[]
+  /** Opens a pinned photo in the post's media viewer. */
+  onOpenPhoto?: (attachmentId: string) => void
 }
+
+const NO_PHOTO_PINS: ActivityPhotoPinView[] = []
 
 /**
  * Apple MapKit JS sibling of the GL `ActivityMapPanel` map: the activity route as
@@ -241,7 +251,9 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
   highlightedElapsedSeconds = null,
   highlightedRange = null,
   onUnavailable,
-  onDrawn
+  onDrawn,
+  photoPins = NO_PHOTO_PINS,
+  onOpenPhoto
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapKitMapSurface | null>(null)
@@ -265,6 +277,10 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
   useEffect(() => {
     onDrawnRef.current = onDrawn
   }, [onDrawn])
+  const onOpenPhotoRef = useRef(onOpenPhoto)
+  useEffect(() => {
+    onOpenPhotoRef.current = onOpenPhoto
+  }, [onOpenPhoto])
 
   const drawableRouteSegments = useMemo(
     () => routeSegments.filter((segment) => segment.samples.length >= 2),
@@ -490,6 +506,33 @@ export const ActivityRouteMapKit: FC<ActivityRouteMapKitProps> = ({
     map.addAnnotation(marker)
     markerRef.current = marker
   }, [activeSample, isMapLoaded])
+
+  // The photo pins, redrawn when the pins change. Drawn after the route, so
+  // they sit above it.
+  useEffect(() => {
+    const map = mapRef.current
+    const mapkit = mapkitRef.current
+    if (!isMapLoaded || !map || !mapkit || photoPins.length === 0) return
+
+    const annotations = photoPins.map(
+      (pin) =>
+        new mapkit.Annotation(
+          new mapkit.Coordinate(pin.latitude, pin.longitude),
+          () =>
+            createActivityPhotoPinElement(pin, () =>
+              onOpenPhotoRef.current?.(pin.attachmentId)
+            ),
+          { animates: false }
+        )
+    )
+    for (const annotation of annotations) map.addAnnotation(annotation)
+    return () => {
+      // A destroyed map (the component going away) takes its annotations
+      // with it.
+      if (mapRef.current !== map) return
+      for (const annotation of annotations) map.removeAnnotation(annotation)
+    }
+  }, [isMapLoaded, photoPins])
 
   const zoomBy = (factor: number) => {
     const map = mapRef.current
