@@ -1,4 +1,4 @@
-import { parseDidKey } from '@atproto/crypto'
+import { P256_JWT_ALG, parseDidKey } from '@atproto/crypto'
 import { isValidDid, isValidHandle, normalizeHandle } from '@atproto/syntax'
 import type { Readable } from 'node:stream'
 
@@ -582,6 +582,10 @@ const uploadRepoCar = async (
 type ValidatedRecommendedCredentials = {
   pdsEndpoint: string
   signingKeyDid: string
+  // The destination's atproto Spaces key, when it recommends one: a current
+  // reference PDS refuses to activate an account whose DID document lacks it
+  // once its Spaces migration is complete.
+  kemKeyDid: string | null
   handle: string
   rotationKeys: string[]
 }
@@ -651,6 +655,30 @@ const validateRecommendedDidCredentials = (
     )
   }
 
+  // 2b. verificationMethods.atproto_kem, when recommended, must be a P-256
+  // did:key (the only curve atproto Spaces, proposal 0016, allows). A bad one
+  // refuses the move before the PLC update, since a destination that asks for
+  // the key would refuse to activate the account without it. Any other
+  // verification method the destination lists is not copied.
+  const kemKeyDid = isRecord(verificationMethods)
+    ? verificationMethods.atproto_kem
+    : undefined
+  if (kemKeyDid !== undefined && kemKeyDid !== null) {
+    let kemAlg: string | null = null
+    if (typeof kemKeyDid === 'string') {
+      try {
+        kemAlg = parseDidKey(kemKeyDid).jwtAlg
+      } catch {
+        kemAlg = null
+      }
+    }
+    if (kemAlg !== P256_JWT_ALG) {
+      throw new PdsMoveOutInvalidCredentialsError(
+        'Destination server credentials contain an invalid atproto_kem key.'
+      )
+    }
+  }
+
   // 3. alsoKnownAs must be [`at://<handle>`].
   const alsoKnownAs = raw.alsoKnownAs
   const expectedAlias = `at://${expectedHandle.toLowerCase()}`
@@ -692,6 +720,7 @@ const validateRecommendedDidCredentials = (
   return {
     pdsEndpoint: endpointUrl.origin,
     signingKeyDid,
+    kemKeyDid: typeof kemKeyDid === 'string' ? kemKeyDid : null,
     handle: expectedHandle,
     rotationKeys: validatedKeys
   }
@@ -1421,7 +1450,12 @@ export const finishMoveOut = async ({
             previousCid: await cidForOperation(last),
             changes: {
               rotationKeys: nextRotationKeys,
-              verificationMethods: { atproto: credentials.signingKeyDid },
+              verificationMethods: {
+                atproto: credentials.signingKeyDid,
+                ...(credentials.kemKeyDid !== null
+                  ? { atproto_kem: credentials.kemKeyDid }
+                  : {})
+              },
               alsoKnownAs: [`at://${credentials.handle}`],
               services: {
                 atproto_pds: {
