@@ -48,6 +48,7 @@ import type {
   GallerySubjectsResponse,
   GallerySubview
 } from '@/lib/services/gallery/galleryEntities'
+import { getGallerySpeciesPath } from '@/lib/services/gallery/gallerySpecies'
 import type { MediaSubjectCategory } from '@/lib/types/database/gallery'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 import { MAX_SEARCH_QUERY_LENGTH } from '@/lib/utils/searchQueryLimits'
@@ -200,8 +201,9 @@ const SubjectsPanel: FC<{
 
 const LifeListPanel: FC<{
   actorId: string
+  handle?: string
   onSelectSubject: (key: string, label: string) => void
-}> = ({ actorId, onSelectSubject }) => {
+}> = ({ actorId, handle, onSelectSubject }) => {
   const result = useGalleryLoad<GalleryLifeListResponse | null>(
     () => getGalleryLifeList(actorId),
     'Failed to load the life list.'
@@ -221,6 +223,17 @@ const LifeListPanel: FC<{
   return (
     <GalleryLifeListTable
       data={result.data}
+      // A row with a scientific name opens its species page; the rest
+      // filter the grid in place.
+      getSpeciesHref={
+        handle
+          ? (entry) =>
+              getGallerySpeciesPath({
+                handle,
+                scientificName: entry.scientificName
+              })
+          : undefined
+      }
       onSelectSubject={onSelectSubject}
     />
   )
@@ -492,7 +505,11 @@ export const ProfileGalleryTab: FC<Props> = ({
         )
       case 'life-list':
         return (
-          <LifeListPanel actorId={actorId} onSelectSubject={selectSubject} />
+          <LifeListPanel
+            actorId={actorId}
+            handle={handle}
+            onSelectSubject={selectSubject}
+          />
         )
     }
   }

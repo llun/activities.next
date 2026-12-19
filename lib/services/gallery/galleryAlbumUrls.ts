@@ -18,25 +18,27 @@ export const getGalleryAlbumPublicPath = ({
 }): string => `/@${username}@${domain}/albums/${encodeURIComponent(albumId)}`
 
 /**
- * The absolute address of an album's public page, on the actor's own domain
- * (the one its handle names), falling back to the instance's base URL.
+ * The origin of an actor's public pages: the actor's own domain (the one its
+ * handle names), falling back to the instance's base URL.
  */
+export const getActorPageOrigin = (actor: { id: string }): string => {
+  try {
+    return new URL(actor.id).origin
+  } catch {
+    return getBaseURL()
+  }
+}
+
+/** The absolute address of an album's public page (see `getActorPageOrigin`). */
 export const getGalleryAlbumPublicUrl = ({
   actor,
   albumId
 }: {
   actor: { id: string; username: string; domain: string }
   albumId: string
-}): string => {
-  let origin: string
-  try {
-    origin = new URL(actor.id).origin
-  } catch {
-    origin = getBaseURL()
-  }
-  return `${origin}${getGalleryAlbumPublicPath({
+}): string =>
+  `${getActorPageOrigin(actor)}${getGalleryAlbumPublicPath({
     username: actor.username,
     domain: actor.domain,
     albumId
   })}`
-}

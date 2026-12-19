@@ -145,6 +145,51 @@ describe('GalleryLifeListTable', () => {
     expect(onSelectSubject).toHaveBeenCalledWith('sci:vulpes vulpes', 'Red Fox')
   })
 
+  it('links rows with a species page there and filters the rest in place', () => {
+    const onSelectSubject = vi.fn()
+    render(
+      <GalleryLifeListTable
+        data={data}
+        getSpeciesHref={(entry) =>
+          entry.scientificName ? `/species/${entry.key}` : null
+        }
+        onSelectSubject={onSelectSubject}
+      />
+    )
+    const rows = screen.getAllByTestId('life-list-row')
+    expect(
+      within(rows[0]).getByRole('link', { name: 'Common Kingfisher' })
+    ).toHaveAttribute('href', '/species/sci:alcedo atthis')
+    expect(rows[0]).toHaveClass('relative', 'hover:bg-muted/60')
+    expect(rows[0].querySelector('svg.lucide-chevron-right')).not.toBeNull()
+
+    fireEvent.click(
+      within(rows[2]).getByRole('button', { name: 'Mystery bird' })
+    )
+    expect(onSelectSubject).toHaveBeenCalledWith(
+      'name:mystery bird',
+      'Mystery bird'
+    )
+  })
+
+  it('leaves a row with no species page and no other action plain', () => {
+    render(
+      <GalleryLifeListTable
+        data={data}
+        getSpeciesHref={(entry) =>
+          entry.scientificName ? `/species/${entry.key}` : null
+        }
+      />
+    )
+    const row = screen.getAllByTestId('life-list-row')[2]
+    expect(row).not.toHaveClass('relative')
+    expect(within(row).queryByRole('button')).toBeNull()
+    expect(within(row).queryByRole('link')).toBeNull()
+    // The column stays, so the rows line up, but this row has no chevron.
+    expect(row.querySelectorAll('td')).toHaveLength(7)
+    expect(row.querySelector('svg.lucide-chevron-right')).toBeNull()
+  })
+
   it('numbers only species through interleaved groups, with labels beside the name', () => {
     render(
       <GalleryLifeListTable
