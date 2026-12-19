@@ -7,8 +7,10 @@ import {
   getFitnessFilesByStatus,
   getFitnessImportBatch,
   getFitnessProcessingState,
+  getRidePhotoPlaces,
   makeFitnessFilePrimary,
-  retryFitnessImportBatch
+  retryFitnessImportBatch,
+  saveRidePhotoPlaces
 } from '@/lib/client/fitnessFiles'
 import { ApiRequestError } from '@/lib/client/http'
 
@@ -359,6 +361,120 @@ describe('fitnessFiles client module', () => {
       await expect(addFitnessRecording('status-1', file)).rejects.toThrow(
         'This activity could not be found.'
       )
+    })
+  })
+
+  describe('ride photo places', () => {
+    const STATUS_ID = 'https://llun.test/users/rider/statuses/ride-1'
+    const PATH = '/api/v1/statuses/llun.test:users:rider:statuses:ride-1'
+    const photo = (status: string, extra = {}) => ({
+      id: `media-${status}`,
+      attachment_id: `attachment-${status}`,
+      preview_url: `https://llun.test/${status}.jpg`,
+      taken_at: '2026-12-12T09:49:00.000Z',
+      camera_gear_id: null,
+      placement: { status, ...extra }
+    })
+
+    it('reads the panel at an offset and maps each placement', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          track: 'ready',
+          clock_offset_seconds: 3600,
+          remembered_clock_offset_seconds: null,
+          suggested_clock_offset_seconds: 3600,
+          photos: [
+            photo('placed', {
+              latitude: 46.5,
+              longitude: 6.6,
+              distance_meters: 4100,
+              hidden_by_privacy: false
+            }),
+            photo('before')
+          ]
+        })
+      )
+      const data = await getRidePhotoPlaces(STATUS_ID, {
+        clockOffsetSeconds: 3600
+      })
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${PATH}/photo-places?clock_offset_seconds=3600`,
+        expect.objectContaining({ method: 'GET' })
+      )
+      expect(data).toEqual({
+        track: 'ready',
+        clockOffsetSeconds: 3600,
+        rememberedClockOffsetSeconds: null,
+        suggestedClockOffsetSeconds: 3600,
+        photos: [
+          {
+            mediaId: 'media-placed',
+            attachmentId: 'attachment-placed',
+            previewUrl: 'https://llun.test/placed.jpg',
+            takenAt: Date.UTC(2026, 11, 12, 9, 49),
+            placement: {
+              status: 'placed',
+              latitude: 46.5,
+              longitude: 6.6,
+              distanceMeters: 4100,
+              hiddenByPrivacy: false
+            }
+          },
+          expect.objectContaining({ placement: { status: 'before' } })
+        ]
+      })
+    })
+
+    it('asks for the default offset when none is given', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          track: 'not_ready',
+          clock_offset_seconds: 0,
+          remembered_clock_offset_seconds: null,
+          suggested_clock_offset_seconds: null,
+          photos: []
+        })
+      )
+      await getRidePhotoPlaces(STATUS_ID)
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${PATH}/photo-places`,
+        expect.anything()
+      )
+    })
+
+    it('saves the photos shown at the offset shown', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          clock_offset_seconds: -120,
+          placed: [photo('placed', { latitude: 1, longitude: 2 })],
+          skipped: [photo('after')]
+        })
+      )
+      const result = await saveRidePhotoPlaces(STATUS_ID, {
+        clockOffsetSeconds: -120,
+        mediaIds: ['media-placed', 'media-after']
+      })
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${PATH}/photo-places`,
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            clock_offset_seconds: -120,
+            media_ids: ['media-placed', 'media-after']
+          })
+        })
+      )
+      expect(result.placed).toHaveLength(1)
+      expect(result.skipped[0].placement).toEqual({ status: 'after' })
+    })
+
+    it("throws the server's reason when a save fails", async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({ error: 'Conflict' }), {
+        status: 409
+      })
+      await expect(
+        saveRidePhotoPlaces(STATUS_ID, { clockOffsetSeconds: 0, mediaIds: [] })
+      ).rejects.toMatchObject({ message: 'Conflict', status: 409 })
     })
   })
 })
