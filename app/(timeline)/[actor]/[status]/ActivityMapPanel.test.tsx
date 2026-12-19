@@ -690,6 +690,34 @@ describe('ActivityMapPanel', () => {
       )
     })
 
+    it('widens the pan limit for pins that arrive after the map loaded', async () => {
+      const { map, MapConstructor, markers } = setupGlMock()
+      const { rerender } = render(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          photoPins={[]}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(map.setMaxBounds).toHaveBeenCalled())
+      expect(map.setMaxBounds).not.toHaveBeenCalledWith(
+        expect.objectContaining({ ne: [-122.39, 37.9] })
+      )
+      rerender(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          photoPins={[{ ...pins[0], latitude: 37.9, longitude: -122.6 }]}
+        />
+      )
+      await waitFor(() => expect(markers).toHaveLength(1))
+      expect(MapConstructor).toHaveBeenCalledTimes(1)
+      expect(map.setMaxBounds).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sw: [-122.6, 37.76], ne: [-122.39, 37.9] })
+      )
+    })
+
     it('draws the pins again on a re-created map and removes them on unmount', async () => {
       const { markers, MapConstructor } = setupGlMock()
       const { rerender, unmount } = render(

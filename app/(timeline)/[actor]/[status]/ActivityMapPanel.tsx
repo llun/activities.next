@@ -235,6 +235,36 @@ const clampLatitude = (value: number) => {
   return clampNumber(value, -85, 85)
 }
 
+interface MaxBoundsBase {
+  west: number
+  south: number
+  east: number
+  north: number
+}
+
+// The pan limit: the padded route and the fitted view (the `load` handler's
+// base), widened by every photo pin, since a photo placed by its own GPS can
+// sit off the route and each pin must be reachable.
+const applyMaxBounds = (
+  map: GlMap,
+  maplibre: GlModule,
+  base: MaxBoundsBase | null,
+  photoPins: ActivityPhotoPinView[]
+) => {
+  if (!base) return
+  const maxBounds = new maplibre.LngLatBounds(
+    [base.west, base.south],
+    [base.east, base.north]
+  )
+  for (const pin of photoPins) {
+    maxBounds.extend([
+      clampLongitude(pin.longitude),
+      clampLatitude(pin.latitude)
+    ])
+  }
+  map.setMaxBounds(maxBounds)
+}
+
 const getRouteBoundsCoordinates = (samples: FitnessRouteSample[]) => {
   const initial = samples[0]
   let west = initial.lng
@@ -328,6 +358,8 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   }, [onOpenPhoto])
   // Read by the map's `load` handler, which lets the reader pan to every pin.
   const photoPinsRef = useRef(photoPins)
+  // The pan limit before the pins widen it, set when the map loads.
+  const baseMaxBoundsRef = useRef<MaxBoundsBase | null>(null)
   useEffect(() => {
     photoPinsRef.current = photoPins
   }, [photoPins])
@@ -707,33 +739,30 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
           // route box, and bounds smaller than the view make the map zoom in
           // until the view fits inside them, cutting the route off.
           const fittedView = map.getBounds()
-          const maxBounds = new maplibre.LngLatBounds(
-            [
+          baseMaxBoundsRef.current = {
+            west: Math.min(
               clampLongitude(routeBoundsCoordinates.west - lngPadding),
-              clampLatitude(routeBoundsCoordinates.south - latPadding)
-            ],
-            [
-              clampLongitude(routeBoundsCoordinates.east + lngPadding),
-              clampLatitude(routeBoundsCoordinates.north + latPadding)
-            ]
-          )
-            .extend([
-              clampLongitude(fittedView.getWest()),
+              clampLongitude(fittedView.getWest())
+            ),
+            south: Math.min(
+              clampLatitude(routeBoundsCoordinates.south - latPadding),
               clampLatitude(fittedView.getSouth())
-            ])
-            .extend([
-              clampLongitude(fittedView.getEast()),
+            ),
+            east: Math.max(
+              clampLongitude(routeBoundsCoordinates.east + lngPadding),
+              clampLongitude(fittedView.getEast())
+            ),
+            north: Math.max(
+              clampLatitude(routeBoundsCoordinates.north + latPadding),
               clampLatitude(fittedView.getNorth())
-            ])
-          // A photo placed by its own GPS can sit off the route: the limit
-          // takes the pins in too, so every pin can be panned to.
-          for (const pin of photoPinsRef.current) {
-            maxBounds.extend([
-              clampLongitude(pin.longitude),
-              clampLatitude(pin.latitude)
-            ])
+            )
           }
-          map.setMaxBounds(maxBounds)
+          applyMaxBounds(
+            map,
+            maplibre,
+            baseMaxBoundsRef.current,
+            photoPinsRef.current
+          )
 
           // The framed view's tiles are drawn: hand over from the image.
           const markDrawn = () => {
@@ -765,6 +794,7 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
       window.clearTimeout(privacyHintTimeoutRef.current)
       privacyHintTimeoutRef.current = undefined
       setPrivacyHintPoint(null)
+      baseMaxBoundsRef.current = null
       setIsGlMapLoaded(false)
     }
   }, [
@@ -839,11 +869,15 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
     return () => window.clearTimeout(timeout)
   }, [isInteractiveMapDrawn])
 
-  // The photo pins, as DOM markers above the route's layers.
+  // The photo pins, as DOM markers above the route's layers. Pins that
+  // arrive after the load (a cover lifting, a refresh) widen the pan limit
+  // here, so every pin stays reachable.
   useEffect(() => {
     const map = mapRef.current
     const maplibre = glModuleRef.current
-    if (!isGlMapLoaded || !map || !maplibre || photoPins.length === 0) return
+    if (!isGlMapLoaded || !map || !maplibre) return
+    applyMaxBounds(map, maplibre, baseMaxBoundsRef.current, photoPins)
+    if (photoPins.length === 0) return
 
     const markers = photoPins.map((pin) =>
       new maplibre.Marker({

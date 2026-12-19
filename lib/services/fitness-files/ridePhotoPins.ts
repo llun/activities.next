@@ -32,9 +32,13 @@ const loadMarkedTracks = async (
   const recordings = (
     await database.getFitnessFilesByStatus({ statusId })
   ).filter((file) => file.processingStatus === 'completed')
+  const routeData = await Promise.all(
+    recordings.map((recording) =>
+      loadPreParsedRouteData(database, recording.id)
+    )
+  )
   const tracks: MarkedTrack[] = []
-  for (const recording of recordings) {
-    const preParsed = await loadPreParsedRouteData(database, recording.id)
+  for (const preParsed of routeData) {
     if (!preParsed) return null
     const samples = preParsed.routeSamples ?? []
     if (samples.length > 0) {

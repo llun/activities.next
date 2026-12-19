@@ -247,8 +247,8 @@ describe('loadRidePhotoPins', () => {
         lng: 11
       }))
     })
-    // On the second recording's trimmed start, outside its zone's circle;
-    // nearest the first recording's shown finish.
+    // On the second recording's trimmed start, outside its zone's circle,
+    // while the first recording's finish (shown) is far away.
     await photo('second-start', at(11.0012, 'exact', 11))
     const pins = await loadRidePhotoPins(database, {
       statusId,
