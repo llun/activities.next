@@ -278,6 +278,12 @@ describe('ProfileGalleryTab', () => {
         buildLifeListEntry('name:mystery bird', {
           name: 'Mystery bird',
           scientificName: null
+        }),
+        // Spelled with a space where the first has a hyphen: the same slug,
+        // so it keeps the in-place filter rather than opening the first's page.
+        buildLifeListEntry('sci:alcedo-atthis', {
+          name: 'Kingfisher spelled apart',
+          scientificName: 'Alcedo-atthis'
         })
       ],
       truncated: false
@@ -289,8 +295,17 @@ describe('ProfileGalleryTab', () => {
     expect(
       await screen.findByRole('link', { name: 'Common Kingfisher' })
     ).toHaveAttribute('href', '/@llun@llun.test/species/alcedo-atthis')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Kingfisher spelled apart' })
+    )
+    expect(screen.getByTestId('paged-grid')).toHaveTextContent(
+      'subject=sci:alcedo-atthis'
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Back to all subjects' })
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mystery bird' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mystery bird' }))
     expect(screen.getByTestId('paged-grid')).toHaveTextContent(
       'subject=name:mystery bird'
     )

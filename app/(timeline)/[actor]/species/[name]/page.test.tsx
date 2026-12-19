@@ -22,6 +22,12 @@ vi.mock('@/lib/config', () => ({
 }))
 
 const mockSession = vi.fn()
+// `resolveOptionalSessionActor` reads the session first: a signed-in viewer
+// needs both.
+const signIn = (actor: Actor) => {
+  mockCurrentActor = actor
+  mockSession.mockResolvedValue({ user: { email: 'viewer@llun.test' } })
+}
 vi.mock('@/lib/services/auth/getSession', () => ({
   getServerAuthSession: () => mockSession()
 }))
@@ -137,7 +143,7 @@ describe('public species page', () => {
       lifeListPublic: false
     })
     await expectNotFound('alcedo-atthis')
-    mockCurrentActor = matrix.viewers.follower
+    signIn(matrix.viewers.follower)
     await expectNotFound('alcedo-atthis')
   })
 
@@ -145,7 +151,7 @@ describe('public species page', () => {
     // The heron is on a followers-only post.
     await expectNotFound('ardea-cinerea')
 
-    mockCurrentActor = matrix.viewers.follower
+    signIn(matrix.viewers.follower)
     const heron = await render('ardea-cinerea')
     expect(heron.entry.count).toBe(1)
     expect(heron.initialPage.items.map((item) => item.mediaId)).toEqual([
@@ -155,11 +161,33 @@ describe('public species page', () => {
     expect(heron.liferNumber).toBe(2)
   })
 
+  it('treats a suspended viewer as logged out', async () => {
+    signIn({ ...matrix.viewers.follower, suspendedAt: Date.now() })
+    await expectNotFound('ardea-cinerea')
+  })
+
+  it('shows a visitor only the places the public place rules allow', async () => {
+    // Snow leopard: critically endangered, so its place is withheld.
+    const threatened = await render('panthera-uncia')
+    expect(threatened.where).toBeNull()
+    expect(
+      threatened.initialPage.items.map((item) => item.place ?? null)
+    ).toEqual([null])
+
+    // Leopard: an exact place the public may see, with its country.
+    const leopard = await render('panthera-pardus')
+    expect(leopard.where).toBe('South Africa')
+
+    // The owner sees the withheld place and its country.
+    signIn(owner)
+    expect((await render('panthera-uncia')).where).toBe('India')
+  })
+
   it('numbers a species by the visitor’s own list', async () => {
     // Logged out, the heron is not on the list, so the leopard (September)
     // is the second species; a follower also sees the heron before it.
     expect((await render('panthera-pardus')).liferNumber).toBe(2)
-    mockCurrentActor = matrix.viewers.follower
+    signIn(matrix.viewers.follower)
     expect((await render('panthera-pardus')).liferNumber).toBe(3)
   })
 
@@ -174,7 +202,7 @@ describe('public species page', () => {
   })
 
   it('shows the owner their own page with a note on who else can open it', async () => {
-    mockCurrentActor = owner
+    signIn(owner)
     expect((await render('alcedo-atthis')).ownerNotice).toBe('public')
 
     await database.updateGallerySettings({
@@ -185,6 +213,28 @@ describe('public species page', () => {
     expect(view.ownerNotice).toBe('not-public')
     // The owner's list counts every photo, the followers-only heron too.
     expect((await render('ardea-cinerea')).entry.count).toBe(1)
+  })
+
+  it.each([
+    ['an unknown species', 'vulpes-vulpes', undefined],
+    ['a malformed escape', '%E0%A4%A', undefined],
+    [
+      'a missing owner',
+      'alcedo-atthis',
+      encodeURIComponent('@nobody@llun.test')
+    ],
+    ['a followers-only species, logged out', 'ardea-cinerea', undefined]
+  ])('gives %s bare, unindexed tags', async (_, name, actor) => {
+    expect(await generateMetadata(params(name, actor))).toEqual({
+      title: 'Species',
+      robots: { index: false, follow: false }
+    })
+  })
+
+  it('pads the page under the signed-in desktop bar only', async () => {
+    expect((await render('alcedo-atthis')).className).toBeUndefined()
+    signIn(matrix.viewers.stranger)
+    expect((await render('alcedo-atthis')).className).toBe('md:pt-8')
   })
 
   it('names the page after the species and the owner', async () => {

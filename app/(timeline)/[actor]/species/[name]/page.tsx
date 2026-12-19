@@ -1,13 +1,12 @@
 import { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { FC } from 'react'
+import { FC, cache } from 'react'
 
 import { formatCountryNames } from '@/lib/components/gallery/galleryTaxonomy'
 import { MobileCompactHeader } from '@/lib/components/layout/mobile-compact-header'
 import { profileName } from '@/lib/components/navigation-history/backDestination'
 import { getDatabase } from '@/lib/database'
 import { Database } from '@/lib/database/types'
-import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getActorPageOrigin } from '@/lib/services/gallery/galleryAlbumUrls'
 import {
   GalleryAudience,
@@ -24,8 +23,8 @@ import {
 import { loadGalleryOwner } from '@/lib/services/gallery/loadGalleryOwner'
 import { resolveGalleryAudience } from '@/lib/services/gallery/resolveGalleryAccount'
 import { toSubjectHashtag } from '@/lib/services/gallery/subjectHashtags'
+import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import type { Actor } from '@/lib/types/domain/actor'
-import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { PublicSpeciesView } from './PublicSpeciesView'
 
@@ -64,39 +63,54 @@ interface SpeciesLookup {
  * profile's Life list tab and `GET /api/v1/accounts/:id/gallery/life-list`.
  * A missing owner, a private list and a species with no photo this visitor
  * may see are the same not-found page.
+ *
+ * Positional arguments so React `cache()` keys on the database instance and
+ * the two path strings: `generateMetadata` and `Page` share one lookup, and
+ * one scan of the life list, per request.
  */
-const loadSpecies = async (
+const loadSpecies = cache(
+  async (
+    database: Database,
+    actor: string,
+    name: string
+  ): Promise<SpeciesLookup | null> => {
+    const slug = decodeSlug(name)
+    if (!slug) return null
+    const owner = await loadGalleryOwner(database, actor)
+    if (!owner) return null
+
+    // A suspended actor or a disabled or unconfirmed account reads as logged
+    // out, as on the profile and the life list API.
+    const currentActor = await resolveOptionalSessionActor(database)
+    const audience = await resolveGalleryAudience({
+      database,
+      owner,
+      currentActor
+    })
+    const isOwner = isOwnerGalleryAudience(audience)
+    const settings = await database.getGallerySettings({ actorId: owner.id })
+    if (!isOwner && !settings.lifeListPublic) return null
+
+    const list = await getGalleryLifeList({ database, owner, audience })
+    const found = findLifeListSpecies(list, slug)
+    if (!found) return null
+    return {
+      owner,
+      audience,
+      isOwner,
+      signedIn: Boolean(currentActor),
+      lifeListPublic: settings.lifeListPublic,
+      found
+    }
+  }
+)
+
+const loadSpeciesFromParams = async (
   database: Database,
   params: Props['params']
-): Promise<SpeciesLookup | null> => {
+) => {
   const { actor, name } = await params
-  const slug = decodeSlug(name)
-  if (!slug) return null
-  const owner = await loadGalleryOwner(database, actor)
-  if (!owner) return null
-
-  const session = await getServerAuthSession()
-  const currentActor = await getActorFromSession(database, session)
-  const audience = await resolveGalleryAudience({
-    database,
-    owner,
-    currentActor
-  })
-  const isOwner = isOwnerGalleryAudience(audience)
-  const settings = await database.getGallerySettings({ actorId: owner.id })
-  if (!isOwner && !settings.lifeListPublic) return null
-
-  const list = await getGalleryLifeList({ database, owner, audience })
-  const found = findLifeListSpecies(list, slug)
-  if (!found) return null
-  return {
-    owner,
-    audience,
-    isOwner,
-    signedIn: Boolean(currentActor),
-    lifeListPublic: settings.lifeListPublic,
-    found
-  }
+  return loadSpecies(database, actor, name)
 }
 
 // A species page that is not there for this visitor gets the same bare,
@@ -111,7 +125,7 @@ export const generateMetadata = async ({
 }: Props): Promise<Metadata> => {
   const database = getDatabase()
   if (!database) return UNAVAILABLE_SPECIES_METADATA
-  const lookup = await loadSpecies(database, params)
+  const lookup = await loadSpeciesFromParams(database, params)
   if (!lookup) return UNAVAILABLE_SPECIES_METADATA
   const { owner, found } = lookup
   const name =
@@ -125,7 +139,7 @@ const Page: FC<Props> = async ({ params }) => {
   const database = getDatabase()
   if (!database) throw new Error('Database is not available')
 
-  const lookup = await loadSpecies(database, params)
+  const lookup = await loadSpeciesFromParams(database, params)
   if (!lookup) return notFound()
   const { owner, audience, isOwner, signedIn, lifeListPublic, found } = lookup
   const { entry, liferNumber } = found

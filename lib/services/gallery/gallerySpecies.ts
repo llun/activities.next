@@ -37,6 +37,32 @@ export const getGallerySpeciesPath = ({
   return slug ? `/${handle}/species/${encodeURIComponent(slug)}` : null
 }
 
+/**
+ * The species page of each life list row that has one, by row key. Subject
+ * keys keep `bursa-pastoris` and `bursa pastoris` apart while their slugs are
+ * the same, and a slug opens the first row that has it
+ * (`findLifeListSpecies`), so only that row links there: a later row with the
+ * same slug gets no page and keeps its other way in.
+ */
+export const getLifeListSpeciesPaths = (
+  entries: readonly GalleryLifeListEntry[],
+  handle: string
+): Map<string, string> => {
+  const paths = new Map<string, string>()
+  const taken = new Set<string>()
+  for (const entry of entries) {
+    const slug = toSpeciesSlug(entry.scientificName)
+    if (!slug || taken.has(slug)) continue
+    taken.add(slug)
+    const path = getGallerySpeciesPath({
+      handle,
+      scientificName: entry.scientificName
+    })
+    if (path) paths.set(entry.key, path)
+  }
+  return paths
+}
+
 export interface GalleryLifeListSpecies {
   entry: GalleryLifeListEntry
   /**

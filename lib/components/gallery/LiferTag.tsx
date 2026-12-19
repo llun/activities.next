@@ -12,8 +12,7 @@ interface Props {
 
 /**
  * "Lifer #N": a species' place on its owner's life list, in the order of
- * first sightings. Shown on the species page and beside the subject caption
- * of the post that first shows the species.
+ * first sightings. Shown on the species page.
  */
 export const LiferTag: FC<Props> = ({ number, className }) => (
   <Badge

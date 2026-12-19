@@ -18,12 +18,18 @@ vi.mock('@/lib/client', () => ({
 vi.mock('@/lib/components/gallery/GalleryGrid', () => ({
   GalleryGrid: ({
     items,
-    albumsOwnerId
+    albumsOwnerId,
+    captionSubject
   }: {
     items: { mediaId: string }[]
     albumsOwnerId?: string | null
+    captionSubject?: boolean
   }) => (
-    <div data-testid="grid" data-albums-owner={albumsOwnerId ?? 'none'}>
+    <div
+      data-testid="grid"
+      data-albums-owner={albumsOwnerId ?? 'none'}
+      data-caption-subject={String(captionSubject)}
+    >
       {items.length}
     </div>
   )
@@ -89,6 +95,11 @@ describe('PublicSpeciesView', () => {
 
   it('goes back to the profile and offers no album actions on photos', () => {
     renderView()
+    // Every photo is this species, so captions give date and place instead.
+    expect(screen.getByTestId('grid')).toHaveAttribute(
+      'data-caption-subject',
+      'false'
+    )
 
     expect(
       screen.getByRole('link', { name: 'Back to profile, Rider Demo' })
@@ -146,6 +157,12 @@ describe('PublicSpeciesView', () => {
 
   it('links the subject’s hashtags', () => {
     renderView({ commonTag: 'AtlanticPuffin' })
+    // Text links grow to a 44px row under a coarse pointer.
+    for (const name of ['View #FraterculaArctica', 'Browse posts']) {
+      expect(screen.getByRole('link', { name })).toHaveClass(
+        'pointer-coarse:min-h-11'
+      )
+    }
     expect(
       screen.getByRole('heading', {
         name: 'More posts about Atlantic Puffin on the fediverse'

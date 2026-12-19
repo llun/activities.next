@@ -22,6 +22,11 @@ describe('species loading', () => {
     expect(
       busy.querySelector(':scope > .flex.items-center.justify-between.gap-3')
     ).not.toBeNull()
+    // Name and scientific name, then the category and taxon lines pulled up
+    // under them as the loaded page does.
+    const lines = busy.querySelectorAll(':scope > [data-slot="skeleton-bar"]')
+    expect(lines).toHaveLength(2)
+    lines.forEach((line) => expect(line).toHaveClass('-mt-4'))
     expect(screen.getByText('First seen')).toBeInTheDocument()
     expect(
       container.querySelector('[data-slot="gallery-grid-skeleton"]')

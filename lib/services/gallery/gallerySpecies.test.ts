@@ -6,6 +6,7 @@ import type {
 import {
   findLifeListSpecies,
   getGallerySpeciesPath,
+  getLifeListSpeciesPaths,
   toSpeciesSlug
 } from './gallerySpecies'
 
@@ -128,5 +129,31 @@ describe('findLifeListSpecies', () => {
   it('finds nothing for an unknown or blank slug', () => {
     expect(findLifeListSpecies(list(entries), 'pica-pica')).toBeNull()
     expect(findLifeListSpecies(list(entries), ' ')).toBeNull()
+  })
+})
+
+describe('getLifeListSpeciesPaths', () => {
+  it('links each slug from the first row that has it only', () => {
+    const entries = [
+      entry(
+        'sci:capsella bursa-pastoris',
+        'Capsella bursa-pastoris',
+        'species'
+      ),
+      entry(
+        'sci:capsella bursa pastoris',
+        'Capsella bursa pastoris',
+        'species'
+      ),
+      entry('name:mystery', null, 'unknown'),
+      entry('sci:ardea cinerea', 'Ardea cinerea', 'species')
+    ]
+    expect(
+      Object.fromEntries(getLifeListSpeciesPaths(entries, '@rider@llun.test'))
+    ).toEqual({
+      'sci:capsella bursa-pastoris':
+        '/@rider@llun.test/species/capsella-bursa-pastoris',
+      'sci:ardea cinerea': '/@rider@llun.test/species/ardea-cinerea'
+    })
   })
 })

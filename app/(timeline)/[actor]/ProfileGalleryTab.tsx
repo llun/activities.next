@@ -48,7 +48,7 @@ import type {
   GallerySubjectsResponse,
   GallerySubview
 } from '@/lib/services/gallery/galleryEntities'
-import { getGallerySpeciesPath } from '@/lib/services/gallery/gallerySpecies'
+import { getLifeListSpeciesPaths } from '@/lib/services/gallery/gallerySpecies'
 import type { MediaSubjectCategory } from '@/lib/types/database/gallery'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 import { MAX_SEARCH_QUERY_LENGTH } from '@/lib/utils/searchQueryLimits'
@@ -220,18 +220,17 @@ const LifeListPanel: FC<{
   if (!result.data || result.data.entries.length === 0) {
     return <EmptyState icon={ListChecks} title="No life list to show" />
   }
+  const speciesPaths = handle
+    ? getLifeListSpeciesPaths(result.data.entries, handle)
+    : null
   return (
     <GalleryLifeListTable
       data={result.data}
       // A row with a scientific name opens its species page; the rest
       // filter the grid in place.
       getSpeciesHref={
-        handle
-          ? (entry) =>
-              getGallerySpeciesPath({
-                handle,
-                scientificName: entry.scientificName
-              })
+        speciesPaths
+          ? (entry) => speciesPaths.get(entry.key) ?? null
           : undefined
       }
       onSelectSubject={onSelectSubject}

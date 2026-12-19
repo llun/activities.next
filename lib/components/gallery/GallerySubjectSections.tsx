@@ -18,11 +18,17 @@ import {
 import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import type { GallerySubjectEntry } from '@/lib/services/gallery/galleryEntities'
+import { cn } from '@/lib/utils'
 
 // The parts of a subject's page that the owner's subject page and a public
 // species page share. Each renders as siblings of the page's other blocks, so
 // the page's own vertical rhythm spaces them (the category and taxon lines
 // pull up under the heading with `-mt-4`, in a `space-y-6` page).
+
+// Under a coarse pointer a text link grows to a 44px row without moving the
+// text, as the album page's note link does.
+const COARSE_TARGET =
+  'pointer-coarse:-my-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center'
 
 export type GallerySubjectFactsSubject = Pick<
   GallerySubjectEntry,
@@ -67,13 +73,16 @@ export const GallerySubjectFacts: FC<FactsProps> = ({
       ) : null}
 
       {taxonPath || gbifHref || scientificTag ? (
-        <div className="text-muted-foreground -mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <div className="text-muted-foreground -mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm pointer-coarse:gap-y-6">
           {taxonPath ? <span>{taxonPath}</span> : null}
           {scientificTag ? (
             <Link
               href={getHashtagHref(scientificTag)}
               prefetch={false}
-              className="text-primary-text font-medium hover:underline"
+              className={cn(
+                'text-primary-text font-medium hover:underline',
+                COARSE_TARGET
+              )}
             >
               View #{scientificTag}
             </Link>
@@ -83,7 +92,10 @@ export const GallerySubjectFacts: FC<FactsProps> = ({
               href={gbifHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-primary-text inline-flex items-center gap-1 font-medium hover:underline"
+              className={cn(
+                'text-primary-text inline-flex items-center gap-1 font-medium hover:underline',
+                COARSE_TARGET
+              )}
             >
               GBIF
               <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -162,7 +174,10 @@ export const GallerySubjectFediverse: FC<FediverseProps> = ({
         <Link
           href={getHashtagHref(browseTag)}
           prefetch={false}
-          className="text-primary-text inline-block text-sm font-medium hover:underline"
+          className={cn(
+            'text-primary-text inline-block text-sm font-medium hover:underline',
+            COARSE_TARGET
+          )}
         >
           Browse posts
         </Link>
