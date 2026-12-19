@@ -718,6 +718,40 @@ describe('RidePhotoPlacesPanel', () => {
     expect(document.activeElement).not.toBe(document.body)
   })
 
+  it('says the route is not ready after a Retry, then shows the panel when it loads', async () => {
+    mockGet.mockRejectedValueOnce(new Error('offline'))
+    mockGet.mockResolvedValueOnce(panelData({ track: 'not_ready', photos: [] }))
+    mockGet.mockResolvedValueOnce(panelData({ track: 'not_ready', photos: [] }))
+    const { rerender } = renderPanel()
+    await flush()
+    fireEvent.click(
+      within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })
+    )
+    await flush()
+    await act(async () => {
+      vi.advanceTimersByTime(3_000)
+    })
+    await flush()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      "The ride's route isn't ready yet."
+    )
+
+    mockGet.mockResolvedValueOnce(panelData())
+    for (const routeReady of [false, true]) {
+      rerender(
+        <RidePhotoPlacesPanel
+          statusId={STATUS_ID}
+          attachments={attachments}
+          routeReady={routeReady}
+        />
+      )
+      await flush()
+    }
+    const panel = screen.getByTestId('ride-photo-places')
+    // The panel's own announcer, not the clock's `<output>`.
+    expect(panel.querySelector('p[role="status"]')).toBeEmptyDOMElement()
+  })
+
   it('waits for a save in flight before Not now', async () => {
     mockGet.mockResolvedValue(panelData())
     let rejectSave: (error: Error) => void = () => {}

@@ -153,11 +153,15 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
         if (next.track !== 'not_ready') loadedForRef.current = statusId
         // After the owner's Retry, an answer with nothing to place is said,
         // not just dropped.
-        if (
-          firstReadAttempt > 0 &&
-          (next.track !== 'ready' || next.photos.length === 0)
-        ) {
-          setAnnouncement('There are no photos to place on this ride.')
+        const hasPhotosToPlace =
+          next.track === 'ready' && next.photos.length > 0
+        if (hasPhotosToPlace) setAnnouncement('')
+        else if (firstReadAttempt > 0) {
+          setAnnouncement(
+            next.track === 'not_ready'
+              ? "The ride's route isn't ready yet. Photos can be placed once it loads."
+              : 'There are no photos to place on this ride.'
+          )
         }
         setFirstReadError(false)
         setData(next)
