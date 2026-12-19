@@ -327,6 +327,11 @@ const EXPECTED: Array<{
     guard: 'OAuthGuard'
   },
   {
+    module: '@/app/api/v1/statuses/[id]/photo-places/route',
+    scopes: ['read', 'write'],
+    guard: 'OAuthGuard'
+  },
+  {
     module: '@/app/api/v1/statuses/reconcile/route',
     scopes: ['read', 'read:statuses']
   },
