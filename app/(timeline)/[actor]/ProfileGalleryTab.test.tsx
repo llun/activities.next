@@ -266,12 +266,25 @@ describe('ProfileGalleryTab', () => {
     )
   })
 
-  it('renders the life list and filters from a species name', async () => {
+  it('links a named species to its page and filters the rest in place', async () => {
     getGalleryLifeListMock.mockResolvedValue({
-      total: 1,
-      byCategory: { bird: 1 },
+      total: 2,
+      byCategory: { bird: 2 },
       entries: [
-        buildLifeListEntry('sci:alcedo atthis', { name: 'Common Kingfisher' })
+        buildLifeListEntry('sci:alcedo atthis', {
+          name: 'Common Kingfisher',
+          scientificName: 'Alcedo atthis'
+        }),
+        buildLifeListEntry('name:mystery bird', {
+          name: 'Mystery bird',
+          scientificName: null
+        }),
+        // Spelled with a space where the first has a hyphen: the same slug,
+        // so it keeps the in-place filter rather than opening the first's page.
+        buildLifeListEntry('sci:alcedo-atthis', {
+          name: 'Kingfisher spelled apart',
+          scientificName: 'Alcedo-atthis'
+        })
       ],
       truncated: false
     })
@@ -279,11 +292,22 @@ describe('ProfileGalleryTab', () => {
     await screen.findByRole('region', { name: 'Birds' })
     await openSubview('Life list')
 
+    expect(
+      await screen.findByRole('link', { name: 'Common Kingfisher' })
+    ).toHaveAttribute('href', '/@llun@llun.test/species/alcedo-atthis')
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Common Kingfisher' })
+      screen.getByRole('button', { name: 'Kingfisher spelled apart' })
     )
     expect(screen.getByTestId('paged-grid')).toHaveTextContent(
-      'subject=sci:alcedo atthis'
+      'subject=sci:alcedo-atthis'
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Back to all subjects' })
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mystery bird' }))
+    expect(screen.getByTestId('paged-grid')).toHaveTextContent(
+      'subject=name:mystery bird'
     )
   })
 
@@ -544,7 +568,10 @@ describe('ProfileGalleryTab', () => {
         total: 1,
         byCategory: { bird: 1 },
         entries: [
-          buildLifeListEntry('sci:alcedo atthis', { name: 'Common Kingfisher' })
+          buildLifeListEntry('name:mystery bird', {
+            name: 'Mystery bird',
+            scientificName: null
+          })
         ],
         truncated: false
       })
@@ -556,13 +583,13 @@ describe('ProfileGalleryTab', () => {
       ).not.toBeInTheDocument()
 
       fireEvent.click(
-        await screen.findByRole('button', { name: 'Common Kingfisher' })
+        await screen.findByRole('button', { name: 'Mystery bird' })
       )
       const input = screen.getByRole('searchbox', { name: 'Search photos' })
       fireEvent.change(input, { target: { value: 'perch' } })
       fireEvent.keyDown(input, { key: 'Enter' })
       expect(screen.getByTestId('paged-grid')).toHaveTextContent(
-        'subject=sci:alcedo atthis;category=;q=perch'
+        'subject=name:mystery bird;category=;q=perch'
       )
 
       // Closing the subject goes back to the life list, not a search grid.
