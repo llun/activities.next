@@ -41,6 +41,14 @@ describe('toLifeListSearch', () => {
     )
   })
 
+  it('writes a year before 1000 in four digits so it reads back', () => {
+    expect(toLifeListSearch({ year: 800, country: null })).toBe('?year=0800')
+    expect(parseLifeListFilter({ year: '0800' })).toEqual({
+      year: 800,
+      country: null
+    })
+  })
+
   it('round-trips through the parser', () => {
     const filter = { year: 2024, country: 'IS' }
     const params = new URLSearchParams(toLifeListSearch(filter))

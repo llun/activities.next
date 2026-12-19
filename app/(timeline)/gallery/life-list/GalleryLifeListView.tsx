@@ -75,7 +75,7 @@ export const GalleryLifeListView: FC<Props> = ({ data }) => {
                 {isFiltered
                   ? ' First seen and Where show the earliest sighting and the earliest named place in your pick.'
                   : null}
-                {filters.year !== null
+                {filters.year !== null && !data.truncated
                   ? ` A species counts as new in ${filters.year} when its first sighting ever is in that year.`
                   : null}
               </p>

@@ -177,6 +177,17 @@ describe('GalleryLifeListView', () => {
     expect(screen.getAllByRole('option', { name: '2025' })).toHaveLength(1)
   })
 
+  it('leaves the New sentence out of the footnote past the row ceiling', () => {
+    render(
+      <GalleryLifeListView
+        data={withEntry({ truncated: true, filters: filters({ year: 2026 }) })}
+      />
+    )
+    expect(
+      screen.queryByText(/A species counts as new in 2026/)
+    ).not.toBeInTheDocument()
+  })
+
   it('shows a kept pick that is not in the lists', () => {
     render(
       <GalleryLifeListView

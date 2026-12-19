@@ -25,10 +25,13 @@ export const parseLifeListFilter = (params: {
   }
 }
 
+const toYearDigits = (year: number) => `${year}`.padStart(4, '0')
+
 /** The query string for a filter, "" for the whole list. */
 export const toLifeListSearch = (filter: GalleryLifeListFilter): string => {
   const params = new URLSearchParams()
-  if (filter.year !== null) params.set('year', `${filter.year}`)
+  // Four digits, as the parser reads them, even for a year before 1000.
+  if (filter.year !== null) params.set('year', toYearDigits(filter.year))
   if (filter.country !== null) params.set('country', filter.country)
   const search = params.toString()
   return search ? `?${search}` : ''
@@ -39,6 +42,10 @@ export const LIFE_LIST_EXPORT_PATH = '/api/v1/gallery/life-list/export'
 
 /** "life-list-2026-GB.csv", naming only what was picked. */
 export const toLifeListCsvFileName = (filter: GalleryLifeListFilter) =>
-  ['life-list', filter.year, filter.country]
+  [
+    'life-list',
+    filter.year === null ? null : toYearDigits(filter.year),
+    filter.country
+  ]
     .filter((part) => part !== null)
     .join('-') + '.csv'

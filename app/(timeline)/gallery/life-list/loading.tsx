@@ -8,8 +8,8 @@ import {
 } from '@/lib/components/surface/ScreenSkeleton'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 
-// Life list: the title, the Year and Country menus, the totals strip and the subject table (a header band
-// over rows).
+// Life list: the title, the Year and Country menus, the totals strip and the
+// subject table (a header band over rows).
 const Loading: FC = () => (
   <ScreenSkeleton
     label="Loading life list"
@@ -20,7 +20,7 @@ const Loading: FC = () => (
       {/* The Year and Country menus and Export CSV. */}
       <div className="flex flex-wrap gap-2">
         <SkeletonBar className="h-(--control-h) w-full sm:w-44" />
-        <SkeletonBar className="h-(--control-h) w-full sm:w-60" />
+        <SkeletonBar className="h-(--control-h) w-full sm:w-64" />
         <SkeletonBar className="h-(--control-h) w-32" />
       </div>
       <StatStripSkeleton
