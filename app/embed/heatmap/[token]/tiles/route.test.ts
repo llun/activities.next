@@ -243,7 +243,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
     ])(
       'refuses a share scoped to $description rather than answering it from the whole history',
       async ({ overrides }) => {
-        // The pyramid is per-ACTOR over every sport and all time. Serving it to
+        // The full-map pyramid covers every sport and all time. Serving it to
         // a share the owner cut down to one of those publishes all of them —
         // and the share's world-wide region means no clipping would catch it.
         mockDb.getFitnessRouteHeatmapSummaryByShareToken.mockResolvedValue(

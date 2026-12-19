@@ -114,7 +114,7 @@ export const parseTileBatchQuery = (
 
 interface ServeHeatmapTilesParams {
   database: Database
-  /** The actor's pyramid row, already read by the caller; null when unbuilt. */
+  /** The pyramid row to serve, already read by the caller; null when unbuilt. */
   pyramid: FitnessRouteHeatmapPyramid | null
   z: number
   tiles: TileIndex[]
