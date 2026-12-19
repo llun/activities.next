@@ -93,11 +93,71 @@ describe('useGalleryLifer', () => {
     expect(mockGetGalleryLifers).toHaveBeenCalledTimes(1)
   })
 
-  it('shows no tag when the ask fails', async () => {
-    mockGetGalleryLifers.mockRejectedValue(new Error('offline'))
-    const { result } = renderHook(() => useGalleryLifer(AUTHOR, '1'))
+  it('shows no tag when the ask fails, and asks again when the photo is shown again', async () => {
+    mockGetGalleryLifers.mockRejectedValueOnce(new Error('offline'))
+    const first = renderHook(() => useGalleryLifer(AUTHOR, '1'))
     await waitFor(() => expect(mockGetGalleryLifers).toHaveBeenCalledTimes(1))
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(result.current).toBeNull()
+    expect(first.result.current).toBeNull()
+
+    mockGetGalleryLifers.mockResolvedValueOnce([lifer('1', 2)])
+    const again = renderHook(() => useGalleryLifer(AUTHOR, '1'))
+    await waitFor(() => expect(again.result.current).toEqual(lifer('1', 2)))
+    expect(mockGetGalleryLifers).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows one author’s tags while another author’s ask is still out', async () => {
+    mockGetGalleryLifers.mockImplementation(
+      (actorId: string): Promise<GalleryLifer[]> =>
+        actorId === AUTHOR
+          ? Promise.resolve([lifer('1', 1)])
+          : new Promise(() => {})
+    )
+    const { result } = renderHook(() => [
+      useGalleryLifer(AUTHOR, '1'),
+      useGalleryLifer(OTHER, '2')
+    ])
+    await waitFor(() => expect(result.current[0]).toEqual(lifer('1', 1)))
+    expect(result.current[1]).toBeNull()
+  })
+
+  it('asks once about a photo shown again while its ask is out', async () => {
+    let answer: (lifers: GalleryLifer[]) => void = () => {}
+    mockGetGalleryLifers.mockImplementation(
+      () =>
+        new Promise<GalleryLifer[]>((resolve) => {
+          answer = resolve
+        })
+    )
+    const first = renderHook(() => useGalleryLifer(AUTHOR, '1'))
+    await waitFor(() => expect(mockGetGalleryLifers).toHaveBeenCalledTimes(1))
+
+    const second = renderHook(() => useGalleryLifer(AUTHOR, '1'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mockGetGalleryLifers).toHaveBeenCalledTimes(1)
+
+    answer([lifer('1', 3)])
+    await waitFor(() => expect(second.result.current).toEqual(lifer('1', 3)))
+    expect(first.result.current).toEqual(lifer('1', 3))
+  })
+
+  it('keeps the first part’s tags when the list turns out hidden on a later part', async () => {
+    mockGetGalleryLifers
+      .mockResolvedValueOnce([lifer('1', 1)])
+      .mockResolvedValueOnce(null)
+    const ids = Array.from(
+      { length: GALLERY_LIFERS_MAX_MEDIA_IDS + 1 },
+      (_, index) => String(index + 1)
+    )
+    const { result } = renderHook(() =>
+      ids.map((id) => useGalleryLifer(AUTHOR, id))
+    )
+    await waitFor(() => expect(mockGetGalleryLifers).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current[0]).toEqual(lifer('1', 1)))
+    expect(result.current.at(-1)).toBeNull()
+
+    renderHook(() => useGalleryLifer(AUTHOR, '999'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mockGetGalleryLifers).toHaveBeenCalledTimes(2)
   })
 })

@@ -16,6 +16,9 @@ import { GALLERY_LIFERS_MAX_MEDIA_IDS } from '@/lib/services/gallery/gallerySpec
 type Answer = GalleryLifer | null
 
 const answers = new Map<string, Answer>()
+// Photos queued or on their way, so a photo shown twice (a pinned post that is
+// also in the timeline) is asked about once.
+const asking = new Set<string>()
 const pending = new Map<string, Set<string>>()
 // Authors whose life list this viewer may not see: nothing more is asked.
 const closedAuthors = new Set<string>()
@@ -28,17 +31,23 @@ const emit = () => {
   for (const listener of listeners) listener()
 }
 
-const answerAll = (
+const settle = (
   actorId: string,
   mediaIds: readonly string[],
-  lifers: readonly GalleryLifer[]
+  lifers: readonly GalleryLifer[] | null
 ) => {
-  const byMediaId = new Map(lifers.map((lifer) => [lifer.mediaId, lifer]))
+  const byMediaId = new Map((lifers ?? []).map((l) => [l.mediaId, l]))
   for (const mediaId of mediaIds) {
-    answers.set(toKey(actorId, mediaId), byMediaId.get(mediaId) ?? null)
+    const key = toKey(actorId, mediaId)
+    asking.delete(key)
+    // A failed ask (`null`) is not remembered, so the photo is asked about
+    // again the next time it is shown.
+    if (lifers) answers.set(key, byMediaId.get(mediaId) ?? null)
   }
 }
 
+// Each author's answers are shown as soon as they arrive, whatever the other
+// authors' asks are doing.
 const askAuthor = async (actorId: string, mediaIds: string[]) => {
   for (let start = 0; start < mediaIds.length;) {
     const chunk = mediaIds.slice(start, start + GALLERY_LIFERS_MAX_MEDIA_IDS)
@@ -48,39 +57,41 @@ const askAuthor = async (actorId: string, mediaIds: string[]) => {
       lifers = await getGalleryLifers(actorId, chunk)
     } catch {
       // A failed ask shows no tag; the post itself is unaffected.
-      lifers = []
+      settle(actorId, chunk, null)
+      continue
     }
     if (lifers === null) {
       closedAuthors.add(actorId)
-      answerAll(actorId, mediaIds.slice(start - chunk.length), [])
+      settle(actorId, mediaIds.slice(start - chunk.length), [])
+      emit()
       return
     }
-    answerAll(actorId, chunk, lifers)
+    settle(actorId, chunk, lifers)
+    emit()
   }
 }
 
-const flush = async () => {
+const flush = () => {
   flushTimer = null
   const batch = [...pending.entries()]
   pending.clear()
-  await Promise.all(
-    batch.map(([actorId, mediaIds]) => askAuthor(actorId, [...mediaIds]))
-  )
-  emit()
+  for (const [actorId, mediaIds] of batch) {
+    void askAuthor(actorId, [...mediaIds])
+  }
 }
 
 const request = (actorId: string, mediaId: string) => {
   const key = toKey(actorId, mediaId)
-  if (answers.has(key)) return
+  if (answers.has(key) || asking.has(key)) return
   if (closedAuthors.has(actorId)) {
     answers.set(key, null)
     return
   }
+  asking.add(key)
   const asked = pending.get(actorId) ?? new Set<string>()
-  if (asked.has(mediaId)) return
   asked.add(mediaId)
   pending.set(actorId, asked)
-  flushTimer ??= setTimeout(() => void flush(), 0)
+  flushTimer ??= setTimeout(flush, 0)
 }
 
 const subscribe = (listener: () => void) => {
@@ -114,6 +125,7 @@ export const useGalleryLifer = (
 /** Tests only: forget every answer. */
 export const resetGalleryLifersForTests = () => {
   answers.clear()
+  asking.clear()
   pending.clear()
   closedAuthors.clear()
   if (flushTimer) clearTimeout(flushTimer)

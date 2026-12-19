@@ -46,7 +46,7 @@ export const LiferCaption: FC<Props> = ({ lifer }) => {
   if (!label) return null
   return (
     <p
-      className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-relaxed text-muted-foreground"
+      className="mt-2 flex select-text flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-relaxed text-muted-foreground"
       onClick={(event) => event.stopPropagation()}
     >
       <span className="min-w-0 break-words">
@@ -54,7 +54,7 @@ export const LiferCaption: FC<Props> = ({ lifer }) => {
           <Link
             href={path}
             prefetch={false}
-            className="underline underline-offset-2 hover:text-foreground"
+            className="underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             {label}
           </Link>

@@ -1110,6 +1110,21 @@ export const getGalleryLifers = async ({
 }): Promise<GalleryLifer[]> => {
   const wanted = new Set(mediaIds)
   if (wanted.size === 0) return []
+  // Most photos in a timeline name no subject: read the asked photos first,
+  // through the same audience, and skip the whole-gallery scan when none of
+  // them could be a Lifer.
+  const asked = await params.database.getGalleryMediaByIds({
+    actorId: params.owner.id,
+    audience: params.audience,
+    mediaIds: [...wanted]
+  })
+  const couldBeLifer = asked.some((row) =>
+    toSubjectKey({
+      name: row.media.details?.subjectName,
+      scientificName: row.media.details?.subjectScientificName
+    })
+  )
+  if (!couldBeLifer) return []
   const list = await buildGalleryLifeList(params)
   if (list.truncated || !list.counts) return []
   const handle = `@${params.owner.username}@${params.owner.domain}`

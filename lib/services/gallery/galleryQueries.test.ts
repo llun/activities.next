@@ -2054,6 +2054,30 @@ describe('gallery queries at the row ceiling and caps', () => {
         id: String(partial.length - index)
       }))
     const owner = { id: 'owner', username: 'rider', domain: 'llun.test' }
+    // The index rows, also answered by id as the asked photos are read.
+    const liferDatabase = (indexRows: GalleryIndexRow[]) => {
+      const database = fakeDatabase(indexRows)
+      database.getGalleryMediaByIds.mockImplementation((async ({
+        mediaIds
+      }: {
+        mediaIds: string[]
+      }) =>
+        indexRows
+          .filter((row) => mediaIds.includes(row.id))
+          .map((row) => ({
+            media: {
+              id: row.id,
+              details: {
+                subjectName: row.subjectName,
+                subjectScientificName: row.subjectScientificName
+              }
+            },
+            attachment: null,
+            statusId: null,
+            statusPublicId: null
+          }))) as never)
+      return database
+    }
     const lifers = (
       database: ReturnType<typeof fakeDatabase>,
       mediaIds: string[]
@@ -2066,7 +2090,7 @@ describe('gallery queries at the row ceiling and caps', () => {
       })
 
     it('tags the photo of each species’ first sighting, numbered as the list', async () => {
-      const database = fakeDatabase(
+      const database = liferDatabase(
         rows(
           // ids 4..1, newest first.
           {
@@ -2117,7 +2141,7 @@ describe('gallery queries at the row ceiling and caps', () => {
 
     it('gives two photos of the same moment’s first sighting to the older one', async () => {
       const at = Date.UTC(2026, 1, 1)
-      const database = fakeDatabase(
+      const database = liferDatabase(
         rows(
           {
             subjectName: 'Puffin',
@@ -2137,7 +2161,7 @@ describe('gallery queries at the row ceiling and caps', () => {
     })
 
     it('links only the first of two rows that share an address', async () => {
-      const database = fakeDatabase(
+      const database = liferDatabase(
         rows(
           {
             subjectName: null,
@@ -2166,7 +2190,7 @@ describe('gallery queries at the row ceiling and caps', () => {
     })
 
     it('tags nothing past the row ceiling, where the numbers are unknown', async () => {
-      const database = fakeDatabase(
+      const database = liferDatabase(
         indexRows(GALLERY_AGGREGATE_ROW_CEILING + 10).map((row) => ({
           ...row,
           subjectScientificName: row.subjectName ? 'Erithacus rubecula' : null,
@@ -2175,6 +2199,32 @@ describe('gallery queries at the row ceiling and caps', () => {
         }))
       )
       expect(await lifers(database, ['1', '2', '3'])).toEqual([])
+      expect(database.getGalleryMediaIndex).toHaveBeenCalled()
+    })
+
+    it('does not scan the gallery when no asked photo names a subject', async () => {
+      const database = liferDatabase(
+        rows(
+          { subjectName: null, subjectScientificName: null },
+          {
+            subjectName: 'Puffin',
+            subjectScientificName: 'Fratercula arctica',
+            takenAt: Date.UTC(2026, 1, 1)
+          }
+        )
+      )
+      // Photo 2 names nothing; photo 3 is not the owner's or not visible.
+      expect(await lifers(database, ['2', '3'])).toEqual([])
+      expect(database.getGalleryMediaIndex).not.toHaveBeenCalled()
+      expect(database.getGalleryMediaByIds).toHaveBeenCalledWith({
+        actorId: 'owner',
+        audience: OWNER_GALLERY_AUDIENCE,
+        mediaIds: ['2', '3']
+      })
+      expect(await lifers(database, ['1', '2'])).toEqual([
+        expect.objectContaining({ mediaId: '1', number: 1 })
+      ])
+      expect(database.getGalleryMediaIndex).toHaveBeenCalled()
     })
   })
 
