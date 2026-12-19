@@ -4,6 +4,7 @@ import {
   throwApiError
 } from '@/lib/client/http'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
+import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import type { FitnessImportBatchResult } from './fitnessImports'
 
@@ -374,4 +375,147 @@ export const deleteUnpostedFitnessFile = async (
   throw new Error(
     await parseApiError(response, 'Failed to delete fitness file.')
   )
+}
+
+/** Where one photo lands on the ride at the panel's clock offset. */
+export type RidePhotoPlacement =
+  | {
+      status: 'placed'
+      latitude: number
+      longitude: number
+      /** Along the ride from its start, when the track has distances. */
+      distanceMeters: number | null
+      /** Inside a fitness privacy zone, so it is saved as hidden. */
+      hiddenByPrivacy: boolean
+    }
+  | { status: 'before' | 'after' | 'unknown' }
+
+export interface RidePhotoPlaceRow {
+  mediaId: string
+  attachmentId: string
+  previewUrl: string
+  /** The time the camera wrote (epoch milliseconds), before the offset. */
+  takenAt: number
+  placement: RidePhotoPlacement
+}
+
+export type RidePhotoTrackState =
+  'ready' | 'no_ride' | 'not_ready' | 'no_timestamps'
+
+export interface RidePhotoPlacesPanelData {
+  track: RidePhotoTrackState
+  clockOffsetSeconds: number
+  rememberedClockOffsetSeconds: number | null
+  suggestedClockOffsetSeconds: number | null
+  photos: RidePhotoPlaceRow[]
+}
+
+interface RidePhotoEntity {
+  id: string
+  attachment_id: string
+  preview_url: string
+  taken_at: string
+  placement: {
+    status: 'placed' | 'before' | 'after' | 'unknown'
+    latitude?: number
+    longitude?: number
+    distance_meters?: number | null
+    hidden_by_privacy?: boolean
+  }
+}
+
+const toRidePhotoPlaceRow = (entity: RidePhotoEntity): RidePhotoPlaceRow => {
+  const { placement } = entity
+  return {
+    mediaId: entity.id,
+    attachmentId: entity.attachment_id,
+    previewUrl: entity.preview_url,
+    takenAt: Date.parse(entity.taken_at),
+    placement:
+      placement.status === 'placed'
+        ? {
+            status: 'placed',
+            latitude: placement.latitude as number,
+            longitude: placement.longitude as number,
+            distanceMeters: placement.distance_meters ?? null,
+            hiddenByPrivacy: placement.hidden_by_privacy === true
+          }
+        : { status: placement.status }
+  }
+}
+
+/**
+ * The owner's "place photos on this ride" panel: the post's photos that have
+ * a time and no place, each placed on the ride at `clockOffsetSeconds` (the
+ * server's default when left out: the camera's remembered offset, else a
+ * suggested whole hour, else 0). Nothing is written.
+ */
+export const getRidePhotoPlaces = async (
+  statusId: string,
+  { clockOffsetSeconds }: { clockOffsetSeconds?: number } = {}
+): Promise<RidePhotoPlacesPanelData> => {
+  const query =
+    clockOffsetSeconds === undefined
+      ? ''
+      : `?clock_offset_seconds=${encodeURIComponent(String(clockOffsetSeconds))}`
+  const response = await fetch(
+    `/api/v1/statuses/${toIdPathSegment(statusId)}/photo-places${query}`,
+    { method: 'GET', headers: { Accept: 'application/json' } }
+  )
+  if (!response.ok) {
+    await throwApiError(response, "Couldn't read the photos to place")
+  }
+  const data = (await response.json()) as {
+    track: RidePhotoTrackState
+    clock_offset_seconds: number
+    remembered_clock_offset_seconds: number | null
+    suggested_clock_offset_seconds: number | null
+    photos: RidePhotoEntity[]
+  }
+  return {
+    track: data.track,
+    clockOffsetSeconds: data.clock_offset_seconds,
+    rememberedClockOffsetSeconds: data.remembered_clock_offset_seconds,
+    suggestedClockOffsetSeconds: data.suggested_clock_offset_seconds,
+    photos: data.photos.map(toRidePhotoPlaceRow)
+  }
+}
+
+/**
+ * Save places: writes the place of each of `mediaIds` that lands on the ride
+ * at `clockOffsetSeconds`, and remembers the offset on the camera. Resolves to
+ * the photos placed and the ones left as they were.
+ */
+export const saveRidePhotoPlaces = async (
+  statusId: string,
+  {
+    clockOffsetSeconds,
+    mediaIds
+  }: { clockOffsetSeconds: number; mediaIds: string[] }
+): Promise<{ placed: RidePhotoPlaceRow[]; skipped: RidePhotoPlaceRow[] }> => {
+  const response = await fetch(
+    `/api/v1/statuses/${toIdPathSegment(statusId)}/photo-places`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        clock_offset_seconds: clockOffsetSeconds,
+        media_ids: mediaIds
+      })
+    }
+  )
+  if (!response.ok) {
+    await throwApiError(response, "Couldn't save the places")
+  }
+  const data = (await response.json()) as {
+    placed: RidePhotoEntity[]
+    skipped: RidePhotoEntity[]
+  }
+  return {
+    placed: data.placed.map(toRidePhotoPlaceRow),
+    skipped: data.skipped.map(toRidePhotoPlaceRow)
+  }
 }

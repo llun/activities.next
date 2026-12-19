@@ -10,6 +10,7 @@ import type { StatusNote } from '@/lib/types/domain/status'
 
 import {
   buildStatus,
+  notMe,
   renderDetail,
   resetFitnessStatusDetailMocks,
   routeData
@@ -139,6 +140,27 @@ vi.mock('./ActivityMapPanel', () => ({
   )
 }))
 
+// The panel is tested in RidePhotoPlacesPanel.test.tsx; this page only has to
+// offer it to the owner of a post with photos to place.
+vi.mock('./RidePhotoPlacesPanel', () => ({
+  RidePhotoPlacesPanel: ({
+    statusId,
+    routeReady,
+    activityType
+  }: {
+    statusId: string
+    routeReady: boolean
+    activityType?: string
+  }) => (
+    <div
+      data-testid="ride-photo-places"
+      data-status-id={statusId}
+      data-route-ready={String(routeReady)}
+      data-activity-type={activityType}
+    />
+  )
+}))
+
 const photo = (id: string, name: string): Attachment =>
   ({
     id,
@@ -213,5 +235,55 @@ describe('FitnessStatusDetail photo pins', () => {
     expect(
       screen.queryByRole('button', { name: 'Heron' })
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('FitnessStatusDetail photo placing panel', () => {
+  beforeEach(() => {
+    resetFitnessStatusDetailMocks()
+  })
+
+  const withMedia = (
+    overrides: Partial<Attachment> = {}
+  ): Partial<StatusNote> => ({
+    attachments: [
+      { ...photo('photo-1', 'Heron'), mediaId: 'media-1', ...overrides }
+    ]
+  })
+
+  it("offers the owner to place the post's photos once the route is read", () => {
+    renderDetail({
+      status: buildStatus(withMedia()),
+      initialRouteData: { fitnessFileId: 'fit-1', data: routeData }
+    })
+    const panel = screen.getByTestId('ride-photo-places')
+    expect(panel).toHaveAttribute(
+      'data-status-id',
+      'https://activities.local/users/athlete/statuses/ride-1'
+    )
+    expect(panel).toHaveAttribute('data-route-ready', 'true')
+    // The panel words itself for the activity (a ride, a run).
+    expect(panel).toHaveAttribute('data-activity-type', 'ride')
+  })
+
+  it('is not offered to anyone else', () => {
+    renderDetail({
+      status: buildStatus(withMedia()),
+      currentActor: notMe,
+      initialRouteData: { fitnessFileId: 'fit-1', data: routeData }
+    })
+    expect(screen.queryByTestId('ride-photo-places')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['no photo of its own', { mediaId: undefined }],
+    ['only the route map', { isRouteMap: true }],
+    ['only a video', { mediaType: 'video/mp4' }]
+  ])('is not offered for a post with %s', (_label, overrides) => {
+    renderDetail({
+      status: buildStatus(withMedia(overrides as Partial<Attachment>)),
+      initialRouteData: { fitnessFileId: 'fit-1', data: routeData }
+    })
+    expect(screen.queryByTestId('ride-photo-places')).not.toBeInTheDocument()
   })
 })

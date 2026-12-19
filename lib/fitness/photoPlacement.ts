@@ -6,6 +6,7 @@
  * Dependency-free: the browser and the server both import it.
  */
 import { cumulativeDistances } from '@/lib/fitness/cumulativeDistance'
+import type { Attachment } from '@/lib/types/domain/attachment'
 
 export interface PhotoPlacementSample {
   lat: number
@@ -166,3 +167,14 @@ export const isClockOffsetSeconds = (value: unknown): value is number =>
   typeof value === 'number' &&
   Number.isSafeInteger(value) &&
   Math.abs(value) <= MAX_CLOCK_OFFSET_SECONDS
+
+/**
+ * The post's own photos, the only ones a ride places: images with a media
+ * row, never the route map.
+ */
+export const isPlaceablePhoto = (
+  attachment: Pick<Attachment, 'mediaId' | 'isRouteMap' | 'mediaType'>
+) =>
+  Boolean(attachment.mediaId) &&
+  !attachment.isRouteMap &&
+  attachment.mediaType.startsWith('image/')

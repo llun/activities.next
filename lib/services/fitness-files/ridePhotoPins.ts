@@ -1,5 +1,6 @@
 import type { Database } from '@/lib/database/types'
 import type { RidePhotoPin } from '@/lib/fitness/photoPins'
+import { isPlaceablePhoto } from '@/lib/fitness/photoPlacement'
 import { loadPreParsedRouteData } from '@/lib/services/fitness-files/fileRouteDataCache'
 import {
   type FitnessPrivacyLocation,
@@ -8,7 +9,6 @@ import {
   getFitnessPrivacyLocations,
   isPointInsideAnyPrivacyLocation
 } from '@/lib/services/fitness-files/privacy'
-import { isPlaceablePhoto } from '@/lib/services/fitness-files/ridePhotoPlaces'
 import { getPublicPlace } from '@/lib/services/gallery/publicMediaDetails'
 import { EMPTY_MEDIA_DETAILS } from '@/lib/types/database/gallery'
 

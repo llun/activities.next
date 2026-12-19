@@ -163,6 +163,11 @@ export const formatDateTime = withParts<DateFormatOptions>(
   (parts) => `${dayText(parts, true)}, ${pad(parts.hour)}:${pad(parts.minute)}`
 )
 
+/** "09:22": a time of day on a page that already gives the day. */
+export const formatClockTime = withParts<DateFormatOptions>(
+  (parts) => `${pad(parts.hour)}:${pad(parts.minute)}`
+)
+
 /** "Dec 2026". */
 export const formatMonthYear = withParts<DateFormatOptions>(
   ({ month, year }) => `${MONTHS[month]} ${year}`
