@@ -8,7 +8,8 @@ import { render, screen, within } from '@testing-library/react'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { Actor } from '@/lib/types/domain/actor'
-import { Status, StatusNote } from '@/lib/types/domain/status'
+import { Attachment } from '@/lib/types/domain/attachment'
+import { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
@@ -536,11 +537,199 @@ describe('Conversation card chrome', () => {
     const jsonLd = JSON.parse(script?.innerHTML ?? '{}')
     expect(jsonLd['@context']).toBe('https://schema.org')
     expect(jsonLd['@type']).toBe('SocialMediaPosting')
+    expect(jsonLd.text).toBe('body')
+    expect(jsonLd.image).toBeUndefined()
+    expect(jsonLd.video).toBeUndefined()
     expect(jsonLd.author).toEqual({
       '@type': 'Person',
       name: '@anna@activities.local',
       url: 'https://activities.local/@anna@activities.local'
     })
+  })
+
+  it('populates image and video on media-only posts and omits text', async () => {
+    const photoAttachment: Attachment = {
+      id: 'att-photo',
+      actorId: AUTHOR_ID,
+      statusId: 'note-id',
+      type: 'Document',
+      mediaType: 'image/jpeg',
+      url: '/api/v1/files/medias/photo.jpg',
+      name: 'Mountain view',
+      createdAt: 1,
+      updatedAt: 1
+    }
+    const videoAttachment: Attachment = {
+      id: 'att-video',
+      actorId: AUTHOR_ID,
+      statusId: 'note-id',
+      type: 'Document',
+      mediaType: 'video/mp4',
+      url: '/api/v1/files/medias/clip.mp4',
+      thumbnailUrl: '/api/v1/files/medias/clip-thumb.jpg',
+      playbackType: 'video',
+      name: 'Descent clip',
+      createdAt: 2000,
+      updatedAt: 2000
+    }
+    const mediaOnly = buildNote({
+      text: '',
+      attachments: [photoAttachment, videoAttachment]
+    })
+    mockResolveStatusFromPath.mockResolvedValueOnce({
+      pathActor: PATH_ACTOR,
+      status: mediaOnly,
+      statusId: mediaOnly.id,
+      fullStatusId: mediaOnly.url,
+      isStatusHash: true
+    })
+
+    const element = await Page({
+      params: Promise.resolve({
+        actor: '@anna@activities.local',
+        status: 'hash'
+      })
+    })
+    const { container } = render(element)
+    const script = container.querySelector('script[type="application/ld+json"]')
+    expect(script).toBeInTheDocument()
+    const jsonLd = JSON.parse(script?.innerHTML ?? '{}')
+    expect(jsonLd.text).toBeUndefined()
+    expect(jsonLd.image).toBe(
+      'https://activities.local/api/v1/files/medias/photo.jpg'
+    )
+    expect(jsonLd.video).toEqual({
+      '@type': 'VideoObject',
+      name: 'Descent clip',
+      contentUrl: 'https://activities.local/api/v1/files/medias/clip.mp4',
+      thumbnailUrl:
+        'https://activities.local/api/v1/files/medias/clip-thumb.jpg',
+      uploadDate: '1970-01-01T00:00:02.000Z'
+    })
+  })
+
+  it('uses only the content warning in JSON-LD and suppresses covered media', async () => {
+    const warned = buildNote({
+      summary: 'Spoiler ahead',
+      text: '<p>Hidden spoiler body</p>',
+      attachments: [
+        {
+          id: 'att-photo',
+          actorId: AUTHOR_ID,
+          statusId: 'note-id',
+          type: 'Document',
+          mediaType: 'image/jpeg',
+          url: 'https://activities.local/api/v1/files/medias/photo.jpg',
+          name: 'Secret photo',
+          createdAt: 1,
+          updatedAt: 1
+        }
+      ]
+    })
+    mockResolveStatusFromPath.mockResolvedValueOnce({
+      pathActor: PATH_ACTOR,
+      status: warned,
+      statusId: warned.id,
+      fullStatusId: warned.url,
+      isStatusHash: true
+    })
+
+    const element = await Page({
+      params: Promise.resolve({
+        actor: '@anna@activities.local',
+        status: 'hash'
+      })
+    })
+    const { container } = render(element)
+    const script = container.querySelector('script[type="application/ld+json"]')
+    expect(script).toBeInTheDocument()
+    const jsonLd = JSON.parse(script?.innerHTML ?? '{}')
+    expect(jsonLd.text).toBe('Spoiler ahead')
+    expect(jsonLd.description).toBe('Spoiler ahead')
+    expect(jsonLd.image).toBeUndefined()
+    expect(jsonLd.video).toBeUndefined()
+  })
+
+  it('omits JSON-LD when a post has neither visible text nor uncovered image or video', async () => {
+    const sensitiveMediaOnly = buildNote({
+      text: '',
+      sensitive: true,
+      attachments: [
+        {
+          id: 'att-sensitive',
+          actorId: AUTHOR_ID,
+          statusId: 'note-id',
+          type: 'Document',
+          mediaType: 'image/jpeg',
+          url: 'https://activities.local/api/v1/files/medias/photo.jpg',
+          name: '',
+          createdAt: 1,
+          updatedAt: 1
+        }
+      ]
+    })
+    mockResolveStatusFromPath.mockResolvedValueOnce({
+      pathActor: PATH_ACTOR,
+      status: sensitiveMediaOnly,
+      statusId: sensitiveMediaOnly.id,
+      fullStatusId: sensitiveMediaOnly.url,
+      isStatusHash: true
+    })
+
+    const element = await Page({
+      params: Promise.resolve({
+        actor: '@anna@activities.local',
+        status: 'hash'
+      })
+    })
+    const { container } = render(element)
+    expect(
+      container.querySelector('script[type="application/ld+json"]')
+    ).not.toBeInTheDocument()
+  })
+
+  it('includes poll question and choices in JSON-LD text', async () => {
+    const poll: StatusPoll = {
+      ...buildNote({ id: 'poll-1', text: 'Favourite climb?' }),
+      type: 'Poll',
+      choices: [
+        {
+          statusId: 'poll-1',
+          title: 'Alpe d’Huez',
+          totalVotes: 3,
+          createdAt: 1,
+          updatedAt: 1
+        },
+        {
+          statusId: 'poll-1',
+          title: 'Stelvio',
+          totalVotes: 5,
+          createdAt: 1,
+          updatedAt: 1
+        }
+      ],
+      endAt: 100_000,
+      pollType: 'oneOf'
+    }
+    mockResolveStatusFromPath.mockResolvedValueOnce({
+      pathActor: PATH_ACTOR,
+      status: poll,
+      statusId: poll.id,
+      fullStatusId: poll.url,
+      isStatusHash: true
+    })
+
+    const element = await Page({
+      params: Promise.resolve({
+        actor: '@anna@activities.local',
+        status: 'hash'
+      })
+    })
+    const { container } = render(element)
+    const script = container.querySelector('script[type="application/ld+json"]')
+    expect(script).toBeInTheDocument()
+    const jsonLd = JSON.parse(script?.innerHTML ?? '{}')
+    expect(jsonLd.text).toBe('Favourite climb?\nAlpe d’Huez\nStelvio')
   })
 
   it('uses actor.id for remote author URL and suppresses JSON-LD on unlisted posts', async () => {
@@ -788,9 +977,11 @@ describe('Fitness activity card chrome', () => {
   it('renders JSON-LD SocialMediaPosting with ExerciseAction about for public fitness activity', async () => {
     const fitnessNoteWithDistance = buildNote({
       ...buildFitnessNote(),
+      text: '',
       fitness: {
         ...buildFitnessNote().fitness!,
-        totalDistanceMeters: 25400
+        totalDistanceMeters: 25400,
+        totalDurationSeconds: 3600
       }
     })
     mockResolveStatusFromPath.mockResolvedValueOnce({
@@ -813,6 +1004,7 @@ describe('Fitness activity card chrome', () => {
     const jsonLd = JSON.parse(script?.innerHTML ?? '{}')
     expect(jsonLd['@context']).toBe('https://schema.org')
     expect(jsonLd['@type']).toBe('SocialMediaPosting')
+    expect(jsonLd.text).toBe('Cycling · 25.4 km · 1:00:00')
     expect(jsonLd.about).toEqual({
       '@type': 'ExerciseAction',
       exerciseType: 'ride',
