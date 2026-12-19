@@ -299,6 +299,8 @@ export type GalleryLifeListEntry = Omit<GallerySubjectEntry, 'cover'> & {
   taxonRank?: string | null
   identificationLevel?: 'species' | 'group' | 'unknown'
   coverMediaId: string
+  // Server only (`getGalleryLifers`): the photo of the first sighting.
+  firstMediaId?: string | null
   // The place name of the earliest photo that has one the viewer is shown.
   firstPlaceName: string | null
   // The country code of the earliest photo that has one the viewer is shown.
@@ -306,6 +308,18 @@ export type GalleryLifeListEntry = Omit<GallerySubjectEntry, 'cover'> & {
   // Only on a list filtered to a year: the subject's first sighting ever, in
   // any country, falls in that year.
   isNew?: boolean
+}
+
+/** A photo that is the first sighting of a species on the life list. */
+export interface GalleryLifer {
+  mediaId: string
+  /** The species' number on the list, as the life list table numbers it. */
+  number: number
+  key: string
+  name: string | null
+  scientificName: string | null
+  /** The species page, or null when another row already has its address. */
+  path: string | null
 }
 
 // A life list narrowed to one UTC year and/or one country (the owner's Life

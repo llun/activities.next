@@ -5,6 +5,7 @@ import {
   addMediaToGallery,
   countGalleryMedia,
   getGalleryLifeList,
+  getGalleryLifers,
   getGalleryMap,
   getGalleryMedia,
   getGalleryMediaFacets,
@@ -308,6 +309,40 @@ describe('gallery media client module', () => {
       fetchMock.mockResponseOnce('{}', { status: 500 })
 
       await expect(getGallerySubjects(ACTOR_ID)).rejects.toThrow()
+    })
+  })
+
+  describe('getGalleryLifers', () => {
+    it('asks about each photo and returns the tags', async () => {
+      const lifer = {
+        mediaId: '12',
+        number: 3,
+        key: 'sci:fratercula arctica',
+        name: 'Atlantic puffin',
+        scientificName: 'Fratercula arctica',
+        path: '/@test1@llun.test/species/fratercula-arctica'
+      }
+      fetchMock.mockResponseOnce(JSON.stringify({ lifers: [lifer] }))
+
+      expect(await getGalleryLifers(ACTOR_ID, ['12', '13'])).toEqual([lifer])
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/v1/accounts/${SEGMENT}/gallery/lifers?media_ids%5B%5D=12&media_ids%5B%5D=13`,
+        READ_INIT
+      )
+    })
+
+    it('returns null on 404, when the life list is not public', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({ error: 'Not Found' }), {
+        status: 404
+      })
+
+      expect(await getGalleryLifers(ACTOR_ID, ['12'])).toBeNull()
+    })
+
+    it('throws on any other failure', async () => {
+      fetchMock.mockResponseOnce('{}', { status: 500 })
+
+      await expect(getGalleryLifers(ACTOR_ID, ['12'])).rejects.toThrow()
     })
   })
 
