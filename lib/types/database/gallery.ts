@@ -256,6 +256,7 @@ export interface SQLGalleryGear {
   // `camera:<make>|<model>` or `lens:<lensModel>`, normalized.
   deviceKey?: string | null
   retiredAt?: number | Date | string | null
+  clockOffsetSeconds?: number | string | null
 
   createdAt: number | Date
   updatedAt: number | Date
@@ -272,6 +273,10 @@ export interface GalleryGear {
   productUrl?: string
   deviceKey?: string
   retiredAt?: number
+  // A camera's clock error the last time its photos were placed on a ride:
+  // seconds added to a photo's `takenAt` to get the real instant. Absent
+  // until set.
+  clockOffsetSeconds?: number
 
   createdAt: number
   updatedAt: number

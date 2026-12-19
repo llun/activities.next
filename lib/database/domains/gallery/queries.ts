@@ -38,6 +38,7 @@ import type {
   GetGalleryGearNamesByIdsParams,
   GetGalleryGearParams,
   GetGallerySettingsParams,
+  SetGalleryGearClockOffsetParams,
   SetGalleryGearRetiredParams,
   UpdateGalleryGearParams,
   UpdateGallerySettingsParams
@@ -287,6 +288,25 @@ export const setGalleryGearRetired = async (
   return readOwnGear(db, id, actorId)
 }
 
+export const setGalleryGearClockOffset = async (
+  db: Db,
+  { id, actorId, clockOffsetSeconds }: SetGalleryGearClockOffsetParams
+): Promise<GalleryGear | null> => {
+  if (!Number.isSafeInteger(clockOffsetSeconds)) {
+    throw new Error('clockOffsetSeconds must be a whole number of seconds')
+  }
+  const updated = await db
+    .updateTable('gallery_gears')
+    .set({ clockOffsetSeconds })
+    .where('id', '=', id)
+    .where('actorId', '=', actorId)
+    .where('kind', '=', 'camera')
+    .where('deletedAt', 'is', null)
+    .executeTakeFirst()
+  if (Number(updated.numUpdatedRows) === 0) return null
+  return readOwnGear(db, id, actorId)
+}
+
 export const deleteGalleryGear = (
   db: Db,
   { id, actorId }: DeleteGalleryGearParams
@@ -376,6 +396,7 @@ export const galleryQueries = {
   getGalleryGearNamesByIds,
   updateGalleryGear,
   setGalleryGearRetired,
+  setGalleryGearClockOffset,
   deleteGalleryGear,
   getGallerySettings,
   updateGallerySettings,

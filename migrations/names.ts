@@ -56,7 +56,8 @@ export const MIGRATION_NAMES = [
   '20261218150000_add_fitness_threshold_history_source',
   '20261218160000_add_fitness_settings_caption_averages',
   '20261218170000_add_link_preview_fediverse_creator',
-  '20261219080000_drop_retired_tables'
+  '20261219080000_drop_retired_tables',
+  '20261219122750_add_gallery_gear_clock_offset'
 ] as const
 
 export type MigrationName = (typeof MIGRATION_NAMES)[number]
