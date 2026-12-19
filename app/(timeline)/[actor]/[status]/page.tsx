@@ -30,6 +30,7 @@ import { FederationPolicyUnavailableError } from '@/lib/services/federation/poli
 import { getFediverseCreatorMetadata } from '@/lib/services/fediverseCreator/metadata'
 import { loadInitialRouteData } from '@/lib/services/fitness-files/initialRouteData'
 import { getPersonalRecordDurations } from '@/lib/services/fitness-files/personalRecords'
+import { loadRidePhotoPins } from '@/lib/services/fitness-files/ridePhotoPins'
 import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
 import { getTrainingZoneSettings } from '@/lib/services/fitness-files/trainingZoneSettings'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
@@ -722,28 +723,45 @@ const Page: FC<Props> = async ({ params }) => {
         sortedFitnessFiles.find((file) => file.isPrimary) ??
         sortedFitnessFiles[0]
       )?.id ?? statusForLayout.fitness?.id
-    const [personalRecordDurations, initialRouteData] = await Promise.all([
-      isOwner
-        ? getPersonalRecordDurations(database, {
-            actorId: statusForLayout.actorId,
-            fitnessFileIds: fitnessFiles.map((file) => file.id)
-          }).catch((error) => {
-            logger.warn({
-              message: 'Failed to read the activity personal records',
-              statusId: statusForLayout.id,
-              err: toLoggableError(error)
+    const [personalRecordDurations, initialRouteData, photoPins] =
+      await Promise.all([
+        isOwner
+          ? getPersonalRecordDurations(database, {
+              actorId: statusForLayout.actorId,
+              fitnessFileIds: fitnessFiles.map((file) => file.id)
+            }).catch((error) => {
+              logger.warn({
+                message: 'Failed to read the activity personal records',
+                statusId: statusForLayout.id,
+                err: toLoggableError(error)
+              })
+              return undefined
             })
-            return undefined
-          })
-        : undefined,
-      firstFitnessFileId && isFitnessCompleted
-        ? loadInitialRouteData(database, {
-            fitnessFileId: firstFitnessFileId,
-            statusId: statusForLayout.id,
-            viewerAccountId: currentActor?.account?.id
-          })
-        : null
-    ])
+          : undefined,
+        firstFitnessFileId && isFitnessCompleted
+          ? loadInitialRouteData(database, {
+              fitnessFileId: firstFitnessFileId,
+              statusId: statusForLayout.id,
+              viewerAccountId: currentActor?.account?.id
+            })
+          : null,
+        // The post's photos on its map. Only a local post's media carry places;
+        // a failed read only costs the pins.
+        statusForLayout.isLocalActor !== false
+          ? loadRidePhotoPins(database, {
+              statusId: statusForLayout.id,
+              ownerActorId: statusForLayout.actorId,
+              isOwner
+            }).catch((error) => {
+              logger.warn({
+                message: 'Failed to read the activity photo pins',
+                statusId: statusForLayout.id,
+                err: toLoggableError(error)
+              })
+              return []
+            })
+          : []
+      ])
 
     return (
       <>
@@ -844,6 +862,7 @@ const Page: FC<Props> = async ({ params }) => {
                 statusPath={getStatusDetailPath(status)}
                 personalRecordDurations={personalRecordDurations}
                 initialRouteData={initialRouteData}
+                photoPins={photoPins}
                 trainingZones={trainingZones}
               />
             </AlwaysShowCounts>

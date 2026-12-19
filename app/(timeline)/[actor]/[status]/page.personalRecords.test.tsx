@@ -3,7 +3,7 @@
  * @vitest-size medium
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
@@ -151,6 +151,13 @@ vi.mock('@/lib/services/fitness-files/initialRouteData', () => ({
     mockLoadInitialRouteData(...args)
 }))
 
+const mockLoadRidePhotoPins = vi.fn(
+  async (..._args: unknown[]): Promise<unknown> => []
+)
+vi.mock('@/lib/services/fitness-files/ridePhotoPins', () => ({
+  loadRidePhotoPins: (...args: unknown[]) => mockLoadRidePhotoPins(...args)
+}))
+
 vi.mock('@/lib/services/fitness-files/statusFitnessFiles', () => ({
   getStatusFitnessFiles: vi.fn(async () => [{ id: 'fit-1' }, { id: 'fit-2' }])
 }))
@@ -256,6 +263,7 @@ const renderActivityPage = async (note: StatusNote = buildFitnessNote()) => {
   return mockStatusBox.mock.calls.at(-1)?.[0] as {
     personalRecordDurations?: Record<string, number[]>
     initialRouteData?: unknown
+    photoPins?: unknown
   }
 }
 
@@ -383,5 +391,67 @@ describe('activity page route data', () => {
       expect.anything(),
       expect.objectContaining({ fitnessFileId: 'fit-2' })
     )
+  })
+})
+
+describe('activity page photo pins', () => {
+  const pins = [{ attachmentId: 'photo-1', latitude: 46.5, longitude: 6.6 }]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetStatus.mockReset()
+    mockGetServerAuthSession.mockResolvedValue({
+      user: { email: 'viewer@activities.local' }
+    } as never)
+    mockGetStatusReplies.mockResolvedValue([])
+    mockGetPersonalRecordDurations.mockResolvedValue(undefined)
+    mockLoadInitialRouteData.mockResolvedValue(null)
+    mockLoadRidePhotoPins.mockResolvedValue(pins)
+  })
+
+  it('reads the owner’s view of the pins and passes them on', async () => {
+    mockGetActorFromSession.mockResolvedValue(buildAuthor())
+
+    const props = await renderActivityPage()
+
+    expect(mockLoadRidePhotoPins).toHaveBeenCalledWith(expect.anything(), {
+      statusId: 'ride-1',
+      ownerActorId: AUTHOR_ID,
+      isOwner: true
+    })
+    expect(props.photoPins).toEqual(pins)
+  })
+
+  it('reads anyone else’s view for another actor and a signed-out visitor', async () => {
+    for (const viewer of [buildViewer(), null]) {
+      mockGetActorFromSession.mockResolvedValue(viewer)
+      await renderActivityPage()
+      expect(mockLoadRidePhotoPins).toHaveBeenLastCalledWith(
+        expect.anything(),
+        { statusId: 'ride-1', ownerActorId: AUTHOR_ID, isOwner: false }
+      )
+      cleanup()
+    }
+  })
+
+  it('reads none for a remote post, even one claiming the viewer’s id', async () => {
+    mockGetActorFromSession.mockResolvedValue(buildAuthor())
+
+    const props = await renderActivityPage({
+      ...buildFitnessNote(),
+      isLocalActor: false
+    })
+
+    expect(mockLoadRidePhotoPins).not.toHaveBeenCalled()
+    expect(props.photoPins).toEqual([])
+  })
+
+  it('still renders the activity when the read fails', async () => {
+    mockGetActorFromSession.mockResolvedValue(buildAuthor())
+    mockLoadRidePhotoPins.mockRejectedValue(new Error('db down'))
+
+    const props = await renderActivityPage()
+
+    expect(props.photoPins).toEqual([])
   })
 })
