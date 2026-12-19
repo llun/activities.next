@@ -675,6 +675,47 @@ describe('ActivityMapPanel', () => {
       expect(markers).toHaveLength(1)
     })
 
+    it('lets the reader pan to a pin placed off the route', async () => {
+      const { map, MapConstructor } = setupGlMock()
+      render(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          photoPins={[{ ...pins[0], latitude: 37.9, longitude: -122.6 }]}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(1))
+      expect(map.setMaxBounds).toHaveBeenCalledWith(
+        expect.objectContaining({ sw: [-122.6, 37.76], ne: [-122.39, 37.9] })
+      )
+    })
+
+    it('draws the pins again on a re-created map and removes them on unmount', async () => {
+      const { markers, MapConstructor } = setupGlMock()
+      const { rerender, unmount } = render(
+        <ActivityMapPanel
+          routeSamples={sampleRoute}
+          mapProvider={{ type: 'osm' }}
+          photoPins={pins}
+        />
+      )
+      await waitFor(() => expect(markers).toHaveLength(1))
+      // A new route re-creates the map.
+      rerender(
+        <ActivityMapPanel
+          routeSamples={sampleRoute.slice(0, 2)}
+          mapProvider={{ type: 'osm' }}
+          photoPins={pins}
+        />
+      )
+      await waitFor(() => expect(MapConstructor).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(markers).toHaveLength(2))
+      expect(markers[0].remove).toHaveBeenCalled()
+      expect(markers[1].remove).not.toHaveBeenCalled()
+      unmount()
+      expect(markers[1].remove).toHaveBeenCalled()
+    })
+
     it('hands the pins to the Apple map', () => {
       render(
         <ActivityMapPanel

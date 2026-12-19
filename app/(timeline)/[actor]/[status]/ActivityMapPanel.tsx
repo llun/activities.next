@@ -326,6 +326,11 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
   useEffect(() => {
     onOpenPhotoRef.current = onOpenPhoto
   }, [onOpenPhoto])
+  // Read by the map's `load` handler, which lets the reader pan to every pin.
+  const photoPinsRef = useRef(photoPins)
+  useEffect(() => {
+    photoPinsRef.current = photoPins
+  }, [photoPins])
   const [mapLoadError, setMapLoadError] = useState<string | null>(null)
   // The interactive map has drawn its first framed view, so the route image
   // laid over it can fade out; then it is taken away.
@@ -702,26 +707,33 @@ export const ActivityMapPanel: FC<ActivityMapPanelProps> = ({
           // route box, and bounds smaller than the view make the map zoom in
           // until the view fits inside them, cutting the route off.
           const fittedView = map.getBounds()
-          map.setMaxBounds(
-            new maplibre.LngLatBounds(
-              [
-                clampLongitude(routeBoundsCoordinates.west - lngPadding),
-                clampLatitude(routeBoundsCoordinates.south - latPadding)
-              ],
-              [
-                clampLongitude(routeBoundsCoordinates.east + lngPadding),
-                clampLatitude(routeBoundsCoordinates.north + latPadding)
-              ]
-            )
-              .extend([
-                clampLongitude(fittedView.getWest()),
-                clampLatitude(fittedView.getSouth())
-              ])
-              .extend([
-                clampLongitude(fittedView.getEast()),
-                clampLatitude(fittedView.getNorth())
-              ])
+          const maxBounds = new maplibre.LngLatBounds(
+            [
+              clampLongitude(routeBoundsCoordinates.west - lngPadding),
+              clampLatitude(routeBoundsCoordinates.south - latPadding)
+            ],
+            [
+              clampLongitude(routeBoundsCoordinates.east + lngPadding),
+              clampLatitude(routeBoundsCoordinates.north + latPadding)
+            ]
           )
+            .extend([
+              clampLongitude(fittedView.getWest()),
+              clampLatitude(fittedView.getSouth())
+            ])
+            .extend([
+              clampLongitude(fittedView.getEast()),
+              clampLatitude(fittedView.getNorth())
+            ])
+          // A photo placed by its own GPS can sit off the route: the limit
+          // takes the pins in too, so every pin can be panned to.
+          for (const pin of photoPinsRef.current) {
+            maxBounds.extend([
+              clampLongitude(pin.longitude),
+              clampLatitude(pin.latitude)
+            ])
+          }
+          map.setMaxBounds(maxBounds)
 
           // The framed view's tiles are drawn: hand over from the image.
           const markDrawn = () => {

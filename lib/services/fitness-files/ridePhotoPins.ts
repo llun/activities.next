@@ -17,39 +17,56 @@ interface Coordinate {
   lng: number
 }
 
-// The ride as the visitor's map trims it: every sample, marked hidden where a
-// privacy zone takes the start or finish away (the circles alone miss the
-// stretch outside them that the trim also hides).
-const loadMarkedTrack = async (
+type MarkedTrack = Array<Coordinate & { isHiddenByPrivacy: boolean }>
+
+// Every recording of the post as the visitor's map trims it (they can switch
+// the map to any of them): all samples, marked hidden where a privacy zone
+// takes the start or finish away (the circles alone miss the stretch outside
+// them that the trim also hides). Null when any completed recording's route
+// data is not cached, or none has a route, so the caller can fail closed.
+const loadMarkedTracks = async (
   database: Database,
   statusId: string,
   privacyLocations: FitnessPrivacyLocation[]
-): Promise<Array<Coordinate & { isHiddenByPrivacy: boolean }> | null> => {
-  const files = await database.getFitnessFilesByStatus({ statusId })
-  const ride = files.find(
-    (file) => file.isPrimary !== false && file.processingStatus === 'completed'
-  )
-  if (!ride) return null
-  const preParsed = await loadPreParsedRouteData(database, ride.id)
-  const samples = preParsed?.routeSamples ?? []
-  if (samples.length === 0) return null
-  return annotatePointsWithPrivacy(samples, privacyLocations)
-}
-
-const isNearestSampleHidden = (
-  point: Coordinate,
-  track: Array<Coordinate & { isHiddenByPrivacy: boolean }>
-) => {
-  let nearest = track[0]
-  let nearestDistance = Number.POSITIVE_INFINITY
-  for (const sample of track) {
-    const distance = getDistanceMeters(point, sample)
-    if (distance < nearestDistance) {
-      nearest = sample
-      nearestDistance = distance
+): Promise<MarkedTrack[] | null> => {
+  const recordings = (
+    await database.getFitnessFilesByStatus({ statusId })
+  ).filter((file) => file.processingStatus === 'completed')
+  const tracks: MarkedTrack[] = []
+  for (const recording of recordings) {
+    const preParsed = await loadPreParsedRouteData(database, recording.id)
+    if (!preParsed) return null
+    const samples = preParsed.routeSamples ?? []
+    if (samples.length > 0) {
+      tracks.push(annotatePointsWithPrivacy(samples, privacyLocations))
     }
   }
-  return nearest.isHiddenByPrivacy
+  return tracks.length > 0 ? tracks : null
+}
+
+// At or next to a hidden sample, as photo placing judges it: the sample
+// nearest the point, on whichever recording comes closest, or either of its
+// neighbours, is hidden. A point between the last hidden sample and the first
+// shown one is on the hidden stretch's edge, whichever of the two it is nearer.
+const isNearHiddenSample = (point: Coordinate, tracks: MarkedTrack[]) => {
+  let nearestTrack: MarkedTrack | undefined
+  let nearestIndex = 0
+  let nearestDistance = Number.POSITIVE_INFINITY
+  for (const track of tracks) {
+    for (let index = 0; index < track.length; index += 1) {
+      const distance = getDistanceMeters(point, track[index])
+      if (distance < nearestDistance) {
+        nearestTrack = track
+        nearestIndex = index
+        nearestDistance = distance
+      }
+    }
+  }
+  const track = nearestTrack
+  if (!track) return false
+  return [nearestIndex - 1, nearestIndex, nearestIndex + 1].some(
+    (index) => track[index]?.isHiddenByPrivacy
+  )
 }
 
 /**
@@ -57,9 +74,10 @@ const isNearestSampleHidden = (
  * map. The owner sees every photo with a stored place. Anyone else sees a
  * photo only where its public place is `exact` (the gallery's own rule:
  * precision, hidden locations, threatened species) and it is not near what
- * the owner's fitness privacy zones hide: not inside a zone, and not nearest
- * a stretch of the ride the zones trim from its start or finish. With zones
- * set and the ride's route data not cached, a visitor sees no pins.
+ * the owner's fitness privacy zones hide: not inside a zone, and not at or
+ * next to a sample the zones trim from the start or finish of the post's
+ * recording that passes closest. With zones set and a recording's route data not cached,
+ * a visitor sees no pins.
  *
  * The caller has already decided the viewer may read the status.
  */
@@ -144,13 +162,13 @@ export const loadRidePhotoPins = async (
   const privacyLocations = getFitnessPrivacyLocations(fitnessSettings)
   if (exact.length === 0 || privacyLocations.length === 0) return exact
 
-  const track = await loadMarkedTrack(database, statusId, privacyLocations)
-  if (!track) return []
+  const tracks = await loadMarkedTracks(database, statusId, privacyLocations)
+  if (!tracks) return []
   return exact.filter((pin) => {
     const point = { lat: pin.latitude, lng: pin.longitude }
     return (
       !isPointInsideAnyPrivacyLocation(point, privacyLocations) &&
-      !isNearestSampleHidden(point, track)
+      !isNearHiddenSample(point, tracks)
     )
   })
 }
