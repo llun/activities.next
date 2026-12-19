@@ -299,6 +299,245 @@ describe('gallery queries', () => {
       })
     })
 
+    // The owner's Life list page: a Year and Country pick.
+    describe('getGalleryLifeList with a filter', () => {
+      const lister = { id: actors.pollAuthor.id }
+
+      beforeAll(async () => {
+        const statusId = `${lister.id}/statuses/queries-life-list`
+        await database.createNote({
+          id: statusId,
+          url: statusId,
+          actorId: lister.id,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          text: 'life list'
+        })
+        const create = async (
+          name: string,
+          details: Partial<MediaDetailsRecord>,
+          { rank, country }: { rank?: string; country?: string }
+        ) => {
+          const media = await database.createMedia({
+            actorId: lister.id,
+            original: {
+              path: `/test/life-list-${name}.jpg`,
+              bytes: 1000,
+              mimeType: 'image/jpeg',
+              metaData: { width: 100, height: 100 }
+            },
+            details: { inGallery: true, ...details }
+          })
+          await database.createAttachment({
+            actorId: lister.id,
+            statusId,
+            mediaType: 'image/jpeg',
+            url: `https://media.test/life-list-${name}.jpg`,
+            width: 100,
+            height: 100,
+            mediaId: media!.id
+          })
+          if (rank) {
+            expect(
+              await database.setMediaSubjectLookup({
+                mediaId: media!.id,
+                expect: {
+                  subjectName: details.subjectName ?? null,
+                  subjectScientificName: details.subjectScientificName ?? null,
+                  subjectTaxonKey: null
+                },
+                patch: {
+                  subjectLookupStatus: 'resolved',
+                  subjectIucnCategory: 'LC',
+                  subjectTaxonRank: rank
+                }
+              })
+            ).toBeTrue()
+          }
+          if (country) {
+            expect(
+              await database.setMediaPlaceLookup({
+                mediaId: media!.id,
+                expect: {
+                  placeLatitude: details.placeLatitude ?? null,
+                  placeLongitude: details.placeLongitude ?? null
+                },
+                patch: {
+                  placeLookupStatus: 'resolved',
+                  placeCountryCode: country
+                }
+              })
+            ).toBeTrue()
+          }
+        }
+        const place = (latitude: number, placeName?: string) => ({
+          placeLatitude: latitude,
+          placeLongitude: -4,
+          placePrecision: 'exact' as const,
+          ...(placeName ? { placeName } : null)
+        })
+        const puffin = {
+          subjectName: 'Atlantic Puffin',
+          subjectScientificName: 'Fratercula arctica',
+          subjectCategory: 'bird' as const
+        }
+        // Oldest first.
+        await create(
+          'lakes',
+          {
+            subjectName: 'Lakes',
+            subjectCategory: 'landscape',
+            takenAt: Date.UTC(2023, 4, 1),
+            ...place(64)
+          },
+          { country: 'IS' }
+        )
+        await create(
+          'puffin-2025',
+          { ...puffin, takenAt: Date.UTC(2025, 5, 1), ...place(51.7) },
+          { rank: 'SPECIES', country: 'GB' }
+        )
+        await create(
+          'moose',
+          {
+            subjectName: 'Moose',
+            subjectScientificName: 'Alces alces',
+            subjectCategory: 'mammal',
+            takenAt: Date.UTC(2025, 6, 1),
+            ...place(61)
+          },
+          { rank: 'SPECIES', country: 'NO' }
+        )
+        await create(
+          'puffin-2026',
+          {
+            ...puffin,
+            takenAt: Date.UTC(2026, 5, 14),
+            ...place(51.73, 'Skomer Island')
+          },
+          { rank: 'SPECIES', country: 'GB' }
+        )
+        await create(
+          'fox',
+          {
+            subjectName: 'Red Fox',
+            subjectScientificName: 'Vulpes vulpes',
+            subjectCategory: 'mammal',
+            takenAt: Date.UTC(2026, 7, 30),
+            ...place(51.44, 'Richmond Park')
+          },
+          { rank: 'SPECIES', country: 'GB' }
+        )
+        await create(
+          'frogs',
+          {
+            subjectName: 'Brown frogs',
+            subjectScientificName: 'Rana',
+            subjectCategory: 'amphibian',
+            takenAt: Date.UTC(2026, 3, 5),
+            ...place(52.3)
+          },
+          { rank: 'GENUS', country: 'GB' }
+        )
+      })
+
+      const lifeList = (year: number | null, country: string | null) =>
+        getGalleryLifeList({
+          database,
+          owner: lister,
+          audience: OWNER_GALLERY_AUDIENCE,
+          filter: { year, country }
+        })
+
+      it('lists the years and countries with sightings, landscapes left out', async () => {
+        const { filters, entries } = await lifeList(null, null)
+        expect(filters).toEqual({
+          year: null,
+          country: null,
+          years: [2026, 2025],
+          countries: ['GB', 'NO'],
+          newSpecies: 0
+        })
+        expect(entries.map((entry) => entry.name)).toEqual([
+          'Atlantic Puffin',
+          'Moose',
+          'Brown frogs',
+          'Red Fox'
+        ])
+        // No New tag without a year.
+        expect(entries.some((entry) => 'isNew' in entry)).toBeFalse()
+      })
+
+      it('narrows to a year and tags species first seen in it', async () => {
+        const { entries, counts, filters } = await lifeList(2026, null)
+        expect(
+          entries.map((entry) => [entry.name, entry.isNew, entry.count])
+        ).toEqual([
+          ['Brown frogs', false, 1],
+          // Seen in 2025 first, so not new in 2026.
+          ['Atlantic Puffin', false, 1],
+          ['Red Fox', true, 1]
+        ])
+        // First seen and place follow the pick, not the whole list.
+        expect(entries[1].firstSeenAt).toBe(
+          new Date(Date.UTC(2026, 5, 14)).toISOString()
+        )
+        expect(entries[1].firstPlaceName).toBe('Skomer Island')
+        expect(entries[1].firstCountryCode).toBe('GB')
+        expect(counts).toEqual({ species: 2, groups: 1, unknown: 0 })
+        // The menus still list every year and country.
+        expect(filters).toMatchObject({
+          year: 2026,
+          years: [2026, 2025],
+          countries: ['GB', 'NO'],
+          newSpecies: 1
+        })
+      })
+
+      it('counts a species new in its first year whatever the country', async () => {
+        const { entries, filters } = await lifeList(2025, 'NO')
+        expect(entries.map((entry) => [entry.name, entry.isNew])).toEqual([
+          ['Moose', true]
+        ])
+        expect(filters?.newSpecies).toBe(1)
+
+        const inBritain = await lifeList(2025, 'GB')
+        expect(
+          inBritain.entries.map((entry) => [entry.name, entry.isNew])
+        ).toEqual([['Atlantic Puffin', true]])
+      })
+
+      it('narrows to a country across every year', async () => {
+        const { entries } = await lifeList(null, 'GB')
+        expect(entries.map((entry) => [entry.name, entry.count])).toEqual([
+          ['Atlantic Puffin', 2],
+          ['Brown frogs', 1],
+          ['Red Fox', 1]
+        ])
+      })
+
+      it('returns an empty list for a pick with no sightings', async () => {
+        const { entries, total, filters } = await lifeList(2024, null)
+        expect(entries).toEqual([])
+        expect(total).toBe(0)
+        expect(filters?.years).toEqual([2026, 2025])
+      })
+
+      it('keeps the plain list without filters or first country', async () => {
+        const plain = await getGalleryLifeList({
+          database,
+          owner: lister,
+          audience: OWNER_GALLERY_AUDIENCE
+        })
+        expect(plain).not.toHaveProperty('filters')
+        expect(plain.entries).toHaveLength(4)
+        for (const entry of plain.entries) {
+          expect(entry).not.toHaveProperty('firstCountryCode')
+          expect(entry).not.toHaveProperty('isNew')
+        }
+      })
+    })
+
     describe('getGalleryMediaPage', () => {
       it('pages a subject filter by nextMaxId', async () => {
         const first = await getGalleryMediaPage({
