@@ -2,6 +2,7 @@ import { toPhotoPlacementTrack } from '@/lib/fitness/photoPlacement'
 
 import {
   type RidePhotoCandidate,
+  getMajorityCameraId,
   placeRidePhotos,
   suggestClockOffsetSeconds
 } from './ridePhotoPlaces'
@@ -72,5 +73,24 @@ describe('placeRidePhotos', () => {
       0
     )
     expect(results[0].placement).toEqual({ status: 'unknown' })
+  })
+})
+
+describe('getMajorityCameraId', () => {
+  const taken = (...cameras: Array<string | null>) =>
+    cameras.map((cameraGearId) => ({ cameraGearId }))
+
+  it('picks the camera most photos came from', () => {
+    expect(getMajorityCameraId(taken('a', null, 'b', 'b'))).toBe('b')
+  })
+
+  it('picks the first photo’s camera on a tie', () => {
+    expect(getMajorityCameraId(taken('a', 'b', 'b', 'a'))).toBe('a')
+    expect(getMajorityCameraId(taken(null, 'b', 'a'))).toBe('b')
+  })
+
+  it('answers null when no photo names a camera', () => {
+    expect(getMajorityCameraId(taken(null, null))).toBeNull()
+    expect(getMajorityCameraId([])).toBeNull()
   })
 })

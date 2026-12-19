@@ -184,22 +184,29 @@ export const loadRidePhotoPlaces = async (
   }
 }
 
+/** The camera most of the photos came from; on a tie, the first photo's. */
+export const getMajorityCameraId = (
+  photos: Pick<RidePhotoCandidate, 'cameraGearId'>[]
+): string | null => {
+  const counts = new Map<string, number>()
+  for (const photo of photos) {
+    if (!photo.cameraGearId) continue
+    counts.set(photo.cameraGearId, (counts.get(photo.cameraGearId) ?? 0) + 1)
+  }
+  const top = Math.max(0, ...counts.values())
+  return (
+    photos.find(
+      (photo) => photo.cameraGearId && counts.get(photo.cameraGearId) === top
+    )?.cameraGearId ?? null
+  )
+}
+
 const getRememberedClockOffset = async (
   database: Database,
   actorId: string,
   photos: RidePhotoCandidate[]
 ): Promise<number | null> => {
-  // The camera most of the photos came from; on a tie, the first photo's.
-  const counts = new Map<string, number>()
-  let cameraId: string | null = null
-  for (const photo of photos) {
-    if (!photo.cameraGearId) continue
-    const count = (counts.get(photo.cameraGearId) ?? 0) + 1
-    counts.set(photo.cameraGearId, count)
-    if (cameraId === null || count > (counts.get(cameraId) ?? 0)) {
-      cameraId = photo.cameraGearId
-    }
-  }
+  const cameraId = getMajorityCameraId(photos)
   if (cameraId === null) return null
 
   const gear = await database.getGalleryGear({ id: cameraId, actorId })
