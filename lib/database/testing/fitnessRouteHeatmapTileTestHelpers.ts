@@ -7,8 +7,8 @@ import type { OnQuery } from '@/lib/database/testing/queryCapture'
 import { Database } from '@/lib/database/types'
 import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
-// The pyramid is keyed one-per-actor and the tile assertions are exact
-// counts and sums, so every test gets an actor nothing else touches
+// Pyramid rows are keyed by actor and variant and the tile assertions are
+// exact counts and sums, so every test gets an actor nothing else touches
 // rather than sharing one of the seeded ones.
 let actorSequence = 0
 export const createActor = async (db: Database) => {

@@ -894,7 +894,7 @@ Read the applicable rules and review checks below before changing this subsystem
 #### Gating and public shares
 
 - **Tiles are stored UNCLIPPED and a region is applied when they are served.**
-  The pyramid is per-ACTOR and covers every activity over all time, so whichever
+  The full-map pyramid covers every activity over all time, so whichever
   region row wins the claim builds the same tiles — which is also why only the
   all-activities/all-time heatmap gets a `tileSource`. A row filtered to one
   sport or one year is not something the pyramid can answer however complete it

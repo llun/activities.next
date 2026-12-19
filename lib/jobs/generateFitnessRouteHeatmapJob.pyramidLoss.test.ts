@@ -68,7 +68,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
       // the only place that can say so.
       //
       // Withholding the sweep does NOT protect the missing geometry: tiles are
-      // one row per `(actorId, tileKey)` and a merge replaces a tile whose
+      // one row per `(pyramidId, tileKey)` and a merge replaces a tile whose
       // stored version is older, so a readable activity destroys the unreadable
       // one's contribution to every tile they share. The partial case below is
       // the one that shows it.

@@ -7,7 +7,7 @@ import { insertInChunks } from '@/lib/database/kysely/inList'
 
 // The route heatmap pyramid writes other than the claim (./claim.ts). The
 // progress write is one statement; the tile upsert, the stale-tile sweep and
-// the per-actor delete each run their ownership check or row lock and their
+// the delete of an actor's pyramids each run their ownership check or row lock and their
 // writes in one transaction.
 
 export const updateFitnessRouteHeatmapPyramid = async (

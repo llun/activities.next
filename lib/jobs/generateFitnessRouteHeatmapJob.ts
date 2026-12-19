@@ -673,8 +673,8 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
 
       let reachedPageLimit = false
 
-      // The pyramid is per-actor and covers the all-activities/all-time
-      // dataset, so only that variant builds it. Region is orthogonal: tiles
+      // The full-map pyramid covers the all-activities/all-time dataset, so
+      // only that variant builds it. Region is orthogonal: tiles
       // are stored unclipped and a region is applied when they are served, so
       // whichever region row wins the claim builds the same pyramid.
       const isPyramidVariant =
