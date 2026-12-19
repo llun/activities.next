@@ -157,6 +157,31 @@ describe('pruning old Bluesky posts', () => {
     expect(await exists(repostId)).toBe(false)
   })
 
+  it('keeps an old post a load meets again, such as a repost into Home', async () => {
+    const seen = await post(aliceDid)
+    // Stored again by a Home, thread or notification load today.
+    const record = await db
+      .selectFrom('bluesky_records')
+      .select(['uri', 'cid'])
+      .where('statusId', '=', seen)
+      .executeTakeFirstOrThrow()
+    const rkey = record.uri.split('/').pop() as string
+    await database.upsertBlueskyPost({
+      uri: record.uri,
+      cid: record.cid,
+      did: aliceDid,
+      rkey,
+      actorId: blueskyActorId(aliceDid),
+      text: '<p>A post</p>',
+      createdAt: old,
+      attachments: []
+    })
+
+    await pruneOldBlueskyPosts(database, now)
+
+    expect(await exists(seen)).toBe(true)
+  })
+
   it('keeps a post posted or stored within the last 30 days', async () => {
     const recent = await post(aliceDid, { at: now - DAY })
     const storedRecently = await post(aliceDid, { storedAt: now - DAY })

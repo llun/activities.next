@@ -490,7 +490,9 @@ actor's lock, the next sweep catches up instead).
 Linking counts as opening, and Settings › Other networks says when the Home
 sync is paused.
 Stored Bluesky posts are not kept for ever: the maintenance sweep deletes one
-posted and stored more than 30 days ago once nothing here uses it
+posted more than 30 days ago and not stored or met again here in that time (a
+Home, thread or notification load that meets it moves its record's
+`createdAt` forward, at most daily) once nothing here uses it
 (`lib/database/domains/bluesky/prune.ts` lists what counts: a linked or hosted
 account's post, a like, save, boost, reaction, pin, mute, quote, notification,
 open report, pending reply, a reply to a linked or hosted account's post, or a

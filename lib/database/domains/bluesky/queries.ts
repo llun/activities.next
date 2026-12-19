@@ -522,6 +522,8 @@ const addBlueskyPostVersions = async (
   })
 }
 
+const BLUESKY_RECORD_SEEN_REFRESH_MS = 24 * 60 * 60 * 1000
+
 export const upsertBlueskyPost = async (
   db: Db,
   {
@@ -562,6 +564,16 @@ export const upsertBlueskyPost = async (
           editedAt,
           refresh
         })
+      }
+      // The record's createdAt is when the post was last stored or met again
+      // (a Home, thread or notification load): the prune keeps a post seen
+      // within its retention. Moved at most once a day, to spare writes.
+      if (stored.createdAt < Date.now() - BLUESKY_RECORD_SEEN_REFRESH_MS) {
+        await db
+          .updateTable('bluesky_records')
+          .set({ createdAt: new Date() })
+          .where('statusId', '=', stored.statusId)
+          .execute()
       }
       // Labels change without an edit, and a declined rewrite must not keep
       // the old ones: refresh them on every upsert that carries them.

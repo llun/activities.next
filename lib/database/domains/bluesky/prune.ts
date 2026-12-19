@@ -1,4 +1,6 @@
-// Stored Bluesky posts nothing here uses are pruned once they are old
+// Stored Bluesky posts nothing here uses are pruned once they are old: posted
+// before the cutoff and not stored or met again since (the record's createdAt,
+// which upsertBlueskyPost moves forward when a load meets the post again)
 // (lib/services/bluesky/prune.ts): a pruned post is fetched from Bluesky again
 // when someone opens it. A post is kept while anything here points at it: it
 // is the post of a linked or hosted account, or someone here liked, saved,
@@ -47,7 +49,8 @@ const ownBlueskyActorIdsQuery = (db: Db) =>
     )
 
 // Stored Bluesky posts that nothing points at directly (everything but the
-// thread rule and open reports), stored and posted before `before`.
+// thread rule and open reports), posted and last stored or seen before
+// `before`.
 // When the record was stored, as epoch ms: the column may hold its
 // CURRENT_TIMESTAMP default (see epochMilliseconds).
 const storedAt = (db: Db) => epochMilliseconds(db, 'bluesky_records.createdAt')
