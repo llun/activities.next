@@ -733,7 +733,7 @@ describe('RidePhotoPlacesPanel', () => {
     })
     await flush()
     expect(screen.getByRole('status')).toHaveTextContent(
-      "The ride's route isn't ready yet."
+      "The ride's route isn't ready yet. Reload the page to place photos."
     )
 
     mockGet.mockResolvedValueOnce(panelData())

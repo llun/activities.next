@@ -159,7 +159,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
         else if (firstReadAttempt > 0) {
           setAnnouncement(
             next.track === 'not_ready'
-              ? "The ride's route isn't ready yet. Photos can be placed once it loads."
+              ? "The ride's route isn't ready yet. Reload the page to place photos."
               : 'There are no photos to place on this ride.'
           )
         }
