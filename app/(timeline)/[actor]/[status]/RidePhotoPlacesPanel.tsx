@@ -118,7 +118,9 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
   const clockLabelId = useId()
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   // The post whose panel has loaded: the first read runs once per post, so a
-  // route reload (another recording picked) never resets the clock.
+  // route reload (another recording picked) never resets the clock. A read
+  // that found the route still uncached does not count: the next route load
+  // reads again.
   const loadedForRef = useRef<string | null>(null)
   const [data, setData] = useState<RidePhotoPlacesPanelData | null>(null)
   const [offset, setOffset] = useState<number | null>(null)
@@ -148,7 +150,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
           retry = window.setTimeout(() => void load(false), NOT_READY_RETRY_MS)
           return
         }
-        loadedForRef.current = statusId
+        if (next.track !== 'not_ready') loadedForRef.current = statusId
         setFirstReadError(false)
         setData(next)
         setOffset(next.clockOffsetSeconds)
@@ -169,6 +171,8 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
     if (!isAdjusted || offset === null || offset === dataOffset) return
     let cancelled = false
     const timeout = window.setTimeout(async () => {
+      // A new read: the last one's failure no longer stands.
+      setRereadError(false)
       try {
         const next = await getRidePhotoPlaces(statusId, {
           clockOffsetSeconds: offset

@@ -515,16 +515,27 @@ describe('RidePhotoPlacesPanel', () => {
       screen.getByRole('list', { name: 'Photos and where they land' })
     ).toHaveAttribute('aria-busy', 'false')
 
-    mockGet.mockResolvedValueOnce(
-      panelData({
-        clockOffsetSeconds: 3660,
-        photos: [row('fox', placed(4200))]
+    let resolveRetry: (data: RidePhotoPlacesPanelData) => void = () => {}
+    mockGet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRetry = resolve
       })
     )
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
     await act(async () => {
       vi.advanceTimersByTime(300)
     })
+    // While it reads, the old failure is gone and the list says it is busy.
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(
+      screen.getByRole('list', { name: 'Photos and where they land' })
+    ).toHaveAttribute('aria-busy', 'true')
+    resolveRetry(
+      panelData({
+        clockOffsetSeconds: 3660,
+        photos: [row('fox', placed(4200))]
+      })
+    )
     await flush()
     expect(mockGet).toHaveBeenLastCalledWith(STATUS_ID, {
       clockOffsetSeconds: 3660
@@ -618,6 +629,32 @@ describe('RidePhotoPlacesPanel', () => {
     }
     expect(mockGet).toHaveBeenCalledTimes(2)
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('reads again when the route loads after it was not ready', async () => {
+    mockGet.mockResolvedValue(panelData({ track: 'not_ready', photos: [] }))
+    const { rerender } = renderPanel()
+    await flush()
+    await act(async () => {
+      vi.advanceTimersByTime(3_000)
+    })
+    await flush()
+    expect(screen.queryByTestId('ride-photo-places')).toBeNull()
+
+    // The owner retries the route, which now loads and is cached.
+    mockGet.mockResolvedValue(panelData())
+    for (const routeReady of [false, true]) {
+      rerender(
+        <RidePhotoPlacesPanel
+          statusId={STATUS_ID}
+          attachments={attachments}
+          routeReady={routeReady}
+        />
+      )
+      await flush()
+    }
+    expect(mockGet).toHaveBeenCalledTimes(3)
+    expect(screen.getByTestId('ride-photo-places')).toBeInTheDocument()
   })
 
   it('stops asking once the panel is gone', async () => {
