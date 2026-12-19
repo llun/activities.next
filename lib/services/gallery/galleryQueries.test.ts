@@ -1934,6 +1934,26 @@ describe('gallery queries at the row ceiling and caps', () => {
       expect(in2023.byCategory).toEqual({ bird: 1 })
     })
 
+    it('drops a subject filed newest as a landscape from every pick', async () => {
+      const database = fakeDatabase(
+        rows(
+          {
+            subjectName: 'Glacier',
+            subjectCategory: 'landscape',
+            takenAt: Date.UTC(2026, 0, 1)
+          },
+          {
+            subjectName: 'Glacier',
+            subjectCategory: 'bird',
+            takenAt: Date.UTC(2025, 0, 1)
+          }
+        )
+      )
+      const in2025 = await lifeList(database, 2025)
+      expect(in2025.entries).toEqual([])
+      expect(in2025.filters?.years).toEqual([])
+    })
+
     it('names the country of the photo the place name came from', async () => {
       const database = fakeDatabase(
         rows(

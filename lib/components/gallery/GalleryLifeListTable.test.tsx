@@ -241,6 +241,10 @@ describe('GalleryLifeListTable with a year picked', () => {
 
   it('says New tags are left out of a list past the row ceiling', () => {
     render(<GalleryLifeListTable data={{ ...yearData, truncated: true }} />)
+    // No figure rather than a lower bound that was never counted.
+    expect(
+      screen.getByText('New in 2025').parentElement?.querySelector('dd')
+    ).toHaveTextContent(/^—$/)
     expect(
       screen.getByText(/New tags are left out, as the oldest sightings/)
     ).toBeInTheDocument()

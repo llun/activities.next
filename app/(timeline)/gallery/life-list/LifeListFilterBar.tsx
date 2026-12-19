@@ -36,16 +36,23 @@ const toCountryOptions = (codes: string[]) =>
  * the control ("Year 2026").
  *
  * The pick is held here while the next page loads, so a second pick builds on
- * the first rather than on the page still on screen. The view keys this bar
- * by the page's pick, which resets it when that page arrives.
+ * the first rather than on the page still on screen. Every page that arrives
+ * (a new `filters` object, even one with the same pick, such as a redirect
+ * back) puts the menus back to that page's pick.
  */
 export const LifeListFilterBar: FC<Props> = ({ filters, onChange }) => {
   const yearId = useId()
   const countryId = useId()
-  const [current, setCurrent] = useState<GalleryLifeListFilter>({
+  const toPagePick = (): GalleryLifeListFilter => ({
     year: filters.year,
     country: filters.country
   })
+  const [current, setCurrent] = useState(toPagePick)
+  const [page, setPage] = useState(filters)
+  if (page !== filters) {
+    setPage(filters)
+    setCurrent(toPagePick())
+  }
   const pick = (next: GalleryLifeListFilter) => {
     setCurrent(next)
     onChange(next)

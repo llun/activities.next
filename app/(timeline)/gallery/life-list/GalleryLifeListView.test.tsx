@@ -141,6 +141,42 @@ describe('GalleryLifeListView', () => {
     expect(screen.getByLabelText('Country')).toHaveValue('NO')
   })
 
+  it('takes the page that arrives even when its pick is the same, such as a redirect back', () => {
+    const { rerender } = render(
+      <GalleryLifeListView data={withEntry({ filters: filters() })} />
+    )
+    fireEvent.change(screen.getByLabelText('Year'), {
+      target: { value: '2025' }
+    })
+    // 2025 had no sightings any more: the server sent the whole list again.
+    rerender(<GalleryLifeListView data={withEntry({ filters: filters() })} />)
+    expect(screen.getByLabelText('Year')).toHaveValue('all')
+    expect(screen.getByRole('link', { name: 'Export CSV' })).toHaveAttribute(
+      'href',
+      '/api/v1/gallery/life-list/export'
+    )
+  })
+
+  it('shows a picked country while the page loads', () => {
+    render(<GalleryLifeListView data={withEntry({ filters: filters() })} />)
+    fireEvent.change(screen.getByLabelText('Country'), {
+      target: { value: 'GB' }
+    })
+    expect(screen.getByLabelText('Country')).toHaveValue('GB')
+  })
+
+  it('lists a picked year and country once', () => {
+    render(
+      <GalleryLifeListView
+        data={withEntry({ filters: filters({ year: 2025, country: 'GB' }) })}
+      />
+    )
+    expect(
+      screen.getAllByRole('option', { name: 'United Kingdom' })
+    ).toHaveLength(1)
+    expect(screen.getAllByRole('option', { name: '2025' })).toHaveLength(1)
+  })
+
   it('shows a kept pick that is not in the lists', () => {
     render(
       <GalleryLifeListView
@@ -168,7 +204,7 @@ describe('GalleryLifeListView', () => {
     expect(link).toHaveAttribute('download', 'life-list-2026-NO.csv')
     expect(
       screen.getByText(
-        'Years and countries list only those you have sightings in. First seen and Where show the first sighting in your pick. A species counts as new in 2026 when its first sighting ever is in that year.'
+        'Years and countries list only those you have sightings in. First seen and Where show the earliest sighting and the earliest named place in your pick. A species counts as new in 2026 when its first sighting ever is in that year.'
       )
     ).toBeInTheDocument()
   })

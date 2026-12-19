@@ -1089,8 +1089,9 @@ export const getGalleryLifeList = async ({
   }
 
   // A landscape is not a species. A subject with no key never reaches here.
-  // A filtered row takes its group from every row, as the whole list does,
-  // so a pick never shows a subject (or a group) the whole list does not.
+  // A filtered row takes its category (bird, landscape, ...) from every row,
+  // as the whole list does, so a pick never shows a subject the whole list
+  // leaves out, or files one under another category.
   const entries: GalleryLifeListEntry[] = summaries
     .map((entry) =>
       filter

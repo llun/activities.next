@@ -84,7 +84,12 @@ export const GalleryLifeListTable: FC<Props> = ({
           <StatCell
             label={`New in ${year}`}
             icon={Sparkles}
-            value={`${numberFormat.format(data.filters?.newSpecies ?? 0)}${suffix}`}
+            // Past the row ceiling first sightings are not known: no figure.
+            value={
+              data.truncated
+                ? '—'
+                : numberFormat.format(data.filters?.newSpecies ?? 0)
+            }
           />
         )}
         <StatCell
