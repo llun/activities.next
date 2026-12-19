@@ -374,11 +374,15 @@ describe('PDS app sessions', () => {
   })
 
   it('rotates the refresh token and renews the session expiry', async () => {
+    // Freeze the clock before sign-in: expiries are whole seconds, so a real
+    // clock that ticks past a second between sign-in and the jump below would
+    // make the difference 3,601 s.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
     const { did, tokens } = await signIn('session-rotate')
     const before = await database.getPdsSession({ id: tokens.sid })
 
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + 60 * 60 * 1000)
+    vi.setSystemTime(start + 60 * 60 * 1000)
     const rotated = await refreshPdsSession(
       database,
       tokens.refreshJwt,
