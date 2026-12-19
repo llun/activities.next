@@ -182,6 +182,28 @@ describe('pruning old Bluesky posts', () => {
     expect(await exists(seen)).toBe(true)
   })
 
+  it('moves the stored time of a post met again at most once a day', async () => {
+    const seen = await post(aliceDid, { storedAt: now - DAY / 2 })
+    const record = await db
+      .selectFrom('bluesky_records')
+      .select(['uri', 'cid'])
+      .where('statusId', '=', seen)
+      .executeTakeFirstOrThrow()
+    await database.upsertBlueskyPost({
+      uri: record.uri,
+      cid: record.cid,
+      did: aliceDid,
+      rkey: record.uri.split('/').pop() as string,
+      actorId: blueskyActorId(aliceDid),
+      text: '<p>A post</p>',
+      createdAt: old,
+      attachments: []
+    })
+
+    const stored = await database.getBlueskyRecordByUri({ uri: record.uri })
+    expect(stored?.createdAt).toBe(now - DAY / 2)
+  })
+
   it('keeps a post posted or stored within the last 30 days', async () => {
     const recent = await post(aliceDid, { at: now - DAY })
     const storedRecently = await post(aliceDid, { storedAt: now - DAY })

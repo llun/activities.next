@@ -566,7 +566,8 @@ export const upsertBlueskyPost = async (
         })
       }
       // The record's createdAt is when the post was last stored or met again
-      // (a Home, thread or notification load): the prune keeps a post seen
+      // (a Home, profile, notification or thread load that stores it): the
+      // prune keeps a post seen
       // within its retention. Moved at most once a day, to spare writes.
       if (stored.createdAt < Date.now() - BLUESKY_RECORD_SEEN_REFRESH_MS) {
         await db
