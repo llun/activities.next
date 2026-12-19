@@ -800,6 +800,11 @@ describe('RidePhotoPlacesPanel', () => {
       screen.getByRole('heading', { name: 'Place 3 photos on this run' })
     ).toBeInTheDocument()
     expect(screen.getByText('Before the run')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Your camera has no location. Each photo is placed where the run was at the time it was taken.'
+      )
+    ).toBeInTheDocument()
     expect(screen.queryByText(/ride/)).toBeNull()
   })
 

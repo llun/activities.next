@@ -448,9 +448,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
                 Place {count} {count === 1 ? 'photo' : 'photos'} on this {noun}
               </h2>
               <p className="text-muted-foreground text-sm">
-                Your camera has no location. Each photo is placed where the{' '}
-                {noun}
-                was at the time it was taken.
+                {`Your camera has no location. Each photo is placed where the ${noun} was at the time it was taken.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
