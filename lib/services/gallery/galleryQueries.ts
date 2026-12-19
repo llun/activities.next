@@ -788,6 +788,10 @@ interface SubjectAccumulator {
   coverMediaId: string
   firstPlaceName: string | null
   firstPlaceSeenAt: number | null
+  // The code of the row `firstPlaceName` came from, so the two never name
+  // different photos' places.
+  firstPlaceCountryCode: string | null
+  // The earliest code of any row, for a subject with no place name.
   firstCountryCode: string | null
   firstCountrySeenAt: number | null
 }
@@ -847,6 +851,7 @@ const foldRow = (
   ) {
     subject.firstPlaceName = placeName
     subject.firstPlaceSeenAt = seenAt
+    subject.firstPlaceCountryCode = code ?? null
   }
   if (
     code &&
@@ -906,7 +911,10 @@ const toLifeListEntry = (
   lastSeenAt: toIso(subject.last),
   coverMediaId: subject.coverMediaId,
   firstPlaceName: subject.firstPlaceName,
-  firstCountryCode: subject.firstCountryCode
+  firstCountryCode:
+    subject.firstPlaceName !== null
+      ? subject.firstPlaceCountryCode
+      : subject.firstCountryCode
 })
 
 /**
@@ -976,6 +984,7 @@ const summarizeSubjects = async (
         coverMediaId: row.id,
         firstPlaceName: null,
         firstPlaceSeenAt: null,
+        firstPlaceCountryCode: null,
         firstCountryCode: null,
         firstCountrySeenAt: null
       }
@@ -1072,13 +1081,25 @@ export const getGalleryLifeList = async ({
   } = await summarizeSubjects(database, owner.id, audience, settings, filter)
 
   const isNewInYear = (key: string) => {
-    if (!filter || filter.year === null) return false
+    // Past the row ceiling the oldest rows were never read, so a first
+    // sighting ever is not known: no New tags rather than wrong ones.
+    if (!filter || filter.year === null || truncated) return false
     const first = histories.get(key)?.first ?? null
     return first !== null && toSightingYear(first) === filter.year
   }
 
   // A landscape is not a species. A subject with no key never reaches here.
+  // A filtered row takes its group from every row, as the whole list does,
+  // so a pick never shows a subject (or a group) the whole list does not.
   const entries: GalleryLifeListEntry[] = summaries
+    .map((entry) =>
+      filter
+        ? {
+            ...entry,
+            category: histories.get(entry.key)?.category ?? entry.category
+          }
+        : entry
+    )
     .filter((entry) => entry.category !== 'landscape')
     .map(({ firstCountryCode, ...entry }) =>
       // The plain list (the profile tab and the public API) keeps its shape.

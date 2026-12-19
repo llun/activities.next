@@ -51,6 +51,31 @@ describe('toLifeListCsv', () => {
     ])
   })
 
+  it.each(['=', '+', '-', '@', '\t', '\r'])(
+    'quotes a name, scientific name and place starting with %j',
+    (start) => {
+      const csv = toLifeListCsv({
+        total: 1,
+        byCategory: {},
+        truncated: false,
+        entries: [
+          buildLifeListEntry('name:x', {
+            name: `${start}name`,
+            scientificName: `${start}sci`,
+            category: null,
+            firstSeenAt: null,
+            firstPlaceName: `${start}place`,
+            count: 1
+          })
+        ]
+      })
+      const row = csv.slice(csv.indexOf('\n') + 1)
+      for (const value of ['name', 'sci', 'place']) {
+        expect(row).toContain(`'${start}${value}`)
+      }
+    }
+  )
+
   it('keeps a cell a spreadsheet would run as a formula plain text', () => {
     const csv = toLifeListCsv({
       total: 1,

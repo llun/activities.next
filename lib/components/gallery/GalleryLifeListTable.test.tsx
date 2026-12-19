@@ -239,6 +239,13 @@ describe('GalleryLifeListTable with a year picked', () => {
     expect(within(rows[2]).queryByText('New')).not.toBeInTheDocument()
   })
 
+  it('says New tags are left out of a list past the row ceiling', () => {
+    render(<GalleryLifeListTable data={{ ...yearData, truncated: true }} />)
+    expect(
+      screen.getByText(/New tags are left out, as the oldest sightings/)
+    ).toBeInTheDocument()
+  })
+
   it('keeps the whole-list figures with no year', () => {
     render(
       <GalleryLifeListTable

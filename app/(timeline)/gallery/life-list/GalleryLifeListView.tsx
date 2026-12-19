@@ -57,7 +57,11 @@ export const GalleryLifeListView: FC<Props> = ({ data }) => {
         description="Every identified subject, first sighting first."
       />
       {hasMenus ? (
-        <LifeListFilterBar filters={filters} onChange={pick} />
+        <LifeListFilterBar
+          key={`${filters.year}-${filters.country}`}
+          filters={filters}
+          onChange={pick}
+        />
       ) : null}
       <div
         aria-busy={isPending}
@@ -72,6 +76,9 @@ export const GalleryLifeListView: FC<Props> = ({ data }) => {
             {hasMenus ? (
               <p className="text-muted-foreground text-sm">
                 Years and countries list only those you have sightings in.
+                {isFiltered
+                  ? ' First seen and Where show the first sighting in your pick.'
+                  : null}
                 {filters.year !== null
                   ? ` A species counts as new in ${filters.year} when its first sighting ever is in that year.`
                   : null}

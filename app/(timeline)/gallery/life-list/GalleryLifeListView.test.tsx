@@ -106,7 +106,52 @@ describe('GalleryLifeListView', () => {
     fireEvent.change(screen.getByLabelText('Country'), {
       target: { value: 'all' }
     })
-    expect(mockPush).toHaveBeenLastCalledWith('/gallery/life-list')
+    // Built on the year just picked, not the page still on screen.
+    expect(mockPush).toHaveBeenLastCalledWith('/gallery/life-list?year=2025')
+  })
+
+  it('builds a second pick on the first while the page loads', () => {
+    render(<GalleryLifeListView data={withEntry({ filters: filters() })} />)
+    fireEvent.change(screen.getByLabelText('Year'), {
+      target: { value: '2025' }
+    })
+    // The page has not arrived yet: the menu shows the pick, not the old page.
+    expect(screen.getByLabelText('Year')).toHaveValue('2025')
+    fireEvent.change(screen.getByLabelText('Country'), {
+      target: { value: 'GB' }
+    })
+    expect(mockPush).toHaveBeenLastCalledWith(
+      '/gallery/life-list?year=2025&country=GB'
+    )
+  })
+
+  it('takes the pick of the page that arrives', () => {
+    const { rerender } = render(
+      <GalleryLifeListView data={withEntry({ filters: filters() })} />
+    )
+    fireEvent.change(screen.getByLabelText('Year'), {
+      target: { value: '2025' }
+    })
+    rerender(
+      <GalleryLifeListView
+        data={withEntry({ filters: filters({ country: 'NO' }) })}
+      />
+    )
+    expect(screen.getByLabelText('Year')).toHaveValue('all')
+    expect(screen.getByLabelText('Country')).toHaveValue('NO')
+  })
+
+  it('shows a kept pick that is not in the lists', () => {
+    render(
+      <GalleryLifeListView
+        data={withEntry({
+          truncated: true,
+          filters: filters({ year: 2009, country: 'FR' })
+        })}
+      />
+    )
+    expect(screen.getByLabelText('Year')).toHaveValue('2009')
+    expect(screen.getByLabelText('Country')).toHaveValue('FR')
   })
 
   it('exports the list as picked', () => {
@@ -123,7 +168,7 @@ describe('GalleryLifeListView', () => {
     expect(link).toHaveAttribute('download', 'life-list-2026-NO.csv')
     expect(
       screen.getByText(
-        'Years and countries list only those you have sightings in. A species counts as new in 2026 when its first sighting ever is in that year.'
+        'Years and countries list only those you have sightings in. First seen and Where show the first sighting in your pick. A species counts as new in 2026 when its first sighting ever is in that year.'
       )
     ).toBeInTheDocument()
   })

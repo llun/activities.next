@@ -96,4 +96,13 @@ describe('gallery/life-list page', () => {
     await open({ country: 'FR' })
     expect(redirect).toHaveBeenCalledWith('/gallery/life-list')
   })
+
+  it('keeps a pick past the row ceiling, where the oldest years were not read', async () => {
+    vi.mocked(getGalleryLifeList).mockResolvedValue({
+      ...listFor(2009, null),
+      truncated: true
+    })
+    await open({ year: '2009' })
+    expect(redirect).not.toHaveBeenCalled()
+  })
 })

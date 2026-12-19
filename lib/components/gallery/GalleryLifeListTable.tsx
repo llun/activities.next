@@ -260,6 +260,9 @@ export const GalleryLifeListTable: FC<Props> = ({
         <p className="text-muted-foreground text-xs">
           Showing the most recent part of a large gallery. Counts are a lower
           bound.
+          {year !== null
+            ? ' New tags are left out, as the oldest sightings were not read.'
+            : null}
         </p>
       ) : null}
     </div>

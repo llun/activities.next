@@ -49,9 +49,10 @@ const Page: FC<Props> = async ({ searchParams }) => {
   })
 
   // A year or country with no sighting (an old link, a deleted photo) is not
-  // in the menus: drop it rather than show a pick the menus cannot.
+  // in the menus: drop it rather than show a pick the menus cannot. Past the
+  // row ceiling the oldest years were never read, so a pick is kept.
   const filters = data.filters
-  if (filters) {
+  if (filters && !data.truncated) {
     const year =
       filters.year !== null && filters.years.includes(filters.year)
         ? filters.year

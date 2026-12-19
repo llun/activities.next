@@ -1,7 +1,7 @@
 'use client'
 
 import { Download } from 'lucide-react'
-import { FC, useId } from 'react'
+import { FC, useId, useState } from 'react'
 
 import { getCountryName } from '@/lib/components/gallery/galleryTaxonomy'
 import { Button } from '@/lib/components/ui/button'
@@ -26,7 +26,7 @@ interface Props {
 
 /** Countries by English name, a code with no known name by the code. */
 const toCountryOptions = (codes: string[]) =>
-  codes
+  [...new Set(codes)]
     .map((code) => ({ code, name: getCountryName(code) ?? code }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en'))
 
@@ -34,14 +34,33 @@ const toCountryOptions = (codes: string[]) =>
  * The Life list's Year and Country menus and its Export CSV link. Each menu
  * lists only the years and countries with a sighting; the label sits inside
  * the control ("Year 2026").
+ *
+ * The pick is held here while the next page loads, so a second pick builds on
+ * the first rather than on the page still on screen. The view keys this bar
+ * by the page's pick, which resets it when that page arrives.
  */
 export const LifeListFilterBar: FC<Props> = ({ filters, onChange }) => {
   const yearId = useId()
   const countryId = useId()
-  const current: GalleryLifeListFilter = {
+  const [current, setCurrent] = useState<GalleryLifeListFilter>({
     year: filters.year,
     country: filters.country
+  })
+  const pick = (next: GalleryLifeListFilter) => {
+    setCurrent(next)
+    onChange(next)
   }
+  // A kept pick past the row ceiling may not be in the lists; show it anyway.
+  const years = [
+    ...new Set([
+      ...filters.years,
+      ...(current.year === null ? [] : [current.year])
+    ])
+  ].sort((a, b) => b - a)
+  const countries =
+    current.country === null
+      ? filters.countries
+      : [...filters.countries, current.country]
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative w-full sm:w-44">
@@ -54,9 +73,9 @@ export const LifeListFilterBar: FC<Props> = ({ filters, onChange }) => {
         <Select
           id={yearId}
           className="pl-13"
-          value={filters.year === null ? ALL : `${filters.year}`}
+          value={current.year === null ? ALL : `${current.year}`}
           onChange={(event) =>
-            onChange({
+            pick({
               ...current,
               year:
                 event.target.value === ALL ? null : Number(event.target.value)
@@ -64,14 +83,14 @@ export const LifeListFilterBar: FC<Props> = ({ filters, onChange }) => {
           }
         >
           <option value={ALL}>All years</option>
-          {filters.years.map((year) => (
+          {years.map((year) => (
             <option key={year} value={year}>
               {year}
             </option>
           ))}
         </Select>
       </div>
-      <div className="relative w-full sm:w-60">
+      <div className="relative w-full sm:w-64">
         <Label
           htmlFor={countryId}
           className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 font-normal"
@@ -81,16 +100,16 @@ export const LifeListFilterBar: FC<Props> = ({ filters, onChange }) => {
         <Select
           id={countryId}
           className="pl-19"
-          value={filters.country ?? ALL}
+          value={current.country ?? ALL}
           onChange={(event) =>
-            onChange({
+            pick({
               ...current,
               country: event.target.value === ALL ? null : event.target.value
             })
           }
         >
           <option value={ALL}>All countries</option>
-          {toCountryOptions(filters.countries).map(({ code, name }) => (
+          {toCountryOptions(countries).map(({ code, name }) => (
             <option key={code} value={code}>
               {name}
             </option>
