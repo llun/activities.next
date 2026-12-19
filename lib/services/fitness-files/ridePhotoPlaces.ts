@@ -310,6 +310,21 @@ export const saveRidePhotoPlaces = async (
   const settings = await database.getGallerySettings({ actorId })
   const result: SaveRidePhotoPlacesResult = { placed: [], skipped: [] }
 
+  // Remembered first: the lookups below can run inside this request (with no
+  // queue), and a request cut off among them must still keep the offset.
+  const cameraIds = new Set(
+    batch.photos
+      .map((photo) => photo.cameraGearId)
+      .filter((id): id is string => Boolean(id))
+  )
+  for (const id of cameraIds) {
+    await database.setGalleryGearClockOffset({
+      id,
+      actorId,
+      clockOffsetSeconds
+    })
+  }
+
   for (const item of placeRidePhotos(batch, clockOffsetSeconds)) {
     const { placement, candidate } = item
     if (placement.status !== 'placed') {
@@ -347,17 +362,5 @@ export const saveRidePhotoPlaces = async (
     result.placed.push(item)
   }
 
-  const cameraIds = new Set(
-    batch.photos
-      .map((photo) => photo.cameraGearId)
-      .filter((id): id is string => Boolean(id))
-  )
-  for (const id of cameraIds) {
-    await database.setGalleryGearClockOffset({
-      id,
-      actorId,
-      clockOffsetSeconds
-    })
-  }
   return result
 }

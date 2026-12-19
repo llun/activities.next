@@ -57,6 +57,13 @@ vi.mock('@/lib/services/queue', () => ({
 const RIDE_START = Date.parse('2026-06-01T08:00:00.000Z')
 // 200 samples 10 s apart heading north from the privacy zone's centre.
 const ZONE = { latitude: 52, longitude: 13, hideRadiusMeters: 200 }
+// A second ride starts 150 m north of this zone's centre, inside its circle:
+// the map trims the start until the ride is 200 m along, well past the edge.
+const OFF_CENTRE_ZONE = {
+  latitude: 10 - 0.00135,
+  longitude: 10,
+  hideRadiusMeters: 200
+}
 const routeSamples = Array.from({ length: 200 }, (_, index) => ({
   lat: 52 + index * 0.0001,
   lng: 13,
@@ -237,13 +244,13 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     if (existing) {
       await database.updateFitnessSettings({
         id: existing.id,
-        privacyLocations: [ZONE]
+        privacyLocations: [ZONE, OFF_CENTRE_ZONE]
       })
     } else {
       await database.createFitnessSettings({
         actorId: ACTOR1_ID,
         serviceType: 'general',
-        privacyLocations: [ZONE]
+        privacyLocations: [ZONE, OFF_CENTRE_ZONE]
       })
     }
   })
@@ -511,6 +518,42 @@ describe('/api/v1/statuses/[id]/photo-places', () => {
     }
     expect(panel.remembered_clock_offset_seconds).toBeNull()
     expect(panel.suggested_clock_offset_seconds).toBe(0)
+  })
+
+  it('hides a photo on the trimmed start of a ride even outside the zone’s circle', async () => {
+    const { statusId, ids } = await seedRide('off-centre', {
+      samples: routeSamples.map((sample, index) => ({
+        ...sample,
+        lat: 10 + index * 0.0001,
+        lng: 10
+      }))
+    })
+    // Two minutes in: about 133 m along, 283 m from the zone's centre.
+    await database.updateMedia({
+      mediaId: ids.early,
+      accountId: await accountId(),
+      details: { takenAt: RIDE_START + 120_000 }
+    })
+
+    const panel = (await (await callGet(statusId)).json()) as {
+      photos: PhotoEntity[]
+    }
+    expect(
+      panel.photos.find((photo) => photo.id === ids.early)?.placement
+    ).toMatchObject({
+      status: 'placed',
+      latitude: 10.0012,
+      hidden_by_privacy: true
+    })
+
+    await callPost(statusId, { clock_offset_seconds: 0 })
+    const details = await readDetails(ids)
+    expect(details.get(ids.early)).toMatchObject({
+      placeLatitude: 10.0012,
+      placePrecision: 'hidden'
+    })
+    // Half way along is outside the trimmed start: the default applies.
+    expect(details.get(ids.middle)?.placePrecision).toBe('area')
   })
 
   it('answers 409 while the ride cannot place photos', async () => {
