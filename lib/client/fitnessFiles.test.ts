@@ -476,5 +476,56 @@ describe('fitnessFiles client module', () => {
         saveRidePhotoPlaces(STATUS_ID, { clockOffsetSeconds: 0, mediaIds: [] })
       ).rejects.toMatchObject({ message: 'Conflict', status: 409 })
     })
+
+    it('throws with the status when a read fails', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({ error: 'Not Found' }), {
+        status: 404
+      })
+      await expect(getRidePhotoPlaces(STATUS_ID)).rejects.toMatchObject({
+        message: 'Not Found',
+        status: 404
+      })
+    })
+
+    it('passes a network failure on', async () => {
+      fetchMock.mockRejectOnce(new Error('Network error'))
+      await expect(
+        getRidePhotoPlaces(STATUS_ID, { clockOffsetSeconds: 60 })
+      ).rejects.toThrow('Network error')
+    })
+
+    it('asks for a negative offset, and maps a missing distance and a privacy zone', async () => {
+      fetchMock.mockResponseOnce(
+        JSON.stringify({
+          track: 'ready',
+          clock_offset_seconds: -180,
+          remembered_clock_offset_seconds: -180,
+          suggested_clock_offset_seconds: null,
+          photos: [
+            photo('placed', {
+              latitude: 46.5,
+              longitude: 6.6,
+              distance_meters: null,
+              hidden_by_privacy: true
+            })
+          ]
+        })
+      )
+      const data = await getRidePhotoPlaces(STATUS_ID, {
+        clockOffsetSeconds: -180
+      })
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${PATH}/photo-places?clock_offset_seconds=-180`,
+        expect.anything()
+      )
+      expect(data.rememberedClockOffsetSeconds).toBe(-180)
+      expect(data.photos[0].placement).toEqual({
+        status: 'placed',
+        latitude: 46.5,
+        longitude: 6.6,
+        distanceMeters: null,
+        hiddenByPrivacy: true
+      })
+    })
   })
 })

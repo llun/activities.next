@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { FC, useEffect, useId, useRef, useState } from 'react'
 
 import {
+  ApiRequestError,
   type RidePhotoPlaceRow,
   type RidePhotoPlacesPanelData,
   getRidePhotoPlaces,
@@ -15,7 +16,8 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
 import { MAX_CLOCK_OFFSET_SECONDS } from '@/lib/fitness/photoPlacement'
 import type { Attachment } from '@/lib/types/domain/attachment'
-import { formatClockTime } from '@/lib/utils/formatDate'
+import { cn } from '@/lib/utils'
+import { formatClockTime, toDateTimeAttribute } from '@/lib/utils/formatDate'
 
 // One press of minus or plus.
 const CLOCK_STEP_SECONDS = 60
@@ -44,6 +46,17 @@ const clampOffset = (seconds: number) =>
   )
 
 const formatKm = (meters: number) => (meters / 1000).toFixed(1)
+
+// What a failed save says to do, by what the server answered.
+const describeSaveError = (error: unknown) => {
+  if (error instanceof ApiRequestError && error.status === 409) {
+    return "The ride's route isn't ready yet. Try again in a moment."
+  }
+  if (error instanceof ApiRequestError && error.status === 404) {
+    return 'This post or its photos are no longer there. Reload the page.'
+  }
+  return 'Check your connection and try again.'
+}
 
 const describePlace = (row: RidePhotoPlaceRow) => {
   const { placement } = row
@@ -104,19 +117,27 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
   const headingId = useId()
   const clockLabelId = useId()
   const wrapperRef = useRef<HTMLDivElement | null>(null)
+  // The post whose panel has loaded: the first read runs once per post, so a
+  // route reload (another recording picked) never resets the clock.
+  const loadedForRef = useRef<string | null>(null)
   const [data, setData] = useState<RidePhotoPlacesPanelData | null>(null)
   const [offset, setOffset] = useState<number | null>(null)
   const [isAdjusted, setIsAdjusted] = useState(false)
-  const [loadError, setLoadError] = useState(false)
-  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [firstReadError, setFirstReadError] = useState(false)
+  const [firstReadAttempt, setFirstReadAttempt] = useState(0)
+  const [rereadError, setRereadError] = useState(false)
+  const [rereadAttempt, setRereadAttempt] = useState(0)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [placedCount, setPlacedCount] = useState<number | null>(null)
   const [isDismissed, setIsDismissed] = useState(false)
+  // Spoken by the one status region that stays mounted from the panel to what
+  // replaces it, so the outcome is announced.
+  const [announcement, setAnnouncement] = useState('')
 
   // The first read, at the server's default offset.
   useEffect(() => {
-    if (!routeReady) return
+    if (!routeReady || loadedForRef.current === statusId) return
     let cancelled = false
     let retry: number | undefined
     const load = async (canRetry: boolean) => {
@@ -127,11 +148,12 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
           retry = window.setTimeout(() => void load(false), NOT_READY_RETRY_MS)
           return
         }
-        setLoadError(false)
+        loadedForRef.current = statusId
+        setFirstReadError(false)
         setData(next)
         setOffset(next.clockOffsetSeconds)
       } catch {
-        if (!cancelled) setLoadError(true)
+        if (!cancelled) setFirstReadError(true)
       }
     }
     void load(true)
@@ -139,7 +161,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
       cancelled = true
       window.clearTimeout(retry)
     }
-  }, [routeReady, statusId, loadAttempt])
+  }, [routeReady, statusId, firstReadAttempt])
 
   // Each change of the clock reads the places again, once it settles.
   const dataOffset = data?.clockOffsetSeconds ?? null
@@ -152,18 +174,18 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
           clockOffsetSeconds: offset
         })
         if (!cancelled) {
-          setLoadError(false)
+          setRereadError(false)
           setData(next)
         }
       } catch {
-        if (!cancelled) setLoadError(true)
+        if (!cancelled) setRereadError(true)
       }
     }, CLOCK_DEBOUNCE_MS)
     return () => {
       cancelled = true
       window.clearTimeout(timeout)
     }
-  }, [isAdjusted, offset, dataOffset, statusId, loadAttempt])
+  }, [isAdjusted, offset, dataOffset, statusId, rereadAttempt])
 
   const keepFocus = () => {
     // The control that had focus is going away: keep it in this spot.
@@ -172,15 +194,92 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
     }
   }
 
+  if (!data || offset === null) {
+    return firstReadError ? (
+      <Alert
+        title="Couldn't read the photos to place on this ride"
+        onRetry={() => setFirstReadAttempt((attempt) => attempt + 1)}
+      >
+        Check your connection and try again.
+      </Alert>
+    ) : null
+  }
+  if (data.track !== 'ready' || data.photos.length === 0) return null
+
+  const isCurrent = data.clockOffsetSeconds === offset
+  const placedRows = data.photos.filter(
+    (row) => row.placement.status === 'placed'
+  )
+  // In the order they were taken, which holds while the clock moves.
+  const rows = [...data.photos].sort((a, b) => a.takenAt - b.takenAt)
+  const altTextOf = (row: RidePhotoPlaceRow) =>
+    attachments.find((attachment) => attachment.id === row.attachmentId)
+      ?.name || 'Photo from this activity'
+  const hint = isAdjusted
+    ? null
+    : data.rememberedClockOffsetSeconds !== null
+      ? 'Last used with this camera.'
+      : data.suggestedClockOffsetSeconds
+        ? 'Suggested from the ride: the camera seems to keep local time.'
+        : null
+
+  const changeOffset = (step: number) => {
+    if (isSaving) return
+    const next = clampOffset(offset + step)
+    setSaveError(null)
+    setIsAdjusted(true)
+    setOffset(next)
+    // Back at the clock the rows were read at: nothing is pending or failed.
+    if (next === data.clockOffsetSeconds) setRereadError(false)
+  }
+
+  const save = async () => {
+    // Only the rows on screen, at the clock they were placed at.
+    if (isSaving || !isCurrent || placedRows.length === 0) return
+    setIsSaving(true)
+    setSaveError(null)
+    try {
+      const result = await saveRidePhotoPlaces(statusId, {
+        clockOffsetSeconds: data.clockOffsetSeconds,
+        mediaIds: data.photos.map((row) => row.mediaId)
+      })
+      const count = result.placed.length
+      keepFocus()
+      setPlacedCount(count)
+      setAnnouncement(
+        count === 0
+          ? 'No photo landed on the ride.'
+          : `Placed ${count} ${count === 1 ? 'photo' : 'photos'} on this ride.`
+      )
+      router.refresh()
+    } catch (error) {
+      setSaveError(describeSaveError(error))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const statusRegion = (
+    <p role="status" className="sr-only">
+      {announcement}
+    </p>
+  )
+
   if (isDismissed) {
-    return <div ref={wrapperRef} tabIndex={-1} className="outline-none" />
+    return (
+      <div ref={wrapperRef} tabIndex={-1} className="sr-only">
+        {statusRegion}
+      </div>
+    )
   }
 
   if (placedCount !== null) {
     return (
       <div ref={wrapperRef} tabIndex={-1} className="outline-none">
+        {statusRegion}
         <Alert
-          tone="success"
+          live={false}
+          tone={placedCount === 0 ? 'info' : 'success'}
           title={
             placedCount === 0
               ? 'No photo landed on the ride'
@@ -195,62 +294,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
     )
   }
 
-  if (!data || offset === null) {
-    return loadError ? (
-      <Alert
-        title="Couldn't read the photos to place on this ride"
-        onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
-      >
-        Check your connection and try again.
-      </Alert>
-    ) : null
-  }
-  if (data.track !== 'ready' || data.photos.length === 0) return null
-
-  const isCurrent = data.clockOffsetSeconds === offset
-  const placedRows = data.photos.filter(
-    (row) => row.placement.status === 'placed'
-  )
-  const altTextOf = (row: RidePhotoPlaceRow) =>
-    attachments.find((attachment) => attachment.id === row.attachmentId)
-      ?.name || 'Photo from this activity'
-  const hint = isAdjusted
-    ? null
-    : data.rememberedClockOffsetSeconds !== null
-      ? 'Last used with this camera.'
-      : data.suggestedClockOffsetSeconds
-        ? 'Suggested from the ride: the camera seems to keep local time.'
-        : null
-
-  const changeOffset = (step: number) => {
-    setSaveError(null)
-    setIsAdjusted(true)
-    setOffset((current) => clampOffset((current ?? 0) + step))
-  }
-
-  const save = async () => {
-    if (isSaving) return
-    setIsSaving(true)
-    setSaveError(null)
-    try {
-      const result = await saveRidePhotoPlaces(statusId, {
-        clockOffsetSeconds: data.clockOffsetSeconds,
-        mediaIds: data.photos.map((row) => row.mediaId)
-      })
-      keepFocus()
-      setPlacedCount(result.placed.length)
-      router.refresh()
-    } catch (error) {
-      setSaveError(
-        error instanceof Error && error.message
-          ? error.message
-          : "Couldn't save the places"
-      )
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
+  const isReading = !isCurrent && !rereadError
   const count = data.photos.length
   return (
     <div
@@ -259,10 +303,11 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
       className="space-y-3 outline-none"
       data-testid="ride-photo-places"
     >
-      {loadError ? (
+      {statusRegion}
+      {rereadError ? (
         <Alert
           title="Couldn't move the photos along the ride"
-          onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
+          onRetry={() => setRereadAttempt((attempt) => attempt + 1)}
         >
           The list shows them at the last clock that loaded.
         </Alert>
@@ -287,6 +332,9 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
                   variant="outline"
                   onClick={() => {
                     keepFocus()
+                    setAnnouncement(
+                      'Placing photos is hidden until your next visit.'
+                    )
                     setIsDismissed(true)
                   }}
                 >
@@ -328,14 +376,17 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
                   variant="outline"
                   size="icon-sm"
                   aria-label="Move the photos 1 minute earlier"
+                  aria-disabled={isSaving || undefined}
                   disabled={offset <= -MAX_CLOCK_OFFSET_SECONDS}
                   onClick={() => changeOffset(-CLOCK_STEP_SECONDS)}
                 >
                   <Minus aria-hidden="true" />
                 </Button>
+                {/* Read-only: a muted fill, not a field's border. Wide
+                    enough for "47 h 59 min behind", so plus never moves. */}
                 <output
                   aria-live="polite"
-                  className="bg-background inline-flex h-8 min-w-32 items-center justify-center rounded-sm border px-3 text-sm tabular-nums pointer-coarse:h-10"
+                  className="bg-muted inline-flex h-8 w-40 items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap pointer-coarse:h-10"
                 >
                   {formatClockOffset(offset)}
                 </output>
@@ -343,6 +394,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
                   variant="outline"
                   size="icon-sm"
                   aria-label="Move the photos 1 minute later"
+                  aria-disabled={isSaving || undefined}
                   disabled={offset >= MAX_CLOCK_OFFSET_SECONDS}
                   onClick={() => changeOffset(CLOCK_STEP_SECONDS)}
                 >
@@ -356,34 +408,40 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
           </div>
           <ul
             aria-label="Photos and where they land"
-            aria-busy={!isCurrent}
-            className="divide-y"
+            aria-busy={isReading}
+            className={cn(
+              'divide-y transition-opacity',
+              !isCurrent && 'opacity-60'
+            )}
           >
-            {data.photos.map((row) => {
+            {rows.map((row) => {
               const place = describePlace(row)
+              const correctedTime = row.takenAt + data.clockOffsetSeconds * 1000
               return (
                 <li
                   key={row.mediaId}
-                  className="grid grid-cols-[2.5rem_3.5rem_1fr] items-center gap-x-3 gap-y-1 px-4 py-2 text-sm sm:grid-cols-[2.5rem_4rem_1fr_auto]"
+                  className="grid grid-cols-[2.5rem_3.5rem_1fr] items-center gap-x-3 gap-y-1 px-4 py-3 text-sm sm:grid-cols-[2.5rem_4rem_1fr_auto]"
                 >
                   <img
                     src={row.previewUrl}
                     alt={altTextOf(row)}
-                    className="size-10 rounded-sm object-cover"
+                    className="size-10 rounded-none object-cover"
                     loading="lazy"
                   />
-                  <span className="font-mono tabular-nums">
-                    {formatClockTime(
-                      row.takenAt + data.clockOffsetSeconds * 1000
-                    )}
-                  </span>
+                  <time
+                    dateTime={toDateTimeAttribute(correctedTime)}
+                    className="font-mono tabular-nums"
+                  >
+                    {formatClockTime(correctedTime)}
+                  </time>
                   <span>{place.where}</span>
                   <span
-                    className={
+                    className={cn(
+                      'col-start-3 sm:col-start-auto sm:text-right',
                       place.placed
-                        ? 'text-success-text col-start-3 sm:col-start-auto sm:text-right'
-                        : 'text-muted-foreground col-start-3 sm:col-start-auto sm:text-right'
-                    }
+                        ? 'text-success-text'
+                        : 'text-muted-foreground'
+                    )}
                   >
                     {place.result}
                   </span>

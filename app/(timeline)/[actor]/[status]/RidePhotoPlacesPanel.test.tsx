@@ -10,14 +10,23 @@ import {
   getRidePhotoPlaces,
   saveRidePhotoPlaces
 } from '@/lib/client'
+import { ApiRequestError } from '@/lib/client/http'
+import { MAX_CLOCK_OFFSET_SECONDS } from '@/lib/fitness/photoPlacement'
 import type { Attachment } from '@/lib/types/domain/attachment'
 
 import { RidePhotoPlacesPanel, formatClockOffset } from './RidePhotoPlacesPanel'
 
-vi.mock('@/lib/client', () => ({
-  getRidePhotoPlaces: vi.fn(),
-  saveRidePhotoPlaces: vi.fn()
-}))
+vi.mock('@/lib/client', async () => {
+  const { ApiRequestError } =
+    await vi.importActual<typeof import('@/lib/client/http')>(
+      '@/lib/client/http'
+    )
+  return {
+    ApiRequestError,
+    getRidePhotoPlaces: vi.fn(),
+    saveRidePhotoPlaces: vi.fn()
+  }
+})
 
 const mockRefresh = vi.fn()
 vi.mock('next/navigation', () => ({
@@ -33,12 +42,13 @@ const TAKEN_AT = Date.UTC(2026, 11, 12, 9, 49)
 
 const row = (
   id: string,
-  placement: RidePhotoPlaceRow['placement']
+  placement: RidePhotoPlaceRow['placement'],
+  takenAt = TAKEN_AT
 ): RidePhotoPlaceRow => ({
   mediaId: `media-${id}`,
   attachmentId: `attachment-${id}`,
   previewUrl: `https://activities.local/${id}.jpg`,
-  takenAt: TAKEN_AT,
+  takenAt,
   placement
 })
 
@@ -230,6 +240,11 @@ describe('RidePhotoPlacesPanel', () => {
     expect(screen.queryByRole('button', { name: 'Save places' })).toBeNull()
     // Focus stays where the panel was.
     expect(document.activeElement).not.toBe(document.body)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Placed 2 photos on this ride.'
+    )
+    // The saved rows are not read again: the page reload shows the pins.
+    expect(mockGet).toHaveBeenCalledTimes(1)
   })
 
   it('keeps Save focusable while it saves, and saves once', async () => {
@@ -249,19 +264,93 @@ describe('RidePhotoPlacesPanel', () => {
     expect(mockSave).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the panel and says why when a save fails', async () => {
+  it.each([
+    [
+      'the route is not ready',
+      new ApiRequestError('Conflict', 409),
+      "The ride's route isn't ready yet. Try again in a moment."
+    ],
+    [
+      'the post is gone',
+      new ApiRequestError('Not Found', 404),
+      'This post or its photos are no longer there. Reload the page.'
+    ],
+    [
+      'the network fails',
+      new Error('Failed to fetch'),
+      'Check your connection and try again.'
+    ]
+  ])(
+    'keeps the panel and says what to do when %s',
+    async (_label, error, text) => {
+      mockGet.mockResolvedValue(panelData())
+      mockSave.mockRejectedValue(error)
+      renderPanel()
+      await flush()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save places' }))
+      await flush()
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent("Couldn't save the places")
+      expect(alert).toHaveTextContent(text)
+      expect(mockRefresh).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Save places' })).toBeEnabled()
+    }
+  )
+
+  it('saves again from the failed save', async () => {
     mockGet.mockResolvedValue(panelData())
-    mockSave.mockRejectedValue(new Error('Conflict'))
+    mockSave
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockResolvedValueOnce({
+        placed: [row('fox', placed(4100))],
+        skipped: []
+      })
     renderPanel()
     await flush()
 
     fireEvent.click(screen.getByRole('button', { name: 'Save places' }))
     await flush()
-    const alert = screen.getByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't save the places")
-    expect(alert).toHaveTextContent('Conflict')
-    expect(mockRefresh).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Save places' })).toBeEnabled()
+    fireEvent.click(
+      within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })
+    )
+    await flush()
+    expect(mockSave).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Placed 1 photo on this ride')).toBeInTheDocument()
+  })
+
+  it('says so when no photo landed on the save', async () => {
+    mockGet.mockResolvedValue(panelData())
+    mockSave.mockResolvedValue({
+      placed: [],
+      skipped: [row('fox', { status: 'unknown' })]
+    })
+    renderPanel()
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save places' }))
+    await flush()
+    const notice = screen.getByText('No photo landed on the ride')
+    expect(notice.closest('[data-tone]')).toHaveAttribute('data-tone', 'info')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No photo landed on the ride.'
+    )
+  })
+
+  it('holds the clock while it saves', async () => {
+    mockGet.mockResolvedValue(panelData())
+    mockSave.mockReturnValue(new Promise(() => {}))
+    renderPanel()
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save places' }))
+    await flush()
+    const later = screen.getByRole('button', {
+      name: 'Move the photos 1 minute later'
+    })
+    expect(later).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(later)
+    expect(screen.getByText('1 h behind')).toBeInTheDocument()
   })
 
   it('cannot save when no photo lands on the ride', async () => {
@@ -276,13 +365,173 @@ describe('RidePhotoPlacesPanel', () => {
     expect(screen.getByRole('button', { name: 'Save places' })).toBeDisabled()
   })
 
-  it('hides on Not now', async () => {
+  it('hides on Not now, keeping focus and saying so', async () => {
     mockGet.mockResolvedValue(panelData())
     renderPanel()
     await flush()
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    const notNow = screen.getByRole('button', { name: 'Not now' })
+    notNow.focus()
+    fireEvent.click(notNow)
     expect(screen.queryByTestId('ride-photo-places')).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Placing photos is hidden until your next visit.'
+    )
     expect(mockSave).not.toHaveBeenCalled()
+  })
+
+  it('starts on time with no hint when the camera has no history', async () => {
+    mockGet.mockResolvedValue(
+      panelData({
+        clockOffsetSeconds: 0,
+        rememberedClockOffsetSeconds: null,
+        suggestedClockOffsetSeconds: null
+      })
+    )
+    renderPanel()
+    await flush()
+    expect(screen.getByText('On time')).toBeInTheDocument()
+    expect(screen.queryByText('Last used with this camera.')).toBeNull()
+    expect(screen.queryByText(/Suggested from the ride/)).toBeNull()
+  })
+
+  it("prefers the camera's last value to the suggested hour", async () => {
+    mockGet.mockResolvedValue(
+      panelData({
+        clockOffsetSeconds: -120,
+        rememberedClockOffsetSeconds: -120,
+        suggestedClockOffsetSeconds: 3600
+      })
+    )
+    renderPanel()
+    await flush()
+    expect(screen.getByText('Last used with this camera.')).toBeInTheDocument()
+    expect(screen.queryByText(/Suggested from the ride/)).toBeNull()
+  })
+
+  it('lists the photos in the order they were taken, with every outcome', async () => {
+    mockGet.mockResolvedValue(
+      panelData({
+        photos: [
+          row('late', { status: 'after' }, TAKEN_AT + 120_000),
+          row('none', { status: 'unknown' }, TAKEN_AT + 60_000),
+          row('early', { ...placed(0), distanceMeters: null }, TAKEN_AT)
+        ]
+      })
+    )
+    renderPanel()
+    await flush()
+    const rows = within(
+      screen.getByRole('list', { name: 'Photos and where they land' })
+    ).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('On the ride')
+    expect(rows[0]).toHaveTextContent('Placed')
+    expect(rows[1]).toHaveTextContent('—')
+    expect(rows[1]).toHaveTextContent('Not placed')
+    expect(rows[2]).toHaveTextContent('After the ride')
+    expect(rows[2]).toHaveTextContent('Not placed, taken after the ride')
+    expect(within(rows[0]).getByText('10:49')).toHaveAttribute(
+      'dateTime',
+      new Date(TAKEN_AT + 3_600_000).toISOString()
+    )
+  })
+
+  it('stops at the largest clock shift', async () => {
+    mockGet.mockResolvedValue(
+      panelData({ clockOffsetSeconds: MAX_CLOCK_OFFSET_SECONDS })
+    )
+    renderPanel()
+    await flush()
+    expect(screen.getByText('48 h behind')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Move the photos 1 minute later' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Move the photos 1 minute earlier' })
+    ).toBeEnabled()
+  })
+
+  it('shows only the last clock when reads come back out of order', async () => {
+    mockGet.mockResolvedValueOnce(panelData())
+    renderPanel()
+    await flush()
+
+    let resolveFirst: (data: RidePhotoPlacesPanelData) => void = () => {}
+    mockGet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve
+      })
+    )
+    const later = screen.getByRole('button', {
+      name: 'Move the photos 1 minute later'
+    })
+    fireEvent.click(later)
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    mockGet.mockResolvedValueOnce(
+      panelData({
+        clockOffsetSeconds: 3720,
+        photos: [row('fox', placed(4300))]
+      })
+    )
+    fireEvent.click(later)
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    await flush()
+    expect(screen.getByText('km 4.3')).toBeInTheDocument()
+
+    // The first read lands late, for a clock no longer shown.
+    resolveFirst(
+      panelData({
+        clockOffsetSeconds: 3660,
+        photos: [row('fox', placed(4200))]
+      })
+    )
+    await flush()
+    expect(screen.getByText('km 4.3')).toBeInTheDocument()
+    expect(screen.queryByText('km 4.2')).toBeNull()
+    expect(screen.getByText('1 h 2 min behind')).toBeInTheDocument()
+  })
+
+  it('keeps the clock when moving the photos fails, and reads again on Retry', async () => {
+    mockGet.mockResolvedValueOnce(panelData())
+    renderPanel()
+    await flush()
+
+    mockGet.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move the photos 1 minute later' })
+    )
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    await flush()
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't move the photos along the ride")
+    expect(screen.getByText('1 h 1 min behind')).toBeInTheDocument()
+    expect(
+      screen.getByRole('list', { name: 'Photos and where they land' })
+    ).toHaveAttribute('aria-busy', 'false')
+
+    mockGet.mockResolvedValueOnce(
+      panelData({
+        clockOffsetSeconds: 3660,
+        photos: [row('fox', placed(4200))]
+      })
+    )
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    await flush()
+    expect(mockGet).toHaveBeenLastCalledWith(STATUS_ID, {
+      clockOffsetSeconds: 3660
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('km 4.2')).toBeInTheDocument()
+    expect(screen.getByText('1 h 1 min behind')).toBeInTheDocument()
   })
 
   it('asks once more while the route data is not cached yet', async () => {
@@ -299,6 +548,87 @@ describe('RidePhotoPlacesPanel', () => {
     await flush()
     expect(mockGet).toHaveBeenCalledTimes(2)
     expect(screen.getByTestId('ride-photo-places')).toBeInTheDocument()
+  })
+
+  it('drops a failed move once the clock is back where the rows were read', async () => {
+    mockGet.mockResolvedValueOnce(panelData())
+    renderPanel()
+    await flush()
+
+    mockGet.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move the photos 1 minute later' })
+    )
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    await flush()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move the photos 1 minute earlier' })
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save places' })).toBeEnabled()
+  })
+
+  it('keeps the clock when the route reloads', async () => {
+    mockGet.mockResolvedValueOnce(panelData())
+    const { rerender } = renderPanel()
+    await flush()
+    mockGet.mockResolvedValueOnce(
+      panelData({
+        clockOffsetSeconds: 3660,
+        photos: [row('fox', placed(4200))]
+      })
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move the photos 1 minute later' })
+    )
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    await flush()
+
+    // Another recording picked: the route loads again.
+    for (const routeReady of [false, true]) {
+      rerender(
+        <RidePhotoPlacesPanel
+          statusId={STATUS_ID}
+          attachments={attachments}
+          routeReady={routeReady}
+        />
+      )
+      await flush()
+    }
+    expect(mockGet).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('1 h 1 min behind')).toBeInTheDocument()
+    expect(screen.getByText('km 4.2')).toBeInTheDocument()
+  })
+
+  it('gives up after asking once more', async () => {
+    mockGet.mockResolvedValue(panelData({ track: 'not_ready', photos: [] }))
+    const { container } = renderPanel()
+    await flush()
+    for (let wait = 0; wait < 3; wait += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(3_000)
+      })
+      await flush()
+    }
+    expect(mockGet).toHaveBeenCalledTimes(2)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('stops asking once the panel is gone', async () => {
+    mockGet.mockResolvedValue(panelData({ track: 'not_ready', photos: [] }))
+    const { unmount } = renderPanel()
+    await flush()
+    unmount()
+    await act(async () => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(mockGet).toHaveBeenCalledTimes(1)
   })
 
   it.each([
