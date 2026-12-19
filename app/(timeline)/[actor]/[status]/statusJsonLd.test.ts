@@ -191,6 +191,14 @@ describe('buildStatusJsonLd', () => {
             createdAt: Number.NaN
           }),
           makeAttachment({
+            id: 'gif-marked-gifv',
+            mediaType: 'image/gif',
+            playbackType: 'gifv',
+            url: 'https://cdn.llun.social/loop.gif',
+            thumbnailUrl: 'https://cdn.llun.social/loop.jpg',
+            name: 'Animated GIF'
+          }),
+          makeAttachment({
             id: 'vid-no-thumb',
             mediaType: 'video/mp4',
             url: 'https://cdn.llun.social/three.mp4',
@@ -200,7 +208,7 @@ describe('buildStatusJsonLd', () => {
       })
     )
 
-    expect(jsonLd?.image).toBeUndefined()
+    expect(jsonLd?.image).toBe('https://cdn.llun.social/loop.gif')
     expect(jsonLd?.video).toEqual([
       {
         '@type': 'VideoObject',
@@ -335,7 +343,7 @@ describe('buildStatusJsonLd', () => {
     )
   })
 
-  it('suppresses hidden body, media, and ExerciseAction even when a content warning strips to empty plain text or holds an emoji shortcode', () => {
+  it('suppresses hidden body, media, and ExerciseAction even when a content warning strips to empty plain text or holds an emoji img', () => {
     expect(
       build(
         makeNote({
@@ -348,7 +356,7 @@ describe('buildStatusJsonLd', () => {
 
     const emojiWarned = build(
       makeNote({
-        summary: ':spoiler:',
+        summary: '<img alt=":spoiler:" src="https://remote.test/s.png" />',
         text: 'Hidden spoiler body',
         attachments: [makeAttachment()]
       })

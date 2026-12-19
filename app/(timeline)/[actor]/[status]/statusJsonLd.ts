@@ -85,7 +85,7 @@ export const buildStatusJsonLd = ({
   const rawSummary = actualStatus.summary?.trim() ?? ''
   const hasContentWarning = rawSummary.length > 0
   const cleanSummary = hasContentWarning
-    ? htmlToPlainText(rawSummary).trim()
+    ? htmlToPlainText(rawSummary, { preserveEmojiAlt: true }).trim()
     : ''
   const hideMedia = hasContentWarning || Boolean(actualStatus.sensitive)
 
