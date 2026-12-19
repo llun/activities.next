@@ -1471,8 +1471,6 @@ Other tables: sessions, notifications, medias, deleted_attachment_media,
               fitness_import_locks,
               fitness_gears, fitness_gear_components,
               fitness_gear_component_periods,
-              collections, collection_members, collection_timeline
-              (retired; unused, kept until dropped),
               blocks, mutes, actor_domain_blocks, filters, reports,
               moderation_actions, server_filters, server_filter_keywords,
               markers, endorsements,
@@ -1483,14 +1481,14 @@ Other tables: sessions, notifications, medias, deleted_attachment_media,
               domain federation rules, relays, federated_timeline,
               status_detected_languages, recipients, counters, poll_choices,
               server_settings, domains (Admin › Served domains),
-              clients, tokens, auth_codes (Mastodon API OAuth),
               oauthClient, oauthAccessToken, oauthRefreshToken,
               oauthConsent (better-auth OAuth provider)
 ```
 
 Notification rows of the retired `added_to_collection` and `collection_update`
-types may remain; every notification read or count in
-`lib/database/domains/notification/queries.ts` must exclude
+types are deleted by the `20261219080000_drop_retired_tables` migration; until
+it has run they may remain, so every notification read or count in
+`lib/database/domains/notification/queries.ts` excludes
 `RETIRED_NOTIFICATION_TYPES`.
 
 ## Technology Stack

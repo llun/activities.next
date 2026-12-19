@@ -50,7 +50,9 @@ export const NotificationType = z.enum([
 
 export type NotificationType = z.infer<typeof NotificationType>
 
-// Types of a retired feature; rows may remain in the table and are never read.
+// Types of the retired collections feature, never read. The
+// 20261219080000_drop_retired_tables migration deletes their rows; until it
+// has run (this code may be deployed before it), the rows may remain.
 export const RETIRED_NOTIFICATION_TYPES = [
   'added_to_collection',
   'collection_update'
