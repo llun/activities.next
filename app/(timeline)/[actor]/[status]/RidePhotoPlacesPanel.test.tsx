@@ -232,6 +232,23 @@ describe('RidePhotoPlacesPanel', () => {
     expect(document.activeElement).not.toBe(document.body)
   })
 
+  it('keeps Save focusable while it saves, and saves once', async () => {
+    mockGet.mockResolvedValue(panelData())
+    mockSave.mockReturnValue(new Promise(() => {}))
+    renderPanel()
+    await flush()
+
+    const save = screen.getByRole('button', { name: 'Save places' })
+    fireEvent.click(save)
+    await flush()
+    const busy = screen.getByRole('button', { name: 'Saving places…' })
+    expect(busy).toBeEnabled()
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(busy)
+    await flush()
+    expect(mockSave).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the panel and says why when a save fails', async () => {
     mockGet.mockResolvedValue(panelData())
     mockSave.mockRejectedValue(new Error('Conflict'))

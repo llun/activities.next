@@ -229,6 +229,7 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
   }
 
   const save = async () => {
+    if (isSaving) return
     setIsSaving(true)
     setSaveError(null)
     try {
@@ -293,7 +294,10 @@ export const RidePhotoPlacesPanel: FC<Props> = ({
                 </Button>
                 <Button
                   onClick={() => void save()}
-                  disabled={isSaving || !isCurrent || placedRows.length === 0}
+                  // Busy, not disabled, while it saves: a disabled button
+                  // drops focus to the page, which `keepFocus` then can't hold.
+                  aria-disabled={isSaving || undefined}
+                  disabled={!isCurrent || placedRows.length === 0}
                 >
                   {isSaving ? 'Saving places…' : 'Save places'}
                 </Button>
