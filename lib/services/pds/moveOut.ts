@@ -656,8 +656,10 @@ const validateRecommendedDidCredentials = (
   }
 
   // 2b. verificationMethods.atproto_kem, when recommended, must be a P-256
-  // did:key (the only curve atproto Spaces allows). Any other verification
-  // method the destination lists is not copied.
+  // did:key (the only curve atproto Spaces, proposal 0016, allows). A bad one
+  // refuses the move before the PLC update, since a destination that asks for
+  // the key would refuse to activate the account without it. Any other
+  // verification method the destination lists is not copied.
   const kemKeyDid = isRecord(verificationMethods)
     ? verificationMethods.atproto_kem
     : undefined
@@ -1450,7 +1452,7 @@ export const finishMoveOut = async ({
               rotationKeys: nextRotationKeys,
               verificationMethods: {
                 atproto: credentials.signingKeyDid,
-                ...(credentials.kemKeyDid
+                ...(credentials.kemKeyDid !== null
                   ? { atproto_kem: credentials.kemKeyDid }
                   : {})
               },

@@ -90,6 +90,7 @@ const ALLOWED_USERNAMES = [
   'move-full-norecovery',
   'move-retry',
   'move-kem',
+  'move-kem-null',
   'move-cancel',
   'move-revchange',
   'move-isolation',
@@ -1403,7 +1404,9 @@ describe('hosted Bluesky account move-out', () => {
             },
             verificationMethods: {
               atproto: destSigningKey.did(),
-              atproto_kem: destKemKey.did()
+              atproto_kem: destKemKey.did(),
+              // Any other method the destination lists is never copied.
+              atproto_label: destRotKey.did()
             },
             alsoKnownAs: ['at://kem.dest.pds.example'],
             rotationKeys: [destRotKey.did()]
@@ -1422,6 +1425,61 @@ describe('hosted Bluesky account move-out', () => {
     expect(switchOp.verificationMethods).toEqual({
       atproto: destSigningKey.did(),
       atproto_kem: destKemKey.did()
+    })
+  })
+
+  it('treats a null atproto_kem as no Spaces key', async () => {
+    const { actor, did } = await setupHostedAccount('move-kem-null')
+    const destSigningKey = await Secp256k1Keypair.create()
+    const destRotKey = await Secp256k1Keypair.create()
+    const currentRepo = await database.getPdsRepo({ did })
+
+    await writeStoredBlueskySession(database, did, {
+      type: 'move-out',
+      pdsUrl: DEST_PDS,
+      destDid: DEST_DID,
+      handle: 'kemnull.dest.pds.example',
+      accessJwt: 'access-kem-null',
+      refreshJwt: 'refresh-kem-null',
+      importedRev: currentRepo!.rev,
+      switchedAt: null
+    })
+
+    destHandler = (options) => {
+      if (
+        options.url.endsWith(
+          '/com.atproto.identity.getRecommendedDidCredentials'
+        )
+      ) {
+        return okResponse(
+          options.url,
+          JSON.stringify({
+            services: {
+              atproto_pds: {
+                type: 'AtprotoPersonalDataServer',
+                endpoint: DEST_PDS
+              }
+            },
+            verificationMethods: {
+              atproto: destSigningKey.did(),
+              atproto_kem: null
+            },
+            alsoKnownAs: ['at://kemnull.dest.pds.example'],
+            rotationKeys: [destRotKey.did()]
+          })
+        )
+      }
+      if (options.url.endsWith('/com.atproto.server.activateAccount')) {
+        return okResponse(options.url, '')
+      }
+      return okResponse(options.url, defaultDestBody(options.url))
+    }
+
+    await finishMoveOut({ database, actor })
+
+    const switchOp = plcOpsByDid.get(did)!.at(-1)!
+    expect(switchOp.verificationMethods).toEqual({
+      atproto: destSigningKey.did()
     })
   })
 
