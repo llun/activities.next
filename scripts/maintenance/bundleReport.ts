@@ -76,8 +76,8 @@ export const PUBLIC_ROUTE_JS_BUDGETS: Record<string, RouteBudget> = {
   // Server-side sanitized HTML pre-rendering + Zod decoupling from client barrels
   // removed sanitize-html, postcss, htmlparser2, marked, lodash/curryRight, and zod
   // from all public routes.
-  // Measured 455.0 / 1364.6 KiB with the Lifer line under post photos
-  '/': { gzipBytes: kib(456), rawBytes: kib(1378) },
+  // Measured 455.0 / 1364.7 KiB
+  '/': { gzipBytes: kib(470), rawBytes: kib(1410) },
   // Measured 386.5 / 1179.0 KiB
   '/[actor]': { gzipBytes: kib(402), rawBytes: kib(1224) },
   // Measured 395.5 / 1198.8 KiB

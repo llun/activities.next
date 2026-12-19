@@ -141,7 +141,7 @@ describe('useGalleryLifer', () => {
     expect(first.result.current).toEqual(lifer('1', 3))
   })
 
-  it('keeps the first part’s tags when the list turns out hidden on a later part', async () => {
+  it('stops asking about an author found hidden on a later part, keeping the first part’s tags', async () => {
     mockGetGalleryLifers
       .mockResolvedValueOnce([lifer('1', 1)])
       .mockResolvedValueOnce(null)
@@ -154,10 +154,47 @@ describe('useGalleryLifer', () => {
     )
     await waitFor(() => expect(mockGetGalleryLifers).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(result.current[0]).toEqual(lifer('1', 1)))
-    expect(result.current.at(-1)).toBeNull()
 
-    renderHook(() => useGalleryLifer(AUTHOR, '999'))
+    // Neither the hidden part's photo shown again nor a new photo is asked.
+    mockGetGalleryLifers.mockResolvedValue([lifer('999', 9)])
+    renderHook(() => [
+      useGalleryLifer(AUTHOR, ids.at(-1)),
+      useGalleryLifer(AUTHOR, '999')
+    ])
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(mockGetGalleryLifers).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows no tag for an answer of the wrong shape, and asks again later', async () => {
+    mockGetGalleryLifers.mockResolvedValueOnce({ lifers: 'nope' })
+    const first = renderHook(() => useGalleryLifer(AUTHOR, '1'))
+    await waitFor(() => expect(mockGetGalleryLifers).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(first.result.current).toBeNull()
+
+    mockGetGalleryLifers.mockResolvedValueOnce([lifer('1', 5)])
+    const again = renderHook(() => useGalleryLifer(AUTHOR, '1'))
+    await waitFor(() => expect(again.result.current).toEqual(lifer('1', 5)))
+  })
+
+  it('drops an answer that arrives after a reset', async () => {
+    let answer: (lifers: GalleryLifer[]) => void = () => {}
+    mockGetGalleryLifers.mockImplementationOnce(
+      () =>
+        new Promise<GalleryLifer[]>((resolve) => {
+          answer = resolve
+        })
+    )
+    renderHook(() => useGalleryLifer(AUTHOR, '1'))
+    await waitFor(() => expect(mockGetGalleryLifers).toHaveBeenCalledTimes(1))
+    resetGalleryLifersForTests()
+    answer([lifer('1', 1)])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    mockGetGalleryLifers.mockResolvedValueOnce([])
+    const later = renderHook(() => useGalleryLifer(AUTHOR, '1'))
+    await waitFor(() => expect(mockGetGalleryLifers).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(later.result.current).toBeNull()
   })
 })

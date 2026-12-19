@@ -24,6 +24,7 @@ const pending = new Map<string, Set<string>>()
 const closedAuthors = new Set<string>()
 const listeners = new Set<() => void>()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
+let generation = 0
 
 const toKey = (actorId: string, mediaId: string) => `${actorId}\n${mediaId}`
 
@@ -49,24 +50,31 @@ const settle = (
 // Each author's answers are shown as soon as they arrive, whatever the other
 // authors' asks are doing.
 const askAuthor = async (actorId: string, mediaIds: string[]) => {
+  const started = generation
   for (let start = 0; start < mediaIds.length;) {
     const chunk = mediaIds.slice(start, start + GALLERY_LIFERS_MAX_MEDIA_IDS)
     start += chunk.length
-    let lifers: GalleryLifer[] | null
+    let lifers: unknown
     try {
       lifers = await getGalleryLifers(actorId, chunk)
     } catch {
-      // A failed ask shows no tag; the post itself is unaffected.
-      settle(actorId, chunk, null)
-      continue
+      lifers = undefined
     }
+    // Answers to asks made before a reset belong to nobody.
+    if (started !== generation) return
     if (lifers === null) {
       closedAuthors.add(actorId)
       settle(actorId, mediaIds.slice(start - chunk.length), [])
       emit()
       return
     }
-    settle(actorId, chunk, lifers)
+    if (!Array.isArray(lifers)) {
+      // A failed ask, or an answer of the wrong shape, shows no tag; the post
+      // itself is unaffected.
+      settle(actorId, chunk, null)
+      continue
+    }
+    settle(actorId, chunk, lifers as GalleryLifer[])
     emit()
   }
 }
@@ -124,6 +132,7 @@ export const useGalleryLifer = (
 
 /** Tests only: forget every answer. */
 export const resetGalleryLifersForTests = () => {
+  generation += 1
   answers.clear()
   asking.clear()
   pending.clear()
