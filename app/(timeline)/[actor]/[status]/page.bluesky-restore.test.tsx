@@ -192,4 +192,20 @@ describe('Status page restoring a pruned Bluesky post', () => {
       `at://${did('pruned')}/app.bsky.feed.post/sx2`
     ])
   })
+
+  it('does not send a signed-out visitor to a malformed Bluesky address', async () => {
+    const malformed = blueskyPostId('did:plc:bad\nhost', 'sx3')
+    mockGetServerAuthSession.mockResolvedValueOnce(null)
+
+    await expect(
+      runInReactCacheScope(async () =>
+        Page({
+          params: Promise.resolve({
+            actor: '@pruned.bsky.social@bsky.app',
+            status: encodeURIComponent(malformed)
+          })
+        })
+      )
+    ).rejects.toThrow('NEXT_NOT_FOUND')
+  })
 })
