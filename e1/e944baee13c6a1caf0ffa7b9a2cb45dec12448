@@ -1,0 +1,16 @@
+app/(timeline)/[actor]/[status]/statusJsonLd.test.ts
+  h_580a04e334fef4 193-200,211,346,359
+app/(timeline)/[actor]/[status]/statusJsonLd.ts
+  h_580a04e334fef4 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e1e944baee13c6a1caf0ffa7b9a2cb45dec12448",
+  "prompts": {},
+  "humans": {
+    "h_580a04e334fef4": {
+      "author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
