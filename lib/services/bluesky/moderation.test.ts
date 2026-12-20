@@ -277,10 +277,10 @@ describe('Bluesky blocks, mutes and reports', () => {
       })
     })
 
-    it('retries a 401, whose token refresh may have failed for a moment', async () => {
+    it.each([401, 408, 429, 503])('retries a %i', async (status) => {
       await block()
       post.mockRejectedValueOnce(
-        new BlueskyRequestError('com.atproto.repo.createRecord', 401)
+        new BlueskyRequestError('com.atproto.repo.createRecord', status)
       )
       await expect(
         syncBlueskyRelation(database, actor.id, TARGET, 'block')

@@ -43,10 +43,10 @@ describe('applyMute and applyUnmute', () => {
     )
   })
 
-  it('sends nothing again for a mute without an end that already was one', async () => {
+  it('sends a mute without an end again when applied again', async () => {
     database.getMute.mockResolvedValue({ endsAt: null })
     await mute(null)
-    expect(enqueueBlueskyRelationSync).not.toHaveBeenCalled()
+    expect(enqueueBlueskyRelationSync).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a new timed mute here', async () => {

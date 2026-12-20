@@ -351,14 +351,25 @@ export const applyOverwrite = async ({
         relations: mutes,
         remove: (targetActorId) =>
           applyUnmute({ database, actorId, targetActorId }),
-        onKept: (targetActorId, row) =>
-          applyMute({
+        onKept: async (targetActorId, row) => {
+          const notifications = row.data.hide_notifications ?? true
+          const existing = await database.getMute({ actorId, targetActorId })
+          // A mute that stays as it is is not applied again, which would send
+          // a Bluesky account's mute to Bluesky again.
+          if (
+            existing?.endsAt === null &&
+            existing.notifications === notifications
+          ) {
+            return
+          }
+          await applyMute({
             database,
             actorId,
             targetActorId,
-            notifications: row.data.hide_notifications ?? true,
+            notifications,
             endsAt: null
           })
+        }
       })
     }
     case 'domain_blocking': {

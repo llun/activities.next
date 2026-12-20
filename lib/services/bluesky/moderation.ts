@@ -98,6 +98,7 @@ const readOwnBlockKeys = async (
     }
   }
   let cursor: string | undefined
+  let previousCursor: string | undefined
   for (let page = 0; page < MAX_BLOCK_PAGES; page += 1) {
     const result = await agent.get<{
       records?: { uri?: unknown; value?: { subject?: unknown } }[]
@@ -115,7 +116,8 @@ const readOwnBlockKeys = async (
     cursor = typeof result?.cursor === 'string' ? result.cursor : undefined
     // A page can be empty and still go on (a hosted repo skips records it
     // cannot read): only the cursor ends the list.
-    if (!cursor) break
+    if (!cursor || cursor === previousCursor) break
+    previousCursor = cursor
   }
   try {
     const profile = await agent.get<{ viewer?: { blocking?: unknown } }>(
