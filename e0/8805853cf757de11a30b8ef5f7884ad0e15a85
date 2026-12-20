@@ -1,0 +1,49 @@
+docs/architecture.md
+  s_1313730b71ee19::t_e2997eea44755f 243-244
+lib/services/auth/getSignedSessionToken.test.ts
+  s_1313730b71ee19::t_7f2466957b146d 59-68
+  s_1313730b71ee19::t_8a15d3b79b3329 42
+test/proxy.test.ts
+  s_1313730b71ee19::t_7f2466957b146d 1656-1671
+  s_1313730b71ee19::t_038864afd0b37a 1655
+proxy.ts
+  s_1313730b71ee19::t_e2997eea44755f 279-307,545-548,620-623
+  s_1313730b71ee19::t_bd68482dfd3d62 624
+lib/services/pageRateLimit/rateLimitedPage.ts
+  s_1313730b71ee19::t_e2997eea44755f 6,20-22,46,48,50-51,55
+docs/maintenance.md
+  s_1313730b71ee19::t_e2997eea44755f 1371
+lib/services/auth/getSignedSessionToken.ts
+  s_1313730b71ee19::t_8a15d3b79b3329 25-29,31-33,35-39,47
+docs/environment-variables.md
+  s_1313730b71ee19::t_7f2466957b146d 147
+lib/services/auth/sessionActorHook.test.ts
+  s_1313730b71ee19::t_7f2466957b146d 125-138
+lib/services/auth/auth.ts
+  s_1313730b71ee19::t_e2997eea44755f 39,578-580
+lib/services/pageRateLimit/signedOutPageLimit.test.ts
+  s_1313730b71ee19::t_ee5ea604925b35 187
+  s_1313730b71ee19::t_7f2466957b146d 81-83,96-103,145-150,181-186,206-207
+lib/services/pageRateLimit/signedOutPageLimit.ts
+  s_1313730b71ee19::t_ee5ea604925b35 31
+  s_1313730b71ee19::t_e2997eea44755f 29-30,32-36,40-42,45,47-53,85-90
+lib/services/pageRateLimit/rateLimitedPage.test.ts
+  s_1313730b71ee19::t_7f2466957b146d 28,42,47-56
+  s_1313730b71ee19::t_90bb39375a156e 57-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e08805853cf757de11a30b8ef5f7884ad0e15a85",
+  "prompts": {},
+  "sessions": {
+    "s_1313730b71ee19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a167a598-00f7-472d-b645-208a346dda2a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
