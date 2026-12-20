@@ -1687,8 +1687,9 @@ sharing. The code is in `lib/services/bluesky/`:
   (`status_quotes`, `accepted`; `deleted` when the AppView no longer has it,
   `revoked` when its author detached the quote), shown as a quote card and as
   the Mastodon `quote`; the quoted post is stored with it, one level deep (the
-  post it quotes in turn gets only its edge; one labelled `!hide` is not
-  stored), and a failure to store the quote never loses the post. The text
+  post it quotes in turn gets only its edge), and a failure to store the
+  quote never loses the post. A quoted post Bluesky's moderators labelled
+  `!hide` reads as `deleted` while the label holds. The text
   keeps a link to it
   marked `quote-inline`, which the card hides. A post stored before quote
   edges gets its edge, and its old link that mark, when it is met again. A

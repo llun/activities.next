@@ -424,16 +424,32 @@ type StatusQuoteEdgeRow = {
   statusId: string
   quotedStatusId: string
   quotedStatusUrl?: string | null
+  quotedNetwork?: string | null
+  quotedBlueskyLabels?: unknown
   state: string
   authorizationUri: string | null
 }
 
-const toStatusQuoteEdge = (row: StatusQuoteEdgeRow): StatusQuote => ({
-  quotedStatusId: row.quotedStatusId,
-  quotedStatusUrl: row.quotedStatusUrl ?? null,
-  state: QuoteState.parse(row.state),
-  authorizationUri: row.authorizationUri ?? null
-})
+// A quoted Bluesky post its moderators hid (`!hide`, which no viewer setting
+// can show) reads as gone: the quote card and a client's quote show no labels.
+const isHiddenBlueskyPost = (row: StatusQuoteEdgeRow) =>
+  row.quotedNetwork === 'bluesky' &&
+  (storedBlueskyLabels(row.quotedBlueskyLabels) ?? []).some(
+    (label) =>
+      label.val === '!hide' &&
+      label.src === 'moderation' &&
+      (label.exp === undefined || label.exp > Date.now())
+  )
+
+const toStatusQuoteEdge = (row: StatusQuoteEdgeRow): StatusQuote => {
+  const state = QuoteState.parse(row.state)
+  return {
+    quotedStatusId: row.quotedStatusId,
+    quotedStatusUrl: row.quotedStatusUrl ?? null,
+    state: state === 'accepted' && isHiddenBlueskyPost(row) ? 'deleted' : state,
+    authorizationUri: row.authorizationUri ?? null
+  }
+}
 
 const selectStatusQuoteEdges = (db: Db) =>
   db
@@ -444,7 +460,9 @@ const selectStatusQuoteEdges = (db: Db) =>
       'status_quotes.quotedStatusId',
       'status_quotes.state',
       'status_quotes.authorizationUri',
-      'statuses.url as quotedStatusUrl'
+      'statuses.url as quotedStatusUrl',
+      'statuses.network as quotedNetwork',
+      'statuses.blueskyLabels as quotedBlueskyLabels'
     ])
 
 // Per-status quote-edge read used when a caller did not pre-batch them into the

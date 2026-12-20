@@ -3,12 +3,13 @@ import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import {
   blueskyPostId,
   blueskyQuoteFromEmbed,
-  legacyQuotedPostLinkParagraphs,
   parseBlueskyPostView,
   quotedPostLinkParagraph,
   storeBlueskyPostView
 } from '@/lib/services/bluesky/records'
 import type { StatusNote } from '@/lib/types/domain/status'
+import { BLUESKY_MODERATION_DID } from '@/lib/utils/blueskyLabels'
+import { logger } from '@/lib/utils/logger'
 
 const ALICE = `did:plc:${'a'.repeat(24)}`
 const BOB = `did:plc:${'b'.repeat(24)}`
@@ -291,7 +292,12 @@ describe('storing Bluesky quotes', () => {
       ))!
       // As it was stored before: the old paragraph and no edge.
       await database.setBlueskyPostQuote({ statusId, quote: null })
-      const legacy = legacyQuotedPostLinkParagraphs(quotedStatusId)[form]
+      // What older versions wrote, spelled out rather than taken from the
+      // function under test.
+      const legacy = [
+        `<p data-bluesky-embed><a href="${quotedStatusId}" rel="nofollow noopener noreferrer" target="_blank">Quoted post</a></p>`,
+        `<p><a href="${quotedStatusId}" rel="nofollow noopener noreferrer" target="_blank">Quoted post</a></p>`
+      ][form]
       const status = await getNote(statusId)
       const legacyText = status!.text.replace(
         quotedPostLinkParagraph(quotedStatusId),
@@ -325,17 +331,31 @@ describe('storing Bluesky quotes', () => {
       $type: 'app.bsky.embed.record#view',
       record: viewRecord(BOB, 'b7', 'Twice', { embeds: [] })
     }
+    const errors = vi.spyOn(logger, 'error')
     const ids = await Promise.all([
       storeBlueskyPostView(database, quotePost(ALICE, 's7', embed)),
       storeBlueskyPostView(database, quotePost(ALICE, 's7', embed))
     ])
+    // Two writers of the edge at once (only PostgreSQL really races them).
+    const quote = {
+      quotedStatusId: blueskyPostId(BOB, 'b7b'),
+      state: 'accepted' as const,
+      legacyLinkHtml: [],
+      linkHtml: ''
+    }
+    await Promise.all([
+      database.setBlueskyPostQuote({ statusId: ids[0]!, quote }),
+      database.setBlueskyPostQuote({ statusId: ids[0]!, quote })
+    ])
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
     expect(ids).toEqual([
       blueskyPostId(ALICE, 's7'),
       blueskyPostId(ALICE, 's7')
     ])
     expect(
       await database.getStatusQuote({ statusId: blueskyPostId(ALICE, 's7') })
-    ).toMatchObject({ quotedStatusId: blueskyPostId(BOB, 'b7') })
+    ).toMatchObject({ quotedStatusId: blueskyPostId(BOB, 'b7b') })
   })
 
   it('still stores the post when its quote cannot be stored', async () => {
@@ -357,29 +377,46 @@ describe('storing Bluesky quotes', () => {
     }
   })
 
-  it('keeps the edge but does not store a quoted post moderators hid', async () => {
+  it('shows a quoted post moderators hid as gone, however it was stored', async () => {
+    // Stored first by another load (a Home sync), with its label.
+    const hidden = parseBlueskyPostView({
+      uri: postUri(BOB, 'b9'),
+      cid: 'cid-b9',
+      author: { did: BOB, handle: 'bob.bsky.social' },
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Hidden words',
+        createdAt: '2026-12-01T00:00:00.000Z'
+      },
+      labels: [
+        {
+          src: BLUESKY_MODERATION_DID,
+          uri: postUri(BOB, 'b9'),
+          val: '!hide',
+          cts: '2026-12-01T00:00:00.000Z'
+        }
+      ]
+    })
+    await storeBlueskyPostView(database, hidden!)
     const statusId = (await storeBlueskyPostView(
       database,
       quotePost(ALICE, 's9', {
         $type: 'app.bsky.embed.record#view',
+        // The AppView's viewRecord carries the label too.
         record: viewRecord(BOB, 'b9', 'Hidden words', {
           embeds: [],
-          labels: [
-            {
-              src: 'did:plc:ar7c4by46qjdydhdevvrndac',
-              uri: postUri(BOB, 'b9'),
-              val: '!hide',
-              cts: '2026-12-01T00:00:00.000Z'
-            }
-          ]
+          labels: hidden!.view.labels
         })
       })
     ))!
+    // Stored as Bluesky has it, read as gone.
     expect(await database.getStatusQuote({ statusId })).toMatchObject({
-      quotedStatusId: blueskyPostId(BOB, 'b9'),
       state: 'accepted'
     })
-    expect(await getNote(blueskyPostId(BOB, 'b9'))).toBeNull()
+    expect((await getNote(statusId))?.quote).toMatchObject({
+      quotedStatusId: blueskyPostId(BOB, 'b9'),
+      state: 'deleted'
+    })
   })
 
   it('removes the edge when the post no longer quotes a post', async () => {

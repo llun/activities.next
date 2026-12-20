@@ -719,15 +719,7 @@ const storeBlueskyQuote = async (
   const quote = blueskyQuoteFromEmbed(embed)
   // Never its own quote: a post cannot embed itself, but the view is not ours.
   if (quote?.quotedStatusId === statusId) return
-  // A post Bluesky's moderators hid is not stored for the card to show (the
-  // card shows no labels); its edge stays, as for a blocked one.
-  if (
-    quote?.quotedPost &&
-    !quoted &&
-    !parseBlueskyPostLabels(quote.quotedPost.view).some(
-      (label) => label.val === '!hide'
-    )
-  ) {
+  if (quote?.quotedPost && !quoted) {
     await storeBlueskyPostView(database, quote.quotedPost, { quoted: true })
   }
   await database.setBlueskyPostQuote({
