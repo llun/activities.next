@@ -111,7 +111,43 @@ describe('renderStatsCard', () => {
     expect(svg).toContain('<path')
   })
 
-  it('fits large figures and three figures in their cells', async () => {
+  // The furthest right any drawn text reaches: path data is coordinate pairs
+  // (M, L, Q, C and Z), so every other number is an x.
+  const textXs = (svg: string) =>
+    [...svg.matchAll(/<path [^>]*\bd="([^"]*)"/g)].map(([, data]) =>
+      (data.match(/-?\d+(?:\.\d+)?/g) ?? [])
+        .map(Number)
+        .filter((_, index) => index % 2 === 0)
+    )
+  const rightmostText = (svg: string) => {
+    const xs = textXs(svg).flat()
+    expect(xs.length).toBeGreaterThan(0)
+    return Math.max(...xs)
+  }
+
+  it('keeps oversized figures and a long domain inside the card', async () => {
+    const wide = await buildStatsCardSvg(
+      card({
+        figures: card().figures.map((entry) => ({
+          ...entry,
+          parts: [{ text: '12345.6' }, { text: 'km/h', unit: true }]
+        }))
+      })
+    )
+    const longDomain = await buildStatsCardSvg(
+      card({ domain: `${'very-long-subdomain.'.repeat(4)}example.com` })
+    )
+    // The text column ends 72px before the card's right edge.
+    expect(rightmostText(wide.svg)).toBeLessThanOrEqual(STATS_CARD_WIDTH - 72)
+    expect(rightmostText(longDomain.svg)).toBeLessThanOrEqual(
+      STATS_CARD_WIDTH - 72
+    )
+    // The footer is drawn last: the date, then the domain right of it.
+    const [date, domain] = textXs(longDomain.svg).slice(-2)
+    expect(Math.min(...domain)).toBeGreaterThan(Math.max(...date))
+  })
+
+  it('draws three figures, oversized figures and a long domain as PNGs', async () => {
     const { png } = await renderStatsCard(
       card({
         sport: 'Swimming',

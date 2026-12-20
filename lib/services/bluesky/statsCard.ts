@@ -122,7 +122,9 @@ const formatCardDate = (time: number) => {
   }).formatToParts(new Date(time))
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((entry) => entry.type === type)?.value ?? ''
-  return `${part('weekday')} ${part('day')} ${part('month')} ${part('year')}`
+  // en-GB writes September "Sept"; the card keeps every month to three.
+  const month = part('month').slice(0, 3)
+  return `${part('weekday')} ${part('day')} ${month} ${part('year')}`
 }
 
 /**

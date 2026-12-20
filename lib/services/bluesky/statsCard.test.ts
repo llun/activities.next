@@ -178,6 +178,9 @@ describe('getStatsCardContent', () => {
     expect(content(ride({ activityStartTime: undefined }))?.date).toBe(
       'Fri 9 Oct 2026'
     )
+    expect(
+      content(ride({ activityStartTime: Date.UTC(2026, 8, 8, 7) }))?.date
+    ).toBe('Tue 8 Sep 2026')
   })
 })
 
