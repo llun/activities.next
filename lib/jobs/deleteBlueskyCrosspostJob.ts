@@ -121,6 +121,9 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
       }
     }
     // Its quote settings go with it, as Bluesky's own app removes them.
+    // shortcut: this does not take the gate sync's lock, so a sync already
+    // past its check can still write a gate after this; it names a post that
+    // is gone and an rkey never reused, so it does nothing.
     if (await canWriteBlueskyQuoteSettings(database, actorId)) {
       await deleteBlueskyPostgate(agent, uri)
     }

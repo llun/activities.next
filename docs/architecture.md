@@ -469,7 +469,9 @@ deletes a `DeleteBlueskyCrosspostJob`), and replies to Bluesky posts a
 `PostBlueskyReplyJob` (`lib/services/bluesky/replyWrite.ts`, re-queued or given
 a last attempt by the maintenance sweep), and an edit of a cross-posted post
 Bluesky can take an `EditBlueskyPostJob` (`lib/services/bluesky/postEdit.ts`,
-given up by the maintenance sweep after 30 minutes), for a linked or hosted account (see
+given up by the maintenance sweep after 30 minutes), and a change of who may
+quote a cross-posted post a `SyncBlueskyPostgateJob` (`lib/services/bluesky/postgate.ts`),
+for a linked or hosted account (see
 [Linked Bluesky accounts](mastodon-api-compatibility.md#linked-bluesky-accounts)).
 `getBlueskyAgent` signs in to a linked account's outside PDS (OAuth or app
 password), and answers a hosted account in process

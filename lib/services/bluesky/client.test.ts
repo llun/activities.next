@@ -339,7 +339,7 @@ describe('Bluesky OAuth client', () => {
       type: 'oauth',
       session: { tokenSet: { refresh_token: 'old' } } as never,
       client: 'scoped',
-      askedModeration: true
+      moderationAskedAt: '2026-12-20T10:00:00.000Z'
     })
     await scoped.set('did:plc:marked', {
       tokenSet: { refresh_token: 'new' }
@@ -348,13 +348,13 @@ describe('Bluesky OAuth client', () => {
       type: 'oauth',
       session: { tokenSet: { refresh_token: 'new' } },
       client: 'scoped',
-      askedModeration: true
+      moderationAskedAt: '2026-12-20T10:00:00.000Z'
     })
     // A session first stored by a sign-in has no mark until the link is saved.
     await scoped.set('did:plc:unmarked', { tokenSet: {} } as never)
     expect(
       await readStoredBlueskySession(database, 'did:plc:unmarked')
-    ).not.toHaveProperty('askedModeration')
+    ).not.toHaveProperty('moderationAskedAt')
   })
 
   it('reads a session’s client kind, defaulting to legacy', () => {

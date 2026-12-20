@@ -467,6 +467,10 @@ describe('Bluesky account service', () => {
       }
     })
 
+    // A grant its server gave without the moderation scopes.
+    const refusedSession = (refreshToken = 'new-refresh') =>
+      storedOAuthSession(refreshToken, BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION)
+
     const mockOAuthClient = (
       callback: ReturnType<typeof vi.fn>,
       request = vi.fn().mockResolvedValue(undefined)
@@ -889,17 +893,8 @@ describe('Bluesky account service', () => {
       expect(
         await database.getBlueskyAccount({ actorId: 'actor-a' })
       ).toMatchObject({ did: DID, authType: 'oauth' })
-      // A sign-in from now on asked for the moderation scopes: its link is
-      // not asked again for them, whatever its server granted.
-      // The mark is written on a fresh read under the library's refresh lock.
-      expect(usingLock).toHaveBeenCalledWith(
-        `@atproto-oauth-client-${DID}`,
-        expect.any(Function)
-      )
-      expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
-        ...storedOAuthSession(),
-        askedModeration: true
-      })
+      // The grant holds every scope asked for: nothing to mark.
+      expect(writeStoredBlueskySession).not.toHaveBeenCalled()
       // The client of the domain the sign-in started on (the session is tied
       // to its client_id); no state row means the legacy client.
       expect(getBlueskyOAuthClient).toHaveBeenCalledWith(
@@ -919,9 +914,9 @@ describe('Bluesky account service', () => {
       mockOAuthClient(
         vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
       )
-      const rotated = storedOAuthSession('rotated-refresh')
+      const rotated = refusedSession('rotated-refresh')
       vi.mocked(readStoredBlueskySession)
-        .mockResolvedValueOnce(storedOAuthSession() as never)
+        .mockResolvedValueOnce(refusedSession() as never)
         .mockResolvedValue(rotated as never)
       expect(
         await completeBlueskyOAuth(
@@ -930,9 +925,16 @@ describe('Bluesky account service', () => {
           new URLSearchParams('code=c&state=s')
         )
       ).toBe('linked')
+      // Its server refused the moderation scopes: the link is not asked
+      // again for a while. The mark is written on a fresh read under the
+      // library's refresh lock.
+      expect(usingLock).toHaveBeenCalledWith(
+        `@atproto-oauth-client-${DID}`,
+        expect.any(Function)
+      )
       expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
         ...rotated,
-        askedModeration: true
+        moderationAskedAt: expect.any(String)
       })
       expect(writeStoredBlueskySession).not.toHaveBeenCalledWith(
         database,
@@ -963,7 +965,7 @@ describe('Bluesky account service', () => {
       const readsInLock: boolean[] = []
       vi.mocked(readStoredBlueskySession).mockImplementation(async () => {
         readsInLock.push(locked)
-        return storedOAuthSession() as never
+        return refusedSession() as never
       })
       await completeBlueskyOAuth(
         database,
@@ -975,14 +977,14 @@ describe('Bluesky account service', () => {
     })
 
     it.each([
-      ['already marked', { askedModeration: true }],
+      ['holding every scope', { session: storedOAuthSession().session }],
       ['of the other client', { client: 'scoped' }]
     ])('leaves a session %s unmarked', async (_name, extra) => {
       mockOAuthClient(
         vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
       )
       vi.mocked(readStoredBlueskySession).mockResolvedValue({
-        ...storedOAuthSession(),
+        ...refusedSession(),
         ...extra
       } as never)
       expect(
@@ -1002,7 +1004,7 @@ describe('Bluesky account service', () => {
         vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
       )
       vi.mocked(readStoredBlueskySession).mockResolvedValue(
-        storedOAuthSession() as never
+        refusedSession() as never
       )
       vi.mocked(writeStoredBlueskySession).mockRejectedValueOnce(
         new Error('db down')
@@ -1163,7 +1165,7 @@ describe('Bluesky account service', () => {
       )
       vi.mocked(readStoredBlueskySession)
         .mockResolvedValueOnce(storedOAuthSession('old-refresh') as never)
-        .mockResolvedValue(storedOAuthSession('new-refresh') as never)
+        .mockResolvedValue(refusedSession('new-refresh') as never)
       resolve.mockRejectedValueOnce(new Error('plc.directory timed out'))
       expect(
         await completeBlueskyOAuth(
@@ -1175,10 +1177,11 @@ describe('Bluesky account service', () => {
       // The library already revoked the old grant: the new one is the link's.
       expect(await database.getBlueskySession({ did: DID })).toBe('new')
       expect(request).not.toHaveBeenCalled()
-      // The kept grant asked for the moderation scopes: no re-link card.
+      // The kept grant was refused the moderation scopes: marked, so the
+      // re-link card does not loop.
       expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
-        ...storedOAuthSession('new-refresh'),
-        askedModeration: true
+        ...refusedSession('new-refresh'),
+        moderationAskedAt: expect.any(String)
       })
     })
 
@@ -1611,16 +1614,23 @@ describe('Bluesky account service', () => {
         session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION } }
       } as never)
       expect(await missing()).toBe(true)
-      // Signed in since they were asked for: its server refused them, so
-      // signing in again would only loop.
-      vi.mocked(readStoredBlueskySession).mockResolvedValue({
-        type: 'oauth',
-        session: {
-          tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION }
-        },
-        askedModeration: true
-      } as never)
+      // Signed in since they were asked for and its server refused them:
+      // not asked again for a week, so signing in again does not loop.
+      const refusedAt = (daysAgo: number) =>
+        vi.mocked(readStoredBlueskySession).mockResolvedValue({
+          type: 'oauth',
+          session: {
+            tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION }
+          },
+          moderationAskedAt: new Date(
+            Date.now() - daysAgo * 24 * 60 * 60 * 1000
+          ).toISOString()
+        } as never)
+      refusedAt(6)
       expect(await missing()).toBe(false)
+      // A week on, a refusal may have passed: asked again.
+      refusedAt(8)
+      expect(await missing()).toBe(true)
       vi.mocked(readStoredBlueskySession).mockResolvedValue({
         type: 'oauth',
         session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE } }

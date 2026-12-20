@@ -213,11 +213,11 @@ export type StoredBlueskySession =
       type: 'oauth'
       session: NodeSavedSession
       client?: 'scoped'
-      // Set once the link signs in after this server first asked for the
-      // postgate, block, mute and report scopes, and kept on every refresh:
-      // a grant without them then is all its server gives (an optional scope
-      // refused), so asking it to sign in again would only loop.
-      askedModeration?: true
+      // When a sign-in last asked for the postgate, block, mute and report
+      // scopes and got a grant without some of them (its server refused an
+      // optional scope), kept on every refresh: the link is not asked to sign
+      // in again for them until BLUESKY_MODERATION_ASK_INTERVAL_MS has passed.
+      moderationAskedAt?: string
     }
   | { type: 'app_password'; accessJwt: string; refreshJwt: string }
   | StoredBlueskyMoveOutSession
@@ -333,8 +333,8 @@ export const createSessionStore = (
       type: 'oauth',
       session,
       ...(kind === 'scoped' ? { client: 'scoped' as const } : {}),
-      ...(previous?.type === 'oauth' && previous.askedModeration
-        ? { askedModeration: true as const }
+      ...(previous?.type === 'oauth' && previous.moderationAskedAt
+        ? { moderationAskedAt: previous.moderationAskedAt }
         : {})
     })
   },

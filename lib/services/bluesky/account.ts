@@ -33,6 +33,7 @@ import {
   BLUESKY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION,
   BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
+  type StoredBlueskySession,
   blueskyOAuthClientKind,
   describeBlueskyGrant,
   getBlueskyOAuthClient,
@@ -47,6 +48,16 @@ import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import { revokeBlueskyAccess, revokeBlueskyGrant } from './revoke'
 
 const INVALID_HANDLE = 'handle.invalid'
+
+// How long a link whose sign-in was refused the moderation scopes waits before
+// it is asked to sign in again: a refusal is often brief (a server still
+// holding this server's client document from before the scopes were listed).
+export const BLUESKY_MODERATION_ASK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
+
+const lacksModeration = (stored: StoredBlueskySession) =>
+  BLUESKY_MODERATION_FEATURES.some(
+    (feature) => !storedSessionAllows(stored, feature)
+  )
 
 // The `scope` claim of a PDS access token, read without verifying it: the
 // PDS that issued it was just asked over HTTPS, and the token is only stored.
@@ -270,11 +281,13 @@ export const getBlueskyAccountState = async (
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'full',
           missingModeration:
             stored?.type === 'oauth' &&
-            !stored.askedModeration &&
+            !(
+              stored.moderationAskedAt &&
+              Date.now() - Date.parse(stored.moderationAskedAt) <
+                BLUESKY_MODERATION_ASK_INTERVAL_MS
+            ) &&
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'narrow' &&
-            BLUESKY_MODERATION_FEATURES.some(
-              (feature) => !storedSessionAllows(stored, feature)
-            ),
+            lacksModeration(stored),
           lastSyncedAt: account.lastSyncedAt
             ? new Date(account.lastSyncedAt).toISOString()
             : null,
@@ -562,11 +575,12 @@ export const completeBlueskyOAuth = async (
       )
     }
   }
-  // This sign-in asked for the moderation scopes (or its server refused
-  // them): the link is not asked to sign in again for them. Written under the
-  // library's refresh lock on a fresh read, so a refresh that rotated the
-  // tokens meanwhile is not overwritten. Best effort: the link works without
-  // the mark, which only hides that card.
+  // This sign-in asked for the moderation scopes; a grant without some of
+  // them is all its server gives for now, so the link is not asked again
+  // until the interval has passed. Written under the library's refresh lock
+  // on a fresh read, so a refresh that rotated the tokens meanwhile is not
+  // overwritten. Best effort: the link works without the mark, which only
+  // hides that card.
   const markAskedModeration = async (did: string) => {
     try {
       await (
@@ -575,14 +589,14 @@ export const completeBlueskyOAuth = async (
         const fresh = await readStoredBlueskySession(database, did)
         if (
           fresh?.type !== 'oauth' ||
-          fresh.askedModeration ||
-          blueskyOAuthClientKind(fresh) !== kind
+          blueskyOAuthClientKind(fresh) !== kind ||
+          !lacksModeration(fresh)
         ) {
           return
         }
         await writeStoredBlueskySession(database, did, {
           ...fresh,
-          askedModeration: true
+          moderationAskedAt: new Date().toISOString()
         })
       })
     } catch (error) {
