@@ -617,23 +617,27 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
               heightClassName="h-full w-full"
             />
           </ResizableMapContainer>
+          {/* One live region stays mounted with the map and only its words
+              change, so a build that starts or fails while the owner watches
+              is read out once, the percent of each poll never is, and a map
+              opened already failed is not announced as news. */}
+          <span role="status" className="sr-only">
+            {sharpening
+              ? 'Sharpening map'
+              : sharpenFailed
+                ? "Couldn't sharpen this map"
+                : ''}
+          </span>
           {sharpening && (
-            <>
-              {/* Only the start is announced: the percent changes on every
-                  poll and would be read out again each time. */}
-              <span role="status" className="sr-only">
-                Sharpening map
-              </span>
-              <div
-                aria-hidden="true"
-                className="mt-2 inline-flex items-center gap-1.5 text-xs text-info-text"
-              >
-                <Loader2 className="size-3.5 animate-spin" />
-                {sharpenPercent === null
-                  ? 'Sharpening map…'
-                  : `Sharpening map… ${sharpenPercent}%`}
-              </div>
-            </>
+            <div
+              aria-hidden="true"
+              className="mt-2 inline-flex items-center gap-1.5 text-xs text-info-text"
+            >
+              <Loader2 className="size-3.5 animate-spin" />
+              {sharpenPercent === null
+                ? 'Sharpening map…'
+                : `Sharpening map… ${sharpenPercent}%`}
+            </div>
           )}
           {sharpenFailed && (
             <Alert

@@ -237,32 +237,43 @@ export const FitnessHeatmapView: FC<Props> = ({
   // its tiles move, the poll keeps waiting instead of reading the old finished
   // row as the new run's end.
   const awaitingChangeRef = useRef<string | null>(null)
-  // Shares and unshares this visit made, by region key, until a fetched list
-  // agrees: a list read before the share committed would otherwise put the old
-  // token back, and the filtered share panel reads its token from the list.
-  const shareTokensRef = useRef(new Map<string, string | null>())
-
-  const receiveHeatmaps = useCallback(
-    (list: FitnessRouteHeatmapSummaryData[]) => {
-      const known = shareTokensRef.current
-      if (known.size === 0) {
-        setHeatmaps(list)
-        return
-      }
-      setHeatmaps(
-        list.map((heatmap) => {
-          const regionKey = heatmap.region ?? ''
-          if (!isFullMapScope(heatmap) || !known.has(regionKey)) return heatmap
-          const shareToken = known.get(regionKey) ?? null
-          if ((heatmap.shareToken ?? null) === shareToken) {
-            known.delete(regionKey)
-            return heatmap
-          }
-          return { ...heatmap, shareToken }
-        })
-      )
+  // Every read of the heatmaps is numbered when it starts. A share or unshare
+  // this visit made is kept with the number of the last read started before
+  // it saved, and applies only to the region's full map in reads up to that
+  // number: those may have read the old token, and putting it back would flip
+  // the share panel. A read started later is the server's word, whatever it
+  // says (an unshare in another tab, a region removed and drawn again).
+  const readSeqRef = useRef(0)
+  const shareOverridesRef = useRef(
+    new Map<string, { shareToken: string | null; readSeq: number }>()
+  )
+  const startRead = useCallback(() => {
+    readSeqRef.current += 1
+    return readSeqRef.current
+  }, [])
+  const withShareOverride = useCallback(
+    <T extends FitnessRouteHeatmapSummaryData | FitnessRouteHeatmapData>(
+      heatmap: T,
+      readSeq: number
+    ): T => {
+      if (!isFullMapScope(heatmap)) return heatmap
+      const override = shareOverridesRef.current.get(heatmap.region ?? '')
+      if (!override || readSeq > override.readSeq) return heatmap
+      return { ...heatmap, shareToken: override.shareToken }
     },
     []
+  )
+  const receiveHeatmaps = useCallback(
+    (list: FitnessRouteHeatmapSummaryData[], readSeq: number) => {
+      setHeatmaps(list.map((heatmap) => withShareOverride(heatmap, readSeq)))
+    },
+    [withShareOverride]
+  )
+  const receiveFocused = useCallback(
+    (heatmap: FitnessRouteHeatmapData | null, readSeq: number) => {
+      setHeatmapData(heatmap && withShareOverride(heatmap, readSeq))
+    },
+    [withShareOverride]
   )
   const fetchRequestIdRef = useRef(0)
   const pollingProgressRef = useRef<{
@@ -286,6 +297,7 @@ export const FitnessHeatmapView: FC<Props> = ({
     setListError(false)
 
     let cancelled = false
+    const readSeq = startRead()
     Promise.all([
       getFitnessRouteHeatmaps({ actorId }),
       // Labels are non-critical metadata: a failed names fetch must not block the
@@ -294,7 +306,7 @@ export const FitnessHeatmapView: FC<Props> = ({
     ])
       .then(([all, names]) => {
         if (cancelled) return
-        receiveHeatmaps(all)
+        receiveHeatmaps(all, readSeq)
         setRegions((current) =>
           applyRegionNames(mergeDiscoveredRegions(current, all), names)
         )
@@ -421,6 +433,7 @@ export const FitnessHeatmapView: FC<Props> = ({
 
     setIsLoading(true)
     setError(null)
+    const readSeq = startRead()
     try {
       const [heatmap, allHeatmaps] = await Promise.all([
         getFitnessRouteHeatmap({
@@ -433,8 +446,8 @@ export const FitnessHeatmapView: FC<Props> = ({
         getFitnessRouteHeatmaps({ actorId })
       ])
       if (!isCurrent()) return
-      setHeatmapData(heatmap)
-      receiveHeatmaps(allHeatmaps)
+      receiveFocused(heatmap, readSeq)
+      receiveHeatmaps(allHeatmaps, readSeq)
       setLoadedFocusKey(key)
     } catch (err) {
       if (!isCurrent()) return
@@ -493,12 +506,14 @@ export const FitnessHeatmapView: FC<Props> = ({
         // touch the focused region's stalled state (that is owned by the
         // focused-poll branch / focusKey reset), or a stalled focused job would
         // be un-stalled every tick.
+        const listSeq = startRead()
         getFitnessRouteHeatmaps({ actorId })
-          .then(receiveHeatmaps)
+          .then((list) => receiveHeatmaps(list, listSeq))
           .catch(() => {})
         return
       }
 
+      const readSeq = startRead()
       Promise.all([
         getFitnessRouteHeatmap({
           actorId,
@@ -512,8 +527,8 @@ export const FitnessHeatmapView: FC<Props> = ({
         .then(([heatmap, allHeatmaps]) => {
           if (focusKeyRef.current !== focusKey) return
 
-          setHeatmapData(heatmap)
-          receiveHeatmaps(allHeatmaps)
+          receiveFocused(heatmap, readSeq)
+          receiveHeatmaps(allHeatmaps, readSeq)
 
           const fingerprint = focusedFingerprint(heatmap)
           // A queued filtered build has not touched the finished row yet.
@@ -620,8 +635,9 @@ export const FitnessHeatmapView: FC<Props> = ({
       setGenerationPending(true)
       setPollingStalled(false)
       pollingProgressRef.current = null
+      const listSeq = startRead()
       getFitnessRouteHeatmaps({ actorId })
-        .then(receiveHeatmaps)
+        .then((list) => receiveHeatmaps(list, listSeq))
         .catch(() => {})
     },
     [
@@ -729,7 +745,10 @@ export const FitnessHeatmapView: FC<Props> = ({
   // the full map itself.
   const applyShareToken = useCallback(
     (regionKey: string, shareToken: string | null) => {
-      shareTokensRef.current.set(regionKey, shareToken)
+      shareOverridesRef.current.set(regionKey, {
+        shareToken,
+        readSeq: readSeqRef.current
+      })
       setHeatmaps((current) =>
         current.map((heatmap) =>
           isFullMapScope(heatmap) && (heatmap.region ?? '') === regionKey
@@ -819,6 +838,7 @@ export const FitnessHeatmapView: FC<Props> = ({
       ]
       // Optimistically prune the region's rows so a removed region doesn't
       // reappear from a stale cache row.
+      shareOverridesRef.current.delete(key)
       setHeatmaps((current) =>
         current.filter((heatmap) => (heatmap.region ?? '') !== key)
       )

@@ -1572,8 +1572,9 @@ describe('FitnessHeatmapView', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       const alert = screen
-        .getByText("Couldn't sharpen this map")
-        .closest('[data-slot="alert"]') as HTMLElement
+        .getAllByText("Couldn't sharpen this map")
+        .map((node) => node.closest('[data-slot="alert"]'))
+        .find(Boolean) as HTMLElement
       fireEvent.click(within(alert).getByRole('button', { name: /Retry/i }))
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
@@ -1735,9 +1736,10 @@ describe('FitnessHeatmapView', () => {
       ).toBeInTheDocument()
     })
 
-    it('keeps a new share when a list read from before it arrives', async () => {
-      // The list never catches up, as a read that started before the share
-      // was saved would not.
+    it('keeps a new share over a list read from before it, but not over a later one', async () => {
+      // The server never reports the token: a read that started before the
+      // share was saved could not, and a later one means it was undone (say,
+      // from another tab).
       mockGetFitnessRouteHeatmaps.mockResolvedValue([worldSummary()])
       const finished = {
         tileBuild: {
@@ -1761,7 +1763,8 @@ describe('FitnessHeatmapView', () => {
           ...finished
         })
       })
-      mockShareFitnessRouteHeatmap.mockResolvedValue('tok-new')
+      const share = createDeferred<string>()
+      mockShareFitnessRouteHeatmap.mockReturnValue(share.promise)
       renderWithFilters()
       await openWorldRegion()
       pick('Sport', 'cycling')
@@ -1770,26 +1773,45 @@ describe('FitnessHeatmapView', () => {
       fireEvent.click(
         screen.getByRole('button', { name: /Create public link/i })
       )
-      await screen.findByRole('button', { name: /Stop sharing/i })
 
+      // A read starts while the share is saving and lands after it.
+      const staleList = createDeferred<FitnessRouteHeatmapSummaryData[]>()
+      mockGetFitnessRouteHeatmaps.mockReturnValueOnce(staleList.promise)
       pick('Year', '2026')
-      await waitFor(() => {
-        expect(mockGetFitnessRouteHeatmap).toHaveBeenCalledWith(
-          expect.objectContaining({ periodType: 'yearly', periodKey: '2026' })
-        )
+      await act(async () => {
+        share.resolve('tok-new')
+        await share.promise
       })
-      await flushEffects()
-      if (!screen.queryByRole('button', { name: /Stop sharing/i })) {
-        fireEvent.click(
-          await screen.findByRole('button', { name: /Share & embed/i })
+      await act(async () => {
+        staleList.resolve([worldSummary()])
+        await staleList.promise
+      })
+      await screen.findByRole('button', { name: /Regenerate/ })
+      const openShare = async () => {
+        if (!screen.queryByRole('button', { name: /Share & embed/i })) return
+        if (
+          screen.queryByRole('button', { name: /Stop sharing/i }) ||
+          screen.queryByRole('button', { name: /Create public link/i })
         )
+          return
+        fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
       }
+      await openShare()
       expect(
         await screen.findByRole('button', { name: /Stop sharing/i })
       ).toBeInTheDocument()
+
+      // A read started after the share is the server's word.
+      pick('Year', '')
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('button', { name: /Stop sharing/i })
+        ).not.toBeInTheDocument()
+      })
+      await openShare()
       expect(
-        screen.queryByRole('button', { name: /Create public link/i })
-      ).not.toBeInTheDocument()
+        await screen.findByRole('button', { name: /Create public link/i })
+      ).toBeInTheDocument()
     })
 
     it('still says a share failed after the menus changed', async () => {
