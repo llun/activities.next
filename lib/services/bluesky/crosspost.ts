@@ -40,6 +40,7 @@ import {
   type BlueskyAgent,
   BlueskyHostedAccountInactiveError,
   BlueskyRequestError,
+  BlueskySessionChangedError,
   BlueskySessionEndedError,
   BlueskyUnexpectedAnswerError,
   getBlueskyAgent
@@ -346,7 +347,8 @@ export const uploadImage = async (
 /**
  * The stats card for an activity post (statsCard.ts), uploaded to the agent's
  * PDS, or null when the post's activity gets none or the card could not be
- * made or uploaded: the copy then goes without it, as it did before cards.
+ * drawn or was refused: the copy then goes without it, as it did before
+ * cards. A transient upload failure or an ended session is thrown.
  */
 const uploadStatsCard = async (
   agent: BlueskyAgent,
@@ -373,8 +375,18 @@ const uploadStatsCard = async (
       aspectRatio: { width: fitted.width, height: fitted.height }
     }
   } catch (error) {
-    // An error (not a warning) so a broken card (missing fonts) shows in
-    // error reporting; a PDS that is down fails the record write next anyway.
+    // A blip (a 5xx, 429 or timeout) or an ended or changed session fails the
+    // whole copy, as a photo's upload does, so the job's retry brings the card
+    // back. Anything else (a card that cannot be drawn, a refused upload) is
+    // logged as an error, so a broken card (missing fonts) shows in error
+    // reporting, and the copy goes without it.
+    if (
+      isRetryableBlueskyWriteError(error) ||
+      error instanceof BlueskySessionEndedError ||
+      error instanceof BlueskySessionChangedError
+    ) {
+      throw error
+    }
     logger.error({
       message: 'Could not add the stats card to a Bluesky copy',
       statusId: status.id,

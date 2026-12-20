@@ -92,10 +92,11 @@ const durationParts = (seconds: number): StatsCardFigure['parts'] => {
 }
 
 // Emoji the card's font has no glyph for, with the marks that join or modify
-// them (variation selectors, skin tones, zero-width joiners, keycaps, flags):
-// they are taken out of a title rather than costing the card its title.
+// them (variation selectors, skin tones, zero-width joiners, keycaps, flags
+// and their tag letters): they are taken out of a title rather than costing
+// the card its title. ©, ® and ™ are pictographic too, but the font has them.
 const EMOJI_PATTERN =
-  /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200D|\uFE0E|\uFE0F|\u20E3/gu
+  /(?![©®™])\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u{E0020}-\u{E007F}]|\u200D|\uFE0E|\uFE0F|\u20E3/gu
 
 const withoutEmoji = (title: string) =>
   title.replace(EMOJI_PATTERN, '').replace(/\s+/g, ' ').trim()

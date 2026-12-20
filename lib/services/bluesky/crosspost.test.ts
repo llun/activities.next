@@ -181,7 +181,8 @@ describe('Bluesky cross-post', () => {
     by = actor,
     uploadState = 'verified',
     isRouteMap = false,
-    mediaType = 'image/png'
+    mediaType = 'image/png',
+    name = `alt ${index}`
   }: {
     status: StatusNote
     index: number
@@ -189,6 +190,7 @@ describe('Bluesky cross-post', () => {
     uploadState?: 'pending' | 'verified'
     isRouteMap?: boolean
     mediaType?: string
+    name?: string
   }) => {
     const media = await database.createMedia({
       actorId: by.id,
@@ -210,7 +212,7 @@ describe('Bluesky cross-post', () => {
       url: `https://media.test/files/elsewhere-${index}.png`,
       width: 4,
       height: 2,
-      name: `alt ${index}`,
+      name,
       mediaId: media!.id,
       isRouteMap,
       createdAt: Date.now() + index
@@ -3543,6 +3545,39 @@ describe('Bluesky cross-post', () => {
       })
     })
 
+    it('labels a sensitive photo whose own alt reads like the card’s', async () => {
+      for (const [index, distance] of [42_712, 0].entries()) {
+        post.mockReset()
+        const status = await createNote({
+          text: 'Morning loop by the river',
+          sensitive: true
+        })
+        await createImageAttachment({
+          status,
+          index: 0,
+          name: 'Stats card: my own photo'
+        })
+        await attachRide(status, { totalDistanceMeters: distance })
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer: png,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        await claim(status)
+        answerCreate(`3kcardalt${index}`)
+
+        await crosspostStatus(database, status.id)
+
+        const record = createdRecord()
+        // With a card (a ride with a distance) and without one.
+        expect(record.embed.images).toHaveLength(distance ? 2 : 1)
+        expect(record.embed.images[0].alt).toBe('Stats card: my own photo')
+        expect(record.labels).toEqual({
+          $type: 'com.atproto.label.defs#selfLabels',
+          values: [{ val: 'graphic-media' }]
+        })
+      }
+    })
+
     it('follows the photos that could be read, after one that could not', async () => {
       const status = await createNote({ text: 'Morning loop by the river' })
       for (let index = 0; index < 3; index++) {
@@ -3600,6 +3635,39 @@ describe('Bluesky cross-post', () => {
       )
       errorSpy.mockRestore()
     })
+
+    it.each([
+      [
+        'a passing failure, so the job tries again with the card',
+        new BlueskyRequestError('com.atproto.repo.uploadBlob', 502),
+        'pending'
+      ],
+      [
+        'an ended session, so the copy fails with its reason',
+        new BlueskySessionEndedError(),
+        'failed'
+      ]
+    ])(
+      'does not post the copy without the card after %s',
+      async (_case, error, state) => {
+        const status = await ridePost(1)
+        const upload = uploadBlob.getMockImplementation()!
+        uploadBlob.mockImplementation(async (bytes, mimeType: string) => {
+          if (uploadBlob.mock.calls.length === 2) throw error
+          return upload(bytes, mimeType)
+        })
+        answerCreate('3kcardblip')
+
+        const run = crosspostStatus(database, status.id)
+        if (state === 'pending') await expect(run).rejects.toThrow()
+        else await run
+
+        expect(createCall()).toBeUndefined()
+        await expect(
+          database.getBlueskyCrosspost({ statusId: status.id })
+        ).resolves.toMatchObject({ state })
+      }
+    )
 
     it('is left out when the photos fill the copy', async () => {
       const status = await ridePost(10)

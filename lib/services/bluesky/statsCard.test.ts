@@ -162,6 +162,13 @@ describe('getStatsCardContent', () => {
     expect(content(ride(), 'Morning ride ☀️ with 👩🏽‍🚀 and 🇳🇱')?.titles).toEqual([
       'Morning ride with and'
     ])
+    // A subdivision flag's tag letters go with it; ©, ® and ™ stay.
+    expect(
+      content(
+        ride(),
+        'Lap \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} of Café© Ride™'
+      )?.titles
+    ).toEqual(['Lap of Café© Ride™'])
     expect(content(ride({ description: 'Desc' }), '🚴 🎉')?.titles).toEqual([
       'Desc'
     ])
