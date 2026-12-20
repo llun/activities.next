@@ -66,6 +66,8 @@ export const EDIT_BLUESKY_POST_JOB_NAME = 'EditBlueskyPostJob'
 export const FILL_BLUESKY_POST_VERSIONS_JOB_NAME = 'FillBlueskyPostVersionsJob'
 export const DELETE_BLUESKY_CROSSPOST_JOB_NAME = 'DeleteBlueskyCrosspostJob'
 export const SYNC_BLUESKY_POSTGATE_JOB_NAME = 'SyncBlueskyPostgateJob'
+export const SYNC_BLUESKY_RELATION_JOB_NAME = 'SyncBlueskyRelationJob'
+export const SEND_BLUESKY_REPORT_JOB_NAME = 'SendBlueskyReportJob'
 export const SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME =
   'SyncHostedBlueskyProfileJob'
 export const RUN_MAINTENANCE_SWEEP_JOB_NAME = 'RunMaintenanceSweepJob'

@@ -381,6 +381,14 @@ export const PostMenu: FC<Props> = ({
       ? undefined
       : status.actor?.domain || hostOf(status.actorId)
 
+  // A Bluesky author's handle (an unverified one is stored as the DID).
+  const blueskyHandle =
+    isBluesky &&
+    status.actor?.username &&
+    !status.actor.username.startsWith('did:')
+      ? status.actor.username
+      : undefined
+
   const [visibility, setVisibility] = useState<MastodonVisibility>(
     getStatusVisibility(status)
   )
@@ -1231,6 +1239,8 @@ export const PostMenu: FC<Props> = ({
         actorName={actorName}
         targetActorId={targetActorId}
         onMuted={setRelationship}
+        viewerActorId={viewerId}
+        targetHandle={blueskyHandle}
       />
       <BlockDialog
         open={dialog === 'block'}
@@ -1238,6 +1248,8 @@ export const PostMenu: FC<Props> = ({
         actorName={actorName}
         targetActorId={targetActorId}
         onBlocked={setRelationship}
+        viewerActorId={viewerId}
+        targetHandle={blueskyHandle}
       />
       {reportMounted ? (
         // A chunk that fails to load (deploy skew) shows under the ⋯ button,
@@ -1252,6 +1264,7 @@ export const PostMenu: FC<Props> = ({
             targetActorId={targetActorId}
             statusId={status.id}
             forwardDomain={reportForwardDomain}
+            viewerActorId={viewerId}
           />
         </LazyChunkBoundary>
       ) : null}

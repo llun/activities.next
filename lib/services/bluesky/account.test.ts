@@ -1663,6 +1663,39 @@ describe('Bluesky account service', () => {
       expect(await missing()).toBe(false)
     })
 
+    it('says whether blocks, mutes and reports reach Bluesky', async () => {
+      await linkAlice()
+      const allowed = async () =>
+        (await getBlueskyAccountState(database, actor('actor-a'))).account
+          ?.moderationAllowed
+      // Refused at sign-in a day ago: the card is hidden, but they still
+      // stay here.
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: {
+          tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION }
+        },
+        moderationAskedAt: new Date(Date.now() - 86_400_000).toISOString()
+      } as never)
+      expect(await allowed()).toBe(false)
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE } }
+      } as never)
+      expect(await allowed()).toBe(true)
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: { tokenSet: { scope: 'atproto transition:generic' } }
+      } as never)
+      expect(await allowed()).toBe(true)
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'app_password',
+        accessJwt: 'a',
+        refreshJwt: 'r'
+      } as never)
+      expect(await allowed()).toBe(true)
+    })
+
     it('reports a move-out session as not a live link', async () => {
       vi.mocked(getConfig).mockReturnValue({
         host: 'social.example',

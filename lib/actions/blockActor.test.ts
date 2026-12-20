@@ -4,6 +4,7 @@ import {
   SEND_BLOCK_JOB_NAME,
   SEND_UNDO_FOLLOW_JOB_NAME
 } from '@/lib/jobs/names'
+import { enqueueBlueskyRelationSync } from '@/lib/services/bluesky/moderation'
 import { getQueue } from '@/lib/services/queue'
 import type { Actor } from '@/lib/types/domain/actor'
 import { BLUESKY_BRIDGE_ACTOR_ID } from '@/lib/utils/blueskySharing'
@@ -15,6 +16,9 @@ vi.mock('@/lib/actions/utils', () => ({
   BlockedFederationDomainError: class extends Error {}
 }))
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
+vi.mock('@/lib/services/bluesky/moderation', () => ({
+  enqueueBlueskyRelationSync: vi.fn()
+}))
 
 describe('blockActor', () => {
   const currentActor = {
@@ -81,7 +85,7 @@ describe('blockActor', () => {
     )
   })
 
-  it('blocks a Bluesky account locally without queueing a federated Block', async () => {
+  it('blocks a Bluesky account here and on Bluesky, without a federated Block', async () => {
     const blueskyActor = {
       id: 'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
     } as Actor
@@ -100,6 +104,12 @@ describe('blockActor', () => {
     )
     expect(publish).not.toHaveBeenCalledWith(
       expect.objectContaining({ name: SEND_BLOCK_JOB_NAME })
+    )
+    expect(enqueueBlueskyRelationSync).toHaveBeenCalledWith(
+      database,
+      currentActor.id,
+      blueskyActor.id,
+      'block'
     )
   })
 

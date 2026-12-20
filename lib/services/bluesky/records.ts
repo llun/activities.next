@@ -26,6 +26,14 @@ const MAX_COLUMN_LENGTH = 255
 
 export const blueskyActorId = (did: string) => `${BLUESKY_PROFILE_PREFIX}${did}`
 
+// The DID of a https://bsky.app/profile/<did> actor id; null for any other
+// id under bsky.app (a post id has that prefix too).
+export const blueskyDidFromActorId = (actorId: string): string | null => {
+  if (!actorId.startsWith(BLUESKY_PROFILE_PREFIX)) return null
+  const did = actorId.slice(BLUESKY_PROFILE_PREFIX.length)
+  return DID_PATTERN.test(did) && blueskyActorId(did) === actorId ? did : null
+}
+
 export const blueskyPostId = (did: string, rkey: string) =>
   `${BLUESKY_PROFILE_PREFIX}${did}/post/${rkey}`
 

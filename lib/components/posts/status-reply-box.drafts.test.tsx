@@ -1004,6 +1004,7 @@ describe('StatusReplyBox on-device drafts', () => {
       sessionActive: true,
       fullAccess: false,
       missingModeration: false,
+      moderationAllowed: true,
       lastSyncedAt: null,
       homePaused: false,
       syncError: null,

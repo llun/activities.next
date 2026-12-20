@@ -288,6 +288,9 @@ export const getBlueskyAccountState = async (
             ) &&
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'narrow' &&
             lacksModeration(stored),
+          moderationAllowed: !(
+            stored?.type === 'oauth' && lacksModeration(stored)
+          ),
           lastSyncedAt: account.lastSyncedAt
             ? new Date(account.lastSyncedAt).toISOString()
             : null,

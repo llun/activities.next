@@ -47,6 +47,7 @@ const account: BlueskyLinkedAccount = {
   sessionActive: true,
   fullAccess: false,
   missingModeration: false,
+  moderationAllowed: true,
   lastSyncedAt: null,
   homePaused: false,
   syncError: null,

@@ -81,6 +81,7 @@ import {
   RUN_MAINTENANCE_SWEEP_JOB_NAME,
   SEND_ANNOUNCE_JOB_NAME,
   SEND_BLOCK_JOB_NAME,
+  SEND_BLUESKY_REPORT_JOB_NAME,
   SEND_DELETE_NOTE_JOB_NAME,
   SEND_FEATURED_STATUS_JOB_NAME,
   SEND_FLAG_JOB_NAME,
@@ -98,6 +99,7 @@ import {
   SYNCHRONIZE_FOLLOWERS_JOB_NAME,
   SYNC_BLUESKY_HOME_JOB_NAME,
   SYNC_BLUESKY_POSTGATE_JOB_NAME,
+  SYNC_BLUESKY_RELATION_JOB_NAME,
   SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME,
   UPDATE_ACTOR_JOB_NAME,
   UPDATE_NOTE_JOB_NAME,
@@ -119,6 +121,7 @@ import { resolveMediaSubjectJob } from './resolveMediaSubjectJob'
 import { runMaintenanceSweepJob } from './runMaintenanceSweepJob'
 import { sendAnnounceJob } from './sendAnnounceJob'
 import { sendBlockJob } from './sendBlockJob'
+import { sendBlueskyReportJob } from './sendBlueskyReportJob'
 import { sendDeleteNoteJob } from './sendDeleteNoteJob'
 import { sendFeaturedStatusJob } from './sendFeaturedStatusJob'
 import { sendFlagJob } from './sendFlagJob'
@@ -135,6 +138,7 @@ import { sendUpdateActorJob } from './sendUpdateActorJob'
 import { sendUpdateNoteJob } from './sendUpdateNoteJob'
 import { syncBlueskyHomeJob } from './syncBlueskyHomeJob'
 import { syncBlueskyPostgateJob } from './syncBlueskyPostgateJob'
+import { syncBlueskyRelationJob } from './syncBlueskyRelationJob'
 import { syncHostedBlueskyProfileJob } from './syncHostedBlueskyProfileJob'
 import { synchronizeFollowersJob } from './synchronizeFollowersJob'
 import { updateActorJob } from './updateActorJob'
@@ -340,6 +344,12 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [SYNC_BLUESKY_POSTGATE_JOB_NAME]() {
     return syncBlueskyPostgateJob
+  },
+  get [SYNC_BLUESKY_RELATION_JOB_NAME]() {
+    return syncBlueskyRelationJob
+  },
+  get [SEND_BLUESKY_REPORT_JOB_NAME]() {
+    return sendBlueskyReportJob
   },
   get [DELETE_BLUESKY_CROSSPOST_JOB_NAME]() {
     return deleteBlueskyCrosspostJob

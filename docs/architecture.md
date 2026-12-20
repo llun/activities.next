@@ -471,7 +471,9 @@ a last attempt by the maintenance sweep), and an edit of a cross-posted post
 Bluesky can take an `EditBlueskyPostJob` (`lib/services/bluesky/postEdit.ts`,
 given up by the maintenance sweep after 30 minutes), and a change of who may
 quote a cross-posted post a `SyncBlueskyPostgateJob` (`lib/services/bluesky/postgate.ts`),
-for a linked or hosted account (see
+and a block, unblock, mute or unmute of a Bluesky account a
+`SyncBlueskyRelationJob` and a forwarded report of one a `SendBlueskyReportJob`
+(`lib/services/bluesky/moderation.ts`), for a linked or hosted account (see
 [Linked Bluesky accounts](mastodon-api-compatibility.md#linked-bluesky-accounts)).
 `getBlueskyAgent` signs in to a linked account's outside PDS (OAuth or app
 password), and answers a hosted account in process

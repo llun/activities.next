@@ -21,6 +21,10 @@ export interface BlueskyLinkedAccount {
   // and set who may quote a copy on Bluesky: those stay here until the user
   // signs in again. False for full access, an app password or a hosted one.
   missingModeration: boolean
+  // Blocks, mutes and reports of Bluesky accounts also reach Bluesky: true
+  // for a hosted account, an app password and an OAuth grant holding their
+  // scopes (the dialogs ask any other link to sign in again).
+  moderationAllowed: boolean
   // ISO time of the last Home sync that finished; null before the first.
   lastSyncedAt: string | null
   // Home has not been opened here for a while, so its Bluesky Home timeline

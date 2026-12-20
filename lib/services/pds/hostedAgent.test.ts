@@ -61,6 +61,7 @@ const SHAPED = [
 const USERNAMES = [
   'hosted-agent-local',
   'hosted-agent-appview',
+  'hosted-agent-report',
   'hosted-agent-off',
   'hosted-agent-off-copy',
   'hosted-agent-unavailable',
@@ -510,6 +511,34 @@ describe('hosted Bluesky client', () => {
     await expect(
       agent.get('app.bsky.feed.getTimeline', { cursor: 'x' })
     ).rejects.toMatchObject({ status: 400, error: 'InvalidRequest' })
+  })
+
+  it('sends a report to Bluesky moderation with service auth for it', async () => {
+    const { agent } = await createHosted('hosted-agent-report')
+    vi.mocked(safeRemoteFetch).mockResolvedValueOnce(json({ id: 7 }))
+    const report = {
+      reasonType: 'com.atproto.moderation.defs#reasonSpam',
+      subject: { $type: 'com.atproto.admin.defs#repoRef', did: 'did:plc:x' }
+    }
+
+    expect(
+      await agent.post('com.atproto.moderation.createReport', report)
+    ).toEqual({ id: 7 })
+
+    const [call] = appViewCalls()
+    expect(call).toMatchObject({
+      url: 'https://mod.bsky.app/xrpc/com.atproto.moderation.createReport',
+      method: 'POST',
+      body: JSON.stringify(report)
+    })
+    const authorization = (call.headers as Record<string, string>).Authorization
+    expect(
+      decodeJwt(authorization.slice('Bearer '.length)).payload
+    ).toMatchObject({
+      iss: agent.did,
+      aud: 'did:plc:ar7c4by46qjdydhdevvrndac',
+      lxm: 'com.atproto.moderation.createReport'
+    })
   })
 
   it('ends the session for every call while the account is off', async () => {

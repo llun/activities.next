@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 
 import { SEND_FLAG_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyReport } from '@/lib/services/bluesky/moderation'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { idToUrl, urlToId } from '@/lib/utils/urlToId'
 
@@ -20,6 +21,10 @@ const mockCurrentActor = {
 const mockPublish = vi.fn().mockResolvedValue(undefined)
 vi.mock('@/lib/services/queue', () => ({
   getQueue: () => ({ publish: mockPublish })
+}))
+
+vi.mock('@/lib/services/bluesky/moderation', () => ({
+  enqueueBlueskyReport: vi.fn().mockResolvedValue(undefined)
 }))
 
 vi.mock('@/lib/services/guards/OAuthGuard', () => ({
@@ -283,7 +288,7 @@ describe('POST /api/v1/reports', () => {
     )
   })
 
-  it('keeps a forwarded report of a Bluesky account local', async () => {
+  it('sends a forwarded report of a Bluesky account to Bluesky, not as a Flag', async () => {
     const blueskyId =
       'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
     const response = await POST(
@@ -295,6 +300,23 @@ describe('POST /api/v1/reports', () => {
     expect(mockDatabase.createReport).toHaveBeenCalledWith(
       expect.objectContaining({ targetActorId: blueskyId })
     )
+    expect(mockPublish).not.toHaveBeenCalled()
+    expect(enqueueBlueskyReport).toHaveBeenCalledWith(
+      mockDatabase,
+      'report-1',
+      mockCurrentActor.id
+    )
+  })
+
+  it('keeps a Bluesky report local when it is not forwarded', async () => {
+    const blueskyId =
+      'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
+    await POST(
+      createJsonRequest({ account_id: urlToId(blueskyId), forward: false }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(enqueueBlueskyReport).not.toHaveBeenCalled()
     expect(mockPublish).not.toHaveBeenCalled()
   })
 

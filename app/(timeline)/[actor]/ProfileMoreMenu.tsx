@@ -45,10 +45,13 @@ interface Props {
   feedUrl?: string | null
   /** Hide/Show reposts: only for a follow this server keeps the setting of. */
   canHideReposts: boolean
-  /** Report: not for a Bluesky account, which is reported on Bluesky. */
   canReport: boolean
   /** The account's own server, when another one: the report offers a copy. */
   reportForwardDomain?: string
+  /** The signed-in actor: says what of a Bluesky account's dialogs reaches Bluesky. */
+  viewerActorId?: string
+  /** A Bluesky account's handle, named in those lines. */
+  blueskyHandle?: string
   onChange: (relationship: MastodonRelationship) => void
   onError: (message: string | null) => void
   onReported: () => void
@@ -68,6 +71,8 @@ export const ProfileMoreMenu: FC<Props> = ({
   canHideReposts,
   canReport,
   reportForwardDomain,
+  viewerActorId,
+  blueskyHandle,
   onChange,
   onError,
   onReported
@@ -217,6 +222,8 @@ export const ProfileMoreMenu: FC<Props> = ({
         targetActorId={targetActorId}
         onMuted={onChange}
         returnFocusRef={triggerRef}
+        viewerActorId={viewerActorId}
+        targetHandle={blueskyHandle}
       />
       <BlockDialog
         open={dialog === 'block'}
@@ -225,6 +232,8 @@ export const ProfileMoreMenu: FC<Props> = ({
         targetActorId={targetActorId}
         onBlocked={onChange}
         returnFocusRef={triggerRef}
+        viewerActorId={viewerActorId}
+        targetHandle={blueskyHandle}
       />
       {reportMounted ? (
         <ReportDialog
@@ -233,6 +242,7 @@ export const ProfileMoreMenu: FC<Props> = ({
           targetActorId={targetActorId}
           actorName={targetName}
           forwardDomain={reportForwardDomain}
+          viewerActorId={viewerActorId}
           onReported={onReported}
           returnFocusRef={triggerRef}
         />

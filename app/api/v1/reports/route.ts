@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { SEND_FLAG_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyReport } from '@/lib/services/bluesky/moderation'
 import { getRulesForHost } from '@/lib/services/domains/domainAudience'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { OAuthGuard } from '@/lib/services/guards/OAuthGuard'
@@ -190,8 +191,11 @@ export const POST = traceApiRoute(
       // the remote instance can review it. Signed by the headless instance
       // actor (not the reporter) for anonymity; fire-and-forget like the block
       // route's queue usage.
-      // A Bluesky account has no ActivityPub inbox: its report stays local.
-      if (report.forward && !isBlueskyId(targetActorId)) {
+      // A Bluesky account has no ActivityPub inbox: its report goes to
+      // Bluesky's moderators from the reporter's linked account instead.
+      if (report.forward && isBlueskyId(targetActorId)) {
+        await enqueueBlueskyReport(database, report.id, currentActor.id)
+      } else if (report.forward) {
         getQueue()
           .publish({
             id: getHashFromString(`flag:${report.id}`),

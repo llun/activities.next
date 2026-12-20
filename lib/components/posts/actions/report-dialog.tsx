@@ -9,6 +9,10 @@ import {
   createReport,
   getInstanceRules
 } from '@/lib/client'
+import {
+  BlueskySignInAgainLink,
+  useBlueskyModerationReach
+} from '@/lib/components/bluesky/BlueskyModerationNote'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
@@ -52,6 +56,11 @@ interface ReportDialogProps {
    */
   forwardDomain?: string
   /**
+   * The signed-in actor: for a Bluesky account, offers to send the report to
+   * Bluesky's moderators from the actor's linked account too.
+   */
+  viewerActorId?: string
+  /**
    * Called once the report is sent, and the dialog closes: the caller
    * confirms it. Without it the dialog confirms it itself.
    */
@@ -69,6 +78,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
   statusId,
   actorName,
   forwardDomain,
+  viewerActorId,
   onReported,
   returnFocusRef
 }) => {
@@ -82,8 +92,19 @@ export const ReportDialog: FC<ReportDialogProps> = ({
   // rules (never the request error beside Submit).
   const [rulesError, setRulesError] = useState<string | null>(null)
   const [forward, setForward] = useState(false)
-  // Whether the copy went to the other server, once sent.
-  const [sent, setSent] = useState<{ forwarded: boolean } | null>(null)
+  const { reach: blueskyReach } = useBlueskyModerationReach(
+    targetActorId,
+    viewerActorId,
+    open
+  )
+  // Ticked by default: a report of a Bluesky account goes to Bluesky's
+  // moderators too, unless unticked.
+  const [toBluesky, setToBluesky] = useState(true)
+  // Whether the copy went to the other server or Bluesky, once sent.
+  const [sent, setSent] = useState<{
+    forwarded: boolean
+    toBluesky?: boolean
+  } | null>(null)
   // Loaded once, the first time "violates server rules" is picked.
   const [rules, setRules] = useState<RulesState>({ status: 'idle' })
 
@@ -100,6 +121,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
       setRuleIds([])
       setRulesError(null)
       setForward(false)
+      setToBluesky(true)
       setSent(null)
     }
   }
@@ -126,6 +148,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
     setSubmitting(true)
     setError(null)
     const forwarded = Boolean(forwardDomain) && forward
+    const sentToBluesky = blueskyReach === 'sent' && toBluesky
     try {
       const success = await createReport({
         targetActorId,
@@ -133,7 +156,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         category,
         comment: comment.trim() || undefined,
         ...(rulesToPick.length > 0 ? { ruleIds } : {}),
-        ...(forwarded ? { forward: true } : {})
+        ...(forwarded || sentToBluesky ? { forward: true } : {})
       })
       if (!success) {
         setError(SUBMIT_ERROR)
@@ -144,7 +167,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         onReported()
         return
       }
-      setSent({ forwarded })
+      setSent({ forwarded, toBluesky: sentToBluesky })
     } catch {
       setError(SUBMIT_ERROR)
     } finally {
@@ -184,6 +207,9 @@ export const ReportDialog: FC<ReportDialogProps> = ({
                 review it.
                 {sent.forwarded && forwardDomain
                   ? ` An anonymous copy is on its way to ${forwardDomain}.`
+                  : ''}
+                {sent.toBluesky
+                  ? ' A copy is on its way to Bluesky’s moderators.'
                   : ''}
               </DialogDescription>
             </DialogHeader>
@@ -294,6 +320,34 @@ export const ReportDialog: FC<ReportDialogProps> = ({
                     </p>
                   </div>
                 </div>
+              ) : null}
+              {blueskyReach === 'sent' ? (
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="report-bluesky"
+                    className="mt-0.5"
+                    checked={toBluesky}
+                    onChange={(e) => setToBluesky(e.target.checked)}
+                    aria-describedby="report-bluesky-hint"
+                  />
+                  <div className="flex flex-col gap-0.5">
+                    <Label htmlFor="report-bluesky" className="font-normal">
+                      Also send to Bluesky moderation
+                    </Label>
+                    <p
+                      id="report-bluesky-hint"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Bluesky’s moderators see the {subject}, your reason and
+                      your Bluesky handle.
+                    </p>
+                  </div>
+                </div>
+              ) : blueskyReach === 'sign-in' ? (
+                <p className="text-xs text-muted-foreground">
+                  <BlueskySignInAgainLink /> to also send reports to Bluesky’s
+                  moderators.
+                </p>
               ) : null}
               {error ? <Alert title={error} /> : null}
               <DialogFooter separated>

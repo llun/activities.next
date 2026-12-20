@@ -122,6 +122,7 @@ const linkedAccount = {
   sessionActive: true,
   fullAccess: false,
   missingModeration: false,
+  moderationAllowed: true,
   lastSyncedAt: null,
   homePaused: false,
   syncError: null,
@@ -160,6 +161,7 @@ describe('PostMenu for Bluesky posts', () => {
         sessionActive: true,
         fullAccess: false,
         missingModeration: false,
+        moderationAllowed: true,
         lastSyncedAt: null,
         homePaused: false,
         syncError: null,
@@ -222,6 +224,7 @@ describe('PostMenu for Bluesky posts', () => {
       sessionActive: true,
       fullAccess: false,
       missingModeration: false,
+      moderationAllowed: true,
       lastSyncedAt: null,
       homePaused: false,
       syncError: null,
@@ -244,6 +247,36 @@ describe('PostMenu for Bluesky posts', () => {
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole('menuitem', { name: 'Report post' })
+    ).toBeInTheDocument()
+  })
+
+  it('names the Bluesky account in the Block and Mute dialogs', async () => {
+    const otherBlueskyStatus = makeBlueskyStatus(OTHER_DID, 'other.bsky.social')
+    setLinkedBlueskyAccount(VIEWER_ID, linkedAccount)
+    render(
+      <PostMenu
+        status={otherBlueskyStatus}
+        isOwner={false}
+        canEdit={false}
+        viewerId={VIEWER_ID}
+      />
+    )
+
+    await openMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Block/ }))
+    expect(
+      await screen.findByText(
+        'This also blocks @other.bsky.social on Bluesky from your linked account. Blocks are public on Bluesky.'
+      )
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await openMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Mute/ }))
+    expect(
+      await screen.findByText(
+        'This also mutes @other.bsky.social on Bluesky from your linked account. Mutes are private on Bluesky.'
+      )
     ).toBeInTheDocument()
   })
 

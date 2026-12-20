@@ -53,6 +53,8 @@ vi.mock('./ProfileMoreMenu', () => ({
     canHideReposts,
     canReport,
     reportForwardDomain,
+    viewerActorId,
+    blueskyHandle,
     onReported
   }: {
     targetName: string
@@ -60,6 +62,8 @@ vi.mock('./ProfileMoreMenu', () => ({
     canHideReposts: boolean
     canReport: boolean
     reportForwardDomain?: string
+    viewerActorId?: string
+    blueskyHandle?: string
     onReported: () => void
   }) => (
     <button
@@ -69,6 +73,8 @@ vi.mock('./ProfileMoreMenu', () => ({
       data-can-hide-reposts={String(canHideReposts)}
       data-can-report={String(canReport)}
       data-forward-domain={reportForwardDomain}
+      data-viewer={viewerActorId ?? ''}
+      data-bluesky-handle={blueskyHandle ?? ''}
       onClick={() => onReported()}
     >
       More options for {targetName}
@@ -480,18 +486,23 @@ describe('ProfileRelationshipActions messages and Report', () => {
     )
   })
 
-  it('offers no Report for a Bluesky account', () => {
+  it('offers Report for a Bluesky account, naming its Bluesky handle', () => {
     render(
       <ProfileRelationshipActions
         targetActorId="https://bsky.app/profile/did:plc:maya"
         targetHandle="maya.bsky.social@bsky.app"
         isLoggedIn
         relationship={relationship()}
+        viewerActorId="https://social.example/users/kade"
       />
     )
-    expect(screen.getByTestId('more-menu')).toHaveAttribute(
-      'data-can-report',
-      'false'
+    const menu = screen.getByTestId('more-menu')
+    expect(menu).toHaveAttribute('data-can-report', 'true')
+    // The dialogs say what also reaches Bluesky from the viewer's link.
+    expect(menu).toHaveAttribute(
+      'data-viewer',
+      'https://social.example/users/kade'
     )
+    expect(menu).toHaveAttribute('data-bluesky-handle', 'maya.bsky.social')
   })
 })

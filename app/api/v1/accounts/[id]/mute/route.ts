@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { applyMute } from '@/lib/actions/applyMute'
 import { getRelationship } from '@/lib/services/accounts/relationship'
+import { enqueueBlueskyRelationSync } from '@/lib/services/bluesky/moderation'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { Scope } from '@/lib/types/database/operations'
@@ -75,6 +76,13 @@ export const POST = traceApiRoute(
           notifications,
           endsAt
         })
+        // A mute of a Bluesky account goes to the linked account too.
+        await enqueueBlueskyRelationSync(
+          database,
+          currentActor.id,
+          targetActorId,
+          'mute'
+        )
       }
 
       const relationship = await getRelationship({
