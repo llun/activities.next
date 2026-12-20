@@ -4,6 +4,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CROSSPOST_BLUESKY_JOB_NAME } from '@/lib/jobs/names'
 import {
   type BlueskyAgent,
+  BlueskyHostedAccountInactiveError,
   BlueskyRequestError,
   BlueskySessionEndedError,
   getBlueskyAgent
@@ -20,6 +21,7 @@ import {
   BLUESKY_CROSSPOST_NOT_LINKED_MESSAGE,
   BLUESKY_CROSSPOST_PARENT_NOT_READY_MESSAGE,
   BLUESKY_CROSSPOST_QUEUE_FAILED_MESSAGE,
+  BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE,
   BLUESKY_CROSSPOST_SESSION_ENDED_MESSAGE,
   BLUESKY_CROSSPOST_UNEXPECTED_MESSAGE,
   crosspostStatus,
@@ -310,6 +312,8 @@ describe('Bluesky cross-post', () => {
         ])
       )
       expect(record).not.toHaveProperty('embed')
+      // A post that quotes nothing asks Bluesky nothing.
+      expect(get).not.toHaveBeenCalled()
       expect(post).toHaveBeenCalledWith('com.atproto.repo.createRecord', {
         repo: OWN_DID,
         collection: 'app.bsky.feed.post',
@@ -801,6 +805,328 @@ describe('Bluesky cross-post', () => {
 
       expect(createdRecord(2).text).toBe('Pending quote')
       expect(createdRecord(2).text).not.toContain(publicPost.url)
+    })
+
+    describe('a quote of a post with a Bluesky copy', () => {
+      // A public post of another account here whose own copy is in `state`.
+      const quotedWithCopy = async (
+        state: 'posted' | 'pending' | 'failed' = 'posted'
+      ) => {
+        const quoted = await createNote({ text: 'Quoted here', by: unlinked })
+        const uri = postUri(nextId('3kcopy').replace(/-/g, ''), OTHER_DID)
+        await database.claimBlueskyCrosspost({
+          statusId: quoted.id,
+          actorId: unlinked.id,
+          did: OTHER_DID
+        })
+        if (state !== 'pending') {
+          const attemptId = await database.beginBlueskyCrosspostAttempt({
+            statusId: quoted.id
+          })
+          if (state === 'posted') {
+            await database.markBlueskyCrosspostPosted({
+              statusId: quoted.id,
+              attemptId: attemptId!,
+              uri,
+              cid: cid('k')
+            })
+          } else {
+            await database.markBlueskyCrosspostFailed({
+              statusId: quoted.id,
+              attemptId: attemptId!,
+              error: 'refused'
+            })
+          }
+        }
+        return { quoted, ref: { uri, cid: cid('k') } }
+      }
+
+      // What Bluesky tells the quoting account about the quoted copy.
+      const showCopy = (
+        ref: { uri: string },
+        viewer: Record<string, unknown> | null = {}
+      ) =>
+        get.mockImplementation(async (nsid: string) => {
+          if (nsid !== 'app.bsky.feed.getPosts') {
+            throw new Error(`unexpected ${nsid}`)
+          }
+          return { posts: viewer ? [{ uri: ref.uri, viewer }] : [] }
+        })
+
+      const quoting = async (
+        quotedId: string,
+        options: { text?: string; summary?: string } = {}
+      ) => {
+        const status = await createNote({
+          text: options.text ?? 'Quoting it',
+          ...(options.summary ? { summary: options.summary } : {})
+        })
+        await database.createStatusQuote({
+          statusId: status.id,
+          quotedStatusId: quotedId,
+          state: 'accepted'
+        })
+        return claim(status)
+      }
+
+      it("embeds the quoted post's copy instead of linking it", async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        showCopy(ref)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        const record = createdRecord()
+        expect(record.text).toBe('Quoting it')
+        expect(record.embed).toEqual({
+          $type: 'app.bsky.embed.record',
+          record: ref
+        })
+      })
+
+      it('puts its images beside the embedded copy', async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        showCopy(ref)
+        await createImageAttachment({ status, index: 1 })
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer: png,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: { $type: 'app.bsky.embed.record', record: ref },
+          media: { $type: 'app.bsky.embed.images', images: [expect.anything()] }
+        })
+      })
+
+      it('links the quoted post at once when its postgate refuses quotes', async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        showCopy(ref, { embeddingDisabled: true })
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it.each([
+        ['Bluesky does not show the copy yet', 'missing'],
+        ['Bluesky cannot be read', 'failing']
+      ])(
+        'waits when %s, then links the quoted post once the quote has waited too long',
+        async (_case, answer) => {
+          const { quoted, ref } = await quotedWithCopy()
+          const status = await quoting(quoted.id)
+          if (answer === 'missing') showCopy(ref, null)
+          else get.mockRejectedValue(new Error('AppView down'))
+
+          await expect(crosspostStatus(database, status.id)).rejects.toThrow(
+            BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE
+          )
+          expect(post).not.toHaveBeenCalled()
+
+          await testDb.db
+            .updateTable('bluesky_crossposts')
+            .set({ updatedAt: new Date(Date.now() - 31 * 60 * 1000) })
+            .where('statusId', '=', status.id)
+            .execute()
+          answerCreate()
+
+          await crosspostStatus(database, status.id)
+
+          expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+          expect(createdRecord()).not.toHaveProperty('embed')
+        }
+      )
+
+      it.each([
+        [
+          'a session Bluesky ended',
+          new BlueskySessionEndedError(),
+          BLUESKY_CROSSPOST_SESSION_ENDED_MESSAGE
+        ],
+        [
+          'a hosted account that is off',
+          new BlueskyHostedAccountInactiveError('off'),
+          new BlueskyHostedAccountInactiveError('off').message
+        ]
+      ])(
+        'fails at once with its reason on %s instead of waiting',
+        async (_case, error, message) => {
+          const { quoted } = await quotedWithCopy()
+          const status = await quoting(quoted.id)
+          get.mockRejectedValue(error)
+
+          await crosspostStatus(database, status.id)
+
+          expect(post).not.toHaveBeenCalled()
+          expect(
+            await database.getBlueskyCrosspost({ statusId: status.id })
+          ).toMatchObject({ state: 'failed', error: message })
+        }
+      )
+
+      it('puts its link card beside the embedded copy', async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id, {
+          text: 'Quoting it, see https://news.test/q'
+        })
+        showCopy(ref)
+        const getStatus = database.getStatus.bind(database)
+        const spy = vi
+          .spyOn(database, 'getStatus')
+          .mockImplementation(async (params) => {
+            const found = await getStatus(params)
+            return found?.id === status.id
+              ? {
+                  ...found,
+                  linkPreview: {
+                    url: 'https://news.test/q',
+                    title: 'News',
+                    description: 'What happened',
+                    imageUrl: null
+                  }
+                }
+              : found
+          })
+        answerCreate()
+
+        try {
+          await crosspostStatus(database, status.id)
+        } finally {
+          spy.mockRestore()
+        }
+
+        expect(createdRecord().embed).toEqual({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: { $type: 'app.bsky.embed.record', record: ref },
+          media: {
+            $type: 'app.bsky.embed.external',
+            external: {
+              uri: 'https://news.test/q',
+              title: 'News',
+              description: 'What happened'
+            }
+          }
+        })
+      })
+
+      it('keeps the quote in the four-image record it writes when the PDS refuses a gallery', async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        for (let index = 0; index < 5; index++) {
+          await createImageAttachment({ status, index: 70 + index })
+        }
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer: png,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        showCopy(ref)
+        post.mockRejectedValueOnce(
+          new BlueskyRequestError(
+            'com.atproto.repo.createRecord',
+            400,
+            'InvalidRecord'
+          )
+        )
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        const quote = { $type: 'app.bsky.embed.record', record: ref }
+        expect(createdRecord(0).embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: quote,
+          media: { $type: 'app.bsky.embed.gallery' }
+        })
+        const fallback = createdRecord(1)
+        expect(fallback.embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: quote,
+          media: { $type: 'app.bsky.embed.images' }
+        })
+        expect(fallback.embed.media.images).toHaveLength(4)
+        expect(fallback.text).toBe(`Quoting it\n\n${status.url}`)
+      })
+
+      it('links a quoted post that not everyone may quote, whose copy Bluesky gates', async () => {
+        const { quoted } = await quotedWithCopy()
+        await database.updateStatusQuoteApprovalPolicy({
+          statusId: quoted.id,
+          quoteApprovalPolicy: 'followers'
+        })
+        const status = await quoting(quoted.id)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        // Nothing to ask Bluesky about.
+        expect(get).not.toHaveBeenCalled()
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it('links a quoted post whose copy failed', async () => {
+        const { quoted } = await quotedWithCopy('failed')
+        const status = await quoting(quoted.id)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it('waits for a copy still being posted, then links it once the quote has waited too long', async () => {
+        const { quoted } = await quotedWithCopy('pending')
+        const status = await quoting(quoted.id)
+
+        await expect(crosspostStatus(database, status.id)).rejects.toThrow(
+          BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE
+        )
+        expect(post).not.toHaveBeenCalled()
+
+        await testDb.db
+          .updateTable('bluesky_crossposts')
+          .set({ updatedAt: new Date(Date.now() - 31 * 60 * 1000) })
+          .where('statusId', '=', status.id)
+          .execute()
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it('links a copy still being posted at once when the queue runs inline', async () => {
+        const { quoted } = await quotedWithCopy('pending')
+        const status = await quoting(quoted.id)
+        queue.runsInline = true
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+      })
+
+      it('embeds nothing behind a content warning', async () => {
+        const { quoted } = await quotedWithCopy()
+        const status = await quoting(quoted.id, { summary: 'Careful' })
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
     })
 
     it('never embeds anything on a content-warning post, even with a quote', async () => {

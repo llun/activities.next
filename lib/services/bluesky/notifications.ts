@@ -25,6 +25,7 @@ import { NotificationType } from '@/lib/types/database/operations'
 import type { Actor } from '@/lib/types/domain/actor'
 import {
   type EditableStatus,
+  StatusType,
   getOriginalStatus
 } from '@/lib/types/domain/status'
 import { BLUESKY_DID_PATTERN } from '@/lib/utils/accountHandle'
@@ -188,6 +189,35 @@ const subjectUri = (
     case 'follow':
       return undefined
   }
+}
+
+// Whether `postUri` is the Bluesky copy of a post here that already told the
+// user here: one that quotes the user's post, or mentions the user, here.
+const notifiedByLocalPost = async (
+  database: Database,
+  actor: Actor,
+  reason: 'quote' | 'mention',
+  postUri: string
+): Promise<boolean> => {
+  const crosspost = await database.getBlueskyCrosspostByUri({ uri: postUri })
+  if (!crosspost) return false
+  const status = await database.getStatus({
+    statusId: crosspost.statusId,
+    withReplies: false
+  })
+  if (!status || status.type === StatusType.enum.Announce) return false
+  if (reason === 'mention') {
+    return status.tags.some(
+      (tag) => tag.type === 'mention' && tag.value === actor.id
+    )
+  }
+  // Any quote edge: one revoked later had already notified the user here.
+  if (!status.quote) return false
+  const quoted = await database.getStatus({
+    statusId: status.quote.quotedStatusId,
+    withReplies: false
+  })
+  return quoted?.actorId === actor.id
 }
 
 const postStatusId = (uri: string | undefined): string | null => {
@@ -615,7 +645,16 @@ export const syncBlueskyNotifications = async (
           if (profile) await createFollowNotification(database, actor, profile)
         } else {
           const post = posts.get(candidate.postUri)
+          const fromLocalCopy =
+            (candidate.reason === 'quote' || candidate.reason === 'mention') &&
+            (await notifiedByLocalPost(
+              database,
+              actor,
+              candidate.reason,
+              candidate.postUri
+            ))
           if (
+            !fromLocalCopy &&
             profile &&
             post &&
             (candidate.reason === 'like' ||

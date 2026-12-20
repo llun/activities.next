@@ -1090,6 +1090,106 @@ describe('Bluesky post edit job', () => {
     })
   })
 
+  describe('a copy that quotes another copy', () => {
+    it('keeps the quote embed, adds no link to the quoted post and keeps alt text under its media', async () => {
+      const quotedId = `${actor.id}/statuses/edit-quoted-${++counter}`
+      await database.createNote({
+        id: quotedId,
+        url: `https://${TEST_DOMAIN}/@editor/quoted-${counter}`,
+        actorId: actor.id,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        text: 'Quoted'
+      })
+      const { status, uri } = await crossposted({ text: 'Quoting, edited' })
+      await database.createStatusQuote({
+        statusId: status.id,
+        quotedStatusId: quotedId,
+        state: 'accepted'
+      })
+      await database.createAttachment({
+        actorId: actor.id,
+        statusId: status.id,
+        mediaType: 'image/png',
+        url: `https://${TEST_DOMAIN}/files/quote-photo.png`,
+        width: 4,
+        height: 2,
+        name: 'new alt',
+        createdAt: Date.now()
+      })
+      await claim(status, uri)
+      const quotedRef = {
+        $type: 'app.bsky.embed.record',
+        record: {
+          uri: `at://${OWN_DID}/app.bsky.feed.post/3kquotedcopy`,
+          cid: BASE_CID
+        }
+      }
+      const image = {
+        image: { $type: 'blob', ref: { $link: cid('1') } },
+        alt: 'old alt',
+        aspectRatio: { width: 4, height: 2 }
+      }
+      answerGetRecord({
+        ...oldRecord('Quoting'),
+        embed: {
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: quotedRef,
+          media: { $type: 'app.bsky.embed.images', images: [image] }
+        }
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      const record = putCalls()[0]?.[1].record
+      expect(record.text).toBe('Quoting, edited')
+      expect(record.embed).toEqual({
+        $type: 'app.bsky.embed.recordWithMedia',
+        record: quotedRef,
+        media: {
+          $type: 'app.bsky.embed.images',
+          images: [{ ...image, alt: 'new alt' }]
+        }
+      })
+    })
+    it('keeps a quote embed with no media and adds no link to the quoted post', async () => {
+      const quotedId = `${actor.id}/statuses/edit-quoted-${++counter}`
+      await database.createNote({
+        id: quotedId,
+        url: `https://${TEST_DOMAIN}/@editor/quoted-${counter}`,
+        actorId: actor.id,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        text: 'Quoted'
+      })
+      const { status, uri } = await crossposted({ text: 'Plain quote, edited' })
+      await database.createStatusQuote({
+        statusId: status.id,
+        quotedStatusId: quotedId,
+        state: 'accepted'
+      })
+      await claim(status, uri)
+      const embed = {
+        $type: 'app.bsky.embed.record',
+        record: {
+          uri: `at://${OWN_DID}/app.bsky.feed.post/3kplainquoted`,
+          cid: BASE_CID
+        }
+      }
+      answerGetRecord({ ...oldRecord('Plain quote'), embed })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      const record = putCalls()[0]?.[1].record
+      expect(record.text).toBe('Plain quote, edited')
+      expect(record.embed).toEqual(embed)
+    })
+  })
+
   describe('sweepBlueskyPostEdits', () => {
     it('gives up an edit that has not moved for 30 minutes', async () => {
       const { status, uri } = await crossposted()

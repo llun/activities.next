@@ -15,6 +15,7 @@ import { resolveStatusPreviewUrl } from '@/lib/services/link-previews/resolveSta
 import { syncStatusLinkPreview } from '@/lib/services/link-previews/syncStatusLinkPreview'
 import { readStoredImage } from '@/lib/services/medias/readStoredMedia'
 import { getQueue } from '@/lib/services/queue'
+import { getEffectiveQuoteApprovalPolicy } from '@/lib/services/quotes/quotePolicy'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
 import type { Actor } from '@/lib/types/domain/actor'
 import { isFitnessAttachment } from '@/lib/types/domain/attachment'
@@ -73,6 +74,10 @@ import {
 } from './records'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
 import { deterministicTid } from './tid'
+import {
+  isBlueskyQuoteDisabled,
+  readBlueskyViewerPosts
+} from './viewerModeration'
 
 const POST_COLLECTION = 'app.bsky.feed.post'
 // BCP-47 language tag: 2–3 letter primary subtag with optional
@@ -84,6 +89,18 @@ const MAX_LANGUAGE_LENGTH = 64
 // MAX_CROSSPOST_GALLERY_ITEMS (Bluesky's apps take 10, its lexicon 20).
 export const MAX_CROSSPOST_IMAGES = 4
 export const MAX_CROSSPOST_GALLERY_ITEMS = BLUESKY_MAX_POST_IMAGES
+// A post that quotes another embeds it; with images or a link card beside it,
+// they go under `media`.
+export const QUOTE_EMBED_TYPE = 'app.bsky.embed.record'
+export const QUOTE_WITH_MEDIA_EMBED_TYPE = 'app.bsky.embed.recordWithMedia'
+
+/** A record's media embed: its own embed, or a quote's `media`. */
+export const embedMedia = (embed: unknown): Record<string, unknown> | null => {
+  if (!isRecord(embed)) return null
+  return embed.$type === QUOTE_WITH_MEDIA_EMBED_TYPE && isRecord(embed.media)
+    ? embed.media
+    : embed
+}
 // The self-label a sensitive post's images carry on Bluesky.
 export const GRAPHIC_MEDIA_LABEL = 'graphic-media'
 const LINK_PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -113,6 +130,8 @@ export const BLUESKY_CROSSPOST_SESSION_ENDED_MESSAGE =
   'Bluesky ended this session.'
 export const BLUESKY_CROSSPOST_PARENT_NOT_READY_MESSAGE =
   'The parent post is not ready on Bluesky yet. Try again.'
+export const BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE =
+  'The quoted post is not ready on Bluesky yet. Try again.'
 export const BLUESKY_CROSSPOST_COLLISION_MESSAGE =
   'A different post already exists at this Bluesky record key.'
 export const BLUESKY_CROSSPOST_ACCOUNT_CHANGED_MESSAGE =
@@ -218,6 +237,70 @@ const resolveReplyRefs = async (
   const root = await readReplyRoot(parentRef)
   if (!root) return 'retry'
   return { root, parent: parentRef }
+}
+
+// The strong ref of the quoted post's own Bluesky copy, which the copy of a
+// quote embeds as a real quote; `'retry'` while that copy is still being
+// posted; null when the copy links the quoted post instead (no accepted quote,
+// a content warning, a quoted post that is not public or that not everyone
+// may quote, which its copy's postgate also says, or one with no posted
+// copy).
+const resolveQuoteRef = async (
+  database: Database,
+  status: PostStatus
+): Promise<StrongRef | 'retry' | null> => {
+  if (status.quote?.state !== 'accepted') return null
+  if (status.summary?.trim()) return null
+  const quoted = await database.getStatus({
+    statusId: status.quote.quotedStatusId,
+    withReplies: false
+  })
+  if (
+    !quoted ||
+    quoted.type === StatusType.enum.Announce ||
+    isBlueskyStatus(quoted) ||
+    !isStatusPubliclyReadable(quoted) ||
+    getEffectiveQuoteApprovalPolicy(quoted) !== 'public'
+  ) {
+    return null
+  }
+  const copy = await database.getBlueskyCrosspost({ statusId: quoted.id })
+  if (!copy) return null
+  if (copy.state === 'pending' || copy.state === 'posting') return 'retry'
+  if (copy.state !== 'posted' || !copy.uri || !copy.cid) return null
+  if (parseAtUri(copy.uri)?.collection !== POST_COLLECTION) return null
+  return { uri: copy.uri, cid: copy.cid }
+}
+
+// Whether the agent's account may quote the post at `ref`: `'yes'` when Bluesky
+// shows it to the account, `'no'` when a postgate refuses quotes, `'unknown'`
+// when the read fails or Bluesky does not show it (not indexed yet, say). A
+// session Bluesky ended, or a hosted account that is off, is thrown instead,
+// so the cross-post fails with its reason rather than waiting for it.
+const canQuoteOnBluesky = async (
+  agent: BlueskyAgent,
+  ref: StrongRef
+): Promise<'yes' | 'no' | 'unknown'> => {
+  const ended: { error?: BlueskySessionEndedError } = {}
+  const watched: BlueskyAgent = {
+    did: agent.did,
+    pdsUrl: agent.pdsUrl,
+    get: async (nsid, params) => {
+      try {
+        return await agent.get(nsid, params)
+      } catch (error) {
+        if (error instanceof BlueskySessionEndedError) ended.error = error
+        throw error
+      }
+    },
+    post: (nsid, body) => agent.post(nsid, body),
+    uploadBlob: (bytes, mimeType) => agent.uploadBlob(bytes, mimeType)
+  }
+  const views = await readBlueskyViewerPosts(watched, [ref.uri])
+  if (ended.error) throw ended.error
+  const view = views?.get(ref.uri)
+  if (!view) return 'unknown'
+  return isBlueskyQuoteDisabled(view) ? 'no' : 'yes'
 }
 
 export type CrosspostImage = {
@@ -339,7 +422,16 @@ export const buildCrosspostTextFields = async (
   database: Database,
   actor: Actor,
   status: PostStatus,
-  { isReply, hasDroppedMedia }: { isReply: boolean; hasDroppedMedia: boolean }
+  {
+    isReply,
+    hasDroppedMedia,
+    quoteEmbedded = false
+  }: {
+    isReply: boolean
+    hasDroppedMedia: boolean
+    // The copy embeds the quoted post's own copy, so its text does not link it.
+    quoteEmbedded?: boolean
+  }
 ): Promise<{ text: string; facets?: unknown[]; langs?: string[] }> => {
   const fullUrl = status.url
   const summary = status.summary?.trim()
@@ -347,9 +439,10 @@ export const buildCrosspostTextFields = async (
 
   // Quoting a Bluesky post is refused when the quote is created, so a quote
   // here is always of a fediverse post: append its URL only when the quote is
-  // accepted and the quoted status exists and is publicly readable.
+  // accepted and the quoted status exists and is publicly readable, and the
+  // copy does not embed the quoted post's own copy instead.
   let fediverseQuoteUrl: string | null = null
-  if (status.quote?.state === 'accepted') {
+  if (status.quote?.state === 'accepted' && !quoteEmbedded) {
     const quotedStatus = await database.getStatus({
       statusId: status.quote.quotedStatusId,
       withReplies: false
@@ -466,13 +559,15 @@ const assembleRecord = async (
   actor: Actor,
   status: PostStatus,
   replyRefs: { root: StrongRef; parent: StrongRef } | null,
+  quoteRef: StrongRef | null,
   images: CrosspostImage[],
   hasDroppedMedia: boolean
 ): Promise<Record<string, unknown>> => {
   const hasContentWarning = Boolean(status.summary?.trim())
   const textFields = await buildCrosspostTextFields(database, actor, status, {
     isReply: Boolean(replyRefs),
-    hasDroppedMedia
+    hasDroppedMedia,
+    quoteEmbedded: Boolean(quoteRef)
   })
 
   // A content warning is all the copy says; the text and media stay here, and
@@ -495,6 +590,15 @@ const assembleRecord = async (
         }
       }
     }
+  }
+
+  // A quote embeds the quoted post's copy, with the images or link card
+  // beside it as its media.
+  if (quoteRef) {
+    const record = { $type: QUOTE_EMBED_TYPE, record: quoteRef }
+    embed = embed
+      ? { $type: QUOTE_WITH_MEDIA_EMBED_TYPE, record, media: embed }
+      : record
   }
 
   const labels =
@@ -528,7 +632,8 @@ const buildRecord = async (
   agent: BlueskyAgent,
   actor: Actor,
   status: PostStatus,
-  replyRefs: { root: StrongRef; parent: StrongRef } | null
+  replyRefs: { root: StrongRef; parent: StrongRef } | null,
+  quoteRef: StrongRef | null
 ): Promise<{
   record: Record<string, unknown>
   fallback: (() => Promise<Record<string, unknown>>) | null
@@ -547,6 +652,7 @@ const buildRecord = async (
     actor,
     status,
     replyRefs,
+    quoteRef,
     images,
     hasDroppedMedia
   )
@@ -559,6 +665,7 @@ const buildRecord = async (
             actor,
             status,
             replyRefs,
+            quoteRef,
             firstImages,
             true
           )
@@ -872,6 +979,29 @@ export const crosspostStatus = async (
           replyRefs = resolved
         }
 
+        // A quote waits for the quoted post's own copy, as a reply waits for
+        // its parent's, until Bluesky shows it, then links it instead once it
+        // has waited too long (or at once when the queue runs inline and
+        // cannot run it again). Bluesky has the last word on whether the copy
+        // may be quoted: a postgate this server could not keep in step (one
+        // written from an older link, say) still refuses it, and links it at
+        // once. A session Bluesky ended fails the copy instead.
+        const mayWait =
+          !getQueue().runsInline &&
+          current.updatedAt >= Date.now() - STALE_CROSSPOST_MS
+        const quoted = await resolveQuoteRef(database, currentStatus)
+        const allowed =
+          quoted && quoted !== 'retry'
+            ? await canQuoteOnBluesky(agent, quoted)
+            : null
+        if ((quoted === 'retry' || allowed === 'unknown') && mayWait) {
+          throw new BlueskyCrosspostRetryError(
+            BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE
+          )
+        }
+        const quoteRef =
+          quoted && quoted !== 'retry' && allowed === 'yes' ? quoted : null
+
         // Atomically claim the exclusive posting attempt right before uploading
         // media and creating the record: if the per-actor lock later expires
         // during slow uploads, a second job sees 'posting' and stops instead of
@@ -889,7 +1019,8 @@ export const crosspostStatus = async (
           agent,
           currentActor,
           currentStatus,
-          replyRefs
+          replyRefs,
+          quoteRef
         )
         const rkey = deterministicTid(currentStatus.createdAt, currentStatus.id)
         state.createAttempt = {

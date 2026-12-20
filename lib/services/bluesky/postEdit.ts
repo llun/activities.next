@@ -47,7 +47,10 @@ import {
   MAX_CROSSPOST_GALLERY_ITEMS,
   MAX_CROSSPOST_IMAGES,
   type PostStatus,
+  QUOTE_EMBED_TYPE,
+  QUOTE_WITH_MEDIA_EMBED_TYPE,
   buildCrosspostTextFields,
+  embedMedia,
   isActorUsable,
   isCrosspostImage,
   isCrosspostableStatus
@@ -572,7 +575,13 @@ export const buildEditedRecord = async (
   status: PostStatus,
   current: Record<string, unknown>
 ): Promise<Record<string, unknown>> => {
-  const embed = isRecord(current.embed) ? current.embed : null
+  const outer = isRecord(current.embed) ? current.embed : null
+  // A copy that quotes the quoted post's own copy keeps its media under
+  // `media`, and its text does not link the quoted post.
+  const quoteEmbedded =
+    outer?.$type === QUOTE_EMBED_TYPE ||
+    outer?.$type === QUOTE_WITH_MEDIA_EMBED_TYPE
+  const embed = embedMedia(outer)
   // The copy's images: an images embed's `images`, or a gallery's `items`.
   const imagesKey =
     embed?.$type === 'app.bsky.embed.images'
@@ -596,7 +605,8 @@ export const buildEditedRecord = async (
     (!hasContentWarning && recordImages.length < keptImages.length)
   const fields = await buildCrosspostTextFields(database, actor, status, {
     isReply: isRecord(current.reply),
-    hasDroppedMedia
+    hasDroppedMedia,
+    quoteEmbedded
   })
 
   const {
@@ -618,7 +628,7 @@ export const buildEditedRecord = async (
     recordImages.length > 0 &&
     recordImages.length === keptImages.length
   ) {
-    next.embed = {
+    const withAlts = {
       ...embed,
       [imagesKey]: recordImages.map((image, index) =>
         isRecord(image)
@@ -626,6 +636,7 @@ export const buildEditedRecord = async (
           : image
       )
     }
+    next.embed = embed === outer ? withAlts : { ...outer, media: withAlts }
   }
 
   // Self-labels are only ever added: Bluesky takes no removal.
