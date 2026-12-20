@@ -499,6 +499,17 @@ describe('POST /api/v1/statuses', () => {
           quoted_status_id: id
         }),
         error: 'A reply to a fediverse post cannot quote a Bluesky post.'
+      },
+      {
+        description: 'a poll replying to a fediverse post that quotes it',
+        key: 'quotepoll',
+        body: (id: string) => ({
+          status: 'a poll quoting Bluesky',
+          in_reply_to_id: `${ACTOR1_ID}/statuses/post-1`,
+          quoted_status_id: id,
+          poll: { options: ['Yes', 'No'], expires_in: 3600 }
+        }),
+        error: 'A reply to a fediverse post cannot quote a Bluesky post.'
       }
     ])('refuses $description with 422', async ({ key, body, error }) => {
       const { statusId } = await storeBlueskyPost(database, key)

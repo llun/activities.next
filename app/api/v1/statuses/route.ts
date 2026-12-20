@@ -851,6 +851,18 @@ export const POST = traceApiRoute(
         if (!note.in_reply_to_id && quotedBlueskyStatus) {
           return postToBluesky({ quotedStatusId: quotedBlueskyStatus.id })
         }
+        // A reply to a fediverse post cannot quote a Bluesky post; checked
+        // here too so a poll reply does not drop the quote.
+        if (quotedBlueskyStatus) {
+          return apiResponse({
+            req,
+            allowedMethods: CORS_HEADERS,
+            data: {
+              error: 'A reply to a fediverse post cannot quote a Bluesky post.'
+            },
+            responseStatusCode: 422
+          })
+        }
 
         let status
         if (note.poll) {
