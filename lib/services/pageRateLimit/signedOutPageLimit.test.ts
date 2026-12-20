@@ -129,17 +129,18 @@ describe('signed-out page limit', () => {
     })
   })
 
-  it('limits cookies this server signed that no page has confirmed', async () => {
+  it('gives cookies no page has confirmed one more allowance per block', async () => {
     // What an ended session, or a passkey challenge cookie sent under the
     // session cookie's name, looks like. A fresh one each time does not help.
-    for (let i = 0; i < 60; i += 1) {
-      const cookie = await signedCookie(`challenge-${i}`)
-      await check(PAGE, '192.0.2.1', { cookie })
+    const openWithCookie = async (i: number) =>
+      check(PAGE, '192.0.2.1', { cookie: await signedCookie(`challenge-${i}`) })
+
+    for (let i = 0; i < 120; i += 1) {
+      expect(await openWithCookie(i)).toEqual({ allowed: true })
     }
-    const cookie = await signedCookie('challenge-60')
-    expect(await check(PAGE, '192.0.2.1', { cookie })).toMatchObject({
-      allowed: false
-    })
+    expect(await openWithCookie(120)).toMatchObject({ allowed: false })
+    vi.advanceTimersByTime(SIGNED_OUT_PAGE_BLOCK_MS - 1000)
+    expect(await openWithCookie(121)).toMatchObject({ allowed: false })
   })
 
   it('counts pages opened with such a cookie against the address too', async () => {
@@ -181,6 +182,7 @@ describe('signed-out page limit', () => {
     '/embed/heatmap/token',
     // The router splits before it decodes, so each of these renders a page.
     '/x%2F@ada@example.com/0197',
+    '/embed/heatmap/token/other',
     '/embed/heatmap/token%2Ftiles',
     '/embed/heatmap%2Ftoken/tiles',
     '/%40ada@example.com/%zz',

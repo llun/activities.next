@@ -50,10 +50,15 @@ describe('getRateLimitedPage', () => {
       'utf-8'
     )
     const content = source.slice(source.indexOf("'429': {"))
-    for (const field of ['reason', 'num', 'title', 'meta']) {
+    for (const [field, tag] of [
+      ['reason', 'div class="reason"'],
+      ['num', 'div class="code"'],
+      ['title', 'h1'],
+      ['meta', 'div class="meta"']
+    ]) {
       const text = content.match(new RegExp(`\\b${field}: '([^']+)'`))?.[1]
       expect(text).toBeTruthy()
-      expect(page()).toContain(`>${text}<`)
+      expect(page()).toContain(`<${tag}>${text}</`)
     }
   })
 

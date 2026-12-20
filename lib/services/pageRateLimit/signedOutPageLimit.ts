@@ -24,6 +24,17 @@ const counter = createWindowCounter({
   refuseWhenAllProtected: false
 })
 
+// What a blocked address may still open with a signed session cookie this
+// process cannot vouch for. One allowance for the whole block, because anyone
+// can get hold of such a cookie (see getSignedSessionToken).
+const unconfirmedCounter = createWindowCounter({
+  limit: SIGNED_OUT_PAGE_LIMIT,
+  windowMs: SIGNED_OUT_PAGE_BLOCK_MS,
+  maxKeys: 10_000,
+  protectCountsFrom: SIGNED_OUT_PAGE_LIMIT,
+  refuseWhenAllProtected: false
+})
+
 const PUBLIC_PAGE_SECTIONS = new Set(['explore', 'tags', 'u', 'embed'])
 
 const decodeSegment = (segment: string): string => {
@@ -85,9 +96,12 @@ export const checkSignedOutPageLimit = async (
   if (token && isSessionLive(token)) return { allowed: true }
   const result = counter.consume(key)
   // Signed, but not confirmed in this process: after a restart, on another
-  // instance, or a session that has ended. Also counted apart from the address,
-  // so someone who signed in at a blocked one reaches a page that confirms it.
-  return token ? counter.consume(`unconfirmed:${key}`) : result
+  // instance, or a session that has ended. Someone signed in at a blocked
+  // address still reaches a page that confirms it.
+  return !result.allowed && token ? unconfirmedCounter.consume(key) : result
 }
 
-export const resetSignedOutPageLimitForTests = () => counter.reset()
+export const resetSignedOutPageLimitForTests = () => {
+  counter.reset()
+  unconfirmedCounter.reset()
+}
