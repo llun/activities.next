@@ -983,8 +983,9 @@ export const crosspostStatus = async (
         // its parent's, until Bluesky shows it, then links it instead once it
         // has waited too long (or at once when the queue runs inline and
         // cannot run it again). Bluesky has the last word on whether the copy
-        // may be quoted: a gate this server could not keep in step (an older
-        // link, a session that ended) still refuses it, and links it at once.
+        // may be quoted: a postgate this server could not keep in step (one
+        // written from an older link, say) still refuses it, and links it at
+        // once. A session Bluesky ended fails the copy instead.
         const mayWait =
           !getQueue().runsInline &&
           current.updatedAt >= Date.now() - STALE_CROSSPOST_MS
