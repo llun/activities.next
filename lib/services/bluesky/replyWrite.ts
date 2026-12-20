@@ -36,6 +36,8 @@ import {
   BLUESKY_CROSSPOST_IMAGE_TOO_LARGE_MESSAGE,
   type CrosspostImage,
   MAX_CROSSPOST_IMAGES,
+  QUOTE_EMBED_TYPE,
+  QUOTE_WITH_MEDIA_EMBED_TYPE,
   buildImagesEmbed,
   uploadImage
 } from './crosspost'
@@ -95,8 +97,7 @@ const MAX_REASON_LENGTH = 300
 // for a quote, the quoted post's strong ref under `quote`), and the job writes
 // the uploaded images in its place. It never reaches a PDS.
 export const PENDING_REPLY_IMAGES_TYPE = 'next.activities.pendingReplyImages'
-export const QUOTE_EMBED_TYPE = 'app.bsky.embed.record'
-const QUOTE_WITH_MEDIA_EMBED_TYPE = 'app.bsky.embed.recordWithMedia'
+export { QUOTE_EMBED_TYPE }
 
 export const readPublicPostByUri = async (
   uri: string

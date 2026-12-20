@@ -913,6 +913,116 @@ describe('syncBlueskyNotifications', () => {
     expect(await summary()).toEqual(expected)
   })
 
+  it('skips a quote or mention by the Bluesky copy of a post here that already notified the user here', async () => {
+    await database.updateBlueskyNotificationsSeenAt({
+      actorId: actor.id,
+      seenAt: Date.parse('2026-04-01T00:00:00.000Z')
+    })
+    const localNote = async (name: string, text: string) => {
+      const id = `${actor.id}/statuses/${name}`
+      await database.createNote({
+        id,
+        url: id,
+        actorId: actor.id,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: [],
+        text
+      })
+      return id
+    }
+    // A copy here of a post here: the cross-post row names its uri.
+    const copyOf = async (
+      localId: string,
+      copy: { uri: string; cid: string }
+    ) => {
+      await database.claimBlueskyCrosspost({
+        statusId: localId,
+        actorId: actor.id
+      })
+      const attemptId = await database.beginBlueskyCrosspostAttempt({
+        statusId: localId
+      })
+      await database.markBlueskyCrosspostPosted({
+        statusId: localId,
+        attemptId: attemptId!,
+        uri: copy.uri,
+        cid: copy.cid
+      })
+    }
+    const mentionFacet = [
+      {
+        index: { byteStart: 4, byteEnd: 11 },
+        features: [{ $type: 'app.bsky.richtext.facet#mention', did: USER_DID }]
+      }
+    ]
+    const mine = postView('reader', 'mine2', { text: 'Mine' })
+    const quotedHere = await localNote('quoted-here', 'Mine here')
+    const quoteCopy = postView('quoter', 'qcopy', {
+      text: 'Quoting you',
+      embed: {
+        $type: 'app.bsky.embed.record',
+        record: { uri: mine.uri, cid: mine.cid }
+      }
+    })
+    const quoteHere = await localNote('quote-here', 'Quoting you')
+    await database.createStatusQuote({
+      statusId: quoteHere,
+      quotedStatusId: quotedHere,
+      state: 'accepted'
+    })
+    await copyOf(quoteHere, quoteCopy)
+    const mentionCopy = postView('quoter', 'mcopy', {
+      text: 'hey @reader',
+      facets: mentionFacet
+    })
+    const mentionHere = await localNote('mention-here', 'hey @reader')
+    await database.createTag({
+      statusId: mentionHere,
+      type: 'mention',
+      name: '@reader',
+      value: actor.id
+    })
+    await copyOf(mentionHere, mentionCopy)
+    // A copy whose post here did not mention the user: Bluesky's is the only
+    // notification, so it is kept.
+    const otherCopy = postView('quoter', 'ocopy', {
+      text: 'hey @reader',
+      facets: mentionFacet
+    })
+    await copyOf(await localNote('no-mention-here', 'hey'), otherCopy)
+    publishPost(mine, quoteCopy, mentionCopy, otherCopy)
+    publishProfile(profileView('quoter'))
+    get.mockResolvedValueOnce({
+      notifications: [
+        {
+          uri: quoteCopy.uri,
+          author: profileView('quoter'),
+          reason: 'quote',
+          reasonSubject: mine.uri,
+          indexedAt: '2026-04-01T00:03:00.000Z'
+        },
+        {
+          uri: mentionCopy.uri,
+          author: profileView('quoter'),
+          reason: 'mention',
+          indexedAt: '2026-04-01T00:02:00.000Z'
+        },
+        {
+          uri: otherCopy.uri,
+          author: profileView('quoter'),
+          reason: 'mention',
+          indexedAt: '2026-04-01T00:01:00.000Z'
+        }
+      ]
+    })
+
+    await syncBlueskyNotifications(database, actor, agent)
+
+    expect((await notifications()).map((n) => n.statusId)).toEqual([
+      blueskyPostId(did('quoter'), 'ocopy')
+    ])
+  })
+
   it('verifies reply, mention, and quote targets on the AppView post and skips spoofed ones', async () => {
     const t0 = Date.parse('2026-03-04T12:00:00.000Z')
     await database.updateBlueskyNotificationsSeenAt({

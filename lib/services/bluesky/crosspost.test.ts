@@ -20,6 +20,7 @@ import {
   BLUESKY_CROSSPOST_NOT_LINKED_MESSAGE,
   BLUESKY_CROSSPOST_PARENT_NOT_READY_MESSAGE,
   BLUESKY_CROSSPOST_QUEUE_FAILED_MESSAGE,
+  BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE,
   BLUESKY_CROSSPOST_SESSION_ENDED_MESSAGE,
   BLUESKY_CROSSPOST_UNEXPECTED_MESSAGE,
   crosspostStatus,
@@ -801,6 +802,160 @@ describe('Bluesky cross-post', () => {
 
       expect(createdRecord(2).text).toBe('Pending quote')
       expect(createdRecord(2).text).not.toContain(publicPost.url)
+    })
+
+    describe('a quote of a post with a Bluesky copy', () => {
+      // A public post of another account here whose own copy is in `state`.
+      const quotedWithCopy = async (
+        state: 'posted' | 'pending' | 'failed' = 'posted'
+      ) => {
+        const quoted = await createNote({ text: 'Quoted here', by: unlinked })
+        const uri = postUri(nextId('3kcopy').replace(/-/g, ''), OTHER_DID)
+        await database.claimBlueskyCrosspost({
+          statusId: quoted.id,
+          actorId: unlinked.id,
+          did: OTHER_DID
+        })
+        if (state !== 'pending') {
+          const attemptId = await database.beginBlueskyCrosspostAttempt({
+            statusId: quoted.id
+          })
+          if (state === 'posted') {
+            await database.markBlueskyCrosspostPosted({
+              statusId: quoted.id,
+              attemptId: attemptId!,
+              uri,
+              cid: cid('k')
+            })
+          } else {
+            await database.markBlueskyCrosspostFailed({
+              statusId: quoted.id,
+              attemptId: attemptId!,
+              error: 'refused'
+            })
+          }
+        }
+        return { quoted, ref: { uri, cid: cid('k') } }
+      }
+
+      const quoting = async (
+        quotedId: string,
+        options: { text?: string; summary?: string } = {}
+      ) => {
+        const status = await createNote({
+          text: options.text ?? 'Quoting it',
+          ...(options.summary ? { summary: options.summary } : {})
+        })
+        await database.createStatusQuote({
+          statusId: status.id,
+          quotedStatusId: quotedId,
+          state: 'accepted'
+        })
+        return claim(status)
+      }
+
+      it("embeds the quoted post's copy instead of linking it", async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        const record = createdRecord()
+        expect(record.text).toBe('Quoting it')
+        expect(record.embed).toEqual({
+          $type: 'app.bsky.embed.record',
+          record: ref
+        })
+      })
+
+      it('puts its images beside the embedded copy', async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        await createImageAttachment({ status, index: 1 })
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer: png,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: { $type: 'app.bsky.embed.record', record: ref },
+          media: { $type: 'app.bsky.embed.images', images: [expect.anything()] }
+        })
+      })
+
+      it('links a quoted post that not everyone may quote, whose copy Bluesky gates', async () => {
+        const { quoted } = await quotedWithCopy()
+        await database.updateStatusQuoteApprovalPolicy({
+          statusId: quoted.id,
+          quoteApprovalPolicy: 'followers'
+        })
+        const status = await quoting(quoted.id)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it('links a quoted post whose copy failed', async () => {
+        const { quoted } = await quotedWithCopy('failed')
+        const status = await quoting(quoted.id)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it('waits for a copy still being posted, then links it once the quote has waited too long', async () => {
+        const { quoted } = await quotedWithCopy('pending')
+        const status = await quoting(quoted.id)
+
+        await expect(crosspostStatus(database, status.id)).rejects.toThrow(
+          BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE
+        )
+        expect(post).not.toHaveBeenCalled()
+
+        await testDb.db
+          .updateTable('bluesky_crossposts')
+          .set({ updatedAt: new Date(Date.now() - 31 * 60 * 1000) })
+          .where('statusId', '=', status.id)
+          .execute()
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it('links a copy still being posted at once when the queue runs inline', async () => {
+        const { quoted } = await quotedWithCopy('pending')
+        const status = await quoting(quoted.id)
+        queue.runsInline = true
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+      })
+
+      it('embeds nothing behind a content warning', async () => {
+        const { quoted } = await quotedWithCopy()
+        const status = await quoting(quoted.id, { summary: 'Careful' })
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
     })
 
     it('never embeds anything on a content-warning post, even with a quote', async () => {
