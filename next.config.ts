@@ -1,6 +1,11 @@
 import type { NextConfig } from 'next'
 
 import { getImageRemotePatterns } from '@/lib/config/nextImageRemotePatterns'
+import {
+  STATS_CARD_FONT_DIR,
+  STATS_CARD_FONT_LICENSE,
+  statsCardFontFiles
+} from '@/lib/services/bluesky/statsCardFonts'
 // Direct sub-path import required: the barrel loads csp.ts which reads
 // deployment env vars at call time, violating build-time isolation rules.
 import { getStaticSecurityHeaders } from '@/lib/utils/http-headers/static'
@@ -65,6 +70,10 @@ const nextConfig: NextConfig = {
   // dynamicImport, which the tracer cannot follow, so pg and its dependencies
   // are listed here; in an image built without that workspace these match
   // nothing.
+  // The Bluesky stats card reads its Inter font files from node_modules at run
+  // time (lib/services/bluesky/statsCardImage.ts), by a path the tracer cannot
+  // see, so they are listed here too, with the font's licence (SIL OFL), which
+  // has to travel with it.
   // The standalone copy takes the union of every route's trace, so these are
   // attached to one route that always exists rather than to all ~500: listing
   // them on every route made each trace carry ~6,500 extra files, which cost
@@ -133,7 +142,9 @@ const nextConfig: NextConfig = {
       './node_modules/postgres-date/**/*',
       './node_modules/postgres-interval/**/*',
       './node_modules/split2/**/*',
-      './node_modules/xtend/**/*'
+      './node_modules/xtend/**/*',
+      ...statsCardFontFiles().map((file) => `./${STATS_CARD_FONT_DIR}/${file}`),
+      `./${STATS_CARD_FONT_LICENSE}`
     ]
   },
   // The migrations, their baseline SQL and the schema dumps stay out of the

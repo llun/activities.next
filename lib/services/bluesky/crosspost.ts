@@ -73,6 +73,8 @@ import {
   parseBlueskyPostView
 } from './records'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
+import { getStatsCardContent, isStatsCardImage } from './statsCard'
+import { renderStatsCard } from './statsCardImage'
 import { deterministicTid } from './tid'
 import {
   isBlueskyQuoteDisabled,
@@ -341,6 +343,48 @@ export const uploadImage = async (
   }
 }
 
+/**
+ * The stats card for an activity post (statsCard.ts), uploaded to the agent's
+ * PDS, or null when the post's activity gets none or the card could not be
+ * drawn. It goes after the post's own photos, so only when they leave room.
+ */
+const uploadStatsCard = async (
+  agent: BlueskyAgent,
+  actor: Actor,
+  status: PostStatus
+): Promise<CrosspostImage | null> => {
+  const content = getStatsCardContent({
+    fitness: status.fitness,
+    text: status.text,
+    createdAt: status.createdAt,
+    domain: actor.domain
+  })
+  if (!content) return null
+  let card: { png: Buffer; alt: string }
+  try {
+    card = await renderStatsCard(content)
+  } catch (error) {
+    // The copy goes without its card rather than not at all; an error (not a
+    // warning) so a broken image (missing fonts) shows in error reporting.
+    logger.error({
+      message: 'Could not draw the stats card for a Bluesky copy',
+      statusId: status.id,
+      err: toLoggableError(error)
+    })
+    return null
+  }
+  const fitted = await fitImageForBluesky(
+    card.png,
+    BLUESKY_MAX_POST_IMAGE_BYTES
+  )
+  const blob = await agent.uploadBlob(fitted.bytes, fitted.mimeType)
+  return {
+    image: blob,
+    alt: card.alt,
+    aspectRatio: { width: fitted.width, height: fitted.height }
+  }
+}
+
 const uploadLinkPreviewThumb = async (
   agent: BlueskyAgent,
   imageUrl: string | null | undefined
@@ -601,8 +645,9 @@ const assembleRecord = async (
       : record
   }
 
+  // The label is for the post's own photos, never a stats card alone.
   const labels =
-    status.sensitive && images.length > 0
+    status.sensitive && images.some((image) => !isStatsCardImage(image))
       ? {
           $type: 'com.atproto.label.defs#selfLabels',
           values: [{ val: GRAPHIC_MEDIA_LABEL }]
@@ -639,13 +684,25 @@ const buildRecord = async (
   fallback: (() => Promise<Record<string, unknown>>) | null
 }> => {
   const hasContentWarning = Boolean(status.summary?.trim())
-  const { images, firstImages, hasDroppedMedia } = hasContentWarning
+  const {
+    images: photos,
+    firstImages,
+    hasDroppedMedia
+  } = hasContentWarning
     ? {
         images: [],
         firstImages: [],
         hasDroppedMedia: status.attachments.length > 0
       }
     : await uploadCrosspostImages(database, agent, actor, status.attachments)
+  // An activity's stats card goes last, while the copy has room for it: the
+  // only image of a post with no photos, else after them. A refused gallery
+  // falls back to the first four photos alone.
+  const card =
+    hasContentWarning || photos.length >= MAX_CROSSPOST_GALLERY_ITEMS
+      ? null
+      : await uploadStatsCard(agent, actor, status)
+  const images = card ? [...photos, card] : photos
   const record = await assembleRecord(
     database,
     agent,

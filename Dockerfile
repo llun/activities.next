@@ -59,6 +59,8 @@ RUN --mount=type=cache,id=activities-next-${TARGETPLATFORM}-${UID}-${GID}-${WORK
 # standalone output, so fail the image here rather than with MODULE_NOT_FOUND
 # on the first database request if a Next or bundler change stops applying it.
 RUN if [ -d node_modules/pg ]; then test -f .next/standalone/node_modules/pg/package.json || { echo "pg is missing from .next/standalone: check outputFileTracingIncludes in next.config.ts" >&2; exit 1; }; fi
+# The same holds for the Bluesky stats card's font (statsCardImage.ts).
+RUN test -f .next/standalone/node_modules/@fontsource/inter/files/inter-latin-700-normal.woff || { echo "The stats card font is missing from .next/standalone: check outputFileTracingIncludes in next.config.ts" >&2; exit 1; }
 
 FROM base AS output
 ENV NODE_ENV="production"

@@ -80,6 +80,7 @@ import {
   BLUESKY_REPLY_UNEXPECTED_MESSAGE,
   readPublicPostByUri
 } from './replyWrite'
+import { isStatsCardImage } from './statsCard'
 
 // The AppView keeps taking an edit a little past five minutes; a job that
 // starts later than this does not send it.
@@ -589,10 +590,17 @@ export const buildEditedRecord = async (
       : embed?.$type === 'app.bsky.embed.gallery'
         ? 'items'
         : null
-  const recordImages =
+  const allRecordImages: unknown[] =
     imagesKey && embed && Array.isArray(embed[imagesKey])
       ? embed[imagesKey]
       : []
+  // An activity's stats card (statsCard.ts) is always the copy's last image
+  // and keeps its own alt text: only the images before it are the post's.
+  const card =
+    status.fitness && isStatsCardImage(allRecordImages.at(-1))
+      ? allRecordImages.at(-1)
+      : null
+  const recordImages = card ? allRecordImages.slice(0, -1) : allRecordImages
   const hasContentWarning = Boolean(status.summary?.trim())
   const imageAttachments = status.attachments.filter(isCrosspostImage)
   const imageLimit =
@@ -630,11 +638,14 @@ export const buildEditedRecord = async (
   ) {
     const withAlts = {
       ...embed,
-      [imagesKey]: recordImages.map((image, index) =>
-        isRecord(image)
-          ? { ...image, alt: keptImages[index]?.name ?? '' }
-          : image
-      )
+      [imagesKey]: [
+        ...recordImages.map((image, index) =>
+          isRecord(image)
+            ? { ...image, alt: keptImages[index]?.name ?? '' }
+            : image
+        ),
+        ...(card ? [card] : [])
+      ]
     }
     next.embed = embed === outer ? withAlts : { ...outer, media: withAlts }
   }
