@@ -441,8 +441,14 @@ const toStatusQuoteEdge = (row: StatusQuoteEdgeRow): StatusQuote => {
     quotedStatusUrl: row.quotedStatusUrl ?? null,
     state: QuoteState.parse(row.state),
     authorizationUri: row.authorizationUri ?? null,
-    quotedActorId: row.quotedActorId ?? null,
-    ...(labels !== undefined ? { quotedBlueskyLabels: labels } : {})
+    // Only what the quote card's label moderation reads, and only for a
+    // Bluesky post: other quotes keep their shape.
+    ...(labels !== undefined
+      ? {
+          quotedActorId: row.quotedActorId ?? null,
+          quotedBlueskyLabels: labels
+        }
+      : {})
   }
 }
 
