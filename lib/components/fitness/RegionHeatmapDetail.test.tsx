@@ -875,6 +875,10 @@ describe('RegionHeatmapDetail', () => {
       />
     )
     expect(screen.queryByText(/Sharpening map…/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Sharpening map$/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText('This route cache is taking longer than expected.')
+    ).toBeInTheDocument()
   })
 
   describe('sharing while filtered', () => {
