@@ -801,6 +801,81 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
       expect(ids[2]).not.toBe(ids[1])
     })
 
+    it('lets a failed pyramid be asked for again each hour', async () => {
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue({
+        id: 'pyramid-2024',
+        actorId: ACTOR1_ID,
+        variantKey: 'yearly:2024:',
+        status: 'failed',
+        version: 1,
+        claimSeq: 2,
+        totalCount: 1,
+        scannedCount: 0,
+        activityCount: 0,
+        tileCount: 0,
+        pointCount: 0,
+        createdAt: 1,
+        updatedAt: 2
+      })
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date('2026-12-20T10:50:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+        vi.setSystemTime(new Date('2026-12-20T10:55:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+        vi.setSystemTime(new Date('2026-12-20T11:05:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+      } finally {
+        vi.useRealTimers()
+      }
+
+      const ids = mockPublish.mock.calls.map(([job]) => job.id)
+      expect(ids[0]).toBe(ids[1])
+      expect(ids[2]).not.toBe(ids[1])
+    })
+
+    it.each([
+      {
+        description: 'the full map',
+        body: { period_type: 'all_time', period_key: 'all' }
+      },
+      {
+        description: 'a month',
+        body: { period_type: 'monthly', period_key: '2024-05' }
+      },
+      {
+        description: 'a sport with no routes and no pyramid',
+        body: {
+          activity_type: 'Rowing',
+          period_type: 'all_time',
+          period_key: 'all'
+        }
+      }
+    ])(
+      'still queues $description while its row is generating, as before',
+      async ({ body }) => {
+        mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+          id: 'route-heatmap-generating',
+          actorId: ACTOR1_ID,
+          periodType: body.period_type as 'all_time' | 'monthly',
+          periodKey: body.period_key,
+          region: '',
+          status: 'generating',
+          segments: [],
+          activityCount: 0,
+          pointCount: 0,
+          totalCount: 5,
+          cursorOffset: 0,
+          isPartial: false,
+          createdAt: 1,
+          updatedAt: 2
+        })
+
+        expect((await trigger(body)).status).toBe(202)
+        expect(mockPublish).toHaveBeenCalledTimes(1)
+      }
+    )
+
     it('answers a second trigger as queued while its run is generating, without a second job', async () => {
       mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
         id: 'route-heatmap-2024',

@@ -526,8 +526,9 @@ export const POST = traceApiRoute(
       // would have every later ask for tiles dropped as a duplicate. The
       // pyramid's own state is in the id, so each state of the build can be
       // asked for once, and anything but a completed one (none at all, a
-      // build that failed, or one whose worker died mid-claim) once an hour
-      // as well, so a stuck state cannot block it for the whole window.
+      // build that failed, or a claim left stale by another region's run)
+      // once an hour as well, so a stuck state cannot block it for the whole
+      // window. A run stuck generating on THIS row is restarted with `retry`.
       if (buildTiles) {
         const hour = Math.floor(requestedAt / TILE_BUILD_RETRY_WINDOW_MS)
         tileBuildJobSuffix = !pyramid
