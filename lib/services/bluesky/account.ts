@@ -220,7 +220,8 @@ export const getBlueskyAccountState = async (
     account && !hosted
       ? await database.getBlueskySession({ did: account.did })
       : null
-  // Only an OAuth grant can be full access; an app password always is.
+  // Only an OAuth link has a grant to read: an old-client session or
+  // missing moderation scopes.
   const stored =
     account?.authType === 'oauth'
       ? await readStoredBlueskySession(database, account.did).catch(() => null)
