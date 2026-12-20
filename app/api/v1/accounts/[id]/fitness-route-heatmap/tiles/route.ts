@@ -11,6 +11,7 @@ import {
   parseTileBatchQuery,
   serveHeatmapTiles
 } from '@/lib/services/fitness-files/heatmapTiles/serveTiles'
+import { parseHeatmapVariantQuery } from '@/lib/services/fitness-files/heatmapTiles/variantQuery'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import { AppRouterParams } from '@/lib/services/guards/types'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
@@ -36,7 +37,8 @@ interface Params {
 /**
  * Only the region is validated here. The zoom, the tile list and `v` go through
  * `parseTileBatchQuery`, which the public tiles route shares — see its docblock
- * for why one parser rather than two.
+ * for why one parser rather than two — and the sport and year through
+ * `parseHeatmapVariantQuery`.
  *
  * It is read with `searchParams.get`, not through `Object.fromEntries`, so a
  * repeated parameter resolves the same way everything else on this route does.
@@ -102,7 +104,8 @@ export const GET = traceApiRoute(
       url.searchParams.get('region')
     )
     const query = parseTileBatchQuery(url.searchParams)
-    if (!parsed.success || !query) {
+    const variant = parseHeatmapVariantQuery(url.searchParams)
+    if (!parsed.success || !query || !variant) {
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
@@ -111,21 +114,24 @@ export const GET = traceApiRoute(
       })
     }
 
+    // The pyramid the request names: the full map, or one of the owner's
+    // sport and year pyramids. One that was never built (or was evicted)
+    // answers version 0 with no tiles, as an unbuilt full map always has.
     const pyramid = await database.getFitnessRouteHeatmapPyramid({
-      actorId: id
+      actorId: id,
+      variantKey: variant.variantKey
     })
 
     // The owner may see every tile, so clipping here is not a privacy boundary
     // — it is what makes a region-scoped view show the same extent the stored
     // heatmap for that region does, rather than the whole world behind it.
     //
-    // There is deliberately no `isPyramidVariantHeatmap` gate to match the
-    // public route's: this request names no heatmap row, only a region, and the
-    // pyramid IS the all-activities/all-time dataset. A filtered row advertises
-    // no `tileSource`, so nothing points a client here for one.
+    // There is deliberately no `isFullMapHeatmap` gate to match the public
+    // route's: every pyramid here is the caller's own, so the sport and year
+    // can come from the request. The public route takes its scope from the
+    // shared row and never reads these parameters.
     const served = await serveHeatmapTiles({
       database,
-      actorId: id,
       pyramid,
       z: query.z,
       tiles: query.tiles,

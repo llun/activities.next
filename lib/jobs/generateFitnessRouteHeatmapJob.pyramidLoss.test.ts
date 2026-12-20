@@ -1,3 +1,4 @@
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { PYRAMID_HEARTBEAT_STALE_MS } from './generateFitnessRouteHeatmapJob'
@@ -67,7 +68,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
       // the only place that can say so.
       //
       // Withholding the sweep does NOT protect the missing geometry: tiles are
-      // one row per `(actorId, tileKey)` and a merge replaces a tile whose
+      // one row per `(pyramidId, tileKey)` and a merge replaces a tile whose
       // stored version is older, so a readable activity destroys the unreadable
       // one's contribution to every tile they share. The partial case below is
       // the one that shows it.
@@ -86,6 +87,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runAllTime('job-pyramid-outage-first')
 
         const healthy = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(healthy).toMatchObject({
@@ -106,6 +108,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         )
 
         const degraded = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // Completed — the alternative is never completing for an actor with one
@@ -153,6 +156,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runAllTime('job-pyramid-partial-first')
 
         const healthy = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(healthy).toMatchObject({ status: 'completed', activityCount: 2 })
@@ -172,6 +176,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         )
 
         const degraded = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(degraded).toMatchObject({
@@ -237,7 +242,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runAllTime('job-pyramid-recount-records')
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({
           status: 'completed',
           scannedCount: 2,
@@ -300,7 +308,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runPublishedContinuation('job-pyramid-carry-unreadable-cont')
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({
           status: 'completed',
           error: 'Completed without 1 activity that could not be read'
@@ -340,6 +351,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
 
         expect(heapSpy).toHaveBeenCalled()
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // The pyramid folded it — tiles are stored unclipped, before the region
@@ -388,7 +400,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runAllTime('job-pyramid-folded-per-file')
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({
           status: 'completed',
           activityCount: 1,
@@ -463,6 +478,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runPublishedContinuation('job-pyramid-refold-unreadable-cont')
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // Whatever else this pass decides, it must not claim to have lost the
@@ -596,6 +612,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         )
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // It completed — the recount caught up with the shortfall — and it
@@ -660,6 +677,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runAllTime('job-pyramid-midpass-upload', {}, requestedAt)
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid).toMatchObject({
@@ -670,6 +688,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         // So the regenerate the upload enqueued is not refused.
         expect(
           await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId: actor.id,
             requestedAt,
             staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS

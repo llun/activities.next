@@ -10,7 +10,8 @@ import type {
   FitnessRouteHeatmapRegionName,
   FitnessRouteHeatmapSegment,
   FitnessRouteHeatmapStatus,
-  FitnessRouteHeatmapSummary
+  FitnessRouteHeatmapSummary,
+  RouteHeatmapFilterOptions
 } from '@/lib/types/database/fitnessRouteHeatmap'
 
 export interface CreateFitnessRouteHeatmapParams {
@@ -119,8 +120,8 @@ export interface FitnessRouteHeatmapDatabase {
   }): Promise<boolean>
   /**
    * The rows a pyramid build is generating on behalf of: every in-flight
-   * (`pending`/`generating`) heatmap of the actor's whose scope the one
-   * per-actor pyramid covers — all activity types, all time — whatever region
+   * (`pending`/`generating`) heatmap of the actor's whose scope the actor's
+   * full-map pyramid covers — all activity types, all time — whatever region
    * each is scoped to, because a region is a view over that shared pyramid
    * rather than geometry of its own.
    *
@@ -188,6 +189,15 @@ export interface FitnessRouteHeatmapDatabase {
   getDistinctActivityTypesForActor(
     params: GetDistinctActivityTypesParams
   ): Promise<string[]>
+  /**
+   * The sports and years the route heatmap menus offer: those with at least
+   * one activity a heatmap would fold that has a route. Each sport lists its
+   * own years, so the two menus can narrow each other. Years are UTC calendar
+   * years of the start, newest first; sports are in name order.
+   */
+  getRouteHeatmapFilterOptions(params: {
+    actorId: string
+  }): Promise<RouteHeatmapFilterOptions>
   getDistinctRouteHeatmapRegionsForActor(params: {
     actorId: string
     includeDeleted?: boolean

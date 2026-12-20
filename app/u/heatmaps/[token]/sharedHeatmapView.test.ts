@@ -90,7 +90,8 @@ describe('buildSharedHeatmapView', () => {
       minZoom: 4,
       maxZoom: 16,
       ladder: [4, 6, 8, 10, 12, 14, 16],
-      extent: 256
+      extent: 256,
+      variant: ''
     }
     const view = buildSharedHeatmapView({
       heatmap: baseHeatmap,

@@ -1,5 +1,7 @@
 // Parameter types and the `FitnessRouteHeatmapTileDatabase` interface of the
-// route heatmap pyramid domain: the per-actor build row and its tiles. The
+// route heatmap pyramid domain: an actor's build row per map variant and the
+// tiles each build wrote. Tiles belong to the pyramid ROW (`pyramidId`), never
+// to the actor alone, so no tile read or write can reach another variant's. The
 // parsed `FitnessRouteHeatmapPyramid` and `FitnessRouteHeatmapTileRow` types
 // live in lib/types/database/fitnessRouteHeatmapTile.ts; the stored row types
 // are the generated `FitnessRouteHeatmapPyramids` and
@@ -14,6 +16,12 @@ import type {
 
 export interface ClaimFitnessRouteHeatmapPyramidBuildParams {
   actorId: string
+  /**
+   * Which of the actor's maps to build (`FULL_MAP_PYRAMID_VARIANT` for the
+   * full map). Each variant is its own row with its own token, cursor and
+   * tiles, so builds of two variants never fence or resume each other.
+   */
+  variantKey: string
   /**
    * When the generation was asked for. A pyramid that completed at or after
    * this moment already answers the request, so the caller skips the rebuild
@@ -97,6 +105,22 @@ export interface UpdateFitnessRouteHeatmapPyramidParams {
   completedAt?: number | null
 }
 
+export interface TouchFitnessRouteHeatmapPyramidOpenedParams {
+  actorId: string
+  variantKey: string
+  openedAt: number
+}
+
+export interface EvictFitnessRouteHeatmapVariantPyramidsParams {
+  actorId: string
+  /** How many sport and year pyramids to keep, `protectPyramidId` included. */
+  keep: number
+  /** The build that just completed: never evicted, and counted as newest. */
+  protectPyramidId: string
+  /** A `generating` row heartbeating at or after this is live and kept. */
+  staleBefore: number
+}
+
 export interface UpsertFitnessRouteHeatmapTilesParams {
   actorId: string
   /**
@@ -147,7 +171,8 @@ export interface UpsertFitnessRouteHeatmapTilesParams {
 }
 
 export interface FitnessRouteHeatmapTileRangeParams {
-  actorId: string
+  /** The pyramid row whose tiles to read. */
+  pyramidId: string
   z: number
   minX: number
   maxX: number
@@ -158,6 +183,7 @@ export interface FitnessRouteHeatmapTileRangeParams {
 export interface FitnessRouteHeatmapTileDatabase {
   getFitnessRouteHeatmapPyramid(params: {
     actorId: string
+    variantKey: string
   }): Promise<FitnessRouteHeatmapPyramid | null>
   /**
    * Takes ownership of an actor's pyramid build, creating the row on first use.
@@ -195,7 +221,7 @@ export interface FitnessRouteHeatmapTileDatabase {
    * the point.
    */
   getFitnessRouteHeatmapTilesByKeys(params: {
-    actorId: string
+    pyramidId: string
     tileKeys: string[]
   }): Promise<FitnessRouteHeatmapTileRow[]>
   getFitnessRouteHeatmapTilesInRange(
@@ -232,17 +258,19 @@ export interface FitnessRouteHeatmapTileDatabase {
    * Counted from the tiles rather than tallied as they are written, because a
    * tile touched by several flushes is one row and would be counted once per
    * flush — and a build spanning continuations has no single process to tally
-   * in. Reads the `(actorId, version)` index, so it is one aggregate per build
-   * rather than a scan.
+   * in. Reads the `(pyramidId, version)` index, so it is one aggregate per
+   * build rather than a scan.
    */
   getFitnessRouteHeatmapTileTotals(params: {
-    actorId: string
+    pyramidId: string
     version: number
   }): Promise<{ tileCount: number; pointCount: number }>
   /**
-   * Drops tiles left behind by an earlier build. Running this when a build
-   * completes is how activities deleted since the last one disappear, with no
-   * per-activity bookkeeping and no decrementing of visit counts.
+   * Drops tiles left behind by an earlier build of the same pyramid row.
+   * Running this when a build completes is how activities deleted since the
+   * last one disappear, with no per-activity bookkeeping and no decrementing
+   * of visit counts. Another variant's tiles are never touched: the sweep is
+   * scoped to `pyramidId`.
    *
    * Fenced on the build row and its token like every other pyramid write, and
    * for the same collision: `claimSeq` counts from zero per row and clearing an
@@ -258,8 +286,8 @@ export interface FitnessRouteHeatmapTileDatabase {
     beforeVersion: number
   }): Promise<number>
   /**
-   * Drops an actor's whole pyramid — the build row and every tile — as one
-   * unit. Returns the tiles removed.
+   * Drops every pyramid of an actor — each variant's build row and its tiles —
+   * as one unit. Returns the tiles removed.
    *
    * Not two calls, in either order, because each order leaves a window. Tiles
    * first lets a build still running write more of them before the row goes,
@@ -267,11 +295,51 @@ export interface FitnessRouteHeatmapTileDatabase {
    * Row first closes that, but on its own opens the mirror image: a build can
    * claim the freshly-absent row, flush legitimately, and have the second
    * statement delete exactly what it just wrote — leaving a pyramid that
-   * reports itself complete over tiles that are gone. One transaction is what
-   * makes the pair atomic against a claim — and see the implementation for why
-   * a row the actor never had still has to be created before it is deleted.
+   * reports itself complete over tiles that are gone. One transaction, and
+   * deleting tiles only by the ids of the rows it deleted, is what makes the
+   * pair atomic against a claim: see the implementation.
    */
   deleteFitnessRouteHeatmapPyramidAndTilesForActor(params: {
     actorId: string
   }): Promise<number>
+  /**
+   * The variant keys of the actor's pyramid rows, the full map's `''`
+   * included. A recreate rebuilds the tiles of exactly these.
+   */
+  getFitnessRouteHeatmapPyramidVariantKeys(params: {
+    actorId: string
+  }): Promise<string[]>
+  /**
+   * Deletes the actor's sport and year pyramids with these keys, with their
+   * tiles, in one transaction; the full map's `''` is ignored, and so are a
+   * `generating` row heartbeating at or after `staleBefore` and a row that
+   * completed at or after `completedBefore` (when the caller read its
+   * activities). A recreate uses
+   * it for the variants the actor no longer has activities for, which no
+   * rebuild would ever reach. Returns the rows deleted.
+   */
+  deleteFitnessRouteHeatmapVariantPyramids(params: {
+    actorId: string
+    variantKeys: string[]
+    staleBefore: number
+    completedBefore: number
+  }): Promise<number>
+  /**
+   * Records that the owner opened a variant's map, for eviction's order. Writes
+   * `lastOpenedAt` only — never `updatedAt`, the build's heartbeat — and at
+   * most once an hour per row. Returns whether it wrote.
+   */
+  touchFitnessRouteHeatmapPyramidOpened(
+    params: TouchFitnessRouteHeatmapPyramidOpenedParams
+  ): Promise<boolean>
+  /**
+   * Deletes the actor's sport and year pyramids, with their tiles, past the
+   * `keep` most recently used (`protectPyramidId` counts as the newest). The
+   * full map is never a candidate, and a build still heartbeating is kept.
+   * Each row goes in its own transaction, fenced on the token it was read at,
+   * so a claim racing an eviction has one winner. Returns the rows evicted.
+   */
+  evictFitnessRouteHeatmapVariantPyramids(
+    params: EvictFitnessRouteHeatmapVariantPyramidsParams
+  ): Promise<number>
 }

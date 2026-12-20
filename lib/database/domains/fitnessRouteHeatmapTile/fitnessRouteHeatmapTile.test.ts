@@ -8,9 +8,11 @@ import {
   createActor,
   expectOneTransaction,
   fence,
+  fullMapTiles,
   recordStatements,
   tile
 } from '@/lib/database/testing/fitnessRouteHeatmapTileTestHelpers'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
 describe('FitnessRouteHeatmapTileDatabase', () => {
   const table = getTestDatabaseTable()
@@ -75,6 +77,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         ).toBe(false)
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId
         })
         expect(pyramid?.status).toBe('generating')
@@ -85,7 +88,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             tileKeys: ['16:1:1']
           })
         ).toEqual([])
@@ -110,10 +113,14 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           })
         ).toBe(true)
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toMatchObject({ scannedCount: 7, activityCount: 6 })
 
         const successor = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000,
@@ -134,7 +141,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(zombieWrite).toBe(false)
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toMatchObject({
           scannedCount: 7,
           cursor: { createdAt: 1_500_000, id: 'owned-file' }
@@ -164,7 +174,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toMatchObject({
           scannedCount: 3,
           activityCount: 2,
@@ -181,7 +194,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toMatchObject({
           scannedCount: 4,
           // Untouched, because they were not supplied.
@@ -213,19 +229,19 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(
           await database.getFitnessRouteHeatmapTileTotals({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             version: 1
           })
         ).toEqual({ tileCount: 2, pointCount: 10 })
         expect(
           await database.getFitnessRouteHeatmapTileTotals({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             version: 2
           })
         ).toEqual({ tileCount: 1, pointCount: 10 })
         expect(
           await database.getFitnessRouteHeatmapTileTotals({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             version: 9
           })
         ).toEqual({ tileCount: 0, pointCount: 0 })
@@ -236,6 +252,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('writes progress, cursor and terminal state under the owned version', async () => {
         const actorId = await createActor(database)
         const claim = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -254,6 +271,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(applied).toBe(true)
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId
         })
         expect(pyramid).toMatchObject({
@@ -269,12 +287,14 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('rejects a write from a pass whose build was superseded', async () => {
         const actorId = await createActor(database)
         const first = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
         })
         // A reclaim takes the build over with a new version.
         const second = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000
@@ -289,6 +309,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(applied).toBe(false)
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId
         })
         expect(pyramid?.scannedCount).toBe(0)
@@ -302,6 +323,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // 'completed' — after which every later claim sees it as already fresh.
         const actorId = await createActor(database)
         const dying = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -314,6 +336,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const reclaimer = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000,
@@ -335,6 +358,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(zombieWrite).toBe(false)
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId
         })
         expect(pyramid?.status).toBe('generating')
@@ -348,6 +372,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('clears the cursor when passed null', async () => {
         const actorId = await createActor(database)
         const claim = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -365,6 +390,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId
         })
         expect(pyramid?.cursor).toBeUndefined()
@@ -375,7 +401,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('returns null for an actor that has never generated one', async () => {
         const actorId = await createActor(database)
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toBeNull()
       })
     })
@@ -392,7 +421,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-          actorId,
+          ...(await fullMapTiles(database, actorId)),
           tileKeys: ['16:100:200', '16:101:200', '16:999:999']
         })
 
@@ -431,6 +460,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const successor = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000
@@ -446,7 +476,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(written).toBe(false)
         const tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-          actorId,
+          ...(await fullMapTiles(database, actorId)),
           tileKeys: ['16:1:1', '16:2:2']
         })
         // Nothing overwritten, and nothing new created.
@@ -458,7 +488,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         const actorId = await createActor(database)
         const build = await claimBuild(database, actorId)
 
-        const before = await database.getFitnessRouteHeatmapPyramid({ actorId })
+        const before = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
+          actorId
+        })
         // Real elapsed time, so the heartbeat has somewhere to move to.
         // Asserting `after >= before` would hold with no heartbeat at all,
         // since `updatedAt` can only go forward.
@@ -473,13 +506,17 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           })
         ).toBe(true)
 
-        const after = await database.getFitnessRouteHeatmapPyramid({ actorId })
+        const after = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
+          actorId
+        })
         expect(after!.updatedAt).toBeGreaterThan(before!.updatedAt)
 
         // A staleness cutoff the row only clears BECAUSE the flush wrote a new
         // heartbeat. Reading the cutoff back off the row instead would be
         // `x >= x` — true whatever the flush did.
         const thief = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: before!.updatedAt + 1
@@ -510,7 +547,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-          actorId,
+          ...(await fullMapTiles(database, actorId)),
           tileKeys: ['12:5:5']
         })
         expect(tiles).toHaveLength(1)
@@ -532,10 +569,14 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         await prepareIsolated()
         await isolated.migrate()
         try {
+          const scope = await fullMapTiles(
+            isolated,
+            'https://llun.test/users/absent'
+          )
           const statements = (
             await captureQueries(() =>
               isolated.getFitnessRouteHeatmapTilesByKeys({
-                actorId: 'https://llun.test/users/absent',
+                ...scope,
                 tileKeys: Array.from(
                   { length: 2_500 },
                   (_unused, index) => `16:${index}:0`
@@ -584,7 +625,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         expect(request).toHaveLength(chunkSize * 2 + 1)
 
         const tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-          actorId,
+          ...(await fullMapTiles(database, actorId)),
           tileKeys: request
         })
         expect(tiles.map((row) => row.tileKey).sort()).toEqual([...keys].sort())
@@ -601,7 +642,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             tileKeys: []
           })
         ).toEqual([])
@@ -632,7 +673,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         ).rejects.toThrow()
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toMatchObject({
           scannedCount: 0,
           activityCount: 0,
@@ -714,13 +758,13 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId: other,
+            ...(await fullMapTiles(database, other)),
             tileKeys: ['16:7:7']
           })
         ).toEqual([])
         expect(
           await database.getFitnessRouteHeatmapTilesInRange({
-            actorId: other,
+            ...(await fullMapTiles(database, other)),
             z: 16,
             minX: 0,
             maxX: 100,
@@ -750,7 +794,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const tiles = await database.getFitnessRouteHeatmapTilesInRange({
-          actorId,
+          ...(await fullMapTiles(database, actorId)),
           z: 12,
           minX: 10,
           maxX: 11,
@@ -776,7 +820,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(
           await database.sumFitnessRouteHeatmapTilePoints({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             z: 8,
             minX: 0,
             maxX: 9,
@@ -786,7 +830,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         ).toBe(25)
         expect(
           await database.sumFitnessRouteHeatmapTilePoints({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             z: 8,
             minX: 100,
             maxX: 200,
@@ -824,7 +868,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(deleted).toBe(1)
         const remaining = await database.getFitnessRouteHeatmapTilesInRange({
-          actorId,
+          ...(await fullMapTiles(database, actorId)),
           z: 16,
           minX: 0,
           maxX: 10,
@@ -869,7 +913,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         expect(deleted).toBe(0)
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             tileKeys: ['16:7:7', '16:8:8']
           })
         ).toHaveLength(2)
@@ -935,6 +979,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         // Taken over in place — same row, new token.
         const successor = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000
@@ -951,7 +996,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         expect(deleted).toBe(0)
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             tileKeys: ['16:11:11']
           })
         ).toHaveLength(1)
@@ -983,7 +1028,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId: other,
+            ...(await fullMapTiles(database, other)),
             tileKeys: ['16:4:4']
           })
         ).toHaveLength(1)
@@ -1012,11 +1057,14 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         ).toBe(2)
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toBeNull()
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId,
+            ...(await fullMapTiles(database, actorId)),
             tileKeys: ['16:1:1', '16:2:2']
           })
         ).toEqual([])
@@ -1099,24 +1147,26 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         ).toBe(1)
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: other })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: other
+          })
         ).not.toBeNull()
         expect(
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId: other,
+            ...(await fullMapTiles(database, other)),
             tileKeys: ['16:8:8']
           })
         ).toHaveLength(1)
       })
 
-      it('creates the pyramid row it is about to delete, so there is always a lock to take', async () => {
+      it('deletes the rows first, then only the tiles of the rows it deleted', async () => {
         // The mechanism, asserted on the statements issued, because what it
-        // buys is a lock and a single-threaded test cannot contend for one. A
-        // DELETE matching no row takes no lock, so without the insert an actor
-        // who has never built has nothing to serialise a concurrent claim
-        // against: that claim flushes tiles into the window and the delete
-        // below removes them, leaving a build that completes over tiles which
-        // no longer exist.
+        // buys is a lock and a single-threaded test cannot contend for one.
+        // The row delete takes the lock a running build's next flush needs
+        // (its guarded UPDATE of the same row), and the tile delete is scoped
+        // to the ids that delete returned, so a variant row created a moment
+        // later keeps its tiles.
         const {
           database: isolated,
           captureQueries,
@@ -1127,32 +1177,34 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         try {
           const actorId = await createActor(isolated)
+          const full = await claimBuild(isolated, actorId)
+          const yearly = await claimBuild(isolated, actorId, 'yearly:2024:')
           const statements = (
             await captureQueries(() =>
               isolated.deleteFitnessRouteHeatmapPyramidAndTilesForActor({
                 actorId
               })
             )
-          )
-            .map(({ sql }) => sql)
-            .filter((sql) => sql.includes('fitness_route_heatmap_'))
+          ).filter(({ sql }) => sql.includes('fitness_route_heatmap_'))
 
           const verbs = statements.map(
-            (sql) => sql.trimStart().toLowerCase().split(' ')[0]
+            ({ sql }) => sql.trimStart().toLowerCase().split(' ')[0]
           )
-          expect(verbs).toEqual(['insert', 'delete', 'delete'])
-          expect(statements[0]).toContain('fitness_route_heatmap_pyramids')
-          expect(statements[1]).toContain('fitness_route_heatmap_pyramids')
-          expect(statements[2]).toContain('fitness_route_heatmap_tiles')
+          expect(verbs).toEqual(['delete', 'delete'])
+          expect(statements[0].sql).toContain('fitness_route_heatmap_pyramids')
+          expect(statements[1].sql).toContain('fitness_route_heatmap_tiles')
+          expect(statements[1].sql).not.toContain('actorId')
+          expect([...statements[1].bindings].sort()).toEqual(
+            [full.id, yearly.id].sort()
+          )
         } finally {
           await isolated.destroy()
         }
       })
 
       it('clears an actor that never built anything, without stranding a row', async () => {
-        // The empty case is not a no-op: the delete has to leave nothing
-        // behind, including the row it creates to have something to lock
-        // against a claim arriving mid-transaction.
+        // The empty case leaves nothing behind: no row is created just to
+        // be deleted.
         const actorId = await createActor(database)
 
         expect(
@@ -1161,7 +1213,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           })
         ).toBe(0)
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toBeNull()
       })
     })

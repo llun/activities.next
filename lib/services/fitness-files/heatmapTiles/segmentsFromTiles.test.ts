@@ -88,6 +88,7 @@ describe('buildHeatmapSegmentsFromTiles', () => {
   ): FitnessRouteHeatmapPyramid => ({
     id: 'pyramid-1',
     actorId: ACTOR_ID,
+    variantKey: '',
     status: 'completed',
     version: 4,
     claimSeq: 1,
@@ -103,6 +104,7 @@ describe('buildHeatmapSegmentsFromTiles', () => {
 
   const row = (segments: string, version = 4, x = X, y = Y) => ({
     actorId: ACTOR_ID,
+    pyramidId: 'pyramid-1',
     tileKey: tileKey(Z, x, y),
     z: Z,
     x,

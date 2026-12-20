@@ -114,8 +114,7 @@ export const parseTileBatchQuery = (
 
 interface ServeHeatmapTilesParams {
   database: Database
-  actorId: string
-  /** The actor's pyramid row, already read by the caller; null when unbuilt. */
+  /** The pyramid row to serve, already read by the caller; null when unbuilt. */
   pyramid: FitnessRouteHeatmapPyramid | null
   z: number
   tiles: TileIndex[]
@@ -156,7 +155,6 @@ export interface ServedHeatmapTiles {
  */
 export const serveHeatmapTiles = async ({
   database,
-  actorId,
   pyramid,
   z,
   tiles,
@@ -180,7 +178,7 @@ export const serveHeatmapTiles = async ({
   if (readable.length === 0) return { version: pyramid.version, tiles: served }
 
   const rows = await database.getFitnessRouteHeatmapTilesByKeys({
-    actorId,
+    pyramidId: pyramid.id,
     tileKeys: readable.map((tile) => tileKey(z, tile.x, tile.y))
   })
 

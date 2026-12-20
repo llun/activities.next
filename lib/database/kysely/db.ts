@@ -760,12 +760,14 @@ export interface FitnessRouteHeatmapPyramids {
   cursorId: Nullable<string>
   error: Nullable<string>
   id: string
+  lastOpenedAt: Nullable<Timestamp>
   pointCount: WithDefault<number>
   scannedCount: WithDefault<number>
   status: WithDefault<string>
   tileCount: WithDefault<number>
   totalCount: WithDefault<number>
   updatedAt: Timestamp
+  variantKey: WithDefault<string>
   version: WithDefault<number>
 }
 
@@ -781,6 +783,7 @@ export interface FitnessRouteHeatmapTiles {
   actorId: string
   createdAt: Timestamp
   pointCount: WithDefault<number>
+  pyramidId: string
   segments: Nullable<string>
   tileKey: string
   updatedAt: Timestamp

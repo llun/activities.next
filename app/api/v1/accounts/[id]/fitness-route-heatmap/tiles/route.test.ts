@@ -57,6 +57,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap/tiles', () => {
   ): FitnessRouteHeatmapPyramid => ({
     id: 'pyramid-1',
     actorId: ACTOR1_ID,
+    variantKey: '',
     status: 'completed',
     version: 7,
     claimSeq: 1,
@@ -91,6 +92,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap/tiles', () => {
     mockDb.getFitnessRouteHeatmapTilesByKeys.mockResolvedValue([
       {
         actorId: ACTOR1_ID,
+        pyramidId: 'pyramid-1',
         tileKey: tileKey(Z, IN_X, IN_Y),
         z: Z,
         x: IN_X,
@@ -140,7 +142,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap/tiles', () => {
       tiles: { [`${IN_X}:${IN_Y}`]: storedTile, [`${OUT_X}:${OUT_Y}`]: null }
     })
     expect(mockDb.getFitnessRouteHeatmapTilesByKeys).toHaveBeenCalledWith({
-      actorId: ACTOR1_ID,
+      pyramidId: 'pyramid-1',
       tileKeys: [tileKey(Z, IN_X, IN_Y)]
     })
   })
@@ -160,6 +162,72 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap/tiles', () => {
       version: 7,
       tiles: { [`${IN_X}:${IN_Y}`]: storedTile }
     })
+  })
+
+  it('reads the full map when the request names no sport or year', async () => {
+    await request(`z=${Z}&tiles=${IN_X}:${IN_Y}`)
+    expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledWith({
+      actorId: ACTOR1_ID,
+      variantKey: ''
+    })
+  })
+
+  it('serves the pyramid of the sport and year the request names', async () => {
+    mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+      pyramid({ variantKey: 'yearly:2024:Running', version: 3 })
+    )
+    mockDb.getFitnessRouteHeatmapTilesByKeys.mockResolvedValue([
+      {
+        actorId: ACTOR1_ID,
+        pyramidId: 'pyramid-1',
+        tileKey: tileKey(Z, IN_X, IN_Y),
+        z: Z,
+        x: IN_X,
+        y: IN_Y,
+        version: 3,
+        segments: storedTile,
+        pointCount: 2,
+        createdAt: 1,
+        updatedAt: 2
+      }
+    ])
+
+    const response = await request(
+      `z=${Z}&tiles=${IN_X}:${IN_Y}&activity_type=Running&period_type=yearly&period_key=2024`
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      version: 3,
+      tiles: { [`${IN_X}:${IN_Y}`]: storedTile }
+    })
+    expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledWith({
+      actorId: ACTOR1_ID,
+      variantKey: 'yearly:2024:Running'
+    })
+  })
+
+  it('answers version 0 for a sport or year that has no pyramid', async () => {
+    mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(null)
+    const response = await request(
+      `z=${Z}&tiles=${IN_X}:${IN_Y}&activity_type=Rowing&period_type=all_time&period_key=all`
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      version: 0,
+      tiles: { [`${IN_X}:${IN_Y}`]: null }
+    })
+    expect(mockDb.getFitnessRouteHeatmapTilesByKeys).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a month', 'period_type=monthly&period_key=2024-05'],
+    ['a malformed year', 'period_type=yearly&period_key=20x4'],
+    ['a sport without a period', 'activity_type=Running']
+  ])('refuses %s with a 400', async (_label, variant) => {
+    const response = await request(`z=${Z}&tiles=${IN_X}:${IN_Y}&${variant}`)
+    expect(response.status).toBe(400)
+    expect(mockDb.getFitnessRouteHeatmapPyramid).not.toHaveBeenCalled()
   })
 
   it('reports no tiles when the pyramid has not completed a build', async () => {

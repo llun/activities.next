@@ -16,6 +16,7 @@ import {
 } from '@/lib/services/fitness-files/parseFitnessFile'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { generateFitnessRouteHeatmapJob } from './generateFitnessRouteHeatmapJob'
@@ -239,11 +240,18 @@ export const createPyramidHelpers = ({
       sourceVersion: FITNESS_FILE_ROUTE_SOURCE_VERSION
     })
 
+  // The full map's tiles: the only pyramid these suites build (the sport and
+  // year ones are in the pyramidVariants suite).
   const readTiles = async () => {
+    const pyramid = await database.getFitnessRouteHeatmapPyramid({
+      actorId: getActor().id,
+      variantKey: FULL_MAP_PYRAMID_VARIANT
+    })
+    if (!pyramid) return []
     const rows = await Promise.all(
       TILE_LADDER_ZOOMS.map((z) =>
         database.getFitnessRouteHeatmapTilesInRange({
-          actorId: getActor().id,
+          pyramidId: pyramid.id,
           z,
           minX: 0,
           maxX: 2 ** z - 1,

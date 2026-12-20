@@ -138,7 +138,7 @@ export const toFitnessRouteHeatmap = (
 type HeatmapExpressionBuilder = ExpressionBuilder<DB, 'fitness_route_heatmaps'>
 
 /**
- * The rows one per-actor pyramid build serves: the in-flight heatmaps whose
+ * The rows one full-map pyramid build serves: the in-flight heatmaps whose
  * scope that pyramid covers. `activityTypeKey: ''` is the all-activities key
  * (see `getActivityTypeKey`) and `all_time` the whole-history period; region is
  * deliberately unconstrained, because every region is a clipped view over the

@@ -2,12 +2,18 @@ import { randomUUID } from 'node:crypto'
 
 import type { Database } from '@/lib/database/types'
 import { GENERATE_FITNESS_ROUTE_HEATMAP_JOB_NAME } from '@/lib/jobs/names'
+import { PYRAMID_HEARTBEAT_STALE_MS } from '@/lib/services/fitness-files/heatmapTiles/constants'
+import {
+  FULL_MAP_PYRAMID_VARIANT,
+  pyramidVariantKey
+} from '@/lib/services/fitness-files/heatmapTiles/variant'
 import { getQueue } from '@/lib/services/queue'
 import type { Queue } from '@/lib/services/queue/type'
 import type { FitnessFile } from '@/lib/types/database/fitnessFile'
 import type { FitnessRouteHeatmapPeriodType } from '@/lib/types/database/fitnessRouteHeatmap'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 const FITNESS_FILE_PAGE_SIZE = 500
 const ROUTE_HEATMAP_RECREATE_PUBLISH_CONCURRENCY = 4
@@ -17,6 +23,13 @@ export interface RecreateFitnessRouteHeatmapVariant {
   periodType: FitnessRouteHeatmapPeriodType
   periodKey: string
   region?: string
+  /**
+   * Rebuild this variant's sport or year tile pyramid too. Set only on the
+   * unregioned copy of a variant that already had a pyramid, so a recreate
+   * keeps the pyramids the owner made and never fans one out for every sport
+   * and year. The full map needs no flag: it always builds.
+   */
+  buildTiles?: boolean
 }
 
 export type RecreateFitnessRouteHeatmapJobsDatabase = Pick<
@@ -24,6 +37,8 @@ export type RecreateFitnessRouteHeatmapJobsDatabase = Pick<
   | 'getDistinctRouteHeatmapRegionsForActor'
   | 'getFitnessFilesByActor'
   | 'deleteFitnessRouteHeatmapsForActor'
+  | 'getFitnessRouteHeatmapPyramidVariantKeys'
+  | 'deleteFitnessRouteHeatmapVariantPyramids'
 >
 
 export interface RecreateFitnessRouteHeatmapJobsParams {
@@ -40,6 +55,14 @@ export interface RecreateFitnessRouteHeatmapJobError {
 
 export interface RecreateFitnessRouteHeatmapJobsResult {
   variants: RecreateFitnessRouteHeatmapVariant[]
+  /**
+   * The sport and year pyramids the actor had for scopes with no activities
+   * left: deleted with their tiles, since no rebuild would ever reach them.
+   * Listed but not deleted on a dry run.
+   */
+  removedPyramidVariantKeys: string[]
+  /** How many of those rows were deleted: 0 on a dry run or a failure. */
+  removedPyramidCount: number
   deletedCount: number
   queuedCount: number
   failedCount: number
@@ -164,6 +187,39 @@ const buildVariantsFromBaseMap = ({
   return Array.from(variants.values()).sort(sortVariants)
 }
 
+// Read before anything is published, so the set is what the owner had when the
+// recreate started.
+const markPyramidRebuilds = (
+  variants: RecreateFitnessRouteHeatmapVariant[],
+  pyramidVariantKeys: Set<string>
+): RecreateFitnessRouteHeatmapVariant[] =>
+  variants.map((variant) => {
+    if (variant.region) return variant
+    const key = pyramidVariantKey(variant)
+    return key !== null &&
+      key !== FULL_MAP_PYRAMID_VARIANT &&
+      pyramidVariantKeys.has(key)
+      ? { ...variant, buildTiles: true }
+      : variant
+  })
+
+// The actor's sport and year pyramids that no variant of this recreate
+// rebuilds: the scope's activities are all gone, so its tiles hold routes that
+// no longer exist and nothing would ever sweep them.
+const orphanPyramidVariantKeys = (
+  variants: RecreateFitnessRouteHeatmapVariant[],
+  pyramidVariantKeys: string[]
+): string[] => {
+  const rebuilt = new Set(
+    variants
+      .filter((variant) => !variant.region)
+      .map((variant) => pyramidVariantKey(variant))
+  )
+  return pyramidVariantKeys.filter(
+    (key) => key !== FULL_MAP_PYRAMID_VARIANT && !rebuilt.has(key)
+  )
+}
+
 export const buildRecreateFitnessRouteHeatmapVariants = ({
   fitnessFiles,
   regions
@@ -253,7 +309,8 @@ const publishRouteHeatmapVariant = ({
       periodType: variant.periodType,
       periodKey: variant.periodKey,
       requestedAt,
-      ...(variant.region ? { region: variant.region } : {})
+      ...(variant.region ? { region: variant.region } : {}),
+      ...(variant.buildTiles ? { buildTiles: true } : {})
     }
   })
 
@@ -310,18 +367,31 @@ export const recreateFitnessRouteHeatmapJobs = async ({
   dryRun = false,
   runId = randomUUID()
 }: RecreateFitnessRouteHeatmapJobsParams): Promise<RecreateFitnessRouteHeatmapJobsResult> => {
-  const [regions, baseVariants] = await Promise.all([
+  // Before the reads, so a variant pyramid completed after them, which means
+  // its scope has activities again, is never taken for an orphan.
+  const readAt = Date.now()
+  const [regions, baseVariants, pyramidVariantKeys] = await Promise.all([
     database.getDistinctRouteHeatmapRegionsForActor({
       actorId,
       includeDeleted: true
     }),
-    getCompletedPrimaryFitnessFileVariantsForActor(database, actorId)
+    getCompletedPrimaryFitnessFileVariantsForActor(database, actorId),
+    database.getFitnessRouteHeatmapPyramidVariantKeys({ actorId })
   ])
-  const variants = buildVariantsFromBaseMap({ baseVariants, regions })
+  const variants = markPyramidRebuilds(
+    buildVariantsFromBaseMap({ baseVariants, regions }),
+    new Set(pyramidVariantKeys)
+  )
+  const removedPyramidVariantKeys = orphanPyramidVariantKeys(
+    variants,
+    pyramidVariantKeys
+  )
 
   if (dryRun) {
     return {
       variants,
+      removedPyramidVariantKeys,
+      removedPyramidCount: 0,
       deletedCount: 0,
       queuedCount: 0,
       failedCount: 0,
@@ -371,8 +441,32 @@ export const recreateFitnessRouteHeatmapJobs = async ({
     }
   })
 
+  // After publishing, and contained: cleanup the rebuild does not need, so a
+  // failure here must not stop the rebuild of rows already soft-deleted.
+  let removedPyramidCount = 0
+  if (removedPyramidVariantKeys.length > 0) {
+    try {
+      removedPyramidCount =
+        await database.deleteFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          variantKeys: removedPyramidVariantKeys,
+          staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS,
+          completedBefore: readAt
+        })
+    } catch (removeError) {
+      logger.error({
+        message: 'Failed to remove route heatmap pyramids with no activities',
+        actorId,
+        variantKeys: removedPyramidVariantKeys,
+        err: toLoggableError(removeError)
+      })
+    }
+  }
+
   return {
     variants,
+    removedPyramidVariantKeys,
+    removedPyramidCount,
     deletedCount,
     queuedCount,
     failedCount: errors.length,

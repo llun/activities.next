@@ -78,6 +78,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
   ): FitnessRouteHeatmapPyramid => ({
     id: 'pyramid-1',
     actorId: ACTOR_ID,
+    variantKey: '',
     status: 'completed',
     version: 5,
     claimSeq: 1,
@@ -93,6 +94,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
 
   const tileRow = (x: number, y: number, segments: string, version = 5) => ({
     actorId: ACTOR_ID,
+    pyramidId: 'pyramid-1',
     tileKey: tileKey(Z, x, y),
     z: Z,
     x,
@@ -145,7 +147,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
         tiles: { [`${IN_X}:${IN_Y}`]: null, [`${OUT_X}:${OUT_Y}`]: null }
       })
       expect(mockDb.getFitnessRouteHeatmapTilesByKeys).toHaveBeenCalledWith({
-        actorId: ACTOR_ID,
+        pyramidId: 'pyramid-1',
         tileKeys: [tileKey(Z, IN_X, IN_Y)]
       })
     })
@@ -241,7 +243,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
     ])(
       'refuses a share scoped to $description rather than answering it from the whole history',
       async ({ overrides }) => {
-        // The pyramid is per-ACTOR over every sport and all time. Serving it to
+        // The full-map pyramid covers every sport and all time. Serving it to
         // a share the owner cut down to one of those publishes all of them —
         // and the share's world-wide region means no clipping would catch it.
         mockDb.getFitnessRouteHeatmapSummaryByShareToken.mockResolvedValue(
@@ -335,6 +337,46 @@ describe('/embed/heatmap/[token]/tiles', () => {
       { description: 'a row that never built', value: pyramid({ version: 0 }) }
     ])('404s when the actor has $description', async ({ value }) => {
       mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(value)
+      const response = await request(`z=${Z}&tiles=${IN_X}:${IN_Y}`)
+      expect(response.status).toBe(404)
+      expect(mockDb.getFitnessRouteHeatmapTilesByKeys).not.toHaveBeenCalled()
+    })
+
+    it('takes its scope from the share alone, whatever sport or year the request names', async () => {
+      const response = await request(
+        `z=${Z}&tiles=${IN_X}:${IN_Y}&activity_type=Running&period_type=yearly&period_key=2024`
+      )
+      expect(response.status).toBe(200)
+      expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledTimes(1)
+      expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledWith({
+        actorId: ACTOR_ID,
+        variantKey: ''
+      })
+    })
+
+    it.each([
+      { description: 'one sport', overrides: { activityType: 'Running' } },
+      {
+        description: 'one year',
+        overrides: { periodType: 'yearly', periodKey: '2024' }
+      }
+    ])(
+      'never reads a pyramid for a share filtered to $description',
+      async ({ overrides }) => {
+        mockDb.getFitnessRouteHeatmapSummaryByShareToken.mockResolvedValue(
+          heatmap(overrides) as never
+        )
+        const response = await request(`z=${Z}&tiles=${IN_X}:${IN_Y}`)
+        expect(response.status).toBe(404)
+        expect(mockDb.getFitnessRouteHeatmapPyramid).not.toHaveBeenCalled()
+        expect(mockDb.getFitnessRouteHeatmapTilesByKeys).not.toHaveBeenCalled()
+      }
+    )
+
+    it("refuses a sport's pyramid even if one came back for the full map", async () => {
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+        pyramid({ variantKey: 'all_time:all:Running' })
+      )
       const response = await request(`z=${Z}&tiles=${IN_X}:${IN_Y}`)
       expect(response.status).toBe(404)
       expect(mockDb.getFitnessRouteHeatmapTilesByKeys).not.toHaveBeenCalled()

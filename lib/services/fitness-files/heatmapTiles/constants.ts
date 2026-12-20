@@ -233,3 +233,12 @@ export const heatWidthForCount = (
   const t = (count - lower.count) / (upper.count - lower.count)
   return lower.width + (upper.width - lower.width) * t
 }
+
+/**
+ * How long a pyramid build may go without a heartbeat before another pass may
+ * take it over. Six times the generation job's own 20s budget, so a pass that
+ * is simply working — every tile flush heartbeats — is never reclaimed, while
+ * one whose worker died is picked up on the next request rather than blocking
+ * the actor forever.
+ */
+export const PYRAMID_HEARTBEAT_STALE_MS = 120_000

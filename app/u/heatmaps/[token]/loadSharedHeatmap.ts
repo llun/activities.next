@@ -5,10 +5,8 @@ import { getDatabase } from '@/lib/database'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
-import {
-  buildHeatmapTileSource,
-  isPyramidVariantHeatmap
-} from '@/lib/services/fitness-files/heatmapTiles/tileSource'
+import { getSharedHeatmapPyramid } from '@/lib/services/fitness-files/heatmapTiles/sharedPyramid'
+import { buildSharedHeatmapTileSource } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
 import {
   resolveSharedHeatmapRegionBounds,
   toPublicHeatmap
@@ -102,23 +100,21 @@ export const loadSharedHeatmap = cache(
     // only for the one row the pyramid can answer, and best-effort: the page's
     // untiled geometry renders either way, so a failure costs detail on zoom
     // rather than the whole map.
-    const pyramid = isPyramidVariantHeatmap(heatmap)
-      ? await database
-          .getFitnessRouteHeatmapPyramid({ actorId: heatmap.actorId })
-          .catch((error) => {
-            logger.warn({
-              message: 'Failed to read the route heatmap pyramid for a share',
-              heatmapId: heatmap.id,
-              actorId: heatmap.actorId,
-              err: toLoggableError(error)
-            })
-            return null
-          })
-      : null
+    const pyramid = await getSharedHeatmapPyramid(database, heatmap).catch(
+      (error) => {
+        logger.warn({
+          message: 'Failed to read the route heatmap pyramid for a share',
+          heatmapId: heatmap.id,
+          actorId: heatmap.actorId,
+          err: toLoggableError(error)
+        })
+        return null
+      }
+    )
 
     const view = buildSharedHeatmapView({
       heatmap: publicHeatmap,
-      tileSource: buildHeatmapTileSource(publicHeatmap, pyramid),
+      tileSource: buildSharedHeatmapTileSource(publicHeatmap, pyramid),
       owner: {
         name: owner.name,
         username: owner.username,

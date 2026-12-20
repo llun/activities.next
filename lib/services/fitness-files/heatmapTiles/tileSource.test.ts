@@ -4,9 +4,13 @@ import {
   TILE_MAX_ZOOM,
   TILE_MIN_ZOOM
 } from './constants'
-import { buildHeatmapTileSource, isPyramidVariantHeatmap } from './tileSource'
+import {
+  buildHeatmapTileSource,
+  buildSharedHeatmapTileSource,
+  isFullMapHeatmap
+} from './tileSource'
 
-describe('isPyramidVariantHeatmap', () => {
+describe('isFullMapHeatmap', () => {
   it.each([
     {
       description: 'all time, every sport',
@@ -39,68 +43,148 @@ describe('isPyramidVariantHeatmap', () => {
       expected: false
     }
   ])('answers $expected for $description', ({ heatmap, expected }) => {
-    expect(isPyramidVariantHeatmap(heatmap)).toBe(expected)
+    expect(isFullMapHeatmap(heatmap)).toBe(expected)
   })
 })
 
-// The predicate is a privacy gate on the public tile route, so a value the job
-// and this side would read differently must fail CLOSED. The job builds only for
-// `activityType === null`; a stored empty string would filter to nothing there
-// while reading as "no filter" here, which would serve a whole history behind a
-// row showing none of it. The API cannot store one today — this pins that the
-// disagreement stays impossible rather than merely unlikely.
-describe('buildHeatmapTileSource', () => {
-  const allTime = { periodType: 'all_time' }
-  const completed = { status: 'completed', version: 3 }
+const ladder = {
+  minZoom: TILE_MIN_ZOOM,
+  maxZoom: TILE_MAX_ZOOM,
+  ladder: [...TILE_LADDER_ZOOMS],
+  extent: TILE_EXTENT
+}
 
-  it('describes the ladder for a completed pyramid on the variant it covers', () => {
-    expect(buildHeatmapTileSource(allTime, completed)).toEqual({
-      version: 3,
-      minZoom: TILE_MIN_ZOOM,
-      maxZoom: TILE_MAX_ZOOM,
-      ladder: [...TILE_LADDER_ZOOMS],
-      extent: TILE_EXTENT
-    })
-  })
+const fullMap = { periodType: 'all_time', periodKey: 'all' }
+const running = {
+  periodType: 'all_time',
+  periodKey: 'all',
+  activityType: 'Running'
+}
+const year2024 = { periodType: 'yearly', periodKey: '2024' }
+const completed = (variantKey: string, version = 3) => ({
+  status: 'completed',
+  version,
+  variantKey
+})
+
+describe('buildHeatmapTileSource (owner)', () => {
+  it.each([
+    { description: 'the full map', heatmap: fullMap, variant: '' },
+    {
+      description: 'a sport',
+      heatmap: running,
+      variant: 'all_time:all:Running'
+    },
+    { description: 'a year', heatmap: year2024, variant: 'yearly:2024:' },
+    {
+      description: 'a sport in a year',
+      heatmap: { ...year2024, activityType: 'Running' },
+      variant: 'yearly:2024:Running'
+    }
+  ])(
+    'describes the ladder of a completed pyramid for $description',
+    ({ heatmap, variant }) => {
+      expect(buildHeatmapTileSource(heatmap, completed(variant))).toEqual({
+        version: 3,
+        ...ladder,
+        variant
+      })
+    }
+  )
 
   it('hands out a copy of the ladder, not the shared constant', () => {
-    const source = buildHeatmapTileSource(allTime, completed)
+    const source = buildHeatmapTileSource(fullMap, completed(''))
     expect(source?.ladder).not.toBe(TILE_LADDER_ZOOMS)
   })
 
   it.each([
     {
-      description: 'a heatmap filtered to one sport',
-      heatmap: { periodType: 'all_time', activityType: 'cycling' },
-      pyramid: completed
+      description: "another variant's pyramid",
+      heatmap: running,
+      pyramid: completed('')
     },
     {
-      description: 'a heatmap filtered to one year',
-      heatmap: { periodType: 'yearly' },
-      pyramid: completed
+      description: "a sport's pyramid under the full map",
+      heatmap: fullMap,
+      pyramid: completed('all_time:all:Running')
+    },
+    {
+      description: 'a month, which never has a pyramid',
+      heatmap: { periodType: 'monthly', periodKey: '2024-05' },
+      pyramid: completed('monthly:2024-05:')
     },
     {
       description: 'a heatmap filtered to a blank sport',
-      heatmap: { periodType: 'all_time', activityType: '' },
-      pyramid: completed
+      heatmap: { ...fullMap, activityType: '' },
+      pyramid: completed('')
     },
-    { description: 'no pyramid', heatmap: allTime, pyramid: null },
+    {
+      description: 'an unknown period type',
+      heatmap: { periodType: 'weekly', periodKey: 'all' },
+      pyramid: completed('')
+    },
+    { description: 'no pyramid', heatmap: fullMap, pyramid: null },
     {
       description: 'a build still running',
-      heatmap: allTime,
-      pyramid: { status: 'generating', version: 3 }
+      heatmap: fullMap,
+      pyramid: { status: 'generating', version: 3, variantKey: '' }
     },
     {
       description: 'a failed build',
-      heatmap: allTime,
-      pyramid: { status: 'failed', version: 3 }
+      heatmap: fullMap,
+      pyramid: { status: 'failed', version: 3, variantKey: '' }
     },
     {
       description: 'a row that never built',
-      heatmap: allTime,
-      pyramid: { status: 'completed', version: 0 }
+      heatmap: fullMap,
+      pyramid: completed('', 0)
     }
   ])('has no tile source for $description', ({ heatmap, pyramid }) => {
     expect(buildHeatmapTileSource(heatmap, pyramid)).toBeNull()
+  })
+})
+
+// The public surfaces' gate. It must fail CLOSED: a sport or year pyramid is
+// the owner's alone, whatever row asks and whatever pyramid it is handed.
+describe('buildSharedHeatmapTileSource (public)', () => {
+  it('describes the full map from the full-map pyramid', () => {
+    expect(
+      buildSharedHeatmapTileSource({ periodType: 'all_time' }, completed(''))
+    ).toEqual({ version: 3, ...ladder, variant: '' })
+  })
+
+  it.each([
+    {
+      description: 'a row filtered to one sport, even with its own pyramid',
+      heatmap: { periodType: 'all_time', activityType: 'Running' },
+      pyramid: completed('all_time:all:Running')
+    },
+    {
+      description: 'a row filtered to one year, even with its own pyramid',
+      heatmap: { periodType: 'yearly' },
+      pyramid: completed('yearly:2024:')
+    },
+    {
+      description: 'a filtered row handed the full-map pyramid',
+      heatmap: { periodType: 'yearly' },
+      pyramid: completed('')
+    },
+    {
+      description: 'the full-map row handed a variant pyramid',
+      heatmap: { periodType: 'all_time' },
+      pyramid: completed('all_time:all:Running')
+    },
+    {
+      description: 'a blank sport',
+      heatmap: { periodType: 'all_time', activityType: '' },
+      pyramid: completed('')
+    },
+    {
+      description: 'no pyramid',
+      heatmap: { periodType: 'all_time' },
+      pyramid: null
+    }
+  ])('has no tile source for $description', ({ heatmap, pyramid }) => {
+    expect(buildSharedHeatmapTileSource(heatmap, pyramid)).toBeNull()
   })
 })

@@ -21,20 +21,20 @@ import type {
 
 export const getFitnessRouteHeatmapPyramid = async (
   db: Db,
-  { actorId }: { actorId: string }
+  { actorId, variantKey }: { actorId: string; variantKey: string }
 ): Promise<FitnessRouteHeatmapPyramid | null> => {
-  const row = await readPyramidRow(db, actorId)
+  const row = await readPyramidRow(db, actorId, variantKey)
   return row ? toFitnessRouteHeatmapPyramid(row) : null
 }
 
 export const getFitnessRouteHeatmapTilesByKeys = async (
   db: Db,
-  { actorId, tileKeys }: { actorId: string; tileKeys: string[] }
+  { pyramidId, tileKeys }: { pyramidId: string; tileKeys: string[] }
 ): Promise<FitnessRouteHeatmapTileRow[]> => {
   const uniqueKeys = [...new Set(tileKeys)]
   if (uniqueKeys.length === 0) return []
 
-  // One binding is spent on actorId, so the chunk reserves it.
+  // One binding is spent on pyramidId, so the chunk reserves it.
   const rows = await selectInChunks(
     db,
     uniqueKeys,
@@ -42,7 +42,7 @@ export const getFitnessRouteHeatmapTilesByKeys = async (
       db
         .selectFrom('fitness_route_heatmap_tiles')
         .selectAll()
-        .where('actorId', '=', actorId)
+        .where('pyramidId', '=', pyramidId)
         .where('tileKey', 'in', chunk)
         .execute(),
     1
@@ -79,11 +79,11 @@ export const sumFitnessRouteHeatmapTilePoints = async (
 
 /**
  * The tile count and point sum of one build. One aggregate over the
- * `(actorId, version)` index.
+ * `(pyramidId, version)` index.
  */
 export const getFitnessRouteHeatmapTileTotals = async (
   db: Db,
-  { actorId, version }: { actorId: string; version: number }
+  { pyramidId, version }: { pyramidId: string; version: number }
 ): Promise<{ tileCount: number; pointCount: number }> => {
   const row = await db
     .selectFrom('fitness_route_heatmap_tiles')
@@ -91,7 +91,7 @@ export const getFitnessRouteHeatmapTileTotals = async (
       eb.fn.countAll<number | string>().as('tiles'),
       eb.fn.sum<number | string | null>('pointCount').as('points')
     ])
-    .where('actorId', '=', actorId)
+    .where('pyramidId', '=', pyramidId)
     .where('version', '=', version)
     .executeTakeFirst()
 
@@ -101,8 +101,22 @@ export const getFitnessRouteHeatmapTileTotals = async (
   }
 }
 
+export const getFitnessRouteHeatmapPyramidVariantKeys = async (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<string[]> =>
+  (
+    await db
+      .selectFrom('fitness_route_heatmap_pyramids')
+      .select('variantKey')
+      .where('actorId', '=', actorId)
+      .orderBy('variantKey')
+      .execute()
+  ).map((row) => row.variantKey)
+
 export const fitnessRouteHeatmapTileQueries = {
   getFitnessRouteHeatmapPyramid,
+  getFitnessRouteHeatmapPyramidVariantKeys,
   claimFitnessRouteHeatmapPyramidBuild,
   getFitnessRouteHeatmapTilesByKeys,
   getFitnessRouteHeatmapTilesInRange,
