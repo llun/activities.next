@@ -525,12 +525,37 @@ export const POST = traceApiRoute(
       // tiles existed, queued while a read above failed, or evicted since)
       // would have every later ask for tiles dropped as a duplicate. The
       // pyramid's own state is in the id, so each state of the build can be
-      // asked for once; with no pyramid at all, once an hour.
+      // asked for once, and anything but a completed one (none at all, a
+      // build that failed, or one whose worker died mid-claim) once an hour
+      // as well, so a stuck state cannot block it for the whole window.
       if (buildTiles) {
-        tileBuildJobSuffix = pyramid
-          ? `:tiles:${pyramid.id}:${pyramid.claimSeq}:${pyramid.status}`
-          : `:tiles:none:${Math.floor(requestedAt / TILE_BUILD_RETRY_WINDOW_MS)}`
+        const hour = Math.floor(requestedAt / TILE_BUILD_RETRY_WINDOW_MS)
+        tileBuildJobSuffix = !pyramid
+          ? `:tiles:none:${hour}`
+          : pyramid.status === 'completed'
+            ? `:tiles:${pyramid.id}:${pyramid.claimSeq}:completed`
+            : `:tiles:${pyramid.id}:${pyramid.claimSeq}:${pyramid.status}:${hour}`
       }
+    }
+
+    // This row's run is already going. Without tiles a second trigger shares
+    // its job id and the queue drops it; with them the id follows the pyramid,
+    // which that run has just claimed, so it would not be dropped, and a
+    // second non-resume run would reset the row under the first and fail its
+    // build. Answer as queued instead; `retry` is the way to restart one.
+    if (
+      buildTiles &&
+      retry !== true &&
+      existing !== null &&
+      !existing.deletedAt &&
+      existing.status === 'generating'
+    ) {
+      return apiResponse({
+        req,
+        allowedMethods: CORS_HEADERS,
+        data: { queued: true },
+        responseStatusCode: 202
+      })
     }
 
     const baseJobId =
