@@ -15,6 +15,7 @@ import type {
   BlueskyInteractionKind,
   BlueskyPostEditState,
   BlueskyRecord,
+  SetBlueskyPostQuoteParams,
   UpsertBlueskyActorParams,
   UpsertBlueskyPostParams
 } from '@/lib/database/domains/bluesky/types'
@@ -890,6 +891,102 @@ export const setBlueskyPostCounts = async (
   )
 }
 
+/**
+ * Makes a stored Bluesky post's quote edge `quote`, or removes it for null. A
+ * new edge also turns the post's old "Quoted post" paragraph into the marked
+ * fallback the quote card hides (records.ts `quotedPostLinkParagraph`). Only a
+ * Bluesky post's edge is written: a status of this server keeps its own.
+ */
+export const setBlueskyPostQuote = async (
+  db: Db,
+  { statusId, quote }: SetBlueskyPostQuoteParams
+): Promise<void> => {
+  if (!quote) {
+    // Most posts quote nothing: one statement, no read.
+    await db
+      .deleteFrom('status_quotes')
+      .where('statusId', '=', statusId)
+      .where(
+        'statusId',
+        'in',
+        db
+          .selectFrom('statuses')
+          .select('id')
+          .where('id', '=', statusId)
+          .where('network', '=', BLUESKY_NETWORK)
+      )
+      .execute()
+    return
+  }
+  const record = await db
+    .selectFrom('bluesky_records')
+    .select('uri')
+    .where('statusId', '=', statusId)
+    .executeTakeFirst()
+  if (!record) return
+  await inTransaction(db, async (trx) => {
+    // The lock refreshBlueskyPost takes: an edit written meanwhile must not be
+    // overwritten with the text read here.
+    await lockBlueskyRecord(trx, record.uri)
+    const status = await trx
+      .selectFrom('statuses')
+      .select(['network', 'content'])
+      .where('id', '=', statusId)
+      .executeTakeFirst()
+    if (status?.network !== BLUESKY_NETWORK) return
+    const existing = await trx
+      .selectFrom('status_quotes')
+      .select(['quotedStatusId', 'state'])
+      .where('statusId', '=', statusId)
+      .executeTakeFirst()
+    if (
+      existing?.quotedStatusId === quote.quotedStatusId &&
+      existing.state === quote.state
+    ) {
+      return
+    }
+    const currentTime = new Date()
+    // An upsert: another store of the same post (a second Home sync) may
+    // write the edge between the read and this write.
+    await trx
+      .insertInto('status_quotes')
+      .values({
+        statusId,
+        quotedStatusId: quote.quotedStatusId,
+        state: quote.state,
+        quoteRequestId: null,
+        authorizationUri: null,
+        createdAt: currentTime,
+        updatedAt: currentTime
+      })
+      .onConflict((oc) =>
+        oc.column('statusId').doUpdateSet({
+          quotedStatusId: quote.quotedStatusId,
+          state: quote.state,
+          updatedAt: currentTime
+        })
+      )
+      .execute()
+    const content = getCompatibleJSON<Record<string, unknown>>(
+      status.content ?? {}
+    )
+    const text = typeof content.text === 'string' ? content.text : null
+    const legacy = quote.legacyLinkHtml.find((html) => text?.includes(html))
+    if (text !== null && legacy) {
+      await trx
+        .updateTable('statuses')
+        .set({
+          content: JSON.stringify({
+            ...content,
+            text: text.replace(legacy, quote.linkHtml)
+          })
+        })
+        .where('id', '=', statusId)
+        .execute()
+    }
+  })
+}
+
 export const updateBlueskyAccountSync = async (
   db: Db,
   {
@@ -1351,6 +1448,7 @@ export const blueskyQueries = {
   createBlueskyInteraction,
   deleteBlueskyInteraction,
   setBlueskyPostCounts,
+  setBlueskyPostQuote,
   updateBlueskyAccountSync,
   getBlueskyCrosspost,
   getBlueskyCrosspostByUri,

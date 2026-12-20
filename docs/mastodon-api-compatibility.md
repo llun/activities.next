@@ -1682,8 +1682,21 @@ sharing. The code is in `lib/services/bluesky/`:
   order; a video becomes one too, its poster image with a play mark that opens
   the post on bsky.app (a video without an https thumbnail and playlist is
   added to the text as a link instead; Mastodon API clients get it as a video
-  of its HLS playlist), and a link card and a quoted post are added to the text as
-  links (the card's own URL and the quoted post). A post edited on Bluesky is
+  of its HLS playlist), and a link card is added to the text as a link (the
+  card's own URL). A quoted post becomes the post's quote edge
+  (`status_quotes`, `accepted`; `deleted` when the AppView no longer has it,
+  `revoked` when its author detached the quote), shown as a quote card and as
+  the Mastodon `quote`; the quoted post is stored with it, one level deep (the
+  post it quotes in turn gets only its edge), and a failure to store the
+  quote never loses the post. The quote edge carries the quoted post's
+  author and labels, so the web quote card applies the viewer's label
+  settings to it as a feed does (a hidden one reads as unavailable and is not
+  fetched, a warned one shows the warning instead of its text); the Mastodon
+  `quote` is served unchanged. The text
+  keeps a link to it
+  marked `quote-inline`, which the card hides. A post stored before quote
+  edges gets its edge, and its old link that mark, when it is met again. A
+  post edited on Bluesky is
   rewritten here with its previous version kept in the status edit history, so
   it shows as edited like a local post. A post first stored here already
   edited gets its earlier versions from the AppView's

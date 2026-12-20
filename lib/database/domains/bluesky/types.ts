@@ -429,6 +429,14 @@ export interface BlueskyDatabase {
     replies?: number | null
   }): Promise<void>
 
+  /**
+   * Makes a stored Bluesky post's quote edge `quote`, or removes it for null;
+   * a new or changed edge also swaps a `legacyLinkHtml` form in the post's
+   * text for `linkHtml`.
+   * Does nothing for a status that is not a Bluesky post.
+   */
+  setBlueskyPostQuote(params: SetBlueskyPostQuoteParams): Promise<void>
+
   /** Leaves a field out to keep it; `syncError: null` clears it. */
   updateBlueskyAccountSync(params: {
     actorId: string
@@ -559,4 +567,15 @@ export interface BlueskyDatabase {
   deleteBlueskyCrosspostIfAttemptable(params: {
     statusId: string
   }): Promise<boolean>
+}
+
+export type SetBlueskyPostQuoteParams = {
+  statusId: string
+  quote: {
+    quotedStatusId: string
+    state: 'accepted' | 'deleted' | 'revoked'
+    // Each form an older version stored the link to the quoted post as.
+    legacyLinkHtml: string[]
+    linkHtml: string
+  } | null
 }

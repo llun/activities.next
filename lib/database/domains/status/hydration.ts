@@ -424,16 +424,33 @@ type StatusQuoteEdgeRow = {
   statusId: string
   quotedStatusId: string
   quotedStatusUrl?: string | null
+  quotedActorId?: string | null
+  quotedNetwork?: string | null
+  quotedBlueskyLabels?: unknown
   state: string
   authorizationUri: string | null
 }
 
-const toStatusQuoteEdge = (row: StatusQuoteEdgeRow): StatusQuote => ({
-  quotedStatusId: row.quotedStatusId,
-  quotedStatusUrl: row.quotedStatusUrl ?? null,
-  state: QuoteState.parse(row.state),
-  authorizationUri: row.authorizationUri ?? null
-})
+const toStatusQuoteEdge = (row: StatusQuoteEdgeRow): StatusQuote => {
+  const labels =
+    row.quotedNetwork === 'bluesky'
+      ? storedBlueskyLabels(row.quotedBlueskyLabels)
+      : undefined
+  return {
+    quotedStatusId: row.quotedStatusId,
+    quotedStatusUrl: row.quotedStatusUrl ?? null,
+    state: QuoteState.parse(row.state),
+    authorizationUri: row.authorizationUri ?? null,
+    // Only what the quote card's label moderation reads, and only for a
+    // Bluesky post: other quotes keep their shape.
+    ...(labels !== undefined
+      ? {
+          quotedActorId: row.quotedActorId ?? null,
+          quotedBlueskyLabels: labels
+        }
+      : {})
+  }
+}
 
 const selectStatusQuoteEdges = (db: Db) =>
   db
@@ -444,7 +461,10 @@ const selectStatusQuoteEdges = (db: Db) =>
       'status_quotes.quotedStatusId',
       'status_quotes.state',
       'status_quotes.authorizationUri',
-      'statuses.url as quotedStatusUrl'
+      'statuses.url as quotedStatusUrl',
+      'statuses.actorId as quotedActorId',
+      'statuses.network as quotedNetwork',
+      'statuses.blueskyLabels as quotedBlueskyLabels'
     ])
 
 // Per-status quote-edge read used when a caller did not pre-batch them into the

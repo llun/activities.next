@@ -398,7 +398,7 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p data-bluesky-embed><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
+      `<p data-bluesky-embed class="quote-inline"><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
     )
 
     for (const record of [
@@ -442,7 +442,7 @@ describe('blueskyEmbedLinksHtml', () => {
         postUrl
       )
     ).toBe(
-      `<p data-bluesky-embed><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
+      `<p data-bluesky-embed class="quote-inline"><a href="https://bsky.app/profile/${DID}/post/3kquoted" ${attrs}>Quoted post</a></p>`
     )
   })
 
