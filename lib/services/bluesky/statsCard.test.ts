@@ -121,6 +121,18 @@ describe('getStatsCardContent', () => {
     ).toEqual(['Distance', 'Moving time', 'Avg speed'])
   })
 
+  it('leaves out a zero minor part of the time', () => {
+    expect(content(ride({ movingTimeSeconds: 7200 }))?.figures[1].spoken).toBe(
+      '2 h'
+    )
+    expect(content(ride({ movingTimeSeconds: 1800 }))?.figures[1].spoken).toBe(
+      '30 m'
+    )
+    expect(content(ride({ movingTimeSeconds: 45 }))?.figures[1].spoken).toBe(
+      '45 s'
+    )
+  })
+
   it('names the elapsed time "Time" when no moving time was recorded', () => {
     const card = content(ride({ movingTimeSeconds: undefined }))
     expect(card?.figures[1]).toMatchObject({
@@ -146,6 +158,13 @@ describe('getStatsCardContent', () => {
     ).toEqual(['From the head unit'])
     expect(content(ride(), '')?.titles).toEqual([])
     expect(content(ride(), 'Cafe\u0301 ride')?.titles).toEqual(['Café ride'])
+    // Emoji the font cannot draw are taken out rather than losing the title.
+    expect(content(ride(), 'Morning ride ☀️ with 👩🏽‍🚀 and 🇳🇱')?.titles).toEqual([
+      'Morning ride with and'
+    ])
+    expect(content(ride({ description: 'Desc' }), '🚴 🎉')?.titles).toEqual([
+      'Desc'
+    ])
   })
 
   it('dates the card by the activity start, else the post', () => {
@@ -171,8 +190,22 @@ describe('buildStatsCardAlt', () => {
 
 describe('isStatsCardImage', () => {
   it('knows a card by its alt text', () => {
+    const size = { width: 1200, height: 675 }
+    expect(
+      isStatsCardImage({
+        alt: `${STATS_CARD_ALT_PREFIX}Ride.`,
+        aspectRatio: size
+      })
+    ).toBe(true)
+    // A photo whose alt text happens to start the same way is not one.
+    expect(
+      isStatsCardImage({
+        alt: `${STATS_CARD_ALT_PREFIX}my bike`,
+        aspectRatio: { width: 4, height: 3 }
+      })
+    ).toBe(false)
     expect(isStatsCardImage({ alt: `${STATS_CARD_ALT_PREFIX}Ride.` })).toBe(
-      true
+      false
     )
     expect(isStatsCardImage({ alt: 'A photo' })).toBe(false)
     expect(isStatsCardImage({})).toBe(false)

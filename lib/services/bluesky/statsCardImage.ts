@@ -4,6 +4,8 @@ import { type Font, parse } from 'opentype.js'
 import sharp from 'sharp'
 
 import {
+  STATS_CARD_HEIGHT,
+  STATS_CARD_WIDTH,
   StatsCardContent,
   StatsCardFigure,
   buildStatsCardAlt
@@ -27,8 +29,7 @@ import {
  * build, and the Dockerfile fails an image that lacks them.
  */
 
-export const STATS_CARD_WIDTH = 1200
-export const STATS_CARD_HEIGHT = 675
+export { STATS_CARD_HEIGHT, STATS_CARD_WIDTH }
 
 type Weight = StatsCardFontWeight
 
@@ -145,25 +146,34 @@ class TextSetter {
     return data ? `<path fill="${fill}" d="${data}"/>` : ''
   }
 
-  // `text`, or its longest start that fits in `maxWidth` with an ellipsis.
+  // `text`, or its longest start that fits in `maxWidth` with an ellipsis
+  // (found by halving, so a long line costs a few measurements, not one per
+  // character).
   fit(text: string, style: TextStyle, maxWidth: number) {
     if (this.width(text, style) <= maxWidth) return text
     const characters = Array.from(text)
-    while (characters.length > 1) {
-      characters.pop()
-      const candidate = `${characters.join('').trimEnd()}…`
-      if (this.width(candidate, style) <= maxWidth) return candidate
+    const cut = (length: number) =>
+      `${characters.slice(0, length).join('').trimEnd()}…`
+    let low = 0
+    let high = characters.length - 1
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (this.width(cut(middle), style) <= maxWidth) low = middle
+      else high = middle - 1
     }
-    return '…'
+    return cut(low)
   }
 }
 
-const SPORT_STYLE: TextStyle = { weight: 600, size: 26, letterSpacing: 0.06 }
+const SPORT_STYLE: TextStyle = { weight: 600, size: 30, letterSpacing: 0.06 }
 const TITLE_STYLE: TextStyle = { weight: 600, size: 44 }
-const LABEL_STYLE: TextStyle = { weight: 400, size: 22, letterSpacing: 0.04 }
+const LABEL_STYLE: TextStyle = { weight: 400, size: 24, letterSpacing: 0.04 }
 const VALUE_SIZE = 78
-const UNIT_SIZE = 28
+const UNIT_SIZE = 30
+// Before a unit, and after one that another number follows ("1 h  38 m"), so
+// the pairs read as two groups.
 const UNIT_GAP = 10
+const GROUP_GAP = 18
 const FOOTER_STYLE: TextStyle = { weight: 400, size: 24 }
 
 const valueStyle = (unit: boolean | undefined, scale: number): TextStyle =>
@@ -184,7 +194,7 @@ const drawValue = (
         total +
         setter.width(part.text, valueStyle(part.unit, scale)) +
         (part.unit ? UNIT_GAP * scale : 0) +
-        (part.unit && index < parts.length - 1 ? UNIT_GAP * scale : 0),
+        (part.unit && index < parts.length - 1 ? GROUP_GAP * scale : 0),
       0
     )
   const scale = Math.min(1, maxWidth / measure(1))
@@ -201,7 +211,7 @@ const drawValue = (
       part.unit ? COLOURS.muted : COLOURS.text
     )
     cursor += setter.width(part.text, style)
-    if (part.unit && index < parts.length - 1) cursor += UNIT_GAP * scale
+    if (part.unit && index < parts.length - 1) cursor += GROUP_GAP * scale
   })
   return svg
 }
@@ -213,7 +223,12 @@ const drawValue = (
  */
 export const buildStatsCardSvg = async (
   content: StatsCardContent
-): Promise<{ svg: string; title: string | null }> => {
+): Promise<{
+  svg: string
+  title: string | null
+  // The title as drawn, cut to one line.
+  drawnTitle: string | null
+}> => {
   const setter = new TextSetter(await loadFonts())
   const textWidth = RIGHT - LEFT
   const fullTitle =
@@ -256,9 +271,15 @@ export const buildStatsCardSvg = async (
 
   svg += setter.draw(content.date, LEFT, 617, FOOTER_STYLE, COLOURS.muted)
   if (setter.canDraw(content.domain, FOOTER_STYLE.weight)) {
-    const domainWidth = setter.width(content.domain, FOOTER_STYLE)
-    svg += setter.draw(
+    // Never into the date: a very long domain is cut.
+    const domain = setter.fit(
       content.domain,
+      FOOTER_STYLE,
+      textWidth - setter.width(content.date, FOOTER_STYLE) - 48
+    )
+    const domainWidth = setter.width(domain, FOOTER_STYLE)
+    svg += setter.draw(
+      domain,
       RIGHT - domainWidth,
       617,
       FOOTER_STYLE,
@@ -266,7 +287,7 @@ export const buildStatsCardSvg = async (
     )
   }
   svg += '</svg>'
-  return { svg, title: fullTitle }
+  return { svg, title: fullTitle, drawnTitle: title }
 }
 
 /** The card as a PNG, with its alt text. */

@@ -18,9 +18,13 @@ import {
  * domain. No map and nothing from the GPS track.
  */
 
-// Every card's alt text starts with this, which is how an edit of the copy
-// tells the card (always the copy's last image) from the post's own photos.
+// Every card's alt text starts with this, which (with its size) is how an
+// edit of the copy tells the card, always its last image, from the photos.
 export const STATS_CARD_ALT_PREFIX = 'Stats card: '
+
+// The card's size; statsCardImage.ts draws it at this size.
+export const STATS_CARD_WIDTH = 1200
+export const STATS_CARD_HEIGHT = 675
 
 export interface StatsCardFigure {
   // Shown in small caps above the value ("DISTANCE").
@@ -62,31 +66,39 @@ const figure = (
   spoken: parts.map((part) => part.text).join(' ')
 })
 
-// "1 h 38 m", "42 m 10 s" or "45 s": the moving time in the card's own
-// hours-and-minutes form, which reads at a glance where "1:38:12" does not.
+// "1 h 38 m", "42 m 10 s" or "45 s" ("2 h" and "30 m" when the smaller part
+// is zero): the moving time in the card's own form, which reads at a glance
+// where "1:38:12" does not.
 const durationParts = (seconds: number): StatsCardFigure['parts'] => {
   const total = Math.round(seconds)
   const hours = Math.floor(total / 3600)
   const minutes = Math.floor((total % 3600) / 60)
   const rest = total % 60
-  if (hours > 0) {
-    return [
-      { text: String(hours) },
-      { text: 'h', unit: true },
-      { text: String(minutes) },
-      { text: 'm', unit: true }
-    ]
-  }
-  if (minutes > 0) {
-    return [
-      { text: String(minutes) },
-      { text: 'm', unit: true },
-      { text: String(rest) },
-      { text: 's', unit: true }
-    ]
-  }
+  const pair = (
+    major: number,
+    majorUnit: string,
+    minor: number,
+    minorUnit: string
+  ): StatsCardFigure['parts'] => [
+    { text: String(major) },
+    { text: majorUnit, unit: true },
+    ...(minor > 0
+      ? [{ text: String(minor) }, { text: minorUnit, unit: true }]
+      : [])
+  ]
+  if (hours > 0) return pair(hours, 'h', minutes, 'm')
+  if (minutes > 0) return pair(minutes, 'm', rest, 's')
   return [{ text: String(rest) }, { text: 's', unit: true }]
 }
+
+// Emoji the card's font has no glyph for, with the marks that join or modify
+// them (variation selectors, skin tones, zero-width joiners, keycaps, flags):
+// they are taken out of a title rather than costing the card its title.
+const EMOJI_PATTERN =
+  /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200D|\uFE0E|\uFE0F|\u20E3/gu
+
+const withoutEmoji = (title: string) =>
+  title.replace(EMOJI_PATTERN, '').replace(/\s+/g, ' ').trim()
 
 const isSwim = (activityType?: string) =>
   (activityType ?? '').toLowerCase().includes('swim')
@@ -175,13 +187,14 @@ export const getStatsCardContent = ({
   }
 
   // Composed (NFC), so a letter typed with a separate accent mark is the one
-  // character the font has.
+  // character the font has, and without emoji.
   const titles = [
     getFirstTextLine(markdownToBlueskyPlainText(text)),
     getFirstTextLine(fitness.description)
   ]
     .filter((title): title is string => Boolean(title))
-    .map((title) => title.normalize('NFC'))
+    .map((title) => withoutEmoji(title.normalize('NFC')))
+    .filter(Boolean)
 
   return {
     sport: sportLabel(fitness.activityType),
@@ -207,9 +220,20 @@ export const buildStatsCardAlt = (
   }.`
 }
 
-/** Whether a Bluesky image (from a record's embed) is a stats card. */
-export const isStatsCardImage = (image: unknown): boolean =>
-  typeof image === 'object' &&
-  image !== null &&
-  typeof (image as { alt?: unknown }).alt === 'string' &&
-  (image as { alt: string }).alt.startsWith(STATS_CARD_ALT_PREFIX)
+/**
+ * Whether a Bluesky image (from a record's embed) is a stats card: its alt
+ * text starts with STATS_CARD_ALT_PREFIX and it has the card's size.
+ */
+export const isStatsCardImage = (image: unknown): boolean => {
+  if (typeof image !== 'object' || image === null) return false
+  const { alt, aspectRatio } = image as {
+    alt?: unknown
+    aspectRatio?: { width?: unknown; height?: unknown }
+  }
+  return (
+    typeof alt === 'string' &&
+    alt.startsWith(STATS_CARD_ALT_PREFIX) &&
+    aspectRatio?.width === STATS_CARD_WIDTH &&
+    aspectRatio?.height === STATS_CARD_HEIGHT
+  )
+}

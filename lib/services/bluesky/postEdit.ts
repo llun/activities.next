@@ -596,10 +596,10 @@ export const buildEditedRecord = async (
       : []
   // An activity's stats card (statsCard.ts) is always the copy's last image
   // and keeps its own alt text: only the images before it are the post's.
-  const card =
-    status.fitness && isStatsCardImage(allRecordImages.at(-1))
-      ? allRecordImages.at(-1)
-      : null
+  // Known by the record alone, since the activity file may be gone by now.
+  const card = isStatsCardImage(allRecordImages.at(-1))
+    ? allRecordImages.at(-1)
+    : null
   const recordImages = card ? allRecordImages.slice(0, -1) : allRecordImages
   const hasContentWarning = Boolean(status.summary?.trim())
   const imageAttachments = status.attachments.filter(isCrosspostImage)

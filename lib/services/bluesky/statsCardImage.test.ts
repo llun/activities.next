@@ -99,8 +99,12 @@ describe('renderStatsCard', () => {
   it('cuts a long title to one line, and keeps the whole title in the alt', async () => {
     const long =
       'A very long ride title that keeps going past the edge of the card and further still'
-    const { svg, title } = await buildStatsCardSvg(card({ titles: [long] }))
+    const { svg, title, drawnTitle } = await buildStatsCardSvg(
+      card({ titles: [long] })
+    )
     expect(title).toBe(long)
+    expect(drawnTitle).toMatch(/^A very long ride title .*…$/)
+    expect(drawnTitle!.length).toBeLessThan(long.length)
     const { png, alt } = await renderStatsCard(card({ titles: [long] }))
     await preview('long-title', png)
     expect(alt).toContain(long)
@@ -145,6 +149,10 @@ describe('renderStatsCard', () => {
       })
     )
     await preview('wide', wide)
+    const { png: longDomain } = await renderStatsCard(
+      card({ domain: `${'very-long-subdomain.'.repeat(4)}example.com` })
+    )
+    await preview('long-domain', longDomain)
     expect((await sharp(wide).metadata()).width).toBe(STATS_CARD_WIDTH)
   })
 })

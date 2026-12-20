@@ -73,7 +73,7 @@ import {
   parseBlueskyPostView
 } from './records'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
-import { getStatsCardContent, isStatsCardImage } from './statsCard'
+import { getStatsCardContent } from './statsCard'
 import { renderStatsCard } from './statsCardImage'
 import { deterministicTid } from './tid'
 import {
@@ -346,42 +346,41 @@ export const uploadImage = async (
 /**
  * The stats card for an activity post (statsCard.ts), uploaded to the agent's
  * PDS, or null when the post's activity gets none or the card could not be
- * drawn. It goes after the post's own photos, so only when they leave room.
+ * made or uploaded: the copy then goes without it, as it did before cards.
  */
 const uploadStatsCard = async (
   agent: BlueskyAgent,
   actor: Actor,
   status: PostStatus
 ): Promise<CrosspostImage | null> => {
-  const content = getStatsCardContent({
-    fitness: status.fitness,
-    text: status.text,
-    createdAt: status.createdAt,
-    domain: actor.domain
-  })
-  if (!content) return null
-  let card: { png: Buffer; alt: string }
   try {
-    card = await renderStatsCard(content)
+    const content = getStatsCardContent({
+      fitness: status.fitness,
+      text: status.text,
+      createdAt: status.createdAt,
+      domain: actor.domain
+    })
+    if (!content) return null
+    const card = await renderStatsCard(content)
+    const fitted = await fitImageForBluesky(
+      card.png,
+      BLUESKY_MAX_POST_IMAGE_BYTES
+    )
+    const blob = await agent.uploadBlob(fitted.bytes, fitted.mimeType)
+    return {
+      image: blob,
+      alt: card.alt,
+      aspectRatio: { width: fitted.width, height: fitted.height }
+    }
   } catch (error) {
-    // The copy goes without its card rather than not at all; an error (not a
-    // warning) so a broken image (missing fonts) shows in error reporting.
+    // An error (not a warning) so a broken card (missing fonts) shows in
+    // error reporting; a PDS that is down fails the record write next anyway.
     logger.error({
-      message: 'Could not draw the stats card for a Bluesky copy',
+      message: 'Could not add the stats card to a Bluesky copy',
       statusId: status.id,
       err: toLoggableError(error)
     })
     return null
-  }
-  const fitted = await fitImageForBluesky(
-    card.png,
-    BLUESKY_MAX_POST_IMAGE_BYTES
-  )
-  const blob = await agent.uploadBlob(fitted.bytes, fitted.mimeType)
-  return {
-    image: blob,
-    alt: card.alt,
-    aspectRatio: { width: fitted.width, height: fitted.height }
   }
 }
 
@@ -605,7 +604,9 @@ const assembleRecord = async (
   replyRefs: { root: StrongRef; parent: StrongRef } | null,
   quoteRef: StrongRef | null,
   images: CrosspostImage[],
-  hasDroppedMedia: boolean
+  hasDroppedMedia: boolean,
+  // Whether `images` ends with the activity's stats card.
+  hasStatsCard = false
 ): Promise<Record<string, unknown>> => {
   const hasContentWarning = Boolean(status.summary?.trim())
   const textFields = await buildCrosspostTextFields(database, actor, status, {
@@ -646,8 +647,9 @@ const assembleRecord = async (
   }
 
   // The label is for the post's own photos, never a stats card alone.
+  const photoCount = images.length - (hasStatsCard ? 1 : 0)
   const labels =
-    status.sensitive && images.some((image) => !isStatsCardImage(image))
+    status.sensitive && photoCount > 0
       ? {
           $type: 'com.atproto.label.defs#selfLabels',
           values: [{ val: GRAPHIC_MEDIA_LABEL }]
@@ -711,7 +713,8 @@ const buildRecord = async (
     replyRefs,
     quoteRef,
     images,
-    hasDroppedMedia
+    hasDroppedMedia,
+    Boolean(card)
   )
   const fallback =
     images.length > MAX_CROSSPOST_IMAGES
@@ -724,7 +727,9 @@ const buildRecord = async (
             replyRefs,
             quoteRef,
             firstImages,
-            true
+            // Links back only when photos are left out: four photos and the
+            // card fall back to the four photos, all the post's own.
+            hasDroppedMedia || photos.length > MAX_CROSSPOST_IMAGES
           )
       : null
   return { record, fallback }
