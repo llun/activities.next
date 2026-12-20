@@ -127,6 +127,29 @@ describe('PDS KEM key', () => {
       )
     })
 
+    it('never replaces a stored key', async () => {
+      const did = 'did:plc:kemkeepkemkeepkemkeepkemk'
+      await createRepo(did, 'keep')
+      await expect(
+        database.setPdsRepoKemKey({
+          did,
+          kemKey: 'first',
+          kemKeyDid: 'did:key:first'
+        })
+      ).resolves.toBe(true)
+      await expect(
+        database.setPdsRepoKemKey({
+          did,
+          kemKey: 'second',
+          kemKeyDid: 'did:key:second'
+        })
+      ).resolves.toBe(false)
+      expect(await database.getPdsRepoKemKey({ did })).toMatchObject({
+        kemKey: 'first',
+        kemKeyDid: 'did:key:first'
+      })
+    })
+
     it('stores no key for a missing or deleted repo', async () => {
       await expect(
         ensurePdsKemKey(database, 'did:plc:missingmissingmissingmi')

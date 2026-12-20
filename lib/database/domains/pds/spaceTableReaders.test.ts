@@ -14,8 +14,7 @@ const SOURCE_ROOTS = ['app', 'lib', 'scripts']
 
 const ALLOWED_FILES = [
   'lib/database/domains/pds/spaces.ts',
-  'lib/database/kysely/db.ts',
-  'lib/database/domains/blueskyAccount/identitySnapshot.ts'
+  'lib/database/kysely/db.ts'
 ]
 const ALLOWED_DIRECTORIES = ['lib/services/pds/spaces/']
 

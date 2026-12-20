@@ -12,7 +12,9 @@ import { withPdsRepoLock } from '@/lib/services/pds/lock'
  * The account's KEM keypair, created on first use: a space that the account
  * creates needs one to answer MAC requests. Under the repo lock, and stored
  * only while the row has none, so concurrent calls keep one key. Throws when
- * the repo is missing or deleted. Never log the key.
+ * the repo is missing or deleted. It does not check that the account may
+ * write (deactivated, taken down or moved out): callers check that first.
+ * Never log the key.
  */
 export const ensurePdsKemKey = async (
   database: Database,

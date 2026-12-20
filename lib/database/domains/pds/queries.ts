@@ -1561,6 +1561,8 @@ export const countPdsRepoContents = async (
     blocks: await count('pds_blocks'),
     records: await count('pds_records'),
     expectedBlobs: Number(expected?.count ?? 0),
+    // Also counts blobs only a space record names, so it can exceed
+    // expectedBlobs once the account uses spaces.
     importedBlobs: await count('pds_blobs')
   }
 }
