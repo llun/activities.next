@@ -149,7 +149,8 @@ export const ProfileRelationshipActions: FC<
   }, [targetActorId])
 
   const bluesky = isBlueskyId(targetActorId)
-  // A Bluesky account's handle: its follow handle is `<handle>@bsky.app`.
+  // A Bluesky account's handle: its follow handle is `<handle>@bsky.app` (the
+  // dialogs name no DID or unresolved handle).
   const blueskyHandle = bluesky
     ? targetHandle.replace(/@bsky\.app$/, '')
     : undefined
@@ -240,17 +241,25 @@ export const ProfileRelationshipActions: FC<
           relationship={relationship}
           feedUrl={feedUrl}
           canHideReposts={!bluesky}
-          canReport
           reportForwardDomain={reportForwardDomain}
           viewerActorId={viewerActorId}
           blueskyHandle={blueskyHandle}
           onChange={setRelationship}
           onError={showError}
-          onReported={() =>
+          onReported={({ forwarded, toBluesky }) =>
             setNotice({
               tone: 'success',
-              title:
-                'Report sent. The moderators of your server will review it.'
+              title: [
+                'Report sent. The moderators of your server will review it.',
+                forwarded && reportForwardDomain
+                  ? `An anonymous copy is on its way to ${reportForwardDomain}.`
+                  : null,
+                toBluesky
+                  ? 'A copy is on its way to Bluesky’s moderators.'
+                  : null
+              ]
+                .filter(Boolean)
+                .join(' ')
             })
           }
         />

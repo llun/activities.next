@@ -20,6 +20,11 @@ export interface CreateReportParams {
   ruleIds?: string[]
   /** Also send an anonymous copy to the reported account's own server. */
   forward?: boolean
+  /**
+   * A Bluesky account: also send the report to Bluesky's moderators from the
+   * reporter's linked account, which names them.
+   */
+  forwardToBluesky?: boolean
 }
 
 /**
@@ -33,7 +38,8 @@ export const createReport = async ({
   category,
   comment,
   ruleIds,
-  forward
+  forward,
+  forwardToBluesky
 }: CreateReportParams): Promise<boolean> => {
   const response = await fetch('/api/v1/reports', {
     method: 'POST',
@@ -50,7 +56,8 @@ export const createReport = async ({
       ...(category ? { category } : {}),
       ...(comment ? { comment } : {}),
       ...(ruleIds && ruleIds.length > 0 ? { rule_ids: ruleIds } : {}),
-      ...(forward ? { forward: true } : {})
+      ...(forward ? { forward: true } : {}),
+      ...(forwardToBluesky ? { forward_to_bluesky: true } : {})
     })
   })
   return response.status === 200

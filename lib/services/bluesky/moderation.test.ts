@@ -88,22 +88,65 @@ describe('Bluesky blocks, mutes and reports', () => {
       session: { tokenSet: { scope } }
     } as never)
 
-  // getProfile's viewer state names the user's block record, or none.
-  const viewerBlocking = (uri?: string) =>
+  // The user's repo holds its block records at once; getProfile's viewer
+  // state names one only once the AppView has seen it (set by hand here).
+  let repoBlocks: { rkey: string; subject: string }[] = []
+  let viewer: string | undefined
+  let profileError: Error | null = null
+  const viewerBlocking = (uri?: string) => {
+    viewer = uri
+  }
+  const fakeBluesky = () => {
+    repoBlocks = []
+    viewer = undefined
+    profileError = null
     get.mockImplementation(async (nsid: string) => {
+      if (nsid === 'com.atproto.repo.listRecords') {
+        return {
+          records: [
+            {
+              uri: `at://${OWN_DID}/app.bsky.graph.block/3lunrelated001`,
+              value: { subject: `did:plc:${'u'.repeat(24)}` }
+            },
+            ...repoBlocks.map(({ rkey, subject }) => ({
+              uri: `at://${OWN_DID}/app.bsky.graph.block/${rkey}`,
+              value: { $type: 'app.bsky.graph.block', subject }
+            }))
+          ]
+        }
+      }
       if (nsid === 'app.bsky.actor.getProfile') {
-        return { did: TARGET_DID, viewer: uri ? { blocking: uri } : {} }
+        if (profileError) throw profileError
+        return { did: TARGET_DID, viewer: viewer ? { blocking: viewer } : {} }
       }
       throw new Error(`unexpected ${nsid}`)
     })
+    post.mockImplementation(
+      async (
+        nsid: string,
+        input: { rkey?: string; record?: { subject: string } }
+      ) => {
+        if (nsid === 'com.atproto.repo.createRecord') {
+          repoBlocks.push({
+            rkey: `3lnew${repoBlocks.length}`,
+            subject: input.record!.subject
+          })
+        }
+        if (nsid === 'com.atproto.repo.deleteRecord') {
+          repoBlocks = repoBlocks.filter((b) => b.rkey !== input.rkey)
+        }
+        return {}
+      }
+    )
+  }
 
   beforeEach(async () => {
     vi.clearAllMocks()
     vi.mocked(isBlueskyAllowed).mockResolvedValue(true)
     grant(BLUESKY_OAUTH_SCOPE)
     get.mockReset()
-    post.mockReset().mockResolvedValue({})
-    viewerBlocking()
+    post.mockReset()
+    fakeBluesky()
     vi.mocked(getBlueskyAgent).mockResolvedValue({
       did: OWN_DID,
       pdsUrl: 'https://pds.example.net/',
@@ -183,14 +226,54 @@ describe('Bluesky blocks, mutes and reports', () => {
 
     it('writes a block when Bluesky cannot show the account', async () => {
       await block()
-      get.mockRejectedValueOnce(
-        new BlueskyRequestError('app.bsky.actor.getProfile', 400)
-      )
+      profileError = new BlueskyRequestError('app.bsky.actor.getProfile', 400)
       await syncBlueskyRelation(database, actor.id, TARGET, 'block')
       expect(post).toHaveBeenCalledWith(
         'com.atproto.repo.createRecord',
         expect.anything()
       )
+    })
+
+    it('writes one record when the AppView has not seen the first yet', async () => {
+      await block()
+      await syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      await syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      expect(
+        post.mock.calls.filter(
+          ([nsid]) => nsid === 'com.atproto.repo.createRecord'
+        )
+      ).toHaveLength(1)
+    })
+
+    it('deletes every block record of the account, seen or not', async () => {
+      repoBlocks = [
+        { rkey: '3lfirst0000001', subject: TARGET_DID },
+        { rkey: '3lsecond000001', subject: TARGET_DID }
+      ]
+      // Gone from the account here, an account Bluesky no longer shows.
+      profileError = new BlueskyRequestError('app.bsky.actor.getProfile', 400)
+      await syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      expect(repoBlocks).toEqual([])
+      expect(post).toHaveBeenCalledTimes(2)
+    })
+
+    it('reports a refusal once instead of retrying it', async () => {
+      await block()
+      const error = vi.spyOn(logger, 'error')
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.repo.createRecord',
+          400,
+          'InvalidRequest'
+        )
+      )
+      await expect(
+        syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      ).resolves.toBeUndefined()
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Bluesky refused the block' })
+      )
+      error.mockRestore()
     })
   })
 
@@ -213,7 +296,7 @@ describe('Bluesky blocks, mutes and reports', () => {
       })
     })
 
-    it('leaves Bluesky alone for a mute with an end', async () => {
+    it('unmutes on Bluesky once the mute here has an end', async () => {
       await database.createMute({
         actorId: actor.id,
         targetActorId: TARGET,
@@ -221,7 +304,9 @@ describe('Bluesky blocks, mutes and reports', () => {
         endsAt: Date.now() + 60_000
       })
       await syncBlueskyRelation(database, actor.id, TARGET, 'mute')
-      expect(post).not.toHaveBeenCalled()
+      expect(post).toHaveBeenCalledWith('app.bsky.graph.unmuteActor', {
+        actor: TARGET_DID
+      })
     })
   })
 
@@ -246,6 +331,7 @@ describe('Bluesky blocks, mutes and reports', () => {
     vi.mocked(readStoredBlueskySession).mockResolvedValue(null)
     for (const authType of ['app_password', 'hosted'] as const) {
       await link(authType)
+      repoBlocks = []
       await syncBlueskyRelation(database, actor.id, TARGET, 'block')
     }
     expect(post).toHaveBeenCalledTimes(2)
@@ -303,6 +389,55 @@ describe('Bluesky blocks, mutes and reports', () => {
           cid: 'bafypostcid'
         }
       })
+    })
+
+    it('sends the account for a post of another account or with no record', async () => {
+      const otherDid = `did:plc:${'o'.repeat(24)}`
+      const otherPost = `https://bsky.app/profile/${otherDid}/post/3lpost00000002`
+      const ownPost = `${TARGET}/post/3lpost00000003`
+      report({ statusIds: [otherPost, ownPost] })
+      const lookup = vi
+        .spyOn(database, 'getBlueskyRecordByStatusId')
+        .mockImplementation(async ({ statusId }) => ({
+          statusId,
+          uri: `at://${otherDid}/app.bsky.feed.post/3lpost00000002`,
+          cid: 'bafyother',
+          createdAt: 0
+        }))
+      await sendBlueskyReport(database, 'report-1')
+      expect(post).toHaveBeenCalledWith(
+        'com.atproto.moderation.createReport',
+        expect.objectContaining({
+          subject: { $type: 'com.atproto.admin.defs#repoRef', did: TARGET_DID }
+        })
+      )
+      // The other account's post is never even looked up.
+      expect(lookup).toHaveBeenCalledTimes(1)
+      expect(lookup).toHaveBeenCalledWith({ statusId: ownPost })
+    })
+
+    it('reports a refused report once instead of retrying it', async () => {
+      report()
+      const error = vi.spyOn(logger, 'error')
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.moderation.createReport',
+          400,
+          'InvalidRequest'
+        )
+      )
+      await expect(
+        sendBlueskyReport(database, 'report-1')
+      ).resolves.toBeUndefined()
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Bluesky moderation refused the report'
+        })
+      )
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError('com.atproto.moderation.createReport', 502)
+      )
+      await expect(sendBlueskyReport(database, 'report-1')).rejects.toThrow()
     })
 
     it('keeps a report here when not forwarded, or the link lacks the scope', async () => {

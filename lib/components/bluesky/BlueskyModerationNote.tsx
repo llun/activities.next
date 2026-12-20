@@ -27,9 +27,9 @@ export const useBlueskyModerationReach = (
   account: BlueskyLinkedAccount | null
 } => {
   const bluesky = isBlueskyId(targetActorId)
-  const account = useLinkedBlueskyAccount(
-    bluesky && active ? viewerActorId : undefined
-  )
+  // Read whether or not the dialog is open, so the line stays while it
+  // closes; only an open dialog loads the link.
+  const account = useLinkedBlueskyAccount(bluesky ? viewerActorId : undefined)
   useEffect(() => {
     if (bluesky && active && viewerActorId) {
       void loadLinkedBlueskyAccount(viewerActorId)
@@ -60,9 +60,18 @@ interface Props {
   targetHandle?: string
 }
 
+// A handle to name: not a DID (an unverified handle is stored as one) nor
+// Bluesky's placeholder for a handle that does not resolve.
+const namedHandle = (handle?: string) => {
+  const bare = handle?.replace(/^@/, '')
+  if (!bare || bare.startsWith('did:') || bare === 'handle.invalid') return null
+  return `@${bare}`
+}
+
 /**
- * The line a Block or Mute dialog adds for a Bluesky account: what also
- * happens on Bluesky, or how to make it happen there.
+ * The sentence a Block or Mute dialog adds to its description for a Bluesky
+ * account, so it is read out with it: what also happens on Bluesky, or how
+ * to make it happen there.
  */
 export const BlueskyModerationNote: FC<Props> = ({
   action,
@@ -70,21 +79,21 @@ export const BlueskyModerationNote: FC<Props> = ({
   targetHandle
 }) => {
   if (reach === 'none') return null
-  const who = targetHandle ? `@${targetHandle.replace(/^@/, '')}` : 'them'
+  const who = namedHandle(targetHandle) ?? 'them'
   if (reach === 'sign-in') {
     return (
-      <p className="text-sm text-muted-foreground">
+      <span className="mt-3 block">
         {SIGN_IN_LINK} to {action} {who} there too; until then this {action}{' '}
         stays here only.
-      </p>
+      </span>
     )
   }
   return (
-    <p className="text-sm text-muted-foreground">
+    <span className="mt-3 block">
       {action === 'block'
         ? `This also blocks ${who} on Bluesky from your linked account. Blocks are public on Bluesky.`
         : `This also mutes ${who} on Bluesky from your linked account. Mutes are private on Bluesky.`}
-    </p>
+    </span>
   )
 }
 

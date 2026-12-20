@@ -113,13 +113,13 @@ export const MuteDialog: FC<MuteDialogProps> = ({
           <DialogDescription>
             Posts from this account will be hidden from your timelines. They can
             still see and reply to your posts.
+            <BlueskyModerationNote
+              action="mute"
+              reach={reach}
+              targetHandle={targetHandle}
+            />
           </DialogDescription>
         </DialogHeader>
-        <BlueskyModerationNote
-          action="mute"
-          reach={reach}
-          targetHandle={targetHandle}
-        />
         <div className="flex items-center gap-2">
           <Checkbox
             id="mute-hide-notifications"
@@ -224,13 +224,13 @@ export const BlockDialog: FC<BlockDialogProps> = ({
           <DialogDescription>
             They will not be able to follow you or see your posts, and you will
             not see posts or notifications from them.
+            <BlueskyModerationNote
+              action="block"
+              reach={reach}
+              targetHandle={targetHandle}
+            />
           </DialogDescription>
         </DialogHeader>
-        <BlueskyModerationNote
-          action="block"
-          reach={reach}
-          targetHandle={targetHandle}
-        />
         {errorAlert(error)}
         <DialogFooter>
           <Button

@@ -45,7 +45,6 @@ interface Props {
   feedUrl?: string | null
   /** Hide/Show reposts: only for a follow this server keeps the setting of. */
   canHideReposts: boolean
-  canReport: boolean
   /** The account's own server, when another one: the report offers a copy. */
   reportForwardDomain?: string
   /** The signed-in actor: says what of a Bluesky account's dialogs reaches Bluesky. */
@@ -54,7 +53,7 @@ interface Props {
   blueskyHandle?: string
   onChange: (relationship: MastodonRelationship) => void
   onError: (message: string | null) => void
-  onReported: () => void
+  onReported: (sent: { forwarded: boolean; toBluesky: boolean }) => void
 }
 
 type ActiveDialog = 'mute' | 'block' | 'report' | null
@@ -69,7 +68,6 @@ export const ProfileMoreMenu: FC<Props> = ({
   relationship,
   feedUrl,
   canHideReposts,
-  canReport,
   reportForwardDomain,
   viewerActorId,
   blueskyHandle,
@@ -128,10 +126,6 @@ export const ProfileMoreMenu: FC<Props> = ({
   }
 
   const showReposts = canHideReposts && relationship.following && !blocked
-  // Blocked, with no feed and nothing to report (a Bluesky account), there is
-  // nothing to offer: the row's Unblock is all there is.
-  if (blocked && !feedUrl && !canReport) return null
-
   return (
     <>
       <DropdownMenu>
@@ -197,21 +191,17 @@ export const ProfileMoreMenu: FC<Props> = ({
               <span className="min-w-0 truncate">Block {targetName}</span>
             </DropdownMenuItem>
           )}
-          {canReport ? (
-            <>
-              {blocked ? null : <DropdownMenuSeparator />}
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => {
-                  setReportMounted(true)
-                  setDialog('report')
-                }}
-              >
-                <TriangleAlert className="size-4" />
-                <span className="min-w-0 truncate">Report {targetName}</span>
-              </DropdownMenuItem>
-            </>
-          ) : null}
+          {blocked ? null : <DropdownMenuSeparator />}
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => {
+              setReportMounted(true)
+              setDialog('report')
+            }}
+          >
+            <TriangleAlert className="size-4" />
+            <span className="min-w-0 truncate">Report {targetName}</span>
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 

@@ -64,40 +64,68 @@ const FEATURE_OF_KIND: Record<BlueskyRelationKind, BlueskyOptionalFeature> = {
   mute: 'mutes'
 }
 
-// A lookup Bluesky refuses (4xx: no such account) reads as nothing there; an
-// outage (5xx, 429) fails the job so the queue retries it.
-const isRefusedLookup = (error: unknown) =>
+// A request Bluesky refuses for good (a 4xx other than 429: no such account,
+// an invalid request) is not retried; an outage (5xx, 429) fails the job so
+// the queue retries it.
+const isRefused = (error: unknown) =>
   error instanceof BlueskyRequestError &&
   error.status >= 400 &&
   error.status < 500 &&
   error.status !== 429
 
+// How many pages of the user's own block records are read to find the ones
+// of one account (100 a page).
+const MAX_BLOCK_PAGES = 50
+
 /**
- * The user's own block record of `did`, as the AppView names it (one made in
- * another app included), or null.
+ * The record keys of the user's own blocks of `did`. Read from the user's
+ * repo, which shows a write at once (the AppView's `viewer.blocking` lags it,
+ * so a quick block, unblock and block again would write two records), plus
+ * the one `viewer.blocking` names, which may be past the pages read.
  */
-const readViewerBlockUri = async (
+const readOwnBlockKeys = async (
   agent: BlueskyAgent,
   did: string
-): Promise<{ uri: string; rkey: string } | null> => {
-  let blocking: unknown
+): Promise<string[]> => {
+  const keys = new Set<string>()
+  const own = (uri: unknown) => {
+    if (typeof uri !== 'string') return
+    const parsed = parseAtUri(uri)
+    // Only a record in the user's own repo is theirs to keep or delete.
+    if (parsed?.did === agent.did && parsed.collection === BLOCK_COLLECTION) {
+      keys.add(parsed.rkey)
+    }
+  }
+  let cursor: string | undefined
+  for (let page = 0; page < MAX_BLOCK_PAGES; page += 1) {
+    const result = await agent.get<{
+      records?: { uri?: unknown; value?: { subject?: unknown } }[]
+      cursor?: string
+    }>('com.atproto.repo.listRecords', {
+      repo: agent.did,
+      collection: BLOCK_COLLECTION,
+      limit: 100,
+      cursor
+    })
+    const records = result?.records ?? []
+    for (const record of records) {
+      if (record.value?.subject === did) own(record.uri)
+    }
+    cursor = typeof result?.cursor === 'string' ? result.cursor : undefined
+    if (!cursor || records.length === 0) break
+  }
   try {
     const profile = await agent.get<{ viewer?: { blocking?: unknown } }>(
       'app.bsky.actor.getProfile',
       { actor: did }
     )
-    blocking = profile?.viewer?.blocking
+    own(profile?.viewer?.blocking)
   } catch (error) {
-    if (!isRefusedLookup(error)) throw error
-    return null
+    // An account Bluesky cannot show (gone, taken down) has no viewer state;
+    // the repo above still has its blocks.
+    if (!isRefused(error)) throw error
   }
-  if (typeof blocking !== 'string') return null
-  const parsed = parseAtUri(blocking)
-  // Only a record in the user's own repo is theirs to keep or delete.
-  if (parsed?.did !== agent.did || parsed.collection !== BLOCK_COLLECTION) {
-    return null
-  }
-  return { uri: blocking, rkey: parsed.rkey }
+  return [...keys]
 }
 
 const syncBlock = async (
@@ -107,11 +135,12 @@ const syncBlock = async (
   targetActorId: string,
   did: string
 ) => {
-  const [block, existing] = await Promise.all([
+  const [block, keys] = await Promise.all([
     database.getBlock({ actorId, targetActorId }),
-    readViewerBlockUri(agent, did)
+    readOwnBlockKeys(agent, did)
   ])
-  if (block && !existing) {
+  if (block) {
+    if (keys.length > 0) return
     await agent.post('com.atproto.repo.createRecord', {
       repo: agent.did,
       collection: BLOCK_COLLECTION,
@@ -123,12 +152,12 @@ const syncBlock = async (
     })
     return
   }
-  if (!block && existing) {
+  for (const rkey of keys) {
     try {
       await agent.post('com.atproto.repo.deleteRecord', {
         repo: agent.did,
         collection: BLOCK_COLLECTION,
-        rkey: existing.rkey
+        rkey
       })
     } catch (error) {
       // Already gone (removed in another app meanwhile).
@@ -150,11 +179,14 @@ const syncMute = async (
   did: string
 ) => {
   const mute = await database.getMute({ actorId, targetActorId })
-  // A mute with an end stays here only: Bluesky's mutes have none, and
-  // unmuting there could undo a mute made in Bluesky's own app.
-  if (mute && mute.endsAt !== null) return
+  // Bluesky's mutes have no end, so only a mute without one is sent; a mute
+  // with an end (or none) unmutes there. The routes queue this only when a
+  // mute without an end was made, replaced or removed here, so a mute made
+  // in Bluesky's own app is never undone by a timed mute here.
   await agent.post(
-    mute ? 'app.bsky.graph.muteActor' : 'app.bsky.graph.unmuteActor',
+    mute && mute.endsAt === null
+      ? 'app.bsky.graph.muteActor'
+      : 'app.bsky.graph.unmuteActor',
     { actor: did }
   )
 }
@@ -184,13 +216,25 @@ export const syncBlueskyRelation = async (
   if (!actor) return
   const agent = await getBlueskyAgent(database, actor)
   if (!agent || agent.did === did) return
-  await createBlueskyLock(database)(
-    `bluesky-relation:${kind}:${actorId}:${targetActorId}`,
-    () =>
-      kind === 'block'
-        ? syncBlock(database, agent, actorId, targetActorId, did)
-        : syncMute(database, agent, actorId, targetActorId, did)
-  )
+  try {
+    await createBlueskyLock(database)(
+      `bluesky-relation:${kind}:${actorId}:${targetActorId}`,
+      () =>
+        kind === 'block'
+          ? syncBlock(database, agent, actorId, targetActorId, did)
+          : syncMute(database, agent, actorId, targetActorId, did)
+    )
+  } catch (error) {
+    if (!isRefused(error)) throw error
+    // Retrying a refusal changes nothing: reported, and the next change of
+    // this block or mute writes the whole state again.
+    logger.error({
+      message: `Bluesky refused the ${kind}`,
+      actorId,
+      targetActorId,
+      err: toLoggableError(error)
+    })
+  }
 }
 
 /**
@@ -277,11 +321,25 @@ export const sendBlueskyReport = async (
   const agent = await getBlueskyAgent(database, actor)
   if (!agent || agent.did === did) return
   const reason = report.comment.trim()
-  const answer = await agent.post<unknown>(REPORT_NSID, {
-    reasonType: REASON_OF_CATEGORY[report.category],
-    ...(reason ? { reason } : {}),
-    subject: await reportSubject(database, did, report.statusIds)
-  })
+  let answer: unknown
+  try {
+    answer = await agent.post<unknown>(REPORT_NSID, {
+      reasonType: REASON_OF_CATEGORY[report.category],
+      ...(reason ? { reason } : {}),
+      subject: await reportSubject(database, did, report.statusIds)
+    })
+  } catch (error) {
+    if (!isRefused(error)) throw error
+    // Retrying a refusal changes nothing; the report stays here for this
+    // server's moderators.
+    logger.error({
+      message: 'Bluesky moderation refused the report',
+      actorId: report.actorId,
+      reportId,
+      err: toLoggableError(error)
+    })
+    return
+  }
   logger.info({
     message: 'Report sent to Bluesky moderation',
     actorId: report.actorId,

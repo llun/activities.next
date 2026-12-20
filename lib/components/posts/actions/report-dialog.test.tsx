@@ -162,6 +162,10 @@ describe('ReportDialog', () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(onReported).toHaveBeenCalledTimes(1)
+    expect(onReported).toHaveBeenCalledWith({
+      forwarded: false,
+      toBluesky: false
+    })
     expect(screen.queryByText('Report sent')).not.toBeInTheDocument()
   })
 
@@ -411,7 +415,13 @@ describe('ReportDialog', () => {
       await submit()
 
       expect(createReport).toHaveBeenCalledWith(
-        expect.objectContaining({ targetActorId: blueskyTarget, forward: true })
+        expect.objectContaining({
+          targetActorId: blueskyTarget,
+          forwardToBluesky: true
+        })
+      )
+      expect(createReport).toHaveBeenCalledWith(
+        expect.not.objectContaining({ forward: expect.anything() })
       )
       expect(screen.getByRole('status')).toHaveTextContent(
         'A copy is on its way to Bluesky’s moderators.'
@@ -431,7 +441,9 @@ describe('ReportDialog', () => {
       await submit()
 
       expect(createReport).toHaveBeenCalledWith(
-        expect.not.objectContaining({ forward: expect.anything() })
+        expect.not.objectContaining({
+          forwardToBluesky: expect.anything()
+        })
       )
       expect(screen.getByRole('status')).not.toHaveTextContent('copy')
     })
@@ -448,7 +460,9 @@ describe('ReportDialog', () => {
       await submit()
 
       expect(createReport).toHaveBeenCalledWith(
-        expect.not.objectContaining({ forward: expect.anything() })
+        expect.not.objectContaining({
+          forwardToBluesky: expect.anything()
+        })
       )
     })
   })

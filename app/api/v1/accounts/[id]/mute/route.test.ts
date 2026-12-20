@@ -2,7 +2,6 @@ import { NextRequest } from 'next/server'
 
 import { applyMute } from '@/lib/actions/applyMute'
 import { getRelationship } from '@/lib/services/accounts/relationship'
-import { enqueueBlueskyRelationSync } from '@/lib/services/bluesky/moderation'
 import { urlToId } from '@/lib/utils/urlToId'
 
 import { POST } from './route'
@@ -56,10 +55,6 @@ vi.mock('@/lib/services/guards/OAuthGuard', () => ({
 
 vi.mock('@/lib/actions/applyMute', () => ({
   applyMute: vi.fn()
-}))
-
-vi.mock('@/lib/services/bluesky/moderation', () => ({
-  enqueueBlueskyRelationSync: vi.fn()
 }))
 
 vi.mock('@/lib/services/accounts/relationship', () => ({
@@ -254,35 +249,5 @@ describe('POST /api/v1/accounts/:id/mute', () => {
     expect(applyMuteMock).toHaveBeenCalledWith(
       expect.objectContaining({ notifications: false, endsAt: null })
     )
-  })
-
-  it('passes the mute on to the linked Bluesky account', async () => {
-    const targetActorId = 'https://remote.test/users/alice'
-    applyMuteMock.mockResolvedValue({})
-
-    await POST(createRequest(targetActorId), {
-      params: Promise.resolve({ id: urlToId(targetActorId) })
-    })
-
-    expect(enqueueBlueskyRelationSync).toHaveBeenCalledWith(
-      mockDatabase,
-      mockCurrentActor.id,
-      targetActorId,
-      'mute'
-    )
-  })
-
-  it('queues no Bluesky mute for an unknown target or yourself', async () => {
-    mockDatabase.getActorFromId.mockResolvedValue(null)
-    await POST(createRequest('https://remote.test/users/unknown'), {
-      params: Promise.resolve({
-        id: urlToId('https://remote.test/users/unknown')
-      })
-    })
-    await POST(createRequest(mockCurrentActor.id), {
-      params: Promise.resolve({ id: urlToId(mockCurrentActor.id) })
-    })
-
-    expect(enqueueBlueskyRelationSync).not.toHaveBeenCalled()
   })
 })

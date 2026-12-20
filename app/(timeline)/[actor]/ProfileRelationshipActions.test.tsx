@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
 
@@ -51,7 +51,6 @@ vi.mock('./ProfileMoreMenu', () => ({
     targetName,
     feedUrl,
     canHideReposts,
-    canReport,
     reportForwardDomain,
     viewerActorId,
     blueskyHandle,
@@ -60,22 +59,25 @@ vi.mock('./ProfileMoreMenu', () => ({
     targetName: string
     feedUrl?: string | null
     canHideReposts: boolean
-    canReport: boolean
     reportForwardDomain?: string
     viewerActorId?: string
     blueskyHandle?: string
-    onReported: () => void
+    onReported: (sent: { forwarded: boolean; toBluesky: boolean }) => void
   }) => (
     <button
       type="button"
       data-testid="more-menu"
       data-feed-url={feedUrl ?? ''}
       data-can-hide-reposts={String(canHideReposts)}
-      data-can-report={String(canReport)}
       data-forward-domain={reportForwardDomain}
       data-viewer={viewerActorId ?? ''}
       data-bluesky-handle={blueskyHandle ?? ''}
-      onClick={() => onReported()}
+      onClick={() =>
+        onReported({
+          forwarded: Boolean(reportForwardDomain),
+          toBluesky: Boolean(blueskyHandle)
+        })
+      }
     >
       More options for {targetName}
     </button>
@@ -466,7 +468,42 @@ describe('ProfileRelationshipActions messages and Report', () => {
       />
     )
     fireEvent.click(screen.getByTestId('more-menu'))
-    expect(screen.getByText(/Report sent/)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Report sent. The moderators of your server will review it.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('says where copies of a report went', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://example.test/users/maya"
+        targetHandle="maya@example.test"
+        targetName="Maya"
+        isLoggedIn
+        relationship={relationship()}
+        reportForwardDomain="example.test"
+      />
+    )
+    fireEvent.click(screen.getByTestId('more-menu'))
+    expect(screen.getByText(/Report sent/)).toHaveTextContent(
+      'An anonymous copy is on its way to example.test.'
+    )
+    cleanup()
+
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://bsky.app/profile/did:plc:maya"
+        targetHandle="maya.bsky.social@bsky.app"
+        isLoggedIn
+        relationship={relationship()}
+      />
+    )
+    fireEvent.click(screen.getByTestId('more-menu'))
+    expect(screen.getByText(/Report sent/)).toHaveTextContent(
+      'A copy is on its way to Bluesky’s moderators.'
+    )
   })
 
   it('passes the remote server on to Report', () => {
@@ -497,7 +534,6 @@ describe('ProfileRelationshipActions messages and Report', () => {
       />
     )
     const menu = screen.getByTestId('more-menu')
-    expect(menu).toHaveAttribute('data-can-report', 'true')
     // The dialogs say what also reaches Bluesky from the viewer's link.
     expect(menu).toHaveAttribute(
       'data-viewer',

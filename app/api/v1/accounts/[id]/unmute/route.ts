@@ -1,6 +1,5 @@
 import { applyUnmute } from '@/lib/actions/applyUnmute'
 import { getRelationship } from '@/lib/services/accounts/relationship'
-import { enqueueBlueskyRelationSync } from '@/lib/services/bluesky/moderation'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { Scope } from '@/lib/types/database/operations'
@@ -39,14 +38,7 @@ export const POST = traceApiRoute(
           targetActorId
         })
 
-        if (deleted) {
-          await enqueueBlueskyRelationSync(
-            database,
-            currentActor.id,
-            targetActorId,
-            'mute'
-          )
-        } else {
+        if (!deleted) {
           const targetActor = await database.getActorFromId({
             id: targetActorId
           })

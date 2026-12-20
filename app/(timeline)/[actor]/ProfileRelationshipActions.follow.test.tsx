@@ -31,8 +31,15 @@ vi.mock('@/lib/hooks/useConnectionStatus', () => ({
 }))
 
 vi.mock('./ProfileMoreMenu', () => ({
-  ProfileMoreMenu: ({ onReported }: { onReported: () => void }) => (
-    <button type="button" onClick={() => onReported()}>
+  ProfileMoreMenu: ({
+    onReported
+  }: {
+    onReported: (sent: { forwarded: boolean; toBluesky: boolean }) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => onReported({ forwarded: false, toBluesky: false })}
+    >
       Report
     </button>
   )

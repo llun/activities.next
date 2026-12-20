@@ -64,7 +64,7 @@ interface ReportDialogProps {
    * Called once the report is sent, and the dialog closes: the caller
    * confirms it. Without it the dialog confirms it itself.
    */
-  onReported?: () => void
+  onReported?: (sent: { forwarded: boolean; toBluesky: boolean }) => void
   /** Where focus goes when it closes, for a dialog opened by a plain button. */
   returnFocusRef?: RefObject<HTMLElement | null>
 }
@@ -103,7 +103,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
   // Whether the copy went to the other server or Bluesky, once sent.
   const [sent, setSent] = useState<{
     forwarded: boolean
-    toBluesky?: boolean
+    toBluesky: boolean
   } | null>(null)
   // Loaded once, the first time "violates server rules" is picked.
   const [rules, setRules] = useState<RulesState>({ status: 'idle' })
@@ -156,7 +156,8 @@ export const ReportDialog: FC<ReportDialogProps> = ({
         category,
         comment: comment.trim() || undefined,
         ...(rulesToPick.length > 0 ? { ruleIds } : {}),
-        ...(forwarded || sentToBluesky ? { forward: true } : {})
+        ...(forwarded ? { forward: true } : {}),
+        ...(sentToBluesky ? { forwardToBluesky: true } : {})
       })
       if (!success) {
         setError(SUBMIT_ERROR)
@@ -164,7 +165,7 @@ export const ReportDialog: FC<ReportDialogProps> = ({
       }
       if (onReported) {
         onOpenChange(false)
-        onReported()
+        onReported({ forwarded, toBluesky: sentToBluesky })
         return
       }
       setSent({ forwarded, toBluesky: sentToBluesky })
