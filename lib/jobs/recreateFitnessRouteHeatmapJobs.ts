@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
 import type { Database } from '@/lib/database/types'
-import { PYRAMID_HEARTBEAT_STALE_MS } from '@/lib/jobs/generateFitnessRouteHeatmapJob'
 import { GENERATE_FITNESS_ROUTE_HEATMAP_JOB_NAME } from '@/lib/jobs/names'
+import { PYRAMID_HEARTBEAT_STALE_MS } from '@/lib/services/fitness-files/heatmapTiles/constants'
 import {
   FULL_MAP_PYRAMID_VARIANT,
   pyramidVariantKey
@@ -367,6 +367,9 @@ export const recreateFitnessRouteHeatmapJobs = async ({
   dryRun = false,
   runId = randomUUID()
 }: RecreateFitnessRouteHeatmapJobsParams): Promise<RecreateFitnessRouteHeatmapJobsResult> => {
+  // Before the reads, so a variant pyramid completed after them, which means
+  // its scope has activities again, is never taken for an orphan.
+  const readAt = Date.now()
   const [regions, baseVariants, pyramidVariantKeys] = await Promise.all([
     database.getDistinctRouteHeatmapRegionsForActor({
       actorId,
@@ -447,7 +450,8 @@ export const recreateFitnessRouteHeatmapJobs = async ({
         await database.deleteFitnessRouteHeatmapVariantPyramids({
           actorId,
           variantKeys: removedPyramidVariantKeys,
-          staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS
+          staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS,
+          completedBefore: readAt
         })
     } catch (removeError) {
       logger.error({

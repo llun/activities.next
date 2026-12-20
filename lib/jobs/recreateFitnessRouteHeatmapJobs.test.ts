@@ -88,7 +88,8 @@ describe('recreateFitnessRouteHeatmapJobs', () => {
     ).toHaveBeenCalledWith({
       actorId: 'actor-1',
       variantKeys: ['all_time:all:hike'],
-      staleBefore: expect.any(Number)
+      staleBefore: expect.any(Number),
+      completedBefore: expect.any(Number)
     })
     // Only the unregioned yearly run variant had a pyramid; the hike pyramid
     // has no activities left to scope a run to, and the full map always builds.

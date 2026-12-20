@@ -13,6 +13,7 @@ import {
   FITNESS_FILE_ROUTE_SOURCE_VERSION,
   buildFitnessFileRoutePoints
 } from '@/lib/services/fitness-files/fileRouteCache'
+import { PYRAMID_HEARTBEAT_STALE_MS } from '@/lib/services/fitness-files/heatmapTiles/constants'
 import {
   type TileEdgeMap,
   mergeTileDelta
@@ -79,14 +80,9 @@ export const ROUTE_CACHE_PREFETCH_SIZE = 10
 const ROUTE_HEATMAP_MAX_FILES = 1_000_000
 const QUEUE_PUBLISH_MAX_ATTEMPTS = 3
 
-/**
- * How long a pyramid build may go without a heartbeat before another pass may
- * take it over. Six times the job's own 20s budget, so a pass that is simply
- * working — every tile flush heartbeats — is never reclaimed, while one whose
- * worker died is picked up on the next request rather than blocking the actor
- * forever.
- */
-export const PYRAMID_HEARTBEAT_STALE_MS = 120_000
+// Defined beside the tile constants so the recreate can read it without
+// loading this job; re-exported for the job's tests.
+export { PYRAMID_HEARTBEAT_STALE_MS }
 
 /**
  * How many tiles may sit unflushed in the delta map before it is written out,
@@ -158,10 +154,9 @@ const JobData = z.object({
    * (all sports, all time) always builds and ignores this; a month never does.
    *
    * Opt-in, because each variant pyramid is a copy of part of the history and
-   * an actor keeps only a few of them: the owner API sets it for a sport and
-   * year the owner actually has routes for, and a recreate sets it only for
-   * the variants that already had a pyramid. A continuation carries it on with
-   * the build's token.
+   * an actor keeps only a few of them: a recreate sets it only for the
+   * variants that already had a pyramid, and a continuation carries it on
+   * with the build's token. Nothing else sets it yet.
    */
   buildTiles: z.boolean().optional()
 })

@@ -914,8 +914,9 @@ Read the applicable rules and review checks below before changing this subsystem
   share is usually world-wide. Deriving the route's go/no-go from
   `buildHeatmapTileSource` rather than re-deriving the conditions is what stops
   the serving path and the advertising path drifting apart. The predicate
-  therefore tests `activityType` for null rather than for falsiness: the job's
-  own gate is `activityType === null`, and reading an empty string as "no
+  therefore tests `activityType` for null rather than for falsiness: the job
+  keys only a null type as the full map (`pyramidVariantKey`), and reading an
+  empty string as "no
   filter" here while the job read it as a filter matching nothing would serve a
   whole history behind a row showing none of it.
   The OWNER route has no such gate and needs none: its request names a region

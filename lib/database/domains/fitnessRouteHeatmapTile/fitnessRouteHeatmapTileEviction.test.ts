@@ -478,7 +478,8 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
         await database.deleteFitnessRouteHeatmapVariantPyramids({
           actorId,
           variantKeys: [FULL_MAP_PYRAMID_VARIANT, 'all_time:all:hiking'],
-          staleBefore: Date.now() - STALE_MS
+          staleBefore: Date.now() - STALE_MS,
+          completedBefore: Date.now()
         })
       ).toBe(1)
       expect(
@@ -488,6 +489,28 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
       for (const left of [full, kept, theirs]) {
         expect(await tileCount(left.id)).toBe(1)
       }
+    })
+
+    it('leaves a variant built since the caller read its activities', async () => {
+      const actorId = await createActor(database)
+      const readAt = Date.now()
+      const rebuilt = await seedPyramid(actorId, 'all_time:all:hiking', {
+        completedAt: readAt + 1_000
+      })
+      const stale = await seedPyramid(actorId, 'yearly:2019:', {
+        completedAt: readAt - HOUR
+      })
+
+      expect(
+        await database.deleteFitnessRouteHeatmapVariantPyramids({
+          actorId,
+          variantKeys: ['all_time:all:hiking', 'yearly:2019:'],
+          staleBefore: readAt - STALE_MS,
+          completedBefore: readAt
+        })
+      ).toBe(1)
+      expect(await tileCount(rebuilt.id)).toBe(1)
+      expect(await tileCount(stale.id)).toBe(0)
     })
 
     it('leaves a build of the variant that is still heartbeating', async () => {
@@ -508,7 +531,8 @@ describe('route heatmap variant pyramids: opened and evicted', () => {
         await database.deleteFitnessRouteHeatmapVariantPyramids({
           actorId,
           variantKeys: ['all_time:all:hiking', 'yearly:2019:'],
-          staleBefore: now - STALE_MS
+          staleBefore: now - STALE_MS,
+          completedBefore: now
         })
       ).toBe(1)
       expect(await tileCount(live.id)).toBe(1)
