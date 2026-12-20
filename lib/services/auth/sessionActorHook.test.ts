@@ -122,4 +122,18 @@ describe('session create hook actor selection', () => {
     // Every actor suspended: sign-in is refused outright.
     expect(result).toBe(false)
   })
+
+  it('notes a new session as live, so its first page is not counted as signed out', async () => {
+    const { getAuth } = await import('@/lib/services/auth/auth')
+    const { isSessionLive } = await import('@/lib/services/auth/liveSessions')
+    const auth = getAuth('https://session-actor-hook.example.com', 'Test')
+    const token = 'new-session-token'
+
+    expect(isSessionLive(token)).toBe(false)
+    await auth.options.databaseHooks?.session?.create?.after?.({
+      ...sessionRecord(),
+      token
+    })
+    expect(isSessionLive(token)).toBe(true)
+  })
 })

@@ -78,7 +78,9 @@ describe('signed-out page limit', () => {
 
   it('starts a fresh count each minute for an address under the limit', async () => {
     await open(60, '192.0.2.1')
-    vi.advanceTimersByTime(SIGNED_OUT_PAGE_WINDOW_MS)
+    vi.advanceTimersByTime(59_999)
+    expect(SIGNED_OUT_PAGE_WINDOW_MS).toBe(60_000)
+    vi.advanceTimersByTime(1)
     expect(await check(PAGE, '192.0.2.1')).toEqual({ allowed: true })
   })
 
@@ -89,6 +91,14 @@ describe('signed-out page limit', () => {
     })
     expect(await check(PAGE, '2001:db8:1:3::1')).toEqual({ allowed: true })
     expect(await check(PAGE, '192.0.2.1')).toEqual({ allowed: true })
+  })
+
+  it('keeps a blocked address blocked through a flood of new addresses', async () => {
+    await open(61, '192.0.2.1')
+    for (let i = 0; i < 10_100; i += 1) {
+      await check(PAGE, `10.1.${i >> 8}.${i & 255}`)
+    }
+    expect(await check(PAGE, '192.0.2.1')).toMatchObject({ allowed: false })
   })
 
   it('reads the address the proxy appended, not one the client sent', async () => {
@@ -132,6 +142,12 @@ describe('signed-out page limit', () => {
     })
   })
 
+  it('counts pages opened with such a cookie against the address too', async () => {
+    const cookie = await signedCookie('challenge')
+    await open(60, '192.0.2.1', { cookie })
+    expect(await check(PAGE, '192.0.2.1')).toMatchObject({ allowed: false })
+  })
+
   it('counts a visitor with a made-up session cookie', async () => {
     const cookie = `better-auth.session_token=token.${btoa('x'.repeat(32))}`
     await open(60, '192.0.2.1', { cookie })
@@ -162,7 +178,13 @@ describe('signed-out page limit', () => {
     '/u/routes/token',
     '/u/heatmaps/token',
     '/embed/@ada/0197',
-    '/embed/heatmap/token'
+    '/embed/heatmap/token',
+    // The router splits before it decodes, so each of these renders a page.
+    '/x%2F@ada@example.com/0197',
+    '/embed/heatmap/token%2Ftiles',
+    '/embed/heatmap%2Ftoken/tiles',
+    '/%40ada@example.com/%zz',
+    '/%74ags/birds'
   ])('counts %s', (path) => {
     expect(isPublicPagePath(path)).toBe(true)
   })
@@ -181,7 +203,8 @@ describe('signed-out page limit', () => {
     '/icon-192.png',
     '/embed.js',
     '/embed/heatmap/token/tiles',
-    '/embed/heatmap/token/image'
+    '/embed/heatmap/token/image',
+    '/%zz'
   ])('does not count %s', (path) => {
     expect(isPublicPagePath(path)).toBe(false)
   })

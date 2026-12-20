@@ -39,6 +39,7 @@ describe('getSignedSessionToken', () => {
     ['no signature', `${NAME}=made-up`],
     ['a made-up signature', `${NAME}=made-up.${btoa('x'.repeat(32))}`],
     ['a signature that is not base64', `${NAME}=made-up.%25%25%25`],
+    ['a value that is not URL-encoded', `${NAME}=made-up.%zz`],
     ['an empty token', `${NAME}=.${btoa('x'.repeat(32))}`]
   ])('refuses %s', async (_, cookie) => {
     expect(await getSignedSessionToken(requestWith(cookie))).toBeNull()
@@ -53,6 +54,16 @@ describe('getSignedSessionToken', () => {
     const cookie = await signedCookie(NAME, SECRET)
     const request = requestWith(cookie.replace('session-token', 'other-token'))
     expect(await getSignedSessionToken(request)).toBeNull()
+  })
+
+  it('reads the first of two cookies with one name, as better-auth does', async () => {
+    const cookie = await signedCookie(NAME, SECRET)
+    expect(
+      await getSignedSessionToken(requestWith(`${cookie}; ${NAME}=other`))
+    ).toBe('session-token-value')
+    expect(
+      await getSignedSessionToken(requestWith(`${NAME}=other; ${cookie}`))
+    ).toBeNull()
   })
 
   it('refuses everything while no secret is set', async () => {

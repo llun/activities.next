@@ -26,24 +26,31 @@ const counter = createWindowCounter({
 
 const PUBLIC_PAGE_SECTIONS = new Set(['explore', 'tags', 'u', 'embed'])
 
+const decodeSegment = (segment: string): string => {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
 /**
  * The pages anyone can open signed out that read the database: the home page,
  * explore, tags, shared routes and heatmaps, embeds, and everything under a
- * handle. Compared decoded, as the router does, and a handle by the `@` inside
- * it, because the profile pages accept one without the leading `@` too.
+ * handle. Split before decoding, as the router does, so an encoded `/` cannot
+ * move a page out of its section. A handle is told by any `@` in its segment:
+ * the profile pages ignore what comes before the first one.
  */
 export const isPublicPagePath = (pathname: string): boolean => {
-  let decoded = pathname
-  try {
-    decoded = decodeURIComponent(pathname)
-  } catch {
-    // Keep the raw form.
-  }
-  const segments = decoded.split('/').filter(Boolean)
+  const segments = pathname.split('/').filter(Boolean).map(decodeSegment)
   const [section] = segments
-  // `/embed/heatmap/<token>/tiles` and `/image`: one look at a map asks for
-  // dozens of them.
-  if (section === 'embed' && segments[1] === 'heatmap' && segments.length > 3) {
+  // One look at a heatmap embed asks for dozens of these.
+  if (
+    section === 'embed' &&
+    segments[1] === 'heatmap' &&
+    segments.length === 4 &&
+    (segments[3] === 'tiles' || segments[3] === 'image')
+  ) {
     return false
   }
   return (
@@ -75,12 +82,12 @@ export const checkSignedOutPageLimit = async (
   const key = getClientKey(request)
   if (!key) return { allowed: true }
   const token = await getSignedSessionToken(request)
-  if (!token) return counter.consume(key)
-  if (isSessionLive(token)) return { allowed: true }
-  // Signed, but no page has confirmed the session in this process yet. Counted
-  // apart from the address's signed-out pages, so someone who signs in at a
-  // blocked address gets through to the page that confirms it.
-  return counter.consume(`unconfirmed:${key}`)
+  if (token && isSessionLive(token)) return { allowed: true }
+  const result = counter.consume(key)
+  // Signed, but not confirmed in this process: after a restart, on another
+  // instance, or a session that has ended. Also counted apart from the address,
+  // so someone who signed in at a blocked one reaches a page that confirms it.
+  return token ? counter.consume(`unconfirmed:${key}`) : result
 }
 
 export const resetSignedOutPageLimitForTests = () => counter.reset()

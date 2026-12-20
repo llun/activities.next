@@ -22,13 +22,21 @@ export const getSignedSessionToken = async (
   const secret = getAuthSecretConfig()
   if (!secret) return null
 
+  // Of two cookies with one name better-auth reads the first; `request.cookies`
+  // would give the last.
+  const pairs = (request.headers.get('cookie') ?? '')
+    .split(';')
+    .map((pair) => pair.trim())
   for (const name of SESSION_COOKIE_NAMES) {
-    // `<token>.<base64 HMAC-SHA256 of the token>`, already URL-decoded.
-    const value = request.cookies.get(name)?.value
-    const separator = value?.lastIndexOf('.') ?? -1
-    if (!value || separator < 1) continue
-    const token = value.slice(0, separator)
+    const prefix = `${name}=`
+    const pair = pairs.find((item) => item.startsWith(prefix))
+    if (!pair) continue
     try {
+      // `<token>.<base64 HMAC-SHA256 of the token>`, URL-encoded.
+      const value = decodeURIComponent(pair.slice(prefix.length))
+      const separator = value.lastIndexOf('.')
+      if (separator < 1) continue
+      const token = value.slice(0, separator)
       const signed = await createHMAC('SHA-256', 'base64').verify(
         secret,
         token,
@@ -36,7 +44,7 @@ export const getSignedSessionToken = async (
       )
       if (signed) return token
     } catch {
-      // Not base64: not a cookie this server signed.
+      // Not URL-encoded or not base64: not a cookie this server signed.
     }
   }
   return null

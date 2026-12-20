@@ -25,7 +25,7 @@ const page = (overrides = {}) =>
 
 describe('getRateLimitedPage', () => {
   it.each(['light', 'dark'] as const)(
-    'uses the %s colours of globals.css',
+    'uses the %s tokens of globals.css',
     (theme) => {
       expect(darkStart).toBeGreaterThan(0)
       for (const [name, value] of Object.entries(
@@ -39,8 +39,21 @@ describe('getRateLimitedPage', () => {
   it('leaves out of the dark set only tokens dark does not change', () => {
     const { light, dark } = RATE_LIMITED_PAGE_TOKENS
     for (const [name, value] of Object.entries(light)) {
-      if (name in dark) continue
+      if (name in dark || !value.startsWith('hsl')) continue
       expect(blocks.dark).toContain(`\n  ${name}: ${value};`)
+    }
+  })
+
+  it('says what the 429 in error-page.tsx says', () => {
+    const source = fs.readFileSync(
+      path.join(process.cwd(), 'lib/components/error-page.tsx'),
+      'utf-8'
+    )
+    const content = source.slice(source.indexOf("'429': {"))
+    for (const field of ['reason', 'num', 'title', 'meta']) {
+      const text = content.match(new RegExp(`\\b${field}: '([^']+)'`))?.[1]
+      expect(text).toBeTruthy()
+      expect(page()).toContain(`>${text}<`)
     }
   })
 

@@ -246,30 +246,6 @@ const getProfileRequestHeaders = (
   return headers
 }
 
-const rateLimitedPageResponse = (
-  request: NextRequest,
-  nonce: string | null,
-  retryAfterSeconds: number
-) => {
-  const { pathname, search } = request.nextUrl
-  return new NextResponse(
-    getRateLimitedPage({
-      retryAfterSeconds,
-      path: `${pathname}${search}`,
-      embedded: pathname.startsWith('/embed/'),
-      nonce
-    }),
-    {
-      status: 429,
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Retry-After': String(retryAfterSeconds)
-      }
-    }
-  )
-}
-
 const withSecurityHeaders = (
   response: NextResponse,
   request: NextRequest,
@@ -298,6 +274,35 @@ const withSecurityHeaders = (
   }
 
   return response
+}
+
+/** The 429 page when this request is one page too many, else null. */
+const refuseOverPageLimit = async (
+  request: NextRequest,
+  nonce: string | null
+): Promise<NextResponse | null> => {
+  const result = await checkSignedOutPageLimit(request)
+  if (result.allowed) return null
+
+  const { pathname, search } = request.nextUrl
+  const page = getRateLimitedPage({
+    retryAfterSeconds: result.retryAfterSeconds,
+    path: `${pathname}${search}`,
+    embedded: pathname.startsWith('/embed/'),
+    nonce
+  })
+  return withSecurityHeaders(
+    new NextResponse(page, {
+      status: 429,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': String(result.retryAfterSeconds)
+      }
+    }),
+    request,
+    nonce
+  )
 }
 
 // Every page under app/(nosidebar)/auth; test/proxy.test.ts fails when a page
@@ -537,16 +542,10 @@ export async function proxy(request: NextRequest) {
       }
     }
 
-    // After the RSS and ActivityPub rewrites, so only requests that render a
-    // page are counted: an ActivityPub Accept on a remote handle renders one.
-    const pageLimit = await checkSignedOutPageLimit(request)
-    if (!pageLimit.allowed) {
-      return withSecurityHeaders(
-        rateLimitedPageResponse(request, nonce, pageLimit.retryAfterSeconds),
-        request,
-        nonce
-      )
-    }
+    // After the RSS and ActivityPub rewrites, so feeds and federation are not
+    // counted: an ActivityPub Accept on a remote handle still renders a page.
+    const refusal = await refuseOverPageLimit(request, nonce)
+    if (refusal) return refusal
 
     // The post embed card (`app/embed/[actor]/[status]`) reads its counts on
     // every request; a minute of browser cache spares a reader's reloads. Set
@@ -617,6 +616,11 @@ export async function proxy(request: NextRequest) {
       nonce
     )
   }
+
+  // Next renders the page for a POST that carries a Next-Action header, real or
+  // not, and for the odd method nothing above refuses (QUERY, REPORT).
+  const refusal = await refuseOverPageLimit(request, nonce)
+  if (refusal) return refusal
 
   return withSecurityHeaders(
     NextResponse.next(forwardedRequestInit(request, nonce)),

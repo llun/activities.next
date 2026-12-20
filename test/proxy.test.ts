@@ -1653,6 +1653,23 @@ describe('proxy', () => {
     })
 
     it.each([
+      ['POST', '/tags/birds', { 'next-action': 'made-up' }],
+      ['POST', '/%40ada@example.com', { 'next-action': 'made-up' }],
+      ['QUERY', '/tags/birds', {}],
+      ['HEAD', '/tags/birds', {}]
+    ])(
+      'counts and refuses a %s to %s, which renders the page too',
+      async (method, path, headers) => {
+        for (let i = 0; i < SIGNED_OUT_PAGE_LIMIT; i += 1) {
+          const response = await open(path, { method, headers })
+          expect(response?.status).toBe(200)
+        }
+        const response = await open(path, { method, headers })
+        expect(response?.status).toBe(429)
+      }
+    )
+
+    it.each([
       ['an RSS feed', '/@ada.rss', {}],
       ['an actor document', '/@ada', { Accept: 'application/activity+json' }],
       [

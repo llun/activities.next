@@ -3,7 +3,7 @@ import { signInHref } from '@/lib/utils/signInHref'
 
 // The `ErrorPageCard` look (lib/components/error-page-card.tsx) as one static
 // document: proxy.ts answers with it, so a refused request renders no React and
-// reads no database. The colours are the tokens in app/globals.css;
+// reads no database. Its tokens and wording are copies;
 // rateLimitedPage.test.ts fails when they drift.
 export const RATE_LIMITED_PAGE_TOKENS = {
   light: {
@@ -17,7 +17,9 @@ export const RATE_LIMITED_PAGE_TOKENS = {
     '--primary-fill-hover': 'hsl(24 95% 35%)',
     '--primary-edge': 'hsl(24 95% 28%)',
     '--primary-foreground': 'hsl(0 0% 100%)',
-    '--ring': 'hsl(24 95% 46%)'
+    '--ring': 'hsl(24 95% 46%)',
+    '--radius-ctl': '2px',
+    '--control-h': '2.25rem'
   },
   dark: {
     '--background': 'hsl(0 0% 3.9%)',
@@ -41,15 +43,16 @@ body{background:var(--background);color:var(--foreground);font-family:ui-sans-se
 main{display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center;padding:16px}
 .card{display:flex;width:100%;flex-direction:column;align-items:center;border:1px solid var(--border);background:var(--card);padding:28px 22px;text-align:center}
 .reason,.meta{color:var(--muted-foreground);font:12px/16px ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace}
-.reason{border:1px solid var(--border);border-radius:2px;background:var(--background);padding:4px 10px}
+.reason{border:1px solid var(--border);border-radius:var(--radius-ctl);background:var(--background);padding:4px 10px}
 .code{margin-top:14px;color:var(--primary);font-size:76px;font-weight:600;line-height:1;letter-spacing:-.03em}
-h1{margin-top:12px;font-size:20px;font-weight:600;line-height:1.25;letter-spacing:-.01em}
+h1{margin-top:12px;font-size:20px;font-weight:600;line-height:1.25;letter-spacing:-.01em;text-wrap:pretty}
 .body{margin-top:10px;max-width:380px;color:var(--muted-foreground);font-size:14px;line-height:1.6;text-wrap:pretty}
-a{display:flex;width:100%;height:36px;align-items:center;justify-content:center;margin-top:24px;border:1px solid var(--primary-edge);border-radius:2px;background:var(--primary-fill);box-shadow:inset 0 -2px 0 var(--primary-edge);color:var(--primary-foreground);padding:0 16px;font-size:14px;font-weight:500;text-decoration:none}
+a{display:flex;width:100%;height:var(--control-h);align-items:center;justify-content:center;margin-top:24px;border:1px solid var(--primary-edge);border-radius:var(--radius-ctl);background:var(--primary-fill);box-shadow:inset 0 calc(var(--edge-w,2px)*-1) 0 var(--primary-edge);color:var(--primary-foreground);padding:0 16px;font-size:14px;font-weight:500;text-decoration:none}
+a:active{--edge-w:1px;transform:translateY(1px)}
 a:hover{background:var(--primary-fill-hover)}
 a:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .meta{width:100%;margin-top:22px;border-top:1px solid var(--border);padding-top:16px}
-@media (pointer:coarse){a{height:40px}}
+@media (pointer:coarse){:root{--control-h:2.5rem}}
 @media (min-width:640px){main{padding:24px}.card{max-width:480px;padding:44px 40px}.code{margin-top:18px;font-size:112px}h1{margin-top:16px;font-size:24px}.body{font-size:15px}a{width:auto}.meta{margin-top:28px}}
 `
 
