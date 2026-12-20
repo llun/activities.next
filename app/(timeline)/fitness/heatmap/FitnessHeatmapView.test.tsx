@@ -1572,9 +1572,8 @@ describe('FitnessHeatmapView', () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       const alert = screen
-        .getAllByText("Couldn't sharpen this map")
-        .map((node) => node.closest('[data-slot="alert"]'))
-        .find(Boolean) as HTMLElement
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]') as HTMLElement
       fireEvent.click(within(alert).getByRole('button', { name: /Retry/i }))
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)

@@ -482,6 +482,13 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
   const tileBuild = hasMap ? heatmap.tileBuild : null
   const sharpening = tileBuild?.status === 'generating'
   const sharpenFailed = tileBuild?.status === 'failed'
+  // Whether this map was seen building during the visit. A failure that ends
+  // such a build is news and is read out; a map opened already failed is a
+  // standing state and is not. Opening another map (the row goes away while
+  // it loads) starts over.
+  const [sawBuild, setSawBuild] = useState(false)
+  const building = busy || sharpening
+  if (building ? !sawBuild : !heatmap && sawBuild) setSawBuild(building)
   const sharpenPercent =
     tileBuild && sharpening ? formatTileBuildPercent(tileBuild) : null
 
@@ -617,16 +624,11 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
               heightClassName="h-full w-full"
             />
           </ResizableMapContainer>
-          {/* One live region stays mounted with the map and only its words
-              change, so a build that starts or fails while the owner watches
-              is read out once, the percent of each poll never is, and a map
-              opened already failed is not announced as news. */}
+          {/* The percent changes on every poll, so only the words are a
+              live status; the visible line beside it is hidden from screen
+              readers. */}
           <span role="status" className="sr-only">
-            {sharpening
-              ? 'Sharpening map'
-              : sharpenFailed
-                ? "Couldn't sharpen this map"
-                : ''}
+            {sharpening ? 'Sharpening map' : ''}
           </span>
           {sharpening && (
             <div
@@ -644,7 +646,7 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
               tone="warning"
               className="mt-3"
               title="Couldn't sharpen this map"
-              live={false}
+              live={sawBuild}
               onRetry={isRetrying ? undefined : onGenerate}
             >
               The map shows a coarser version until its detail is built.

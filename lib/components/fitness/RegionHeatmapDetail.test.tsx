@@ -743,18 +743,39 @@ describe('RegionHeatmapDetail', () => {
         />
       )
       const alert = screen
-        .getAllByText("Couldn't sharpen this map")
-        .map((node) => node.closest('[data-slot="alert"]'))
-        .find(Boolean) as HTMLElement
-      // The alert itself is not live; the map's one status line carries the
-      // failure, so it is read out when it happens during the visit.
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]') as HTMLElement
+      // Opened already failed: a standing state, not read out as news.
       expect(alert).not.toHaveAttribute('role')
-      expect(screen.getByRole('status')).toHaveTextContent(
-        "Couldn't sharpen this map"
-      )
       fireEvent.click(within(alert).getByRole('button', { name: /Retry/i }))
       expect(onGenerate).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('reads out a sharpen failure that happens during the visit', () => {
+    const { rerender } = render(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        heatmap={{
+          ...completedHeatmap,
+          tileBuild: { status: 'generating', scannedCount: 1, totalCount: 4 }
+        }}
+      />
+    )
+    rerender(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        heatmap={{
+          ...completedHeatmap,
+          tileBuild: { status: 'failed', scannedCount: 1, totalCount: 4 }
+        }}
+      />
+    )
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).toHaveAttribute('role', 'alert')
   })
 
   describe('sharing while filtered', () => {
