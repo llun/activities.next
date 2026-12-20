@@ -1,0 +1,19 @@
+lib/services/auth/liveSessions.ts
+  s_1313730b71ee19::t_c23dd3c5635ae2 4-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "02cec560b40fb28d5183bdf315d3ff06e840b94d",
+  "prompts": {},
+  "sessions": {
+    "s_1313730b71ee19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a167a598-00f7-472d-b645-208a346dda2a",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
