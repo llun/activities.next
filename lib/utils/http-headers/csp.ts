@@ -207,15 +207,16 @@ const buildContentSecurityPolicy = (
   // two only diverge under ACTIVITIES_INSECURE_AUTH=true, which is local-dev-only
   // (served over http from 'self') and must not be paired with a CDN-fronted host.
   const appOriginSource = getCspSource(getProxyHostConfig().host)
-  // hls.js fetches a Bluesky video's playlist and segments, so the host the
-  // web UI plays them from (and its CDN, which it redirects segments to) is
-  // reachable when remote media may load from it. Safari plays the same
-  // playlist natively under `media-src`, which gains the CDN for the redirect.
-  const blueskyVideoSources = remoteMediaSourcesAllow(
-    remoteMediaSources,
-    BLUESKY_VIDEO_ORIGIN
+  // hls.js fetches a Bluesky video's playlist and segments from the host the
+  // web UI plays them from and the CDN it redirects segments to, so both join
+  // `connect-src` when remote media may already load from both. An allowlist
+  // that leaves either out keeps them out, and the video links to Bluesky.
+  // Safari plays the same playlist natively under `media-src`.
+  const blueskyVideoOrigins = [BLUESKY_VIDEO_ORIGIN, BLUESKY_VIDEO_CDN_ORIGIN]
+  const blueskyVideoSources = blueskyVideoOrigins.every((origin) =>
+    remoteMediaSourcesAllow(remoteMediaSources, origin)
   )
-    ? [BLUESKY_VIDEO_ORIGIN, BLUESKY_VIDEO_CDN_ORIGIN]
+    ? blueskyVideoOrigins
     : []
   const connectSources = Array.from(
     new Set([
@@ -258,9 +259,6 @@ const buildContentSecurityPolicy = (
       ...remoteMediaSources,
       ...serviceMediaSources,
       ...(mediaStorageSource ? [mediaStorageSource] : []),
-      ...blueskyVideoSources.filter(
-        (origin) => !remoteMediaSourcesAllow(remoteMediaSources, origin)
-      ),
       'blob:'
     ])
   ).join(' ')

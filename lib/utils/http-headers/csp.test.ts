@@ -308,10 +308,20 @@ describe('getContentSecurityPolicy connect-src Bluesky video', () => {
       allowed: false
     },
     {
-      description: 'keeps it when remote media is narrowed to include it',
+      description:
+        'leaves both out when remote media names the video host but not its CDN',
       allowRemoteMediaDomains: JSON.stringify([
         'remote-cdn.example.com',
         'video.bsky.app'
+      ]),
+      allowed: false
+    },
+    {
+      description: 'keeps both when remote media names the host and its CDN',
+      allowRemoteMediaDomains: JSON.stringify([
+        'remote-cdn.example.com',
+        'video.bsky.app',
+        'video.cdn.bsky.app'
       ]),
       allowed: true
     }
@@ -323,22 +333,6 @@ describe('getContentSecurityPolicy connect-src Bluesky video', () => {
       BLUESKY_VIDEO_SOURCES.includes(source)
     )
     expect(videoSources).toEqual(allowed ? BLUESKY_VIDEO_SOURCES : [])
-  })
-
-  // Safari's native player follows the playlist's redirect to the CDN, which
-  // an allowlist naming only the video host would otherwise block.
-  it('lets media load from the CDN when remote media names only the video host', () => {
-    process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS = JSON.stringify([
-      'video.bsky.app'
-    ])
-    resetContentSecurityPolicyCacheForTests()
-
-    expect(getDirectiveSources('media-src')).toEqual(
-      expect.arrayContaining([
-        'https://video.bsky.app',
-        'https://video.cdn.bsky.app'
-      ])
-    )
   })
 })
 
