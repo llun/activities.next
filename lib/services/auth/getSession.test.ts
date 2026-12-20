@@ -21,6 +21,20 @@ describe('getServerAuthSession', () => {
     headersMock.mockClear()
   })
 
+  it('reports a session it found as live, for the signed-out page limit', async () => {
+    const { isSessionLive } = await import('./liveSessions')
+    const { getServerAuthSession } = await import('./getSession')
+
+    getSessionMock.mockResolvedValue(null)
+    expect(await getServerAuthSession()).toBeNull()
+    expect(isSessionLive('live-token')).toBe(false)
+
+    const session = { session: { token: 'live-token' }, user: { id: 'u1' } }
+    getSessionMock.mockResolvedValue(session)
+    expect(await getServerAuthSession()).toBe(session)
+    expect(isSessionLive('live-token')).toBe(true)
+  })
+
   it('fails closed (logs + returns null) when session resolution throws', async () => {
     // Automatic set-auth-jwt signing is disabled, but adapter, database, or
     // other plugin hook errors can still reject auth.api.getSession.

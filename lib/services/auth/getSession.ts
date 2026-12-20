@@ -4,6 +4,7 @@ import { cache } from 'react'
 import { logger } from '@/lib/utils/logger'
 
 import { getAuth } from './auth'
+import { markSessionLive } from './liveSessions'
 
 // Wrapped in React `cache()` so the better-auth session lookup is deduplicated
 // within a single request. Layouts, nested sub-layouts and the page itself all
@@ -28,10 +29,12 @@ export const getServerAuthSession = cache(async () => {
     // nothing else would re-issue the cookie before it did. The refresh happens
     // instead in better-auth's own `/get-session` handler, which
     // `SessionKeepAlive` calls from the signed-in layout, where both writes land.
-    return await auth.api.getSession({
+    const session = await auth.api.getSession({
       headers: requestHeaders,
       query: { disableRefresh: true }
     })
+    if (session) markSessionLive(session.session.token)
+    return session
   } catch (error) {
     // jwt({ disableSettingJwtHeader: true }) suppresses automatic set-auth-jwt
     // signing in the /get-session after-hook. Session resolution can still

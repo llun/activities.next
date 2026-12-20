@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 
-import { hasSignedSessionCookie } from '@/lib/services/auth/hasSignedSessionCookie'
+import { getSignedSessionToken } from '@/lib/services/auth/getSignedSessionToken'
+import { isSessionLive } from '@/lib/services/auth/liveSessions'
 import {
   type WindowCounterResult,
   createWindowCounter
@@ -63,7 +64,7 @@ const getClientKey = (request: NextRequest): string | undefined => {
 }
 
 /**
- * Counts one public page for a signed-out visitor's address. Without a trusted
+ * Counts one public page for the visitor's address unless they are signed in. Without a trusted
  * client address nothing is counted, rather than putting everyone in one
  * bucket.
  */
@@ -72,8 +73,14 @@ export const checkSignedOutPageLimit = async (
 ): Promise<WindowCounterResult> => {
   if (!isPublicPagePath(request.nextUrl.pathname)) return { allowed: true }
   const key = getClientKey(request)
-  if (!key || (await hasSignedSessionCookie(request))) return { allowed: true }
-  return counter.consume(key)
+  if (!key) return { allowed: true }
+  const token = await getSignedSessionToken(request)
+  if (!token) return counter.consume(key)
+  if (isSessionLive(token)) return { allowed: true }
+  // Signed, but no page has confirmed the session in this process yet. Counted
+  // apart from the address's signed-out pages, so someone who signs in at a
+  // blocked address gets through to the page that confirms it.
+  return counter.consume(`unconfirmed:${key}`)
 }
 
 export const resetSignedOutPageLimitForTests = () => counter.reset()

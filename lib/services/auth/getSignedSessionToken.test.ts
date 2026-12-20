@@ -1,7 +1,7 @@
 import { serializeSignedCookie } from 'better-call'
 import { NextRequest } from 'next/server'
 
-import { hasSignedSessionCookie } from './hasSignedSessionCookie'
+import { getSignedSessionToken } from './getSignedSessionToken'
 
 const SECRET = 'a-secret-of-at-least-thirty-two-characters'
 const NAME = 'better-auth.session_token'
@@ -17,7 +17,7 @@ const signedCookie = async (name: string, secret: string) =>
     ';'
   )[0]
 
-describe('hasSignedSessionCookie', () => {
+describe('getSignedSessionToken', () => {
   beforeEach(() => {
     vi.stubEnv('ACTIVITIES_SECRET_PHASE', SECRET)
   })
@@ -30,7 +30,7 @@ describe('hasSignedSessionCookie', () => {
     'accepts a %s cookie this server signed',
     async (name) => {
       const request = requestWith(await signedCookie(name, SECRET))
-      expect(await hasSignedSessionCookie(request)).toBe(true)
+      expect(await getSignedSessionToken(request)).toBe('session-token-value')
     }
   )
 
@@ -41,23 +41,23 @@ describe('hasSignedSessionCookie', () => {
     ['a signature that is not base64', `${NAME}=made-up.%25%25%25`],
     ['an empty token', `${NAME}=.${btoa('x'.repeat(32))}`]
   ])('refuses %s', async (_, cookie) => {
-    expect(await hasSignedSessionCookie(requestWith(cookie))).toBe(false)
+    expect(await getSignedSessionToken(requestWith(cookie))).toBeNull()
   })
 
   it('refuses a cookie signed with another secret', async () => {
     const request = requestWith(await signedCookie(NAME, `${SECRET}-other`))
-    expect(await hasSignedSessionCookie(request)).toBe(false)
+    expect(await getSignedSessionToken(request)).toBeNull()
   })
 
   it('refuses a token swapped under a real signature', async () => {
     const cookie = await signedCookie(NAME, SECRET)
     const request = requestWith(cookie.replace('session-token', 'other-token'))
-    expect(await hasSignedSessionCookie(request)).toBe(false)
+    expect(await getSignedSessionToken(request)).toBeNull()
   })
 
   it('refuses everything while no secret is set', async () => {
     const cookie = await signedCookie(NAME, SECRET)
     vi.stubEnv('ACTIVITIES_SECRET_PHASE', '')
-    expect(await hasSignedSessionCookie(requestWith(cookie))).toBe(false)
+    expect(await getSignedSessionToken(requestWith(cookie))).toBeNull()
   })
 })

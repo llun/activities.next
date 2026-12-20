@@ -10,34 +10,34 @@ const SESSION_COOKIE = `${AUTH_COOKIE_PREFIX}.${AUTH_SESSION_COOKIE_NAME}`
 const SESSION_COOKIE_NAMES = [`__Secure-${SESSION_COOKIE}`, SESSION_COOKIE]
 
 /**
- * Whether the request carries a session cookie this server signed. proxy.ts
- * has no database, so this does not say the session is still live: never use
- * it to decide what someone may see, only to tell visitors apart cheaply.
+ * The token in the request's session cookie when this server signed it, else
+ * null. A signature alone does NOT prove a session: the session may have ended,
+ * and better-auth signs its other cookies (the passkey challenge, which anyone
+ * can ask for) with the same secret and without their name, so one of those
+ * passes here under the session cookie's name.
  */
-export const hasSignedSessionCookie = async (
+export const getSignedSessionToken = async (
   request: NextRequest
-): Promise<boolean> => {
+): Promise<string | null> => {
   const secret = getAuthSecretConfig()
-  if (!secret) return false
+  if (!secret) return null
 
   for (const name of SESSION_COOKIE_NAMES) {
     // `<token>.<base64 HMAC-SHA256 of the token>`, already URL-decoded.
     const value = request.cookies.get(name)?.value
     const separator = value?.lastIndexOf('.') ?? -1
     if (!value || separator < 1) continue
+    const token = value.slice(0, separator)
     try {
-      if (
-        await createHMAC('SHA-256', 'base64').verify(
-          secret,
-          value.slice(0, separator),
-          value.slice(separator + 1)
-        )
-      ) {
-        return true
-      }
+      const signed = await createHMAC('SHA-256', 'base64').verify(
+        secret,
+        token,
+        value.slice(separator + 1)
+      )
+      if (signed) return token
     } catch {
       // Not base64: not a cookie this server signed.
     }
   }
-  return false
+  return null
 }

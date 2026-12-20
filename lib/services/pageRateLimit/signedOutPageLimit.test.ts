@@ -2,6 +2,10 @@ import { serializeSignedCookie } from 'better-call'
 import { NextRequest } from 'next/server'
 
 import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustProxyIpHeaders'
+import {
+  markSessionLive,
+  resetLiveSessionsForTests
+} from '@/lib/services/auth/liveSessions'
 
 import {
   SIGNED_OUT_PAGE_BLOCK_MS,
@@ -26,6 +30,11 @@ const check = (
     })
   )
 
+const signedCookie = async (token: string) =>
+  (
+    await serializeSignedCookie('better-auth.session_token', token, SECRET)
+  ).split(';')[0]
+
 const open = async (
   count: number,
   ip: string,
@@ -43,6 +52,7 @@ describe('signed-out page limit', () => {
     vi.stubEnv('ACTIVITIES_TRUST_PROXY_IP_HEADER', 'x-forwarded-for')
     resetTrustProxyIpHeadersConfigCacheForTests()
     resetSignedOutPageLimitForTests()
+    resetLiveSessionsForTests()
   })
 
   afterEach(() => {
@@ -89,9 +99,8 @@ describe('signed-out page limit', () => {
   })
 
   it('neither counts nor refuses a signed-in visitor', async () => {
-    const cookie = (
-      await serializeSignedCookie('better-auth.session_token', 'token', SECRET)
-    ).split(';')[0]
+    const cookie = await signedCookie('token')
+    markSessionLive('token')
     await open(61, '192.0.2.1', { cookie })
     expect(await check(PAGE, '192.0.2.1')).toEqual({ allowed: true })
 
@@ -99,6 +108,27 @@ describe('signed-out page limit', () => {
     expect(await check(PAGE, '192.0.2.1')).toMatchObject({ allowed: false })
     expect(await check(PAGE, '192.0.2.1', { cookie })).toEqual({
       allowed: true
+    })
+  })
+
+  it('lets someone who just signed in at a blocked address through', async () => {
+    await open(61, '192.0.2.1')
+    const cookie = await signedCookie('token')
+    expect(await check(PAGE, '192.0.2.1', { cookie })).toEqual({
+      allowed: true
+    })
+  })
+
+  it('limits cookies this server signed that no page has confirmed', async () => {
+    // What an ended session, or a passkey challenge cookie sent under the
+    // session cookie's name, looks like. A fresh one each time does not help.
+    for (let i = 0; i < 60; i += 1) {
+      const cookie = await signedCookie(`challenge-${i}`)
+      await check(PAGE, '192.0.2.1', { cookie })
+    }
+    const cookie = await signedCookie('challenge-60')
+    expect(await check(PAGE, '192.0.2.1', { cookie })).toMatchObject({
+      allowed: false
     })
   })
 
