@@ -80,6 +80,7 @@ import { SignInCallout } from './SignInCallout'
 import { StatusBox } from './StatusBox'
 import { StatusLikes } from './StatusLikes'
 import { decodePathParam, resolveStatusFromPath } from './resolveStatusFromPath'
+import { buildStatusJsonLd } from './statusJsonLd'
 import { statusMatchesPathActor } from './statusPathActor'
 
 interface Props {
@@ -630,68 +631,15 @@ const Page: FC<Props> = async ({ params }) => {
       fallbackPageUrl
     )
     const authorUrl = getAuthorCanonicalUrl(actualStatus, authorProfileHref)
-    const author = actualStatus.actor
-      ? {
-          '@type': 'Person',
-          name: actualStatus.actor.name || actualStatus.actor.username,
-          url: authorUrl
-        }
-      : {
-          '@type': 'Person',
-          name: authorName,
-          url: authorUrl
-        }
-    const cleanSummary =
-      actualStatus.type === StatusType.enum.Note && actualStatus.summary
-        ? htmlToPlainText(actualStatus.summary)
-        : ''
-    const noteText =
-      actualStatus.type === StatusType.enum.Note
-        ? actualStatus.summary || actualStatus.text || ''
-        : ''
-    const cleanDescription =
-      htmlToPlainText(noteText) || `Post by ${author.name}`
-    const publishedDate = actualStatus.createdAt
-      ? new Date(actualStatus.createdAt).toISOString()
-      : undefined
-    const fitnessSummary =
-      isFitnessCompleted && actualStatus.type === StatusType.enum.Note
-        ? actualStatus.fitness
-        : undefined
-
-    jsonLd = {
-      '@context': 'https://schema.org',
-      '@type': 'SocialMediaPosting',
-      url: statusUrl,
-      name:
-        cleanSummary ||
-        (fitnessSummary
-          ? `${author.name}'s ${fitnessSummary.activityType || 'Activity'}`
-          : cleanDescription),
-      headline: cleanSummary || cleanDescription.slice(0, 110),
-      description: cleanDescription,
-      datePublished: publishedDate,
-      author,
-      ...(fitnessSummary
-        ? {
-            about: {
-              '@type': 'ExerciseAction',
-              ...(fitnessSummary.activityType
-                ? { exerciseType: fitnessSummary.activityType }
-                : {}),
-              ...(fitnessSummary.totalDistanceMeters &&
-              fitnessSummary.totalDistanceMeters > 0
-                ? {
-                    distance: {
-                      '@type': 'Distance',
-                      name: `${(fitnessSummary.totalDistanceMeters / 1000).toFixed(2)} km`
-                    }
-                  }
-                : {})
-            }
-          }
-        : {})
-    }
+    jsonLd = buildStatusJsonLd({
+      actualStatus,
+      statusUrl,
+      authorUrl,
+      authorFallbackName: authorName,
+      baseUrl: getBaseURL(),
+      host,
+      isFitnessCompleted
+    })
   }
 
   const safeJsonLdString = jsonLd
