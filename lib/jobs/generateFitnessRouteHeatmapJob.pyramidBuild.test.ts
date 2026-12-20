@@ -1,6 +1,7 @@
 import { GENERATE_FITNESS_ROUTE_HEATMAP_JOB_NAME } from '@/lib/jobs/names'
 import { TILE_LADDER_ZOOMS } from '@/lib/services/fitness-files/heatmapTiles/constants'
 import { decodeTile } from '@/lib/services/fitness-files/heatmapTiles/tileCodec'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { generateFitnessRouteHeatmapJob } from './generateFitnessRouteHeatmapJob'
@@ -96,6 +97,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         expect(tiles.filter((tile) => tile.pointCount === 0)).toEqual([])
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid).toMatchObject({
@@ -188,6 +190,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
       try {
         // Someone else is mid-build and heartbeating.
         await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -198,6 +201,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         // No tiles written, and the incumbent's build is untouched.
         expect(await readTiles()).toEqual([])
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid?.status).toBe('generating')
@@ -270,6 +274,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         // later. Either way the assertion below fails on a code change that
         // never happened.
         const firstPyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         await runAllTime(
@@ -325,6 +330,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         )
         expect(firstPassKeys.size).toBeGreaterThan(0)
         const checkpointed = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(checkpointed).toMatchObject({
@@ -339,6 +345,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         expect(continuation.pyramidClaimSeq).toBe(checkpointed?.claimSeq)
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid).toMatchObject({ status: 'completed', activityCount: 2 })
@@ -405,6 +412,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
 
         // Scanned and passed, though it folded nothing.
         const checkpointed = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(checkpointed).toMatchObject({
@@ -428,6 +436,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         expect(continuation.pyramidClaimSeq).toBe(checkpointed?.claimSeq)
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // Resumed rather than refused: same version, and the readable activity
@@ -467,7 +476,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
 
         expect(sweepSpy).toHaveBeenCalled()
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({
           status: 'completed',
           activityCount: 1,
@@ -538,6 +550,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
 
         await runAllTime('job-pyramid-fanout-first', {}, requestedAt)
         const first = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(first).toMatchObject({ status: 'completed', version: 1 })
@@ -566,7 +579,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
         }
 
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({
           status: 'completed',
           version: first!.version,
@@ -602,6 +618,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         await runAllTime('job-pyramid-unparseable-type')
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // Both files scanned, one folded, and the cursor ends past the file
@@ -656,6 +673,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         }
 
         const abandoned = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(abandoned).toMatchObject({ status: 'generating', version: 1 })
@@ -683,6 +701,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         }
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // A fresh version, so its tiles replace the abandoned build's rather
@@ -764,6 +783,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         expect(passes).toBeGreaterThan(1)
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid).toMatchObject({
@@ -835,7 +855,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
         )
         expect(Math.max(...counts)).toBe(2)
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({ status: 'completed', activityCount: 2 })
       } finally {
         await database.deleteFitnessFile({ id: firstId })

@@ -7,6 +7,7 @@ import {
   pauseAfterStatement,
   tile
 } from '@/lib/database/testing/fitnessRouteHeatmapTileTestHelpers'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
 // The row locks the route heatmap pyramid writes rely on, raced on two real
 // PostgreSQL connections. Each test stops one operation inside its
@@ -88,9 +89,33 @@ const waitForLockWait = async (waiter: { state: { settled: boolean } }) => {
   throw new Error('no backend ever waited for a row lock')
 }
 
+const YEAR_VARIANT = 'yearly:2024:'
+
+// Fails rather than hangs when `operation` waits on a lock it should not need.
+const withoutWaiting = async <T>(operation: Promise<T>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('the operation waited for a lock')),
+          5_000
+        )
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const STALE_MS = 120_000
-const claimParams = (actorId: string) => ({
+const claimParams = (
+  actorId: string,
+  variantKey: string = FULL_MAP_PYRAMID_VARIANT
+) => ({
   actorId,
+  variantKey,
   requestedAt: Date.now(),
   staleBefore: Date.now() - STALE_MS
 })
@@ -235,72 +260,64 @@ describe.runIf(testDb.backend === 'pg')(
       expect(await tileKeys(actorId)).toEqual(['5:2:2'])
     })
 
-    // deleteFitnessRouteHeatmapPyramidAndTilesForActor: "a concurrent claim's
-    // own insert waits for this commit and starts cleanly afterwards".
-    it.each([
-      { name: 'an actor that never built', existing: false },
-      { name: 'an actor with a build', existing: true }
-    ])(
-      'makes a claim for $name wait for the clear, then build on a new row',
-      async ({ existing }) => {
-        const actorId = await createActor(database)
-        const previous = existing ? await staleBuild(actorId) : undefined
-        if (previous) {
-          await database.upsertFitnessRouteHeatmapTiles({
-            actorId,
-            ...fence(previous),
-            version: previous.version,
-            tiles: [tile('5:3:1')]
-          })
-        }
+    // deleteFitnessRouteHeatmapPyramidAndTilesForActor: the row lock the
+    // delete holds makes a claim on that row wait for the clear, and the claim
+    // then starts a new row. An actor that never built has no row to lock and
+    // no tiles, so a claim racing that clear has nothing to wait for.
+    it('makes a claim wait for the clear, then build on a new row', async () => {
+      const actorId = await createActor(database)
+      const previous = await staleBuild(actorId)
+      await database.upsertFitnessRouteHeatmapTiles({
+        actorId,
+        ...fence(previous),
+        version: previous.version,
+        tiles: [tile('5:3:1')]
+      })
 
-        const cleared = pauseAfterStatement(isTileStatement('delete'))
-        const clear = start(() =>
-          database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({ actorId })
-        )
-        await cleared.reached
+      const cleared = pauseAfterStatement(isTileStatement('delete'))
+      const clear = start(() =>
+        database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({ actorId })
+      )
+      await cleared.reached
 
-        const claim = start(() =>
-          database.claimFitnessRouteHeatmapPyramidBuild(claimParams(actorId))
-        )
-        await waitForLockWait(claim)
-        cleared.release()
+      const claim = start(() =>
+        database.claimFitnessRouteHeatmapPyramidBuild(claimParams(actorId))
+      )
+      await waitForLockWait(claim)
+      cleared.release()
 
-        expect(await clear.result()).toBe(existing ? 1 : 0)
-        const claimed = await claim.result()
-        expect(claimed).toMatchObject({
-          claimed: true,
-          resumed: false,
-          pyramid: { version: 1, claimSeq: 1 }
+      expect(await clear.result()).toBe(1)
+      const claimed = await claim.result()
+      expect(claimed).toMatchObject({
+        claimed: true,
+        resumed: false,
+        pyramid: { version: 1, claimSeq: 1 }
+      })
+      expect(claimed.pyramid.id).not.toBe(previous.id)
+
+      expect(
+        await database.upsertFitnessRouteHeatmapTiles({
+          actorId,
+          ...fence(claimed.pyramid),
+          version: claimed.pyramid.version,
+          tiles: [tile('5:3:2')]
         })
-        expect(claimed.pyramid.id).not.toBe(previous?.id)
-
-        expect(
-          await database.upsertFitnessRouteHeatmapTiles({
-            actorId,
-            ...fence(claimed.pyramid),
-            version: claimed.pyramid.version,
-            tiles: [tile('5:3:2')]
-          })
-        ).toBe(true)
-        if (previous) {
-          expect(
-            await database.upsertFitnessRouteHeatmapTiles({
-              actorId,
-              ...fence(previous),
-              version: previous.version,
-              tiles: [tile('5:3:3')]
-            })
-          ).toBe(false)
-        }
-        expect(await pyramidRow(actorId)).toMatchObject({
-          id: claimed.pyramid.id,
-          status: 'generating',
-          claimSeq: 1
+      ).toBe(true)
+      expect(
+        await database.upsertFitnessRouteHeatmapTiles({
+          actorId,
+          ...fence(previous),
+          version: previous.version,
+          tiles: [tile('5:3:3')]
         })
-        expect(await tileKeys(actorId)).toEqual(['5:3:2'])
-      }
-    )
+      ).toBe(false)
+      expect(await pyramidRow(actorId)).toMatchObject({
+        id: claimed.pyramid.id,
+        status: 'generating',
+        claimSeq: 1
+      })
+      expect(await tileKeys(actorId)).toEqual(['5:3:2'])
+    })
 
     // claimFitnessRouteHeatmapPyramidBuild: "A successful CAS holds the row's
     // write lock for the rest of the transaction, so the read above is this
@@ -408,6 +425,87 @@ describe.runIf(testDb.backend === 'pg')(
       expect(await flush.result()).toBe(false)
       expect(await pyramidRow(actorId)).toBeUndefined()
       expect(await tileKeys(actorId)).toEqual([])
+    })
+
+    // Each variant is its own row, so its locks are its own: a build of one
+    // never waits on the other, and a clear deletes only the rows it saw.
+    it('lets a claim on one variant through while a flush holds the other', async () => {
+      const actorId = await createActor(database)
+      const full = await staleBuild(actorId)
+
+      const flushed = pauseAfterStatement(isTileStatement('insert'))
+      const flush = start(() =>
+        database.upsertFitnessRouteHeatmapTiles({
+          actorId,
+          ...fence(full),
+          version: full.version,
+          tiles: [tile('5:5:1')]
+        })
+      )
+      await flushed.reached
+
+      const claim = await withoutWaiting(
+        database.claimFitnessRouteHeatmapPyramidBuild(
+          claimParams(actorId, YEAR_VARIANT)
+        )
+      )
+      flushed.release()
+
+      expect(claim).toMatchObject({
+        claimed: true,
+        pyramid: { variantKey: YEAR_VARIANT, claimSeq: 1 }
+      })
+      expect(await flush.result()).toBe(true)
+    })
+
+    it('leaves the tiles of a variant first claimed after the clear deleted the rows', async () => {
+      const actorId = await createActor(database)
+      const full = await staleBuild(actorId)
+      await database.upsertFitnessRouteHeatmapTiles({
+        actorId,
+        ...fence(full),
+        version: full.version,
+        tiles: [tile('5:6:1')]
+      })
+
+      const cleared = pauseAfterStatement(anyDelete)
+      const clear = start(() =>
+        database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({ actorId })
+      )
+      await cleared.reached
+
+      const year = await withoutWaiting(
+        database.claimFitnessRouteHeatmapPyramidBuild(
+          claimParams(actorId, YEAR_VARIANT)
+        )
+      )
+      if (!year.claimed) throw new Error('expected the year to be claimed')
+      expect(
+        await withoutWaiting(
+          database.upsertFitnessRouteHeatmapTiles({
+            actorId,
+            ...fence(year.pyramid),
+            version: year.pyramid.version,
+            tiles: [tile('5:6:1')]
+          })
+        )
+      ).toBe(true)
+      cleared.release()
+
+      expect(await clear.result()).toBe(1)
+      expect(await tileKeys(actorId)).toEqual(['5:6:1'])
+      expect(
+        await database.getFitnessRouteHeatmapPyramid({
+          actorId,
+          variantKey: YEAR_VARIANT
+        })
+      ).toMatchObject({ id: year.pyramid.id })
+      expect(
+        await database.getFitnessRouteHeatmapPyramid({
+          actorId,
+          variantKey: FULL_MAP_PYRAMID_VARIANT
+        })
+      ).toBeNull()
     })
   }
 )

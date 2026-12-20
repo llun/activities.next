@@ -119,8 +119,8 @@ export interface FitnessRouteHeatmapDatabase {
   }): Promise<boolean>
   /**
    * The rows a pyramid build is generating on behalf of: every in-flight
-   * (`pending`/`generating`) heatmap of the actor's whose scope the one
-   * per-actor pyramid covers — all activity types, all time — whatever region
+   * (`pending`/`generating`) heatmap of the actor's whose scope the actor's
+   * full-map pyramid covers — all activity types, all time — whatever region
    * each is scoped to, because a region is a view over that shared pyramid
    * rather than geometry of its own.
    *

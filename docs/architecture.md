@@ -1124,12 +1124,14 @@ the same snippet as the `html` of a local post, and 404s one whose author fails
 ### Route Heatmap Tiles
 
 A fitness route heatmap row can be tile-backed:
-`fitness_route_heatmap_pyramids` and `fitness_route_heatmap_tiles` hold a
-per-actor tile pyramid, and every surface that draws a heatmap reads tiles when
-the row has them. The stored geometry blob the row also carries is simplified
-once against a single global budget set by the actor's whole history, so it can
-only ever be drawn at one fidelity — zooming in reveals nothing the blob does
-not already contain.
+`fitness_route_heatmap_pyramids` and `fitness_route_heatmap_tiles` hold a tile
+pyramid per actor and map variant (`variantKey`, `''` for the full map, the only
+one built today), and every surface that draws a heatmap reads tiles when the
+row has them. Tiles are keyed by the pyramid row that built them, so every tile
+read names a pyramid row rather than an actor. The stored geometry blob the row
+also carries is simplified once against a single global budget set by the
+actor's whole history, so it can only ever be drawn at one fidelity — zooming
+in reveals nothing the blob does not already contain.
 
 - The pyramid is built at a fixed **zoom ladder** — 4, 6, 8, 10, 12, 14, 16 —
   with a 256-unit tile extent, each rung simplified to about one pixel at its

@@ -4,6 +4,7 @@ import type {
   FitnessRouteHeatmapBounds,
   FitnessRouteHeatmapSegment
 } from '@/lib/types/database/fitnessRouteHeatmap'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { projectWebMercator } from '@/lib/utils/webMercator'
 
 import { TILE_LADDER_ZOOMS, TILE_MAX_ZOOM, TILE_MIN_ZOOM } from './constants'
@@ -128,9 +129,12 @@ export const buildHeatmapSegmentsFromTiles = async (
   // however complete it is.
   if (!isPyramidVariantHeatmap(heatmap)) return null
 
-  const pyramid = await database.getFitnessRouteHeatmapPyramid({ actorId })
+  const pyramid = await database.getFitnessRouteHeatmapPyramid({
+    actorId,
+    variantKey: FULL_MAP_PYRAMID_VARIANT
+  })
   const source = buildHeatmapTileSource(heatmap, pyramid)
-  if (!source) return null
+  if (!pyramid || !source) return null
 
   const z = imageZoomForBounds(bounds, width, height)
   const range = tilesForBounds(bounds, z)
@@ -152,7 +156,7 @@ export const buildHeatmapSegmentsFromTiles = async (
     await Promise.all(
       spans.map((span) =>
         database.getFitnessRouteHeatmapTilesInRange({
-          actorId,
+          pyramidId: pyramid.id,
           z,
           minX: span.minX,
           maxX: span.maxX,

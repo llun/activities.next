@@ -1051,7 +1051,7 @@ describe('FitnessRouteHeatmapDatabase', () => {
       })
     })
     describe('pyramid subscribers', () => {
-      // The scope one per-actor pyramid build covers: all activity types, all
+      // The scope one full-map pyramid build covers: all activity types, all
       // time, any region.
       const subscriberScope = {
         activityType: null,

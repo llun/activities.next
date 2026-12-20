@@ -1,4 +1,3 @@
-import { newPyramidRow } from '@/lib/database/domains/fitnessRouteHeatmapTile/rows'
 import type {
   UpdateFitnessRouteHeatmapPyramidParams,
   UpsertFitnessRouteHeatmapTilesParams
@@ -8,7 +7,7 @@ import { insertInChunks } from '@/lib/database/kysely/inList'
 
 // The route heatmap pyramid writes other than the claim (./claim.ts). The
 // progress write is one statement; the tile upsert, the stale-tile sweep and
-// the per-actor delete each run their ownership check or row lock and their
+// the delete of an actor's pyramids each run their ownership check or row lock and their
 // writes in one transaction.
 
 export const updateFitnessRouteHeatmapPyramid = async (
@@ -72,6 +71,7 @@ export const upsertFitnessRouteHeatmapTiles = async (
   const currentTime = new Date()
   const rows = tiles.map((tile) => ({
     actorId,
+    pyramidId,
     tileKey: tile.tileKey,
     z: tile.z,
     x: tile.x,
@@ -123,7 +123,7 @@ export const upsertFitnessRouteHeatmapTiles = async (
         .insertInto('fitness_route_heatmap_tiles')
         .values(chunk)
         .onConflict((oc) =>
-          oc.columns(['actorId', 'tileKey']).doUpdateSet((eb) => ({
+          oc.columns(['pyramidId', 'tileKey']).doUpdateSet((eb) => ({
             version: eb.ref('excluded.version'),
             segments: eb.ref('excluded.segments'),
             pointCount: eb.ref('excluded.pointCount'),
@@ -168,7 +168,7 @@ export const deleteStaleFitnessRouteHeatmapTiles = async (
 
     const deletedTiles = await trx
       .deleteFrom('fitness_route_heatmap_tiles')
-      .where('actorId', '=', actorId)
+      .where('pyramidId', '=', pyramidId)
       .where('version', '<', beforeVersion)
       .executeTakeFirst()
     return Number(deletedTiles.numDeletedRows)
@@ -179,29 +179,31 @@ export const deleteFitnessRouteHeatmapPyramidAndTilesForActor = async (
   { actorId }: { actorId: string }
 ): Promise<number> =>
   inTransaction(db, async (trx) => {
-    // Insert-then-delete, deliberately. Deleting the pyramid row is what
-    // fences a build already running — the token every tile write is checked
-    // against goes with it — and holding that row's lock for the rest of the
-    // transaction is what stops a claim landing between this and the tile
-    // delete below. But a DELETE matching NO row takes no lock at all, so
-    // when the actor has never built (or already cleared), a claim runs
-    // straight through the gap, flushes tiles, and has them deleted out from
-    // under it — finishing as `completed` over tiles that no longer exist.
-    // Making the row exist first gives the delete something to lock in that
-    // case too, so a concurrent claim's own insert waits for this commit and
-    // starts cleanly afterwards.
-    await trx
-      .insertInto('fitness_route_heatmap_pyramids')
-      .values(newPyramidRow(actorId, new Date(), new Date()))
-      .onConflict((oc) => oc.column('actorId').doNothing())
-      .execute()
-    await trx
+    // Rows first, and the tiles only by the ids of the rows deleted here.
+    //
+    // Deleting a pyramid row is what fences a build already running on it —
+    // the token every tile write is checked against goes with it — and the
+    // row lock the delete holds for the rest of the transaction stops that
+    // build's next flush (a guarded UPDATE of the same row) from landing
+    // before the tiles go; it then finds no row and writes nothing.
+    //
+    // A row this delete never saw — a variant whose first claim created it a
+    // moment later — is a build that started after the clear, so its tiles
+    // are not this clear's to delete. Scoping the tile delete to the deleted
+    // ids is what leaves them alone, which is also why no row has to be
+    // created first just to have something to lock: tiles always belong to a
+    // row, and a row that did not exist has no tiles here.
+    const deletedPyramids = await trx
       .deleteFrom('fitness_route_heatmap_pyramids')
       .where('actorId', '=', actorId)
+      .returning('id')
       .execute()
+    const pyramidIds = deletedPyramids.map((row) => row.id)
+    if (pyramidIds.length === 0) return 0
+
     const deletedTiles = await trx
       .deleteFrom('fitness_route_heatmap_tiles')
-      .where('actorId', '=', actorId)
+      .where('pyramidId', 'in', pyramidIds)
       .executeTakeFirst()
     return Number(deletedTiles.numDeletedRows)
   })

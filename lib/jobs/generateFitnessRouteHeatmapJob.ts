@@ -52,9 +52,10 @@ import { getQueue } from '@/lib/services/queue'
 import type { JobMessage } from '@/lib/services/queue/type'
 import type { FitnessFileRoute } from '@/lib/types/database/fitnessFileRoute'
 import type { FitnessRouteHeatmapSegment } from '@/lib/types/database/fitnessRouteHeatmap'
-import type {
-  FitnessRouteHeatmapPyramidClaim,
-  FitnessRouteHeatmapPyramidCursor
+import {
+  FULL_MAP_PYRAMID_VARIANT,
+  type FitnessRouteHeatmapPyramidClaim,
+  type FitnessRouteHeatmapPyramidCursor
 } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -672,8 +673,8 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
 
       let reachedPageLimit = false
 
-      // The pyramid is per-actor and covers the all-activities/all-time
-      // dataset, so only that variant builds it. Region is orthogonal: tiles
+      // The full-map pyramid covers the all-activities/all-time dataset, so
+      // only that variant builds it. Region is orthogonal: tiles
       // are stored unclipped and a region is applied when they are served, so
       // whichever region row wins the claim builds the same pyramid.
       const isPyramidVariant =
@@ -713,6 +714,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
         try {
           pyramidClaim = await database.claimFitnessRouteHeatmapPyramidBuild({
             actorId,
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             requestedAt: requestedAt ?? startedAt,
             staleBefore: startedAt - PYRAMID_HEARTBEAT_STALE_MS,
             // The token this run's own predecessor handed it, and the only way
@@ -904,7 +906,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
             keys.length === 0
               ? []
               : await database.getFitnessRouteHeatmapTilesByKeys({
-                  actorId,
+                  pyramidId: build.pyramidId,
                   tileKeys: keys
                 })
           const storedByKey = new Map(stored.map((row) => [row.tileKey, row]))
@@ -1392,7 +1394,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
             // flushes is still one row, and a build spanning continuations has
             // no single process that saw them all.
             const totals = await database.getFitnessRouteHeatmapTileTotals({
-              actorId,
+              pyramidId: build.pyramidId,
               version: build.version
             })
 
@@ -1406,7 +1408,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
             //
             // Withholding the SWEEP does not protect the missing geometry, which
             // was the first thing tried: tiles are one row per
-            // `(actorId, tileKey)` and `mergeTileDelta` REPLACES a tile whose
+            // `(pyramidId, tileKey)` and `mergeTileDelta` REPLACES a tile whose
             // stored version is older, so the moment a readable activity folds
             // into a tile the unreadable one's contribution to that tile is
             // gone. The only tiles a skipped sweep preserves are the ones no

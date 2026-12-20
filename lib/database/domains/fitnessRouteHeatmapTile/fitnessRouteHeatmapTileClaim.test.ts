@@ -9,6 +9,7 @@ import {
   fence,
   interfereAfterStatement
 } from '@/lib/database/testing/fitnessRouteHeatmapTileTestHelpers'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
 describe('FitnessRouteHeatmapTileDatabase', () => {
   const table = getTestDatabaseTable()
@@ -47,6 +48,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         try {
           const actorId = await createActor(isolated)
           const owner = await isolated.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: Date.now() - 120_000
@@ -74,6 +76,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           )
 
           const thief = await isolated.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: Date.now() - 120_000
@@ -111,6 +114,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           // the claim answers `lost-race` forever.
           const actorId = await createActor(database)
           const owner = await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: Date.now() - 120_000
@@ -118,11 +122,15 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           expect(owner.claimed).toBe(true)
 
           const heartbeat = (
-            await database.getFitnessRouteHeatmapPyramid({ actorId })
+            await database.getFitnessRouteHeatmapPyramid({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
+              actorId
+            })
           )?.updatedAt
           expect(heartbeat).toBeDefined()
 
           const thief = await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: heartbeat! - offset
@@ -140,16 +148,21 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // nothing, because "always refuse" satisfies the two cases above.
         const actorId = await createActor(database)
         const owner = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
         })
         const heartbeat = (
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         )?.updatedAt
 
         expect(
           await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: heartbeat! + 1
@@ -164,6 +177,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('does not discard a build that completed while the claim was being decided', async () => {
         const actorId = await createActor(database)
         const owner = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now() - 1_000,
           staleBefore: Date.now() - 120_000
@@ -181,6 +195,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // alone this would have reset the row to `generating`, bumped the
         // version out from under the tiles on disk and rebuilt from scratch.
         const later = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: completedAt,
           staleBefore: Date.now() - 120_000
@@ -190,6 +205,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         expect(later.reason).toBe('already-fresh')
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId
         })
         expect(pyramid).toMatchObject({
@@ -217,6 +233,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         try {
           const actorId = await createActor(isolated)
           const claim = await isolated.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: Date.now() - 120_000
@@ -231,12 +248,16 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
             .execute()
 
           expect(
-            await isolated.getFitnessRouteHeatmapPyramid({ actorId })
+            await isolated.getFitnessRouteHeatmapPyramid({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
+              actorId
+            })
           ).toMatchObject({ cursor: { createdAt: 0, id: 'activity-0' } })
 
           // And it is a real cursor, so this build's own continuation resumes.
           expect(
             await isolated.claimFitnessRouteHeatmapPyramidBuild({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
               actorId,
               requestedAt: Date.now(),
               staleBefore: Date.now() - 120_000,
@@ -265,6 +286,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const rebuild = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -273,7 +295,10 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         expect(rebuild).toMatchObject({ claimed: true, resumed: false })
         expect(rebuild.pyramid.completedAt).toBeUndefined()
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId
+          })
         ).toMatchObject({ status: 'generating', completedAt: undefined })
       })
 
@@ -292,6 +317,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         try {
           const actorId = await createActor(isolated)
           const claim = await isolated.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: Date.now() - 120_000
@@ -304,13 +330,17 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           })
 
           expect(
-            await isolated.getFitnessRouteHeatmapPyramid({ actorId })
+            await isolated.getFitnessRouteHeatmapPyramid({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
+              actorId
+            })
           ).toMatchObject({ status: 'completed', completedAt: 0 })
 
           // And the claim treats it as the ancient completion it is, rather
           // than as one that never happened.
           expect(
             await isolated.claimFitnessRouteHeatmapPyramidBuild({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
               actorId,
               requestedAt: Date.now(),
               staleBefore: Date.now() - 120_000
@@ -329,6 +359,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // pyramid permanently.
         const actorId = await createActor(database)
         const owner = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -341,6 +372,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const next = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -363,6 +395,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // premise into the write at all is pinned structurally below.
         const actorId = await createActor(database)
         const owner = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -384,6 +417,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const claim = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000
@@ -446,6 +480,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           )
 
           const claim = await isolated.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: Date.now() - 120_000
@@ -495,6 +530,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
           for (const halfCursor of halfCursors) {
             const actorId = await createActor(isolated)
             await isolated.claimFitnessRouteHeatmapPyramidBuild({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
               actorId,
               requestedAt: Date.now(),
               staleBefore: Date.now() - 120_000
@@ -506,6 +542,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
               .execute()
 
             const claim = await isolated.claimFitnessRouteHeatmapPyramidBuild({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
               actorId,
               requestedAt: Date.now(),
               staleBefore: Date.now() + 60_000
@@ -532,6 +569,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('resumes an abandoned build without losing its version or cursor', async () => {
         const actorId = await createActor(database)
         const first = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -546,6 +584,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // The worker dies; a later pass that IS continuing the same scan finds
         // the heartbeat long expired.
         const resumed = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000,
@@ -572,6 +611,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // off, and no build could ever outlive one checkpoint.
         const actorId = await createActor(database)
         const first = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -585,6 +625,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         const continuation =
           await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             // Heartbeat well inside the window: without the token this is
@@ -604,6 +645,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('gives a continuation delivered twice exactly one winner', async () => {
         const actorId = await createActor(database)
         const first = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -617,6 +659,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         const claimOnce = () =>
           database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: Date.now(),
             staleBefore: Date.now() - 120_000,
@@ -643,6 +686,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         // replaced it, and the collision lands on the likeliest value there is.
         const actorId = await createActor(database)
         const stranded = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -660,6 +704,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
 
         // The replacement build starts its own sequence from zero and is live.
         const live = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -669,6 +714,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         expect(live.pyramid.id).not.toBe(stranded.pyramid.id)
 
         const late = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000,
@@ -690,6 +736,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('does not let a stale token reopen a build another worker has taken', async () => {
         const actorId = await createActor(database)
         const first = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -702,6 +749,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
         // Somebody else reclaims it as abandoned and is now heartbeating.
         const takeover = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000
@@ -709,6 +757,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         expect(takeover.claimed).toBe(true)
 
         const late = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000,
@@ -722,12 +771,14 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('starts a fresh version when an abandoned build never checkpointed', async () => {
         const actorId = await createActor(database)
         await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
         })
 
         const reclaimed = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() + 60_000
@@ -741,6 +792,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('skips the build when a completed pyramid already answers the request', async () => {
         const actorId = await createActor(database)
         const claim = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -754,6 +806,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const later = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           // Asked for before the pyramid finished, so it is already covered.
           requestedAt: completedAt - 1_000,
@@ -768,6 +821,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       it('rebuilds when the request is newer than the completed pyramid', async () => {
         const actorId = await createActor(database)
         const claim = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -781,6 +835,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const later = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: completedAt + 1_000,
           staleBefore: Date.now() - 120_000
@@ -832,6 +887,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
             if (seedCursor) {
               const seeding =
                 await isolated.claimFitnessRouteHeatmapPyramidBuild({
+                  variantKey: FULL_MAP_PYRAMID_VARIANT,
                   actorId,
                   requestedAt: Date.now(),
                   staleBefore: Date.now() - 120_000
@@ -859,6 +915,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
             )
 
             const claim = await isolated.claimFitnessRouteHeatmapPyramidBuild({
+              variantKey: FULL_MAP_PYRAMID_VARIANT,
               actorId,
               requestedAt: Date.now(),
               // Far future, so the row never reads as a live build and only
@@ -881,6 +938,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
       ])('claims a fresh version over $description', async ({ status }) => {
         const actorId = await createActor(database)
         const claim = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000
@@ -892,6 +950,7 @@ describe('FitnessRouteHeatmapTileDatabase', () => {
         })
 
         const next = await database.claimFitnessRouteHeatmapPyramidBuild({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId,
           requestedAt: Date.now(),
           staleBefore: Date.now() - 120_000

@@ -19,6 +19,7 @@ import { AppRouterParams } from '@/lib/services/guards/types'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getQueue } from '@/lib/services/queue'
 import { FitnessRouteHeatmap } from '@/lib/types/database/fitnessRouteHeatmap'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { refineHeatmapPeriodKey } from '@/lib/utils/fitnessHeatmapPeriod'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -196,7 +197,10 @@ export const GET = traceApiRoute(
     // which is the one trade the pyramid's own rules forbid.
     const pyramid = isPyramidVariantHeatmap(heatmap)
       ? await database
-          .getFitnessRouteHeatmapPyramid({ actorId: id })
+          .getFitnessRouteHeatmapPyramid({
+            actorId: id,
+            variantKey: FULL_MAP_PYRAMID_VARIANT
+          })
           .catch((error) => {
             logger.warn({
               message: 'Failed to read the route heatmap pyramid for a heatmap',

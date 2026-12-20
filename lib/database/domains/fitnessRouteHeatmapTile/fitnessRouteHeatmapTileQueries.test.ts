@@ -10,6 +10,7 @@ import {
   interfereAfterStatement
 } from '@/lib/database/testing/fitnessRouteHeatmapTileTestHelpers'
 import { createSearchActor } from '@/lib/database/testing/searchTestHelpers'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 
 const DOMAIN = 'heattile.test'
 
@@ -93,6 +94,11 @@ const seedPyramid = async (
       actorId
     })
     .execute()
+  if (
+    (values.variantKey ?? FULL_MAP_PYRAMID_VARIANT) === FULL_MAP_PYRAMID_VARIANT
+  ) {
+    seededFullMaps.set(actorId, id)
+  }
   return id
 }
 
@@ -115,6 +121,13 @@ const seedBuild = async (actorId: string) => ({
   claimSeq: 4
 })
 
+// The pyramid row the seeded tiles of an actor belong to: the actor's seeded
+// full map, or (the tables have no foreign key between them) a row that does
+// not exist, where a test needs tiles but no build. Reads name the same id.
+const seededFullMaps = new Map<string, string>()
+const tilesOf = (actorId: string) =>
+  seededFullMaps.get(actorId) ?? `tiles-of:${actorId}`
+
 const seedTile = async (
   actorId: string,
   tileKey: string,
@@ -132,6 +145,7 @@ const seedTile = async (
       pointCount: 1,
       createdAt: at(T0),
       updatedAt: at(T0),
+      pyramidId: tilesOf(actorId),
       ...values,
       actorId,
       tileKey
@@ -214,6 +228,7 @@ const claimNowFor = (
   resumeBuild?: { pyramidId: string; claimSeq: number }
 ) =>
   database.claimFitnessRouteHeatmapPyramidBuild({
+    variantKey: FULL_MAP_PYRAMID_VARIANT,
     actorId,
     requestedAt: ms(NOW),
     staleBefore: STALE_BEFORE,
@@ -294,9 +309,15 @@ describe('getFitnessRouteHeatmapPyramid', () => {
       updatedAt: at('2026-04-01T00:00:00.000Z')
     })
 
-    expect(await database.getFitnessRouteHeatmapPyramid({ actorId })).toEqual({
+    expect(
+      await database.getFitnessRouteHeatmapPyramid({
+        variantKey: FULL_MAP_PYRAMID_VARIANT,
+        actorId
+      })
+    ).toEqual({
       id,
       actorId,
+      variantKey: '',
       status: 'generating',
       error: 'boom',
       version: 3,
@@ -348,7 +369,10 @@ describe('getFitnessRouteHeatmapPyramid', () => {
       const actorId = await newActor()
       await seedPyramid(actorId, values)
 
-      const pyramid = await database.getFitnessRouteHeatmapPyramid({ actorId })
+      const pyramid = await database.getFitnessRouteHeatmapPyramid({
+        variantKey: FULL_MAP_PYRAMID_VARIANT,
+        actorId
+      })
       expect(pyramid?.cursor).toEqual(cursor)
       expect(pyramid?.completedAt).toEqual(completedAt)
       expect(pyramid).toHaveProperty('error', undefined)
@@ -360,7 +384,12 @@ describe('getFitnessRouteHeatmapPyramid', () => {
     const actorId = await newActor()
     await seedPyramid(neighbour)
 
-    expect(await database.getFitnessRouteHeatmapPyramid({ actorId })).toBeNull()
+    expect(
+      await database.getFitnessRouteHeatmapPyramid({
+        variantKey: FULL_MAP_PYRAMID_VARIANT,
+        actorId
+      })
+    ).toBeNull()
   })
 })
 
@@ -426,6 +455,8 @@ describe('updateFitnessRouteHeatmapPyramid', () => {
     expect(await pyramidRow(build.actorId)).toEqual({
       id: build.id,
       actorId: build.actorId,
+      variantKey: '',
+      lastOpenedAt: null,
       status: 'completed',
       error: 'partial',
       version: 2,
@@ -528,13 +559,14 @@ describe('getFitnessRouteHeatmapTilesByKeys', () => {
     await seedTile(neighbour, '5:1:2')
 
     const tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-      actorId,
+      pyramidId: tilesOf(actorId),
       tileKeys: ['5:1:1', '6:2:2', '9:9:9']
     })
 
     expect(byTileKey(tiles)).toEqual([
       {
         actorId,
+        pyramidId: tilesOf(actorId),
         tileKey: '5:1:1',
         z: 5,
         x: 1,
@@ -547,6 +579,7 @@ describe('getFitnessRouteHeatmapTilesByKeys', () => {
       },
       {
         actorId,
+        pyramidId: tilesOf(actorId),
         tileKey: '6:2:2',
         z: 6,
         x: 2,
@@ -571,7 +604,7 @@ describe('getFitnessRouteHeatmapTilesByKeys', () => {
     > = []
     const statements = await statementsOf(async () => {
       tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-        actorId,
+        pyramidId: tilesOf(actorId),
         tileKeys: [...Array(1500).fill('5:1:1'), '5:1:2']
       })
     })
@@ -591,7 +624,7 @@ describe('getFitnessRouteHeatmapTilesByKeys', () => {
     let tiles: unknown
     const statements = await statementsOf(async () => {
       tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-        actorId,
+        pyramidId: tilesOf(actorId),
         tileKeys: []
       })
     })
@@ -611,7 +644,7 @@ describe('getFitnessRouteHeatmapTilesByKeys', () => {
     > = []
     const statements = await statementsOf(async () => {
       tiles = await database.getFitnessRouteHeatmapTilesByKeys({
-        actorId,
+        pyramidId: tilesOf(actorId),
         tileKeys: keys
       })
     })
@@ -648,7 +681,14 @@ describe('getFitnessRouteHeatmapTilesInRange and sumFitnessRouteHeatmapTilePoint
 
   it('reads the window inclusive of its edges, at that zoom, for that actor', async () => {
     const actorId = await seedWindow()
-    const range = { actorId, z: 10, minX: 4, maxX: 6, minY: 7, maxY: 9 }
+    const range = {
+      pyramidId: tilesOf(actorId),
+      z: 10,
+      minX: 4,
+      maxX: 6,
+      minY: 7,
+      maxY: 9
+    }
 
     const tiles = await database.getFitnessRouteHeatmapTilesInRange(range)
     expect(byTileKey(tiles).map(({ tileKey }) => tileKey)).toEqual([
@@ -658,6 +698,7 @@ describe('getFitnessRouteHeatmapTilesInRange and sumFitnessRouteHeatmapTilePoint
     ])
     expect(tiles.find(({ tileKey }) => tileKey === '10:5:8')).toEqual({
       actorId,
+      pyramidId: tilesOf(actorId),
       tileKey: '10:5:8',
       z: 10,
       x: 5,
@@ -673,9 +714,10 @@ describe('getFitnessRouteHeatmapTilesInRange and sumFitnessRouteHeatmapTilePoint
 
   it('matches nothing for a window whose edges are reversed', async () => {
     const actorId = await seedWindow()
+    const pyramidId = tilesOf(actorId)
     for (const range of [
-      { actorId, z: 10, minX: 6, maxX: 4, minY: 7, maxY: 9 },
-      { actorId, z: 10, minX: 4, maxX: 6, minY: 9, maxY: 7 }
+      { pyramidId, z: 10, minX: 6, maxX: 4, minY: 7, maxY: 9 },
+      { pyramidId, z: 10, minX: 4, maxX: 6, minY: 9, maxY: 7 }
     ]) {
       expect(await database.getFitnessRouteHeatmapTilesInRange(range)).toEqual(
         []
@@ -695,13 +737,22 @@ describe('getFitnessRouteHeatmapTileTotals', () => {
     await seedTile(neighbour, '5:0:0', { version: 2, pointCount: 8 })
 
     expect(
-      await database.getFitnessRouteHeatmapTileTotals({ actorId, version: 2 })
+      await database.getFitnessRouteHeatmapTileTotals({
+        pyramidId: tilesOf(actorId),
+        version: 2
+      })
     ).toEqual({ tileCount: 2, pointCount: 3 })
     expect(
-      await database.getFitnessRouteHeatmapTileTotals({ actorId, version: 3 })
+      await database.getFitnessRouteHeatmapTileTotals({
+        pyramidId: tilesOf(actorId),
+        version: 3
+      })
     ).toEqual({ tileCount: 1, pointCount: 4 })
     expect(
-      await database.getFitnessRouteHeatmapTileTotals({ actorId, version: 9 })
+      await database.getFitnessRouteHeatmapTileTotals({
+        pyramidId: tilesOf(actorId),
+        version: 9
+      })
     ).toEqual({ tileCount: 0, pointCount: 0 })
   })
 })
@@ -738,6 +789,7 @@ describe('upsertFitnessRouteHeatmapTiles', () => {
     expect(await tileRows(build.actorId)).toEqual([
       {
         actorId: build.actorId,
+        pyramidId: tilesOf(build.actorId),
         tileKey: '5:1:1',
         z: 5,
         x: 1,
@@ -751,6 +803,7 @@ describe('upsertFitnessRouteHeatmapTiles', () => {
       },
       {
         actorId: build.actorId,
+        pyramidId: tilesOf(build.actorId),
         tileKey: '5:1:2',
         z: 5,
         x: 1,
@@ -859,12 +912,12 @@ describe('upsertFitnessRouteHeatmapTiles', () => {
       ).toBe(true)
     })
 
-    // Ten columns a row: 99 rows a statement on SQLite, 1000 on PostgreSQL.
+    // Eleven columns a row: 90 rows a statement on SQLite, 1000 on PostgreSQL.
     expect(
       statements
         .filter(({ sql }) => isStatement('insert', TILES)(sql))
-        .map(({ bindings }) => bindings.length / 10)
-    ).toEqual(testDb.backend === 'pg' ? [1000, 1] : [...Array(10).fill(99), 11])
+        .map(({ bindings }) => bindings.length / 11)
+    ).toEqual(testDb.backend === 'pg' ? [1000, 1] : [...Array(11).fill(90), 11])
     expect(await tileRows(build.actorId)).toHaveLength(1001)
   })
 
@@ -988,25 +1041,52 @@ describe('deleteFitnessRouteHeatmapPyramidAndTilesForActor', () => {
     expect(await dumpTables()).toEqual(othersThan(before, [build.actorId]))
   })
 
-  it('leaves no row behind for an actor that never built, or has nothing at all', async () => {
-    const withTile = await newActor()
-    const empty = await newActor()
-    await seedTile(withTile, '5:0:1')
+  it('deletes every variant of the actor and only the tiles of the rows it deleted', async () => {
+    const neighbour = await seedBuild(await newActor())
+    const build = await seedBuild(await newActor())
+    const yearly = await seedPyramid(build.actorId, {
+      variantKey: 'yearly:2024:'
+    })
+    await seedTile(build.actorId, '5:0:1')
+    await seedTile(build.actorId, '5:0:1', { pyramidId: yearly })
+    await seedTile(build.actorId, '6:0:1', { pyramidId: yearly })
+    // Tiles of a row that does not exist belong to no build this clear can
+    // see, so it leaves them; nothing writes such a tile.
+    await seedTile(build.actorId, '7:0:1', { pyramidId: 'no-such-row' })
+    await seedTile(neighbour.actorId, '5:0:1')
+    const before = await dumpTables()
 
     expect(
       await database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({
-        actorId: withTile
+        actorId: build.actorId
       })
-    ).toBe(1)
+    ).toBe(3)
+    expect(await pyramidRow(build.actorId)).toBeUndefined()
     expect(
-      await database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({
-        actorId: empty
-      })
-    ).toBe(0)
-    for (const actorId of [withTile, empty]) {
-      expect(await pyramidRow(actorId)).toBeUndefined()
-      expect(await tileRows(actorId)).toEqual([])
-    }
+      (await tileRows(build.actorId)).map(({ pyramidId }) => pyramidId)
+    ).toEqual(['no-such-row'])
+    expect(othersThan(await dumpTables(), [build.actorId])).toEqual(
+      othersThan(before, [build.actorId])
+    )
+  })
+
+  it('creates no row and deletes nothing for an actor that never built', async () => {
+    const actorId = await newActor()
+    const before = await dumpTables()
+
+    const statements = await statementsOf(async () => {
+      expect(
+        await database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({
+          actorId
+        })
+      ).toBe(0)
+    })
+    expect(await dumpTables()).toEqual(before)
+    // No tile statement at all: with no row deleted there is no id to scope
+    // one to.
+    expect(
+      statements.filter(({ sql }) => isStatement('delete', TILES)(sql))
+    ).toEqual([])
   })
 
   it('keeps the build row when the tile delete fails', async () => {
@@ -1024,21 +1104,6 @@ describe('deleteFitnessRouteHeatmapPyramidAndTilesForActor', () => {
       })
     )
   })
-
-  it('does not leave the row it created when the tile delete fails', async () => {
-    const actorId = await newActor()
-    await seedTile(actorId, '5:0:1')
-    const drop = await failWrite(
-      TILES,
-      'delete',
-      `old."actorId" = '${actorId}'`
-    )
-
-    await expectRolledBack(drop, () =>
-      database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({ actorId })
-    )
-    expect(await pyramidRow(actorId)).toBeUndefined()
-  })
 })
 
 describe('claimFitnessRouteHeatmapPyramidBuild', () => {
@@ -1053,6 +1118,8 @@ describe('claimFitnessRouteHeatmapPyramidBuild', () => {
     expect(row).toEqual({
       id: expect.any(String),
       actorId,
+      variantKey: '',
+      lastOpenedAt: null,
       status: 'generating',
       error: null,
       version: 1,
@@ -1075,6 +1142,7 @@ describe('claimFitnessRouteHeatmapPyramidBuild', () => {
       pyramid: {
         id: row?.id,
         actorId,
+        variantKey: '',
         status: 'generating',
         error: undefined,
         version: 1,
@@ -1119,6 +1187,8 @@ describe('claimFitnessRouteHeatmapPyramidBuild', () => {
     expect(await pyramidRow(actorId)).toEqual({
       id,
       actorId,
+      variantKey: '',
+      lastOpenedAt: null,
       status: 'generating',
       error: null,
       version: 4,
@@ -1309,7 +1379,7 @@ describe('claimFitnessRouteHeatmapPyramidBuild', () => {
     clearAfterInsert(cleared)
     clearAfterInsert(cleared)
     await expect(claimNowFor(cleared)).rejects.toThrow(
-      `Route heatmap pyramid row for actor ${cleared} was cleared during every claim attempt`
+      `Route heatmap pyramid row "" for actor ${cleared} was cleared during every claim attempt`
     )
     expect(await pyramidRow(cleared)).toBeUndefined()
   })
@@ -1327,26 +1397,36 @@ describe('driver edge cases', () => {
       const actorId = await newActor()
       await seedPyramid(actorId)
       await seedTile(actorId, '10:5:8', { version: 1, pointCount: 2 })
-      const range = { actorId, z: 10, minX: 5, maxX: 5, minY: 8, maxY: 8 }
+      const range = {
+        pyramidId: tilesOf(actorId),
+        z: 10,
+        minX: 5,
+        maxX: 5,
+        minY: 8,
+        maxY: 8
+      }
 
       expect(
-        await database.getFitnessRouteHeatmapPyramid({ actorId: gone })
+        await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
+          actorId: gone
+        })
       ).toBeNull()
       expect(
         await database.getFitnessRouteHeatmapTilesByKeys({
-          actorId: gone,
+          pyramidId: tilesOf(gone),
           tileKeys: ['10:5:8']
         })
       ).toEqual([])
       expect(
         (
           await database.getFitnessRouteHeatmapTilesByKeys({
-            actorId,
+            pyramidId: tilesOf(actorId),
             tileKeys: ['10:5:8', gone]
           })
         ).map(({ tileKey }) => tileKey)
       ).toEqual(['10:5:8'])
-      for (const field of ['actorId', 'z', 'minX', 'maxX', 'minY', 'maxY']) {
+      for (const field of ['pyramidId', 'z', 'minX', 'maxX', 'minY', 'maxY']) {
         const partial = { ...range, [field]: undefined } as typeof range
         expect(
           await database.getFitnessRouteHeatmapTilesInRange(partial)
@@ -1355,13 +1435,13 @@ describe('driver edge cases', () => {
       }
       expect(
         await database.getFitnessRouteHeatmapTileTotals({
-          actorId: gone,
+          pyramidId: tilesOf(gone),
           version: 1
         })
       ).toEqual({ tileCount: 0, pointCount: 0 })
       expect(
         await database.getFitnessRouteHeatmapTileTotals({
-          actorId,
+          pyramidId: tilesOf(actorId),
           version: goneNumber
         })
       ).toEqual({ tileCount: 0, pointCount: 0 })
@@ -1450,6 +1530,7 @@ describe('driver edge cases', () => {
 
         expect(
           await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: ms(NOW),
             staleBefore: STALE_BEFORE,
@@ -1577,9 +1658,6 @@ describe('driver edge cases', () => {
           ? /^insert or update on table "fitness_route_heatmap_pyramids" violates foreign key constraint "fitness_route_heatmap_pyramids_actorid_foreign"$/
           : /^FOREIGN KEY constraint failed$/
       await expect(claimNowFor(actorId)).rejects.toThrow(message)
-      await expect(
-        database.deleteFitnessRouteHeatmapPyramidAndTilesForActor({ actorId })
-      ).rejects.toThrow(message)
     })
 
     it.runIf(testDb.backend === 'pg')(
@@ -1589,6 +1667,7 @@ describe('driver edge cases', () => {
         await seedPyramid(actorId)
         await expect(
           database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId,
             requestedAt: ms(NOW),
             staleBefore: Number.NaN
@@ -1624,7 +1703,8 @@ describe.runIf(testDb.backend === 'pg')('an int8 total past 2^53 - 1', () => {
     await sql
       .raw(
         `create view fitness_route_heatmap_tiles as
-          select 'actor-int8'::varchar(255) as "actorId",
+          select 'pyramid-int8'::varchar(255) as "pyramidId",
+            'actor-int8'::varchar(255) as "actorId",
             ('5:' || g || ':0')::varchar(255) as "tileKey",
             5 as z, g as x, 0 as y, 1 as version, null::text as segments,
             2147483647 as "pointCount", now() as "createdAt", now() as "updatedAt"
@@ -1642,7 +1722,7 @@ describe.runIf(testDb.backend === 'pg')('an int8 total past 2^53 - 1', () => {
       /^PostgreSQL bigint value 9007201398030335 is outside the safe integer range/
     await expect(
       isolated.database.sumFitnessRouteHeatmapTilePoints({
-        actorId: 'actor-int8',
+        pyramidId: 'pyramid-int8',
         z: 5,
         minX: 0,
         maxX: 5_000_000,
@@ -1652,7 +1732,7 @@ describe.runIf(testDb.backend === 'pg')('an int8 total past 2^53 - 1', () => {
     ).rejects.toThrow(message)
     await expect(
       isolated.database.getFitnessRouteHeatmapTileTotals({
-        actorId: 'actor-int8',
+        pyramidId: 'pyramid-int8',
         version: 1
       })
     ).rejects.toThrow(RangeError)

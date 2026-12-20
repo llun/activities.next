@@ -1,5 +1,6 @@
 import { GENERATE_FITNESS_ROUTE_HEATMAP_JOB_NAME } from '@/lib/jobs/names'
 import * as tilerModule from '@/lib/services/fitness-files/heatmapTiles/tiler'
+import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { Actor } from '@/lib/types/domain/actor'
 
 import {
@@ -91,6 +92,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         }
 
         const checkpointed = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(checkpointed).toMatchObject({ status: 'generating' })
@@ -123,7 +125,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
         // Dropped, and the build handed back rather than stranded.
         expect(mockPublish).not.toHaveBeenCalled()
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({
           status: 'failed',
           error: 'Continuation dropped; its region row had moved on'
@@ -131,6 +136,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         // So the next claimant gets it immediately, not in two minutes.
         expect(
           await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId: actor.id,
             requestedAt: Date.now(),
             staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS
@@ -176,6 +182,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         }
 
         const held = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(held).toMatchObject({ status: 'generating' })
@@ -203,6 +210,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
       }) => {
         expect(mockPublish).not.toHaveBeenCalled()
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // The VALUE, not `not.toBe('generating')`: the column has three legal
@@ -213,6 +221,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         // Claimable straight away, rather than after the staleness window.
         expect(
           await database.claimFitnessRouteHeatmapPyramidBuild({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
             actorId: actor.id,
             requestedAt: Date.now(),
             staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS
@@ -374,6 +383,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         }
 
         const abandoned = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(abandoned).toMatchObject({ status: 'generating' })
@@ -395,6 +405,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         }
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         // Never completed over the activity it would have skipped.
@@ -507,7 +518,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
 
         expect(await readTiles()).toEqual([])
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({ status: 'failed' })
 
         const heatmap = await database.getFitnessRouteHeatmapByKey({
@@ -540,7 +554,10 @@ describe('generateFitnessRouteHeatmapJob', () => {
 
         expect(totalsSpy).toHaveBeenCalled()
         expect(
-          await database.getFitnessRouteHeatmapPyramid({ actorId: actor.id })
+          await database.getFitnessRouteHeatmapPyramid({
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            actorId: actor.id
+          })
         ).toMatchObject({ status: 'failed' })
 
         const heatmap = await database.getFitnessRouteHeatmapByKey({
@@ -582,6 +599,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         expect(heatmap?.error).toBeFalsy()
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid?.status).toBe('failed')
@@ -609,6 +627,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         expect(await readTiles()).toEqual([])
         // Neither completed nor failed — the build belongs to someone else now.
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid?.status).toBe('generating')
@@ -647,6 +666,7 @@ describe('generateFitnessRouteHeatmapJob', () => {
         )
 
         const pyramid = await database.getFitnessRouteHeatmapPyramid({
+          variantKey: FULL_MAP_PYRAMID_VARIANT,
           actorId: actor.id
         })
         expect(pyramid).toMatchObject({

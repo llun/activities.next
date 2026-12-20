@@ -146,6 +146,7 @@ describe('serveHeatmapTiles', () => {
   ): FitnessRouteHeatmapPyramid => ({
     id: 'pyramid-1',
     actorId: ACTOR_ID,
+    variantKey: '',
     status: 'completed',
     version: 4,
     claimSeq: 2,
@@ -161,6 +162,7 @@ describe('serveHeatmapTiles', () => {
 
   const tileRow = (x: number, y: number, segments: string, version = 4) => ({
     actorId: ACTOR_ID,
+    pyramidId: 'pyramid-1',
     tileKey: tileKey(Z, x, y),
     z: Z,
     x,
@@ -182,7 +184,6 @@ describe('serveHeatmapTiles', () => {
   ) =>
     serveHeatmapTiles({
       database,
-      actorId: ACTOR_ID,
       pyramid: pyramid(),
       z: Z,
       tiles: [{ x: IN_X, y: IN_Y }],
@@ -269,7 +270,7 @@ describe('serveHeatmapTiles', () => {
     })
 
     expect(mockDb.getFitnessRouteHeatmapTilesByKeys).toHaveBeenCalledWith({
-      actorId: ACTOR_ID,
+      pyramidId: 'pyramid-1',
       tileKeys: [tileKey(Z, IN_X, IN_Y)]
     })
     expect(result.tiles[`${x}:${y}`]).toBeNull()

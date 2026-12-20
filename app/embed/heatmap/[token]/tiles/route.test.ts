@@ -78,6 +78,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
   ): FitnessRouteHeatmapPyramid => ({
     id: 'pyramid-1',
     actorId: ACTOR_ID,
+    variantKey: '',
     status: 'completed',
     version: 5,
     claimSeq: 1,
@@ -93,6 +94,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
 
   const tileRow = (x: number, y: number, segments: string, version = 5) => ({
     actorId: ACTOR_ID,
+    pyramidId: 'pyramid-1',
     tileKey: tileKey(Z, x, y),
     z: Z,
     x,
@@ -145,7 +147,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
         tiles: { [`${IN_X}:${IN_Y}`]: null, [`${OUT_X}:${OUT_Y}`]: null }
       })
       expect(mockDb.getFitnessRouteHeatmapTilesByKeys).toHaveBeenCalledWith({
-        actorId: ACTOR_ID,
+        pyramidId: 'pyramid-1',
         tileKeys: [tileKey(Z, IN_X, IN_Y)]
       })
     })
@@ -241,7 +243,7 @@ describe('/embed/heatmap/[token]/tiles', () => {
     ])(
       'refuses a share scoped to $description rather than answering it from the whole history',
       async ({ overrides }) => {
-        // The pyramid is per-ACTOR over every sport and all time. Serving it to
+        // The full-map pyramid covers every sport and all time. Serving it to
         // a share the owner cut down to one of those publishes all of them —
         // and the share's world-wide region means no clipping would catch it.
         mockDb.getFitnessRouteHeatmapSummaryByShareToken.mockResolvedValue(

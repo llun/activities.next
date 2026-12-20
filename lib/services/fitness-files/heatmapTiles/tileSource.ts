@@ -26,9 +26,9 @@ export interface HeatmapTileSource {
 /**
  * Whether a heatmap row is the one variant the pyramid describes.
  *
- * The pyramid is per-ACTOR and covers all activity types over all time; region
- * is applied when tiles are served, not when they are built. So a row filtered
- * to one sport or one year is not something the pyramid can answer, however
+ * The full-map pyramid (`FULL_MAP_PYRAMID_VARIANT`), the only one built, covers
+ * all of an actor's activity types over all time; region is applied when tiles
+ * are served, not when they are built. So a row filtered to one sport or one year is not something the pyramid can answer, however
  * complete that pyramid is — mirroring `isPyramidVariant` in the generation
  * job, which is what decides whether a run builds tiles at all.
  *
