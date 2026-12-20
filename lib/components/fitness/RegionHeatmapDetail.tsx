@@ -484,8 +484,10 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
   const sharpenFailed = tileBuild?.status === 'failed'
   // Whether this map was seen building during the visit. A failure that ends
   // such a build is news and is read out; a map opened already failed is a
-  // standing state and is not. Opening another map (the row goes away while
-  // it loads) starts over.
+  // standing state and is not. Opening another map starts over: the page
+  // drops the row (heatmap null) whenever the region or the menus change.
+  // While a build runs the old failure is hidden, so the one that ends it
+  // mounts afresh as a live alert even when its words are the same.
   const [sawBuild, setSawBuild] = useState(false)
   const building = busy || sharpening
   if (building ? !sawBuild : !heatmap && sawBuild) setSawBuild(building)
@@ -641,7 +643,7 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
                 : `Sharpening map… ${sharpenPercent}%`}
             </div>
           )}
-          {sharpenFailed && (
+          {sharpenFailed && !building && (
             <Alert
               tone="warning"
               className="mt-3"

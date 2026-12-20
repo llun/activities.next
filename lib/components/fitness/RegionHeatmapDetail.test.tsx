@@ -778,6 +778,51 @@ describe('RegionHeatmapDetail', () => {
     ).toHaveAttribute('role', 'alert')
   })
 
+  it('starts over for the next map, so a failed one opened after a build is not read out', () => {
+    const failed = {
+      ...completedHeatmap,
+      tileBuild: {
+        status: 'failed' as const,
+        scannedCount: 1,
+        totalCount: 4
+      }
+    }
+    const { rerender } = render(
+      <RegionHeatmapDetail {...defaultProps} heatmap={completedHeatmap} busy />
+    )
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={null} />)
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} />)
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).not.toHaveAttribute('role')
+  })
+
+  it('hides an old failure while its retry runs, then reads out the new one', () => {
+    const failed = {
+      ...completedHeatmap,
+      tileBuild: {
+        status: 'failed' as const,
+        scannedCount: 1,
+        totalCount: 4
+      }
+    }
+    const { rerender } = render(
+      <RegionHeatmapDetail {...defaultProps} heatmap={failed} />
+    )
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} busy />)
+    expect(
+      screen.queryByText("Couldn't sharpen this map")
+    ).not.toBeInTheDocument()
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} />)
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).toHaveAttribute('role', 'alert')
+  })
+
   describe('sharing while filtered', () => {
     it('says the full map is shared and leaves out the preview', () => {
       render(
