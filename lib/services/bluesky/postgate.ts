@@ -113,9 +113,15 @@ export const syncBlueskyPostgate = async (
   await createBlueskyLock(database)(
     `${BLUESKY_POSTGATE_LOCK_PREFIX}${crosspost.uri}`,
     async () => {
-      // Read again under the lock: the setting may have changed meanwhile.
-      const current = await database.getStatus({ statusId, withReplies: false })
-      if (!current) return
+      // Read again under the lock: the setting may have changed meanwhile,
+      // and a copy deleted meanwhile (narrowed, say) must get no new gate.
+      const [current, row] = await Promise.all([
+        database.getStatus({ statusId, withReplies: false }),
+        database.getBlueskyCrosspost({ statusId })
+      ])
+      if (!current || row?.state !== 'posted' || row.uri !== crosspost.uri) {
+        return
+      }
       const disabled = getEffectiveQuoteApprovalPolicy(current) !== 'public'
       const existing = await readPostgate(agent, at.did, at.rkey)
       const rules = Array.isArray(existing?.value.embeddingRules)
@@ -201,33 +207,37 @@ export const writeNewCopyPostgate = async (
       statusId,
       err: toLoggableError(error)
     })
-    await enqueueBlueskyPostgateSync(database, statusId)
+    await enqueueBlueskyPostgateSync(database, statusId).catch(
+      (queueError: unknown) => {
+        // The copy is posted and stays quotable on Bluesky: an error, so it
+        // is reported, not a note.
+        logger.error({
+          message:
+            'Could not queue the quote settings of a new Bluesky copy; it stays quotable on Bluesky',
+          statusId,
+          err: toLoggableError(queueError)
+        })
+      }
+    )
   }
 }
 
 /**
  * Queues a sync of a status's copy's quote settings, when it has a posted
- * copy. Never throws: the setting here is saved already.
+ * copy. Throws when the queue does, as the post's own update job does, so
+ * the caller fails rather than leave the copy quotable unseen.
  */
 export const enqueueBlueskyPostgateSync = async (
   database: Database,
   statusId: string
 ) => {
-  try {
-    const crosspost = await database.getBlueskyCrosspost({ statusId })
-    if (crosspost?.state !== 'posted') return
-    await getQueue().publish({
-      // Every change is its own job, so a later change is never folded into
-      // an earlier one already run.
-      id: getHashFromString(`${statusId}#postgate:${crypto.randomUUID()}`),
-      name: SYNC_BLUESKY_POSTGATE_JOB_NAME,
-      data: { statusId }
-    })
-  } catch (error) {
-    logger.warn({
-      message: 'Could not queue the quote settings of a Bluesky copy',
-      statusId,
-      err: toLoggableError(error)
-    })
-  }
+  const crosspost = await database.getBlueskyCrosspost({ statusId })
+  if (crosspost?.state !== 'posted') return
+  await getQueue().publish({
+    // Every change is its own job, so a later change is never folded into an
+    // earlier one already run.
+    id: getHashFromString(`${statusId}#postgate:${crypto.randomUUID()}`),
+    name: SYNC_BLUESKY_POSTGATE_JOB_NAME,
+    data: { statusId }
+  })
 }

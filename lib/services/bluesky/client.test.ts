@@ -329,6 +329,34 @@ describe('Bluesky OAuth client', () => {
     ).toBeNull()
   })
 
+  it('keeps the moderation sign-in mark when a session is refreshed', async () => {
+    vi.mocked(getConfig).mockReturnValue({
+      host: 'social.example',
+      secretPhase: 'secret'
+    } as never)
+    const scoped = createSessionStore(database, 'scoped')
+    await writeStoredBlueskySession(database, 'did:plc:marked', {
+      type: 'oauth',
+      session: { tokenSet: { refresh_token: 'old' } } as never,
+      client: 'scoped',
+      askedModeration: true
+    })
+    await scoped.set('did:plc:marked', {
+      tokenSet: { refresh_token: 'new' }
+    } as never)
+    expect(await readStoredBlueskySession(database, 'did:plc:marked')).toEqual({
+      type: 'oauth',
+      session: { tokenSet: { refresh_token: 'new' } },
+      client: 'scoped',
+      askedModeration: true
+    })
+    // A session first stored by a sign-in has no mark until the link is saved.
+    await scoped.set('did:plc:unmarked', { tokenSet: {} } as never)
+    expect(
+      await readStoredBlueskySession(database, 'did:plc:unmarked')
+    ).not.toHaveProperty('askedModeration')
+  })
+
   it('reads a session’s client kind, defaulting to legacy', () => {
     expect(
       blueskyOAuthClientKind({ type: 'oauth', session: {} as never })

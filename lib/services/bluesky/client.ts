@@ -209,7 +209,16 @@ export type StoredBlueskyMoveOutSession = {
 }
 
 export type StoredBlueskySession =
-  | { type: 'oauth'; session: NodeSavedSession; client?: 'scoped' }
+  | {
+      type: 'oauth'
+      session: NodeSavedSession
+      client?: 'scoped'
+      // Set once the link signs in after this server first asked for the
+      // postgate, block, mute and report scopes, and kept on every refresh:
+      // a grant without them then is all its server gives (an optional scope
+      // refused), so asking it to sign in again would only loop.
+      askedModeration?: true
+    }
   | { type: 'app_password'; accessJwt: string; refreshJwt: string }
   | StoredBlueskyMoveOutSession
 
@@ -315,12 +324,20 @@ export const createSessionStore = (
       ? stored.session
       : undefined
   },
-  set: (did, session) =>
-    writeStoredBlueskySession(database, did, {
+  set: async (did, session) => {
+    // A refresh keeps what the link's sign-in recorded.
+    const previous = await readStoredBlueskySession(database, did).catch(
+      () => null
+    )
+    await writeStoredBlueskySession(database, did, {
       type: 'oauth',
       session,
-      ...(kind === 'scoped' ? { client: 'scoped' as const } : {})
-    }),
+      ...(kind === 'scoped' ? { client: 'scoped' as const } : {}),
+      ...(previous?.type === 'oauth' && previous.askedModeration
+        ? { askedModeration: true as const }
+        : {})
+    })
+  },
   del: async (did) => {
     const stored = await readStoredBlueskySession(database, did)
     if (stored?.type === 'oauth' && blueskyOAuthClientKind(stored) === kind) {

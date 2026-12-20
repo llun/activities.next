@@ -1423,7 +1423,8 @@ sharing. The code is in `lib/services/bluesky/`:
   a narrow link, so a new call means a new scope. A narrow link made before
   the postgate, block, mute and report scopes gets a "Sign in to Bluesky
   again" card in Settings › Other networks; until it signs in again those stay
-  here. Each stored session records whether it may rewrite a
+  here. A sign-in from then on marks its stored session (`askedModeration`,
+  kept on refresh), so a link whose server refused them is not asked again. Each stored session records whether it may rewrite a
   post (`bluesky_sessions.canEditPosts`, written with the session from its
   grant: an app password always may, an OAuth grant with full access or the
   update scope may); a link made before the update scope was asked for sends

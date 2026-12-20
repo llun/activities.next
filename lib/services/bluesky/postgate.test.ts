@@ -287,6 +287,49 @@ describe('Bluesky copy quote settings', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('writes no gate when the copy is deleted while the sync waits', async () => {
+    const { id } = await postedCopy({ policy: 'nobody' })
+    const real = database.getBlueskyCrosspost.bind(database)
+    const spy = vi
+      .spyOn(database, 'getBlueskyCrosspost')
+      // The first read sees the copy; the one under the lock finds it gone.
+      .mockImplementationOnce(real)
+      .mockResolvedValueOnce(null)
+    await syncBlueskyPostgate(database, id)
+    spy.mockRestore()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('says so when a new copy’s gate can be neither written nor queued', async () => {
+    const closed = await postedCopy({ policy: 'nobody' })
+    post.mockRejectedValueOnce(
+      new BlueskyRequestError(
+        'com.atproto.repo.createRecord',
+        502,
+        'UpstreamFailure'
+      )
+    )
+    queue.publish.mockRejectedValueOnce(new Error('queue down'))
+    const error = vi.spyOn(logger, 'error')
+    await expect(
+      writeNewCopyPostgate(database, closed.id)
+    ).resolves.toBeUndefined()
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('stays quotable on Bluesky'),
+        statusId: closed.id
+      })
+    )
+  })
+
+  it('fails a setting change when its sync cannot be queued', async () => {
+    const { id } = await postedCopy()
+    queue.publish.mockRejectedValueOnce(new Error('queue down'))
+    await expect(enqueueBlueskyPostgateSync(database, id)).rejects.toThrow(
+      'queue down'
+    )
+  })
+
   it('gives a new copy its gate, and queues another try when that fails', async () => {
     const open = await postedCopy()
     await writeNewCopyPostgate(database, open.id)

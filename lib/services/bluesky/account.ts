@@ -270,6 +270,7 @@ export const getBlueskyAccountState = async (
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'full',
           missingModeration:
             stored?.type === 'oauth' &&
+            !stored.askedModeration &&
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'narrow' &&
             BLUESKY_MODERATION_FEATURES.some(
               (feature) => !storedSessionAllows(stored, feature)
@@ -624,6 +625,21 @@ export const completeBlueskyOAuth = async (
           blueskyOAuthClientKind(previous.stored) === kind))
     if (!keepsNewGrant) await dropRefusedGrant(did)
     return taken ? 'did_taken' : 'failed'
+  }
+  // This sign-in asked for the moderation scopes (or its server refused
+  // them): the link is not asked to sign in again for them. Best effort: the
+  // link works without the mark, which only hides that card.
+  try {
+    await writeStoredBlueskySession(database, did, {
+      ...stored,
+      askedModeration: true
+    })
+  } catch (error) {
+    logger.warn({
+      message: 'Could not record a Bluesky sign-in on its session',
+      actorId: actor.id,
+      err: toLoggableError(error)
+    })
   }
   // The old grant is no longer used here: signing in again replaced it (an
   // app password or an earlier OAuth grant), or the link moved to another

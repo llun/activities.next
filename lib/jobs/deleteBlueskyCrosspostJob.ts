@@ -91,7 +91,11 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
           error instanceof BlueskyRequestError &&
           (error.error === 'RecordNotFound' || error.status === 404)
         ) {
-          // Gone already (an earlier run deleted it, then failed here).
+          // Gone already (an earlier run deleted it, then failed here): its
+          // gate may still be there.
+          if (await canWriteBlueskyQuoteSettings(database, actorId)) {
+            await deleteBlueskyPostgate(agent, uri)
+          }
           await database.deleteBlueskyNativeCopy({ uri })
           return
         }

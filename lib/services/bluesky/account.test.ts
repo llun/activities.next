@@ -885,6 +885,12 @@ describe('Bluesky account service', () => {
       expect(
         await database.getBlueskyAccount({ actorId: 'actor-a' })
       ).toMatchObject({ did: DID, authType: 'oauth' })
+      // A sign-in from now on asked for the moderation scopes: its link is
+      // not asked again for them, whatever its server granted.
+      expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
+        ...storedOAuthSession(),
+        askedModeration: true
+      })
       // The client of the domain the sign-in started on (the session is tied
       // to its client_id); no state row means the legacy client.
       expect(getBlueskyOAuthClient).toHaveBeenCalledWith(
@@ -1486,6 +1492,16 @@ describe('Bluesky account service', () => {
         session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION } }
       } as never)
       expect(await missing()).toBe(true)
+      // Signed in since they were asked for: its server refused them, so
+      // signing in again would only loop.
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: {
+          tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION }
+        },
+        askedModeration: true
+      } as never)
+      expect(await missing()).toBe(false)
       vi.mocked(readStoredBlueskySession).mockResolvedValue({
         type: 'oauth',
         session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE } }
