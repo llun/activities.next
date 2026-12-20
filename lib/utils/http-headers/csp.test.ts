@@ -274,7 +274,8 @@ describe('getContentSecurityPolicy connect-src Bluesky video', () => {
   })
 
   // hls.js fetches the playlist and its segments; the web UI plays nothing
-  // from any other host, so connect-src gains that one host, never https:.
+  // from any other host, so connect-src gains that host and its CDN, never
+  // https:.
   it('lets the page fetch the Bluesky video host and its CDN, and only them, by default', () => {
     delete process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
     resetContentSecurityPolicyCacheForTests()
@@ -287,25 +288,32 @@ describe('getContentSecurityPolicy connect-src Bluesky video', () => {
 
   it.each([
     {
-      description: 'leaves it out when remote media is fully blocked',
+      description: 'leaves both out when remote media is fully blocked',
       allowRemoteMediaDomains: '[]',
       allowed: false
     },
     {
-      description: 'leaves it out when remote media is narrowed to other hosts',
+      description:
+        'leaves both out when remote media is narrowed to other hosts',
       allowRemoteMediaDomains: JSON.stringify(['remote-cdn.example.com']),
       allowed: false
     },
     {
       description:
-        'keeps it when remote media is narrowed by a wildcard over it',
+        'keeps both when remote media is narrowed by a wildcard over them',
       allowRemoteMediaDomains: JSON.stringify(['*.bsky.app']),
       allowed: true
     },
     {
-      description: 'leaves it out for a wildcard over another domain',
+      description: 'leaves both out for a wildcard over another domain',
       allowRemoteMediaDomains: JSON.stringify(['*.notbsky.app']),
       allowed: false
+    },
+    {
+      description:
+        'keeps both when only invalid entries fall back to any https: media',
+      allowRemoteMediaDomains: JSON.stringify(['not a host']),
+      allowed: true
     },
     {
       description:
@@ -333,6 +341,19 @@ describe('getContentSecurityPolicy connect-src Bluesky video', () => {
       BLUESKY_VIDEO_SOURCES.includes(source)
     )
     expect(videoSources).toEqual(allowed ? BLUESKY_VIDEO_SOURCES : [])
+  })
+
+  // media-src stays exactly the remote media allowlist: naming the video host
+  // does not also open its CDN there.
+  it('never widens media-src past the allowlist', () => {
+    process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS = JSON.stringify([
+      'video.bsky.app'
+    ])
+    resetContentSecurityPolicyCacheForTests()
+
+    const mediaSources = getDirectiveSources('media-src')
+    expect(mediaSources).toContain('https://video.bsky.app')
+    expect(mediaSources).not.toContain('https://video.cdn.bsky.app')
   })
 })
 
