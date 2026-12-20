@@ -86,6 +86,15 @@ export const getEffectiveQueueConfig = (
   return DEFAULT_QUEUE_CONFIG
 }
 
+// `ACTIVITIES_QUEUE_DATABASE_RUNNER=off` keeps this process from running the
+// database queue's in-process runner: for a process whose database role cannot
+// claim jobs, such as a split `node pds-server.js` (docs/setup.md), while the
+// web app or a worker runs them. Anything else, or unset, leaves it on.
+export const isDatabaseQueueRunnerEnabled = (): boolean =>
+  !['off', 'false', '0'].includes(
+    (process.env.ACTIVITIES_QUEUE_DATABASE_RUNNER ?? '').trim().toLowerCase()
+  )
+
 let didWarnAboutUnknownQueueType = false
 
 const warnAboutUnknownQueueType = (type: string) => {

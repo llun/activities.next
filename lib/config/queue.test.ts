@@ -11,6 +11,7 @@ import {
   QueueConfig,
   getEffectiveQueueConfig,
   getQueueConfig,
+  isDatabaseQueueRunnerEnabled,
   resetQueueConfigWarningForTests
 } from './queue'
 
@@ -420,6 +421,26 @@ describe('Queue config', () => {
       withQueueRuntime({ vercel: true }, () => {
         expect(getEffectiveQueueConfig(undefined)).toBeNull()
       })
+    })
+  })
+
+  describe('isDatabaseQueueRunnerEnabled', () => {
+    it('is on unless ACTIVITIES_QUEUE_DATABASE_RUNNER turns it off', () => {
+      delete process.env.ACTIVITIES_QUEUE_DATABASE_RUNNER
+      expect(isDatabaseQueueRunnerEnabled()).toBe(true)
+      for (const value of ['on', 'true', '1', '']) {
+        process.env.ACTIVITIES_QUEUE_DATABASE_RUNNER = value
+        expect(isDatabaseQueueRunnerEnabled()).toBe(true)
+      }
+      for (const value of ['off', ' OFF ', 'false', '0']) {
+        process.env.ACTIVITIES_QUEUE_DATABASE_RUNNER = value
+        expect(isDatabaseQueueRunnerEnabled()).toBe(false)
+      }
+    })
+
+    it('leaves the default queue in place when it is the only queue setting', () => {
+      process.env.ACTIVITIES_QUEUE_DATABASE_RUNNER = 'off'
+      expect(getQueueConfig()).toBeNull()
     })
   })
 })

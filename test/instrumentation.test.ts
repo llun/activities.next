@@ -82,6 +82,27 @@ describe('register', () => {
     expect(startActorDeletionSweep).toHaveBeenCalledWith(database)
   })
 
+  // A split pds-server.js's database role cannot read queue_jobs (docs/setup.md).
+  it('starts no queue runner when ACTIVITIES_QUEUE_DATABASE_RUNNER is off', async () => {
+    mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
+    vi.stubEnv('ACTIVITIES_QUEUE_DATABASE_RUNNER', 'off')
+    try {
+      await withQueueRuntime({ vercel: false }, () => register())
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    expect(startDatabaseQueueRunner).not.toHaveBeenCalled()
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('Database queue runner is off')
+      })
+    )
+    expect(startServedDomainRefresher).toHaveBeenCalledWith(database, {
+      interval: true
+    })
+  })
+
   // Vercel with no queue configured keeps running jobs inline.
   it('starts no queue runner on Vercel when no queue is configured', async () => {
     mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)

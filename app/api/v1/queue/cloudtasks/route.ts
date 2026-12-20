@@ -173,7 +173,7 @@ export const POST = traceApiRoute(
           err,
           retryCount,
           executionCount,
-          jobName: String(jobMessage.name),
+          ...jobLogFields(jobMessage),
           statusCode: droppedFailureStatusCode(e),
           message:
             'Cloud Tasks delivery dropped after its last retry failed with a salvageable delivery error'
