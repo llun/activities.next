@@ -985,6 +985,12 @@ describe('syncBlueskyNotifications', () => {
       state: 'accepted'
     })
     await copyOf(quoteHere, quoteCopy)
+    // Revoked here after it notified the user here: still not notified twice.
+    await testDb.db
+      .updateTable('status_quotes')
+      .set({ state: 'revoked' })
+      .where('statusId', '=', quoteHere)
+      .execute()
     const mentionCopy = postView('quoter', 'mcopy', {
       text: 'hey @reader',
       facets: mentionFacet

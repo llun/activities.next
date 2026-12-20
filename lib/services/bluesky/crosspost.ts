@@ -272,15 +272,17 @@ const resolveQuoteRef = async (
   return { uri: copy.uri, cid: copy.cid }
 }
 
-// Whether the agent's account may quote the post at `ref`: Bluesky shows it to
-// the account and no postgate refuses quotes. A read that fails says no.
+// Whether the agent's account may quote the post at `ref`: `'yes'` when Bluesky
+// shows it to the account, `'no'` when a postgate refuses quotes, `'unknown'`
+// when the read fails or Bluesky does not show it (not indexed yet, say).
 const canQuoteOnBluesky = async (
   agent: BlueskyAgent,
   ref: StrongRef
-): Promise<boolean> => {
+): Promise<'yes' | 'no' | 'unknown'> => {
   const views = await readBlueskyViewerPosts(agent, [ref.uri])
   const view = views?.get(ref.uri)
-  return Boolean(view) && !isBlueskyQuoteDisabled(view)
+  if (!view) return 'unknown'
+  return isBlueskyQuoteDisabled(view) ? 'no' : 'yes'
 }
 
 export type CrosspostImage = {
@@ -960,27 +962,26 @@ export const crosspostStatus = async (
         }
 
         // A quote waits for the quoted post's own copy, as a reply waits for
-        // its parent's, then links it instead once it has waited too long
-        // (or at once when the queue runs inline and cannot run it again).
-        const quoted = await resolveQuoteRef(database, currentStatus)
-        if (
-          quoted === 'retry' &&
+        // its parent's, until Bluesky shows it, then links it instead once it
+        // has waited too long (or at once when the queue runs inline and
+        // cannot run it again). Bluesky has the last word on whether the copy
+        // may be quoted: a gate this server could not keep in step (an older
+        // link, a session that ended) still refuses it, and links it at once.
+        const mayWait =
           !getQueue().runsInline &&
           current.updatedAt >= Date.now() - STALE_CROSSPOST_MS
-        ) {
+        const quoted = await resolveQuoteRef(database, currentStatus)
+        const allowed =
+          quoted && quoted !== 'retry'
+            ? await canQuoteOnBluesky(agent, quoted)
+            : null
+        if ((quoted === 'retry' || allowed === 'unknown') && mayWait) {
           throw new BlueskyCrosspostRetryError(
             BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE
           )
         }
-        // Bluesky has the last word on whether the copy may be quoted: a gate
-        // this server could not keep in step (an older link, a session that
-        // ended) still refuses it, and a quote read as unreadable links it.
         const quoteRef =
-          quoted &&
-          quoted !== 'retry' &&
-          (await canQuoteOnBluesky(agent, quoted))
-            ? quoted
-            : null
+          quoted && quoted !== 'retry' && allowed === 'yes' ? quoted : null
 
         // Atomically claim the exclusive posting attempt right before uploading
         // media and creating the record: if the per-actor lock later expires
