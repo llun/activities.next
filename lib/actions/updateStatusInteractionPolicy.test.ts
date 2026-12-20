@@ -99,6 +99,22 @@ describe('updateStatusInteractionPolicyFromUserInput', () => {
     expect(enqueueBlueskyPostgateSync).toHaveBeenCalledWith(database, status.id)
   })
 
+  it('fails the change when the Bluesky copy cannot be told', async () => {
+    const status = makeStatus()
+    vi.mocked(enqueueBlueskyPostgateSync).mockRejectedValueOnce(
+      new Error('queue down')
+    )
+    await expect(
+      updateStatusInteractionPolicyFromUserInput({
+        statusId: status.id,
+        currentActor,
+        quoteApprovalPolicy: 'nobody',
+        publish: false,
+        database
+      })
+    ).rejects.toThrow('queue down')
+  })
+
   it('gives the same job id on redelivery of the same logical operationId', async () => {
     const status = makeStatus()
     const operationId = 'op-fixed-123'

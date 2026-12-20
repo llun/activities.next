@@ -9,6 +9,7 @@ import { parseStatusRequestBody } from '@/lib/services/statuses/parseStatusReque
 import { Scope } from '@/lib/types/database/operations'
 import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { HttpMethod } from '@/lib/utils/http-headers'
+import { logger } from '@/lib/utils/logger'
 import {
   ERROR_403,
   ERROR_422,
@@ -17,6 +18,7 @@ import {
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.PUT]
@@ -70,13 +72,32 @@ export const PUT = traceApiRoute(
         })
       }
 
-      const updatedStatus = await updateStatusInteractionPolicyFromUserInput({
-        statusId,
-        currentActor,
-        quoteApprovalPolicy: parsed.quote_approval_policy,
-        operationId: parsed.operation_id ?? parsed.operationId,
-        database
-      })
+      let updatedStatus: Awaited<
+        ReturnType<typeof updateStatusInteractionPolicyFromUserInput>
+      >
+      try {
+        updatedStatus = await updateStatusInteractionPolicyFromUserInput({
+          statusId,
+          currentActor,
+          quoteApprovalPolicy: parsed.quote_approval_policy,
+          operationId: parsed.operation_id ?? parsed.operationId,
+          database
+        })
+      } catch (error) {
+        // The setting may be saved but its federation or Bluesky jobs were
+        // not queued; the client retries (the change is idempotent).
+        logger.error({
+          message: 'Could not update a status interaction policy',
+          actorId: currentActor.id,
+          err: toLoggableError(error)
+        })
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: ERROR_500,
+          responseStatusCode: 500
+        })
+      }
       // null = not found, not owned, or not a Note/Poll — author-only.
       if (!updatedStatus) {
         return apiResponse({

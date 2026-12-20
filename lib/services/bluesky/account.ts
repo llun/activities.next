@@ -562,6 +562,37 @@ export const completeBlueskyOAuth = async (
       )
     }
   }
+  // This sign-in asked for the moderation scopes (or its server refused
+  // them): the link is not asked to sign in again for them. Written under the
+  // library's refresh lock on a fresh read, so a refresh that rotated the
+  // tokens meanwhile is not overwritten. Best effort: the link works without
+  // the mark, which only hides that card.
+  const markAskedModeration = async (did: string) => {
+    try {
+      await (
+        await client
+      ).runtime.usingLock(`@atproto-oauth-client-${did}`, async () => {
+        const fresh = await readStoredBlueskySession(database, did)
+        if (
+          fresh?.type !== 'oauth' ||
+          fresh.askedModeration ||
+          blueskyOAuthClientKind(fresh) !== kind
+        ) {
+          return
+        }
+        await writeStoredBlueskySession(database, did, {
+          ...fresh,
+          askedModeration: true
+        })
+      })
+    } catch (error) {
+      logger.warn({
+        message: 'Could not record a Bluesky sign-in on its session',
+        actorId: actor.id,
+        err: toLoggableError(error)
+      })
+    }
+  }
   let result: { session: { did: string }; state?: string | null }
   try {
     result = await (await client).callback(params)
@@ -623,24 +654,11 @@ export const completeBlueskyOAuth = async (
       (!previous.stored ||
         (previous.stored.type === 'oauth' &&
           blueskyOAuthClientKind(previous.stored) === kind))
-    if (!keepsNewGrant) await dropRefusedGrant(did)
+    if (keepsNewGrant) await markAskedModeration(did)
+    else await dropRefusedGrant(did)
     return taken ? 'did_taken' : 'failed'
   }
-  // This sign-in asked for the moderation scopes (or its server refused
-  // them): the link is not asked to sign in again for them. Best effort: the
-  // link works without the mark, which only hides that card.
-  try {
-    await writeStoredBlueskySession(database, did, {
-      ...stored,
-      askedModeration: true
-    })
-  } catch (error) {
-    logger.warn({
-      message: 'Could not record a Bluesky sign-in on its session',
-      actorId: actor.id,
-      err: toLoggableError(error)
-    })
-  }
+  await markAskedModeration(did)
   // The old grant is no longer used here: signing in again replaced it (an
   // app password or an earlier OAuth grant), or the link moved to another
   // account. A sign-in that handed back the same grant keeps it.

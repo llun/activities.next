@@ -300,6 +300,23 @@ describe('Bluesky copy quote settings', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('writes no gate when the copy is replaced while the sync waits', async () => {
+    const { id } = await postedCopy({ policy: 'nobody' })
+    const real = database.getBlueskyCrosspost.bind(database)
+    const first = await real({ statusId: id })
+    const spy = vi
+      .spyOn(database, 'getBlueskyCrosspost')
+      // The one under the lock finds a newer copy at another address.
+      .mockImplementationOnce(real)
+      .mockResolvedValueOnce({
+        ...first!,
+        uri: `at://${OWN_DID}/app.bsky.feed.post/3lgatereplaced`
+      })
+    await syncBlueskyPostgate(database, id)
+    spy.mockRestore()
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('says so when a new copy’s gate can be neither written nor queued', async () => {
     const closed = await postedCopy({ policy: 'nobody' })
     post.mockRejectedValueOnce(

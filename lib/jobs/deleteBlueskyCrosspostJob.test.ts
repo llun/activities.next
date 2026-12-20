@@ -102,6 +102,26 @@ describe('deleteBlueskyCrosspostJob', () => {
     expect(database.deleteBlueskyNativeCopy).toHaveBeenCalled()
   })
 
+  it('deletes the quote settings of a copy already gone from Bluesky', async () => {
+    vi.mocked(canWriteBlueskyQuoteSettings).mockResolvedValue(true)
+    const uri = `at://${OWN_DID}/app.bsky.feed.post/3kgone`
+    get.mockRejectedValueOnce(
+      new BlueskyRequestError(
+        'com.atproto.repo.getRecord',
+        400,
+        'RecordNotFound'
+      )
+    )
+    await run(uri, { expectedCreatedAt: '2024-10-27T03:33:20.000Z' })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('com.atproto.repo.deleteRecord', {
+      repo: OWN_DID,
+      collection: 'app.bsky.feed.postgate',
+      rkey: '3kgone'
+    })
+    expect(database.deleteBlueskyNativeCopy).toHaveBeenCalledWith({ uri })
+  })
+
   it('keeps the local copy when the remote delete fails, so the retry removes both', async () => {
     post.mockRejectedValueOnce(
       new BlueskyRequestError('com.atproto.repo.deleteRecord', 503)

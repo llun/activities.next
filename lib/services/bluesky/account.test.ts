@@ -474,11 +474,15 @@ describe('Bluesky account service', () => {
       vi.mocked(getBlueskyOAuthClient).mockReturnValue(
         Promise.resolve({
           callback,
+          runtime: { usingLock },
           serverFactory: {
             fromIssuer: vi.fn().mockResolvedValue({ request })
           }
         }) as never
       )
+    const usingLock = vi.fn(
+      async (_name: string, fn: () => Promise<unknown>) => await fn()
+    )
 
     it('refuses starting or finishing sign-in when federation policy disallows Bluesky', async () => {
       const authorize = vi.fn()
@@ -887,6 +891,11 @@ describe('Bluesky account service', () => {
       ).toMatchObject({ did: DID, authType: 'oauth' })
       // A sign-in from now on asked for the moderation scopes: its link is
       // not asked again for them, whatever its server granted.
+      // The mark is written on a fresh read under the library's refresh lock.
+      expect(usingLock).toHaveBeenCalledWith(
+        `@atproto-oauth-client-${DID}`,
+        expect.any(Function)
+      )
       expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
         ...storedOAuthSession(),
         askedModeration: true
@@ -904,6 +913,58 @@ describe('Bluesky account service', () => {
           data: { actorId: 'actor-a' }
         })
       )
+    })
+
+    it('marks the session a refresh rotated meanwhile, not the copy read before linking', async () => {
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
+      )
+      const rotated = storedOAuthSession('rotated-refresh')
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce(storedOAuthSession() as never)
+        .mockResolvedValue(rotated as never)
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
+        ...rotated,
+        askedModeration: true
+      })
+      expect(writeStoredBlueskySession).not.toHaveBeenCalledWith(
+        database,
+        DID,
+        expect.objectContaining({
+          session: expect.objectContaining({
+            tokenSet: expect.objectContaining({ refresh_token: 'new-refresh' })
+          })
+        })
+      )
+    })
+
+    it('still links when the sign-in mark cannot be written', async () => {
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue(
+        storedOAuthSession() as never
+      )
+      vi.mocked(writeStoredBlueskySession).mockRejectedValueOnce(
+        new Error('db down')
+      )
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(
+        await database.getBlueskyAccount({ actorId: 'actor-a' })
+      ).toMatchObject({ did: DID, authType: 'oauth' })
     })
 
     it('finishes sign-in with the client the state names', async () => {
