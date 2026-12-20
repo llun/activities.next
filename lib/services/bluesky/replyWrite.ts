@@ -80,7 +80,7 @@ export const BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE =
 export const BLUESKY_REPLY_SESSION_ENDED_MESSAGE =
   'Your Bluesky sign-in ended. Link the account again in Settings › Other networks.'
 export const BLUESKY_REPLY_COLLISION_MESSAGE =
-  'Bluesky already holds a different post under this reply’s key.'
+  'Bluesky already holds a different post under this post’s key.'
 export const BLUESKY_REPLY_UNEXPECTED_MESSAGE =
   'Bluesky answered in a way this server could not use.'
 export const BLUESKY_REPLY_REFUSED_MESSAGE = 'Bluesky did not accept the reply.'

@@ -1122,19 +1122,21 @@ describe('Bluesky reply & delete service', () => {
         })
         if (!pending.stored) throw new Error('expected a stored quote')
         const consume = vi.spyOn(database, 'consumeRateLimit')
-
-        await expect(
-          replyToBlueskyPost(database, actor, {
-            [field]: pending.statusId,
-            text: 'Too soon'
+        try {
+          await expect(
+            replyToBlueskyPost(database, actor, {
+              [field]: pending.statusId,
+              text: 'Too soon'
+            })
+          ).rejects.toMatchObject({
+            status: 422,
+            message:
+              'This post is still being posted to Bluesky. Try again in a moment.'
           })
-        ).rejects.toMatchObject({
-          status: 422,
-          message:
-            'This post is still being posted to Bluesky. Try again in a moment.'
-        })
-        expect(consume).not.toHaveBeenCalled()
-        consume.mockRestore()
+          expect(consume).not.toHaveBeenCalled()
+        } finally {
+          consume.mockRestore()
+        }
       }
     )
 
@@ -1158,10 +1160,12 @@ describe('Bluesky reply & delete service', () => {
       ).rejects.toMatchObject({ status: 404 })
     })
 
-    it('answers 404 for a stored Bluesky post the actor may not read', async () => {
+    // Someone else's post still being posted: the 404 comes before the
+    // pending refusal, so the refusal does not tell that it exists.
+    it('answers 404 for a stored Bluesky post the actor may not read, even one still being posted', async () => {
       const hiddenId = (await database.upsertBlueskyPost({
         uri: `at://${ROOT_DID}/app.bsky.feed.post/3khidden`,
-        cid: QUOTED_CID,
+        cid: '',
         did: ROOT_DID,
         rkey: '3khidden',
         actorId: (await database.upsertBlueskyActor({

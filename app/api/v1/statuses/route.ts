@@ -530,8 +530,25 @@ export const POST = traceApiRoute(
             }
           }
           // A quote of a Bluesky post is posted on Bluesky right away, never
-          // scheduled.
-          if (await resolveQuotedBlueskyId(database, note.quoted_status_id)) {
+          // scheduled. One the actor cannot read is a 404, as for a parent.
+          const scheduledBlueskyQuoteId = await resolveQuotedBlueskyId(
+            database,
+            note.quoted_status_id
+          )
+          if (scheduledBlueskyQuoteId) {
+            const readable = await getReadableStatusForAction({
+              database,
+              statusId: scheduledBlueskyQuoteId,
+              currentActor
+            })
+            if (!readable) {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: 'Record not found' },
+                responseStatusCode: 404
+              })
+            }
             return apiResponse({
               req,
               allowedMethods: CORS_HEADERS,

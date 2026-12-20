@@ -805,7 +805,7 @@ describe('POST /api/v1/statuses', () => {
       )
     })
 
-    it("answers 404 for another account's Bluesky post still being posted", async () => {
+    it("answers 404 for another account's Bluesky post still being posted, scheduled or not", async () => {
       const { actorId } = await storeBlueskyPost(database, 'quotehidden')
       const hidden = (await database.upsertBlueskyPost({
         uri: 'at://did:plc:quotehiddenzzzzzzzzzzzzz/app.bsky.feed.post/pending',
@@ -827,6 +827,13 @@ describe('POST /api/v1/statuses', () => {
 
       expect(response.status).toBe(404)
       expect(replyToBlueskyPost).not.toHaveBeenCalled()
+
+      const scheduled = await postStatus({
+        status: 'Quoting a hidden post later',
+        quoted_status_id: hidden.statusId,
+        scheduled_at: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+      })
+      expect(scheduled.status).toBe(404)
     })
 
     it('refuses quoted_status_id of a fediverse post in a Bluesky reply with 422', async () => {

@@ -484,6 +484,29 @@ describe('Bluesky reply write job', () => {
         expect(await failedNotifications()).toHaveLength(1)
       })
 
+      it('calls the unreadable image one in a quote when a quote fails on it', async () => {
+        const id = await createImage(31)
+        vi.mocked(readStoredImage).mockResolvedValue(null)
+        const { statusId } = await createPending('Photo quote', {
+          reply: undefined,
+          embed: {
+            $type: PENDING_REPLY_IMAGES_TYPE,
+            mediaIds: [id],
+            quote: { uri: PARENT_URI, cid: cid('p') }
+          }
+        })
+
+        await postPendingBlueskyReply(database, statusId)
+
+        expect(createCalls()).toHaveLength(0)
+        expect(await database.getBlueskyReplyWrite({ statusId })).toMatchObject(
+          {
+            state: 'failed',
+            error: 'An image in this quote could not be read.'
+          }
+        )
+      })
+
       it('keeps four images when it adopts the fallback an earlier attempt wrote', async () => {
         const ids: string[] = []
         for (let index = 0; index < 6; index++) {
