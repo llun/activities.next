@@ -863,6 +863,20 @@ describe('RegionHeatmapDetail', () => {
     ).not.toHaveAttribute('role')
   })
 
+  it('drops the sharpening line once polling stalls', () => {
+    render(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        pollingStalled
+        heatmap={{
+          ...completedHeatmap,
+          tileBuild: { status: 'generating', scannedCount: 1, totalCount: 4 }
+        }}
+      />
+    )
+    expect(screen.queryByText(/Sharpening map…/)).not.toBeInTheDocument()
+  })
+
   describe('sharing while filtered', () => {
     it('says the full map is shared and leaves out the preview', () => {
       render(

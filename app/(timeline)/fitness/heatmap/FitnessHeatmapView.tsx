@@ -839,6 +839,10 @@ export const FitnessHeatmapView: FC<Props> = ({
       // Optimistically prune the region's rows so a removed region doesn't
       // reappear from a stale cache row.
       shareOverridesRef.current.delete(key)
+      // The same rectangle drawn again is a new map: it builds on first open.
+      for (const focus of autoEnqueuedRef.current) {
+        if (focus.endsWith(`:${key}`)) autoEnqueuedRef.current.delete(focus)
+      }
       setHeatmaps((current) =>
         current.filter((heatmap) => (heatmap.region ?? '') !== key)
       )

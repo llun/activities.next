@@ -485,7 +485,10 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
   const building = busy || sharpening
   // A retry of failed tiles waits in the queue with the old failed row on
   // screen: say it is sharpening, without a percent, until the run moves.
-  const showSharpening = sharpening || (sharpenFailed && busy)
+  // A stalled poll leaves the last percent frozen, so the line goes and the
+  // stall warning speaks instead.
+  const showSharpening =
+    !pollingStalled && (sharpening || (sharpenFailed && busy))
   // A failure is read out only when it ends a build seen during the visit
   // and differs from the row that build started on: a map opened already
   // failed, a Cancel of a queued retry or a stalled one shows the same old
