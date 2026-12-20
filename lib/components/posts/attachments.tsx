@@ -22,6 +22,7 @@ import type { Attachment } from '@/lib/types/domain/attachment'
 import {
   BLUESKY_VIDEO_MEDIA_TYPE,
   isAudibleAttachment,
+  isBlueskyVideoPlaylistUrl,
   isVisualAttachment
 } from '@/lib/types/domain/attachmentHelpers'
 import type { Status, StatusNote } from '@/lib/types/domain/status'
@@ -379,12 +380,20 @@ const BlueskyVideoPoster: FC<BlueskyVideoPosterProps> = ({
 }) => {
   const alt = attachment.name?.trim()
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const linkRef = useRef<HTMLAnchorElement | null>(null)
   const [playing, setPlaying] = useState(false)
-  const failed = useBlueskyVideoPlayback(videoRef, attachment.url, playing)
-  // The tapped poster button is gone: keep keyboard focus on the video.
+  // A playlist off the Bluesky video host is never played: it is a link from
+  // the start rather than a play button that turns into one.
+  const playable = isBlueskyVideoPlaylistUrl(attachment.url)
+  const failed =
+    useBlueskyVideoPlayback(videoRef, attachment.url, playing) || !playable
+  // The tapped poster button is gone, and so is the video once it fails: keep
+  // keyboard focus on what took its place.
   useEffect(() => {
-    if (playing) videoRef.current?.focus()
-  }, [playing])
+    if (!playing) return
+    if (failed) linkRef.current?.focus()
+    else videoRef.current?.focus()
+  }, [playing, failed])
 
   const poster = (
     <>
@@ -409,6 +418,7 @@ const BlueskyVideoPoster: FC<BlueskyVideoPosterProps> = ({
   if (failed) {
     return (
       <a
+        ref={linkRef}
         href={href}
         target="_blank"
         rel="noopener noreferrer"
@@ -439,7 +449,7 @@ const BlueskyVideoPoster: FC<BlueskyVideoPosterProps> = ({
       >
         <video
           ref={videoRef}
-          className={cn(mediaClassName, 'object-contain')}
+          className={cn(mediaClassName, 'object-contain', MEDIA_FOCUS_CLASS)}
           poster={attachment.thumbnailUrl ?? undefined}
           controls
           playsInline

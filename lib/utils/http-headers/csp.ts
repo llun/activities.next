@@ -123,6 +123,18 @@ const getRemoteMediaCspSources = (
   return remoteMediaSources.length > 0 ? remoteMediaSources : ['https:']
 }
 
+// Whether remote media sources (as `getRemoteMediaCspSources` returns them)
+// already let the page load from an https origin: `https:`, the origin itself,
+// or a `https://*.parent` wildcard over it.
+const remoteMediaSourcesAllow = (sources: string[], origin: string) => {
+  const hostname = new URL(origin).hostname
+  return sources.some((source) => {
+    if (source === 'https:' || source === origin) return true
+    const wildcard = /^https:\/\/\*\.([^/:]+)$/.exec(source)
+    return Boolean(wildcard && hostname.endsWith(`.${wildcard[1]}`))
+  })
+}
+
 let cachedContentSecurityPolicy: string | null = null
 let cachedEmbedContentSecurityPolicy: string | null = null
 
@@ -198,12 +210,13 @@ const buildContentSecurityPolicy = (
   // hls.js fetches a Bluesky video's playlist and segments, so the host the
   // web UI plays them from (and its CDN, which it redirects segments to) is
   // reachable when remote media may load from it. Safari plays the same
-  // playlist natively under `media-src`.
-  const blueskyVideoSources =
-    remoteMediaSources.includes('https:') ||
-    remoteMediaSources.includes(BLUESKY_VIDEO_ORIGIN)
-      ? [BLUESKY_VIDEO_ORIGIN, BLUESKY_VIDEO_CDN_ORIGIN]
-      : []
+  // playlist natively under `media-src`, which gains the CDN for the redirect.
+  const blueskyVideoSources = remoteMediaSourcesAllow(
+    remoteMediaSources,
+    BLUESKY_VIDEO_ORIGIN
+  )
+    ? [BLUESKY_VIDEO_ORIGIN, BLUESKY_VIDEO_CDN_ORIGIN]
+    : []
   const connectSources = Array.from(
     new Set([
       "'self'",
@@ -245,6 +258,9 @@ const buildContentSecurityPolicy = (
       ...remoteMediaSources,
       ...serviceMediaSources,
       ...(mediaStorageSource ? [mediaStorageSource] : []),
+      ...blueskyVideoSources.filter(
+        (origin) => !remoteMediaSourcesAllow(remoteMediaSources, origin)
+      ),
       'blob:'
     ])
   ).join(' ')

@@ -3941,12 +3941,14 @@ The full rules live in
   it can (Safari) and otherwise through `hls.js`, imported only then so a feed
   never loads it; a native attempt that errors (Chrome says `maybe` but refuses
   the MPEG-TS segments) gets hls.js next. Only a playlist on
-  `BLUESKY_VIDEO_ORIGIN` is played, because that host and the CDN it redirects
-  to (`BLUESKY_VIDEO_CDN_ORIGIN`) are the ones the CSP's `connect-src` names
-  (added when remote media may load from them). When it cannot play (another
-  host, no HLS support, a fatal load error) the poster becomes an `<a>` to the
-  post on Bluesky. It never
-  opens the lightbox.
+  `BLUESKY_VIDEO_ORIGIN` is played (any other playlist is a link from the
+  start), because that host and the CDN it redirects to
+  (`BLUESKY_VIDEO_CDN_ORIGIN`) are the ones the CSP's `connect-src` names,
+  added when remote media may load from the video host (`https:`, the host, or
+  a wildcard over it; `media-src` then gains the CDN too when it is not already
+  covered). When it cannot play (no HLS support, a fatal load error) the
+  poster becomes an `<a>` to the post on Bluesky, and focus moves to it. It
+  never opens the lightbox.
 - **A stored dimension of `0` means "unknown", not "zero pixels"** — several
   media-storage paths persist `metaData.width ?? 0` — so every read goes through
   `getMediaGeometry`, which also clamps pathological shapes and falls back to a

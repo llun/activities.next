@@ -62,7 +62,8 @@ export const useBlueskyVideoPlayback = (
             fail()
             return
           }
-          const instance = new HlsPlayer()
+          // A strip tile or a phone column needs no full-size rendition.
+          const instance = new HlsPlayer({ capLevelToPlayerSize: true })
           hls = instance
           instance.on(HlsPlayer.Events.ERROR, (_event, data) => {
             if (data.fatal) fail()
