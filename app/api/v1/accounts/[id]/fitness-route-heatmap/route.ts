@@ -6,9 +6,12 @@ import { normalizeRegionParam } from '@/lib/fitness/regions'
 import { GENERATE_FITNESS_ROUTE_HEATMAP_JOB_NAME } from '@/lib/jobs/names'
 import {
   HeatmapTileSource,
-  buildHeatmapTileSource,
-  isPyramidVariantHeatmap
+  buildHeatmapTileSource
 } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
+import {
+  FULL_MAP_PYRAMID_VARIANT,
+  pyramidVariantKey
+} from '@/lib/services/fitness-files/heatmapTiles/variant'
 import {
   NulFreeString,
   TrimmedOptionalActivityTypeParam
@@ -18,8 +21,12 @@ import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import { AppRouterParams } from '@/lib/services/guards/types'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getQueue } from '@/lib/services/queue'
-import { FitnessRouteHeatmap } from '@/lib/types/database/fitnessRouteHeatmap'
-import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
+import {
+  FitnessRouteHeatmap,
+  FitnessRouteHeatmapPeriodType,
+  RouteHeatmapFilterOptions
+} from '@/lib/types/database/fitnessRouteHeatmap'
+import { FitnessRouteHeatmapPyramid } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { refineHeatmapPeriodKey } from '@/lib/utils/fitnessHeatmapPeriod'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -75,9 +82,55 @@ const FitnessRouteHeatmapTriggerBody = z
   })
   .superRefine(refineHeatmapPeriodKey)
 
+/**
+ * Where the tile pyramid behind a row stands, for the owner only: lets the page
+ * say the map is still sharpening while another region's run holds the build,
+ * and that a build failed. Null when the row's scope has no pyramid yet (never
+ * built, evicted, or a month, which never gets one).
+ */
+const serializeTileBuild = (pyramid: FitnessRouteHeatmapPyramid | null) =>
+  pyramid
+    ? {
+        status: pyramid.status,
+        scannedCount: pyramid.scannedCount,
+        totalCount: pyramid.totalCount,
+        error: pyramid.error ?? null
+      }
+    : null
+
+/**
+ * Whether the owner has routes in a sport and year scope, so a trigger for it
+ * may build that scope's pyramid. Only what the menus offer can mint one, which
+ * bounds the pyramids a caller can ask for to the owner's own sports and years.
+ */
+const hasRoutesInScope = (
+  options: RouteHeatmapFilterOptions,
+  {
+    activityType,
+    periodType,
+    periodKey
+  }: {
+    activityType: string | null
+    periodType: FitnessRouteHeatmapPeriodType
+    periodKey: string
+  }
+): boolean => {
+  if (periodType === 'monthly') return false
+  const year = periodType === 'yearly' ? Number(periodKey) : null
+  if (activityType === null) {
+    return year !== null && options.years.includes(year)
+  }
+  const sport = options.sports.find(
+    (entry) => entry.activityType === activityType
+  )
+  if (!sport) return false
+  return year === null || sport.years.includes(year)
+}
+
 const serializeRouteHeatmap = (
   heatmap: FitnessRouteHeatmap,
-  tileSource: HeatmapTileSource | null
+  tileSource: HeatmapTileSource | null,
+  pyramid: FitnessRouteHeatmapPyramid | null
 ) => ({
   id: heatmap.id,
   activityType: heatmap.activityType,
@@ -95,6 +148,7 @@ const serializeRouteHeatmap = (
   shareToken: heatmap.shareToken ?? null,
   error: heatmap.error ?? null,
   tileSource,
+  tileBuild: serializeTileBuild(pyramid),
   createdAt: heatmap.createdAt,
   updatedAt: heatmap.updatedAt
 })
@@ -187,29 +241,57 @@ export const GET = traceApiRoute(
       })
     }
 
-    // Only the all-activities/all-time row can be tile-backed, so the pyramid
-    // is read only for that one — every other row would pay an extra query to
-    // be told null.
+    // The pyramid of this row's scope: the full map, or one of the owner's
+    // sport and year pyramids. A month has none, so it pays no query.
     //
     // Best-effort, like the same read on both public pages: tile work must
     // never cost the user the heatmap they can actually see. Letting this throw
-    // would trade the whole untiled response for a table nothing renders yet,
-    // which is the one trade the pyramid's own rules forbid.
-    const pyramid = isPyramidVariantHeatmap(heatmap)
-      ? await database
-          .getFitnessRouteHeatmapPyramid({
-            actorId: id,
-            variantKey: FULL_MAP_PYRAMID_VARIANT
-          })
-          .catch((error) => {
-            logger.warn({
-              message: 'Failed to read the route heatmap pyramid for a heatmap',
-              actorId: id,
-              err: toLoggableError(error)
+    // would trade the whole untiled response for tiles it may not even have.
+    const variantKey = pyramidVariantKey({
+      activityType: heatmap.activityType ?? null,
+      periodType: heatmap.periodType,
+      periodKey: heatmap.periodKey
+    })
+    const pyramid =
+      variantKey === null
+        ? null
+        : await database
+            .getFitnessRouteHeatmapPyramid({ actorId: id, variantKey })
+            .catch((error) => {
+              logger.warn({
+                message:
+                  'Failed to read the route heatmap pyramid for a heatmap',
+                actorId: id,
+                variantKey,
+                err: toLoggableError(error)
+              })
+              return null
             })
-            return null
+
+    // Opening a sport or year map keeps its pyramid among the ones the actor
+    // keeps. Only `lastOpenedAt` is written, never the build's heartbeat, and
+    // at most hourly. Best-effort: a missed touch can only let an
+    // often-opened map be evicted a little sooner.
+    if (
+      pyramid &&
+      variantKey !== null &&
+      variantKey !== FULL_MAP_PYRAMID_VARIANT
+    ) {
+      await database
+        .touchFitnessRouteHeatmapPyramidOpened({
+          actorId: id,
+          variantKey,
+          openedAt: Date.now()
+        })
+        .catch((error) => {
+          logger.warn({
+            message: 'Failed to record opening a route heatmap pyramid',
+            actorId: id,
+            variantKey,
+            err: toLoggableError(error)
           })
-      : null
+        })
+    }
 
     return apiResponse({
       req,
@@ -217,7 +299,8 @@ export const GET = traceApiRoute(
       data: {
         heatmap: serializeRouteHeatmap(
           heatmap,
-          buildHeatmapTileSource(heatmap, pyramid)
+          buildHeatmapTileSource(heatmap, pyramid),
+          pyramid
         )
       }
     })
@@ -386,6 +469,42 @@ export const POST = traceApiRoute(
             : baseJobId
     )
 
+    // A sport or year scope builds its own pyramid only when the owner has
+    // routes in it, so a caller cannot mint pyramids for scopes the menus never
+    // offer. The full map always builds and a month never does, in the job.
+    // Best-effort: if the check fails the run still makes the heatmap, without
+    // tiles, and the next trigger asks again.
+    const requestedVariant = pyramidVariantKey({
+      activityType: activityType ?? null,
+      periodType,
+      periodKey
+    })
+    let buildTiles = false
+    if (
+      requestedVariant !== null &&
+      requestedVariant !== FULL_MAP_PYRAMID_VARIANT
+    ) {
+      buildTiles = await database
+        .getRouteHeatmapFilterOptions({ actorId: id })
+        .then((options) =>
+          hasRoutesInScope(options, {
+            activityType: activityType ?? null,
+            periodType,
+            periodKey
+          })
+        )
+        .catch((error) => {
+          logger.error({
+            message:
+              'Failed to read route heatmap filter options; queuing without tiles',
+            actorId: id,
+            variantKey: requestedVariant,
+            err: toLoggableError(error)
+          })
+          return false
+        })
+    }
+
     try {
       await getQueue().publish({
         id: jobId,
@@ -397,6 +516,7 @@ export const POST = traceApiRoute(
           periodKey,
           region,
           requestedAt,
+          ...(buildTiles ? { buildTiles: true } : {}),
           ...(shouldResume
             ? { resume: true, cursorOffset: existing.cursorOffset }
             : {})

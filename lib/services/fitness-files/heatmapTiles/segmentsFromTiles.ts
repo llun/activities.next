@@ -4,17 +4,17 @@ import type {
   FitnessRouteHeatmapBounds,
   FitnessRouteHeatmapSegment
 } from '@/lib/types/database/fitnessRouteHeatmap'
-import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { projectWebMercator } from '@/lib/utils/webMercator'
 
 import { TILE_LADDER_ZOOMS, TILE_MAX_ZOOM, TILE_MIN_ZOOM } from './constants'
+import { getSharedHeatmapPyramid } from './sharedPyramid'
 import { decodeTile, tilesForBounds } from './tileCodec'
 import {
   classifyTileAgainstRegion,
   clipTileSegmentsToRegion
 } from './tileRegion'
 import { HeatmapTileRun, tileRunsToLngLat } from './tileRuns'
-import { buildHeatmapTileSource, isPyramidVariantHeatmap } from './tileSource'
+import { buildSharedHeatmapTileSource } from './tileSource'
 
 /**
  * A run with its visit count kept, so a renderer can shade by it.
@@ -111,8 +111,9 @@ export const imageZoomForBounds = (
  * actor's whole history and the filters live in the row, not in the tiles, so a
  * share scoped to one sport or one year cannot be served from them at all --
  * clipping bounds the geography and nothing else, so it cannot catch this.
- * `buildHeatmapTileSource` is the same predicate the public tile route refuses
- * on, and it carries the version the rows are then held to.
+ * `getSharedHeatmapPyramid` reads only the full map, and only for a full-map
+ * row, and `buildSharedHeatmapTileSource` is the same predicate the public tile
+ * route refuses on, carrying the version the rows are then held to.
  *
  * Clipping to the share's region happens HERE rather than being assumed: the
  * pyramid is stored unclipped and covers the actor's whole history, so an image
@@ -124,16 +125,11 @@ export const buildHeatmapSegmentsFromTiles = async (
   database: Database,
   { heatmap, bounds, width, height, regionBounds }: BuildParams
 ): Promise<HeatmapSegmentWithCount[] | null> => {
-  const { actorId } = heatmap
-  // Before the read, because a variant is not something the pyramid can answer
-  // however complete it is.
-  if (!isPyramidVariantHeatmap(heatmap)) return null
-
-  const pyramid = await database.getFitnessRouteHeatmapPyramid({
-    actorId,
-    variantKey: FULL_MAP_PYRAMID_VARIANT
-  })
-  const source = buildHeatmapTileSource(heatmap, pyramid)
+  // Null, with no read, for a row filtered to one sport or one year: its own
+  // pyramid is the owner's alone, and the full map is not something it can
+  // answer however complete that is.
+  const pyramid = await getSharedHeatmapPyramid(database, heatmap)
+  const source = buildSharedHeatmapTileSource(heatmap, pyramid)
   if (!pyramid || !source) return null
 
   const z = imageZoomForBounds(bounds, width, height)

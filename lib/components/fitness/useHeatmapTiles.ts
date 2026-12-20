@@ -227,6 +227,20 @@ const tileColumnsForBounds = (
   return { xs, minY: range.minY, maxY: range.maxY, count: xs.length * rows }
 }
 
+/**
+ * A cached tile's key. The variant is part of it because versions count per
+ * pyramid: a sport's pyramid at version 3 and the full map at version 3 are
+ * different tiles under the same version, and switching between them must
+ * never draw one from the other's cache.
+ */
+const tileCacheKey = (
+  variant: string,
+  version: number,
+  z: number,
+  x: number,
+  y: number
+) => `${variant}:${version}:${z}:${x}:${y}`
+
 const chunk = <T>(items: T[], size: number): T[][] => {
   const chunks: T[][] = []
   for (let index = 0; index < items.length; index += size) {
@@ -245,7 +259,9 @@ const chunk = <T>(items: T[], size: number): T[][] => {
  * not a safety net. Panning re-asks for mostly the same tiles, so the cache is
  * what makes it cheap rather than the request size. And a pyramid rebuild
  * invalidates everything at once, which is why the version is part of every key
- * and a batch answering with a different one empties the cache.
+ * and a batch answering with a different one empties the cache. The variant
+ * (which sport and year the pyramid is) is part of every key too, because
+ * versions only order the builds of one pyramid.
  */
 export const useHeatmapTiles = ({
   tileSource,
@@ -261,6 +277,7 @@ export const useHeatmapTiles = ({
 
   const cacheRef = useRef(new Map<string, HeatmapTileRun[]>())
   const versionRef = useRef<number>(tileSource?.version ?? 0)
+  const variantRef = useRef<string>(tileSource?.variant ?? '')
   const abortRef = useRef<AbortController | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fetchRef = useRef<HeatmapTileFetcher | undefined>(fetchTiles)
@@ -279,16 +296,20 @@ export const useHeatmapTiles = ({
   }, [fetchTiles])
 
   // A different pyramid is a different set of tiles; nothing cached survives.
+  // That is a rebuild of the same one (a new version) or another one entirely
+  // (a new variant, which may well be at the same version number).
   //
   // And the map must be re-asked, not merely cleared. Every call into this hook
   // comes from a map GESTURE, so a pyramid that finishes building — or is
   // rebuilt — while someone is looking at the map would otherwise leave them on
   // untiled geometry until they happened to pan.
   const sourceVersion = tileSource?.version ?? 0
+  const sourceVariant = tileSource?.variant ?? ''
   useEffect(() => {
     abortRef.current?.abort()
     if (timerRef.current) clearTimeout(timerRef.current)
     versionRef.current = sourceVersion
+    variantRef.current = sourceVariant
     cacheRef.current.clear()
     signatureRef.current = null
     setState({ runs: [], groups: [], zoom: null })
@@ -296,7 +317,7 @@ export const useHeatmapTiles = ({
     const viewport = viewportRef.current
     if (!enabled || !viewport) return
     void loadRef.current(viewport)
-  }, [enabled, sourceVersion])
+  }, [enabled, sourceVariant, sourceVersion])
 
   useEffect(
     () => () => {
@@ -358,7 +379,7 @@ export const useHeatmapTiles = ({
 
     const cache = cacheRef.current
     const keyFor = (x: number, y: number) =>
-      `${versionRef.current}:${z}:${x}:${y}`
+      tileCacheKey(variantRef.current, versionRef.current, z, x, y)
     // Touch what this view already holds BEFORE fetching, so the tiles it is
     // about to draw are the newest entries. Otherwise eviction — which runs as
     // each batch lands — takes the returning view's own cached tiles first,
@@ -395,7 +416,9 @@ export const useHeatmapTiles = ({
         //
         // Only ever forward. A response answering an OLDER version is a reply
         // to a request this pass has already superseded; adopting it would
-        // rewind the version and re-show the previous build's tiles.
+        // rewind the version and re-show the previous build's tiles. Versions
+        // compare within one variant only: switching variant aborts this pass
+        // before its replies are read, so none of them reaches this point.
         if (response.version > versionRef.current) {
           cache.clear()
           versionRef.current = response.version
@@ -413,7 +436,7 @@ export const useHeatmapTiles = ({
 
         for (const { x, y } of batch) {
           const payload = response.tiles[`${x}:${y}`]
-          const key = `${versionRef.current}:${z}:${x}:${y}`
+          const key = keyFor(x, y)
           cache.set(
             key,
             payload ? tileRunsToLngLat(z, x, y, decodeTile(payload)) : []
@@ -435,7 +458,7 @@ export const useHeatmapTiles = ({
     const runs: HeatmapTileRun[] = []
     const groups: HeatmapTileGroup[] = []
     for (const { x, y } of wanted) {
-      const key = `${versionRef.current}:${z}:${x}:${y}`
+      const key = keyFor(x, y)
       const cached = cache.get(key)
       if (!cached) continue
       // Touch on read so the LRU evicts what the viewport stopped needing

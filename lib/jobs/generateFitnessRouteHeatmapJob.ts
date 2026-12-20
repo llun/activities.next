@@ -154,9 +154,10 @@ const JobData = z.object({
    * (all sports, all time) always builds and ignores this; a month never does.
    *
    * Opt-in, because each variant pyramid is a copy of part of the history and
-   * an actor keeps only a few of them: a recreate sets it only for the
-   * variants that already had a pyramid, and a continuation carries it on
-   * with the build's token. Nothing else sets it yet.
+   * an actor keeps only a few of them: the owner's trigger sets it only for a
+   * sport or year the owner has routes in, a recreate only for the variants
+   * that already had a pyramid, and a continuation carries it on with the
+   * build's token.
    */
   buildTiles: z.boolean().optional()
 })

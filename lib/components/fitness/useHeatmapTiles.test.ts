@@ -44,7 +44,8 @@ describe('useHeatmapTiles', () => {
     minZoom: 4,
     maxZoom: 16,
     ladder: [4, 6, 8, 10, 12, 14, 16],
-    extent: TILE_EXTENT
+    extent: TILE_EXTENT,
+    variant: ''
   }
 
   // A small area near Amsterdam; at z12 this is a handful of tiles.
@@ -388,6 +389,81 @@ describe('useHeatmapTiles', () => {
 
     await waitFor(() => expect(fetchTiles).toHaveBeenCalledTimes(2))
     expect(fetchTiles.mock.calls[1][0].version).toBe(9)
+  })
+
+  it("switches to another sport's pyramid at the same version without reusing a tile", async () => {
+    // Versions count per pyramid, so the full map and a sport can both be at
+    // version 3. Keyed on the version alone, the switch would keep drawing the
+    // full map's cached tiles under the sport's name.
+    const fullMapFetch = vi.fn(async ({ tiles }) => batchOf(tiles, 3))
+    const sportFetch = vi.fn(async ({ tiles }) => ({
+      version: 3,
+      tiles: Object.fromEntries(
+        tiles.map(({ x, y }: { x: number; y: number }) => [`${x}:${y}`, null])
+      )
+    }))
+    const { rerender, result } = renderHook(
+      ({ source, fetchTiles }) =>
+        useHeatmapTiles({ tileSource: source, fetchTiles }),
+      { initialProps: { source: tileSource, fetchTiles: fullMapFetch } }
+    )
+
+    act(() => result.current.onViewChange({ zoom: 12, bounds }))
+    await settle()
+    await waitFor(() => expect(result.current.runs.length).toBeGreaterThan(0))
+
+    rerender({
+      source: { ...tileSource, variant: 'all_time:all:Running' },
+      fetchTiles: sportFetch
+    })
+
+    await waitFor(() => expect(sportFetch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(result.current.runs).toEqual([]))
+    expect(result.current.groups).toEqual([])
+    expect(sportFetch.mock.calls[0][0].tiles.length).toBe(
+      fullMapFetch.mock.calls[0][0].tiles.length
+    )
+  })
+
+  it('ignores a late reply for the pyramid it switched away from', async () => {
+    const deferred = createDeferred<FitnessRouteHeatmapTileBatch>()
+    const fullMapFetch = vi.fn(() => deferred.promise)
+    const sportFetch = vi.fn(async ({ tiles }) => ({
+      version: 3,
+      tiles: Object.fromEntries(
+        tiles.map(({ x, y }: { x: number; y: number }) => [`${x}:${y}`, null])
+      )
+    }))
+    const { rerender, result } = renderHook(
+      ({ source, fetchTiles }) =>
+        useHeatmapTiles({ tileSource: source, fetchTiles }),
+      {
+        initialProps: {
+          source: tileSource,
+          fetchTiles: fullMapFetch as HeatmapTileFetcher
+        }
+      }
+    )
+
+    act(() => result.current.onViewChange({ zoom: 12, bounds }))
+    await settle()
+    await waitFor(() => expect(fullMapFetch).toHaveBeenCalledTimes(1))
+
+    rerender({
+      source: { ...tileSource, variant: 'yearly:2024:' },
+      fetchTiles: sportFetch
+    })
+    await waitFor(() => expect(sportFetch).toHaveBeenCalledTimes(1))
+
+    const requested = fullMapFetch.mock.calls[0] as unknown as [
+      { tiles: Array<{ x: number; y: number }> }
+    ]
+    await act(async () => {
+      deferred.resolve(batchOf(requested[0].tiles, 3))
+      await deferred.promise
+    })
+
+    expect(result.current.runs).toEqual([])
   })
 
   it('keeps the ceiling within reach of a real viewport', () => {

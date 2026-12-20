@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { getDatabase } from '@/lib/database'
 import { normalizeRegionParam } from '@/lib/fitness/regions'
-import { isPyramidVariantHeatmap } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
+import { isFullMapHeatmap } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
 import {
   NulFreeString,
   TrimmedOptionalActivityTypeParam
@@ -168,7 +168,7 @@ export const POST = traceApiRoute(
     // the heatmap page can address, so a token on any other row is a public link
     // its owner could never find again to revoke. The public routes would not
     // resolve it either (see `onlyAllActivitiesAllTimeShares`).
-    if (!isPyramidVariantHeatmap(existing)) {
+    if (!isFullMapHeatmap(existing)) {
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,

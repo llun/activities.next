@@ -4,16 +4,13 @@ import { FC } from 'react'
 
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
-import {
-  buildHeatmapTileSource,
-  isPyramidVariantHeatmap
-} from '@/lib/services/fitness-files/heatmapTiles/tileSource'
+import { getSharedHeatmapPyramid } from '@/lib/services/fitness-files/heatmapTiles/sharedPyramid'
+import { buildSharedHeatmapTileSource } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
 import {
   resolveSharedHeatmapRegionBounds,
   toPublicHeatmap
 } from '@/lib/services/fitness-files/publicHeatmap'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
-import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -63,22 +60,17 @@ const Page: FC<PageProps> = async ({ params }) => {
   // route. Read only for the one row the pyramid can answer, and best-effort:
   // the embed's untiled geometry renders with or without it, so a lookup
   // failure costs detail on zoom rather than the whole map.
-  const pyramid = isPyramidVariantHeatmap(heatmap)
-    ? await database
-        .getFitnessRouteHeatmapPyramid({
-          actorId: heatmap.actorId,
-          variantKey: FULL_MAP_PYRAMID_VARIANT
-        })
-        .catch((error) => {
-          logger.warn({
-            message: 'Failed to read the route heatmap pyramid for an embed',
-            heatmapId: heatmap.id,
-            actorId: heatmap.actorId,
-            err: toLoggableError(error)
-          })
-          return null
-        })
-    : null
+  const pyramid = await getSharedHeatmapPyramid(database, heatmap).catch(
+    (error) => {
+      logger.warn({
+        message: 'Failed to read the route heatmap pyramid for an embed',
+        heatmapId: heatmap.id,
+        actorId: heatmap.actorId,
+        err: toLoggableError(error)
+      })
+      return null
+    }
+  )
 
   // The owner-assigned region label (persisted per (actor, region) — see the
   // region-names store). Shown as a caption so the embed is self-labelled, e.g.
@@ -119,7 +111,7 @@ const Page: FC<PageProps> = async ({ params }) => {
         totalCount: 0,
         cursorOffset: 0,
         isPartial: false,
-        tileSource: buildHeatmapTileSource(publicHeatmap, pyramid),
+        tileSource: buildSharedHeatmapTileSource(publicHeatmap, pyramid),
         createdAt: publicHeatmap.createdAt,
         updatedAt: publicHeatmap.updatedAt
       }}
