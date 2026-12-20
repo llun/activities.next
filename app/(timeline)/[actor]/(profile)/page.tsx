@@ -538,6 +538,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
         ) : undefined
       }
       feedUrl={feedUrl}
+      viewerActorId={currentActor?.id}
     />
   )
 

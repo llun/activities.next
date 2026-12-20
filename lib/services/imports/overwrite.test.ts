@@ -359,6 +359,23 @@ describe('applyOverwrite', () => {
       expect(result).toMatchObject({ processedItems: 1, importedItems: 1 })
     })
 
+    it('muting: leaves a kept mute that does not change alone', async () => {
+      await database.createMute({
+        actorId: actor.id,
+        targetActorId: alice.id,
+        notifications: true,
+        endsAt: null
+      })
+      const createMute = vi.spyOn(database, 'createMute')
+
+      await run('muting', [
+        { acct: 'alice@example.com', hide_notifications: true }
+      ])
+
+      expect(createMute).not.toHaveBeenCalled()
+      createMute.mockRestore()
+    })
+
     it('muting: keeps the mute and applies the row flag', async () => {
       await database.createMute({
         actorId: actor.id,

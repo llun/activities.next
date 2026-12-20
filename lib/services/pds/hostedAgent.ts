@@ -4,6 +4,8 @@ import { z } from 'zod'
 import {
   getBlueskyAppViewDid,
   getBlueskyAppViewUrl,
+  getBlueskyModerationDid,
+  getBlueskyModerationUrl,
   getPdsConfig
 } from '@/lib/config/blueskyPds'
 import type { BlueskyAccount } from '@/lib/database/domains/blueskyAccount/types'
@@ -222,7 +224,12 @@ export const createHostedBlueskyAgent = async (
       | {
           method: 'POST'
           body: unknown
-        }
+        },
+    // Bluesky's AppView, unless the method belongs to another service.
+    service: { origin: string; did: string } = {
+      origin: getBlueskyAppViewUrl(),
+      did: getBlueskyAppViewDid()
+    }
   ): Promise<T> => {
     // Before a token is minted: the method name goes into the URL and `lxm`.
     if (!isValidNsid(nsid)) throw invalidRequest(nsid, 'Invalid method name')
@@ -233,7 +240,7 @@ export const createHostedBlueskyAgent = async (
     const body =
       request.method === 'POST' ? JSON.stringify(request.body ?? {}) : undefined
     const result = await fetchAtprotoService({
-      origin: getBlueskyAppViewUrl(),
+      origin: service.origin,
       path: buildPath(
         nsid,
         request.method === 'GET' ? request.params : undefined
@@ -247,9 +254,10 @@ export const createHostedBlueskyAgent = async (
       auth: {
         keypair,
         iss: did,
-        // The DID the AppView answers as; the `#bsky_appview` fragment names
-        // its service entry, not part of the audience.
-        aud: getBlueskyAppViewDid().split('#')[0],
+        // The DID the service answers as; the `#bsky_appview` (or
+        // `#atproto_labeler`) fragment names its service entry, not part of
+        // the audience.
+        aud: service.did.split('#')[0],
         lxm: nsid
       },
       maxBodyBytes: APPVIEW_MAX_BODY_BYTES,
@@ -382,6 +390,15 @@ export const createHostedBlueskyAgent = async (
     }
     if (nsid.startsWith('app.bsky.')) {
       return appView(nsid, { method: 'POST', body: input })
+    }
+    // A report goes to Bluesky's moderation service, as the PDS's own
+    // service proxy sends one from a Bluesky app.
+    if (nsid === 'com.atproto.moderation.createReport') {
+      return appView(
+        nsid,
+        { method: 'POST', body: input },
+        { origin: getBlueskyModerationUrl(), did: getBlueskyModerationDid() }
+      )
     }
     throw unsupported(nsid)
   }

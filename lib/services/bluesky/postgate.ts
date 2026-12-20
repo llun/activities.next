@@ -20,11 +20,8 @@ import {
   BlueskyUnexpectedAnswerError,
   getBlueskyAgent
 } from './agent'
-import {
-  createBlueskyLock,
-  readStoredBlueskySession,
-  storedSessionAllows
-} from './client'
+import { createBlueskyLock } from './client'
+import { canUseBlueskyFeature } from './moderation'
 import { isBlueskyAllowed } from './policy'
 import { parseAtUri } from './records'
 
@@ -46,16 +43,10 @@ const isNotFound = (error: unknown) =>
  * when its grant holds the postgate scope (a link made before it signs in
  * again, which Settings › Other networks asks for).
  */
-export const canWriteBlueskyQuoteSettings = async (
+export const canWriteBlueskyQuoteSettings = (
   database: Database,
   actorId: string
-) => {
-  const account = await database.getBlueskyAccount({ actorId })
-  if (!account) return false
-  if (account.authType !== 'oauth') return true
-  const stored = await readStoredBlueskySession(database, account.did)
-  return Boolean(stored && storedSessionAllows(stored, 'quoteSettings'))
-}
+) => canUseBlueskyFeature(database, actorId, 'quoteSettings')
 
 const readPostgate = async (
   agent: BlueskyAgent,

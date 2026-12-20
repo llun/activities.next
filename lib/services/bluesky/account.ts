@@ -54,6 +54,13 @@ const INVALID_HANDLE = 'handle.invalid'
 // holding this server's client document from before the scopes were listed).
 export const BLUESKY_MODERATION_ASK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
 
+// Blocks, mutes and reports reach Bluesky only with all three permissions
+// (the dialogs say one thing for the three).
+const lacksModerationActions = (stored: StoredBlueskySession) =>
+  (['blocks', 'mutes', 'reports'] as const).some(
+    (feature) => !storedSessionAllows(stored, feature)
+  )
+
 const lacksModeration = (stored: StoredBlueskySession) =>
   BLUESKY_MODERATION_FEATURES.some(
     (feature) => !storedSessionAllows(stored, feature)
@@ -288,6 +295,9 @@ export const getBlueskyAccountState = async (
             ) &&
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'narrow' &&
             lacksModeration(stored),
+          moderationAllowed: !(
+            stored?.type === 'oauth' && lacksModerationActions(stored)
+          ),
           lastSyncedAt: account.lastSyncedAt
             ? new Date(account.lastSyncedAt).toISOString()
             : null,

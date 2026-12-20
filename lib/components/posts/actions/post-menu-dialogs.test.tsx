@@ -5,6 +5,10 @@ import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { block, deleteStatus, mute } from '@/lib/client'
+import {
+  resetBlueskyAccountStore,
+  setLinkedBlueskyAccount
+} from '@/lib/components/bluesky/blueskyAccountStore'
 import { createDeferred } from '@/lib/testing/deferred'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
@@ -16,6 +20,10 @@ const refresh = vi.fn()
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh })
+}))
+
+vi.mock('@/lib/client/blueskyAccount', () => ({
+  getBlueskyAccount: vi.fn()
 }))
 
 vi.mock('@/lib/client', () => ({
@@ -275,6 +283,80 @@ describe('BlockDialog', () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(block).not.toHaveBeenCalled()
+  })
+})
+
+describe('a Bluesky account', () => {
+  const viewer = 'https://local.test/users/me'
+  const blueskyTarget =
+    'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
+  const link = (moderationAllowed: boolean) =>
+    setLinkedBlueskyAccount(viewer, {
+      did: 'did:plc:me1234567890abcdefghijkl',
+      handle: 'me.bsky.social',
+      pdsUrl: 'https://bsky.social',
+      authType: 'oauth',
+      domainHandle: false,
+      sessionActive: true,
+      fullAccess: false,
+      missingModeration: !moderationAllowed,
+      moderationAllowed,
+      lastSyncedAt: null,
+      homePaused: false,
+      syncError: null,
+      crosspostByDefault: false
+    })
+  const props = {
+    open: true,
+    onOpenChange: vi.fn(),
+    actorName: 'Alice',
+    targetActorId: blueskyTarget,
+    viewerActorId: viewer,
+    targetHandle: 'alice.bsky.social'
+  }
+
+  afterEach(() => {
+    resetBlueskyAccountStore()
+  })
+
+  it('says the block also reaches Bluesky, where blocks are public', () => {
+    link(true)
+    render(<BlockDialog {...props} onBlocked={vi.fn()} />)
+    expect(
+      screen.getByText(
+        'This also blocks @alice.bsky.social on Bluesky from your linked account. Blocks are public on Bluesky.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('says the mute also reaches Bluesky', () => {
+    link(true)
+    render(<MuteDialog {...props} onMuted={vi.fn()} />)
+    expect(
+      screen.getByText(
+        'This also mutes @alice.bsky.social on Bluesky from your linked account. Mutes are private on Bluesky.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('asks a link without the permission to sign in again', () => {
+    link(false)
+    render(<BlockDialog {...props} onBlocked={vi.fn()} />)
+    expect(
+      screen.getByRole('link', { name: 'Sign in to Bluesky again' })
+    ).toBeInTheDocument()
+  })
+
+  it('says nothing about Bluesky for a fediverse account', () => {
+    link(true)
+    render(
+      <BlockDialog
+        {...props}
+        targetActorId={targetActorId}
+        onBlocked={vi.fn()}
+      />
+    )
+    expect(screen.queryByText(/Bluesky/)).not.toBeInTheDocument()
   })
 })
 

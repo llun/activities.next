@@ -87,7 +87,6 @@ const renderMenu = (
       relationship={relationship()}
       feedUrl="https://remote.example/@mira.rss"
       canHideReposts
-      canReport
       onChange={onChange}
       onError={onError}
       onReported={onReported}
@@ -232,9 +231,13 @@ describe('ProfileMoreMenu', () => {
     expect(itemNames(menu)).toEqual(['RSS feed', 'Report Mira Okafor'])
   })
 
-  it('offers no Report and no repost setting when told not to (Bluesky)', async () => {
-    renderMenu({ canReport: false, canHideReposts: false, feedUrl: null })
+  it('offers Report but no repost setting when told not to (Bluesky)', async () => {
+    renderMenu({ canHideReposts: false, feedUrl: null })
     const menu = await openMenu()
-    expect(itemNames(menu)).toEqual(['Mute Mira Okafor', 'Block Mira Okafor'])
+    expect(itemNames(menu)).toEqual([
+      'Mute Mira Okafor',
+      'Block Mira Okafor',
+      'Report Mira Okafor'
+    ])
   })
 })

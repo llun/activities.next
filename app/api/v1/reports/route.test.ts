@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 
 import { SEND_FLAG_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyReport } from '@/lib/services/bluesky/moderation'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { idToUrl, urlToId } from '@/lib/utils/urlToId'
 
@@ -20,6 +21,10 @@ const mockCurrentActor = {
 const mockPublish = vi.fn().mockResolvedValue(undefined)
 vi.mock('@/lib/services/queue', () => ({
   getQueue: () => ({ publish: mockPublish })
+}))
+
+vi.mock('@/lib/services/bluesky/moderation', () => ({
+  enqueueBlueskyReport: vi.fn().mockResolvedValue(undefined)
 }))
 
 vi.mock('@/lib/services/guards/OAuthGuard', () => ({
@@ -283,18 +288,67 @@ describe('POST /api/v1/reports', () => {
     )
   })
 
-  it('keeps a forwarded report of a Bluesky account local', async () => {
+  it('sends a report of a Bluesky account to Bluesky when asked, not as a Flag', async () => {
     const blueskyId =
       'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
     const response = await POST(
-      createJsonRequest({ account_id: urlToId(blueskyId), forward: true }),
+      createJsonRequest({
+        account_id: urlToId(blueskyId),
+        forward_to_bluesky: true
+      }),
       { params: Promise.resolve({}) }
     )
 
     expect(response.status).toBe(200)
     expect(mockDatabase.createReport).toHaveBeenCalledWith(
-      expect.objectContaining({ targetActorId: blueskyId })
+      expect.objectContaining({ targetActorId: blueskyId, forward: true })
     )
+    expect(mockPublish).not.toHaveBeenCalled()
+    expect(enqueueBlueskyReport).toHaveBeenCalledWith(
+      mockDatabase,
+      'report-1',
+      mockCurrentActor.id
+    )
+  })
+
+  it('reads forward_to_bluesky from a urlencoded body', async () => {
+    const blueskyId =
+      'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
+    await POST(
+      createFormRequest(
+        `account_id=${urlToId(blueskyId)}&forward_to_bluesky=true`
+      ),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(enqueueBlueskyReport).toHaveBeenCalled()
+  })
+
+  it('ignores forward_to_bluesky for an account that is not on Bluesky', async () => {
+    await POST(
+      createJsonRequest({ account_id: 'acc1', forward_to_bluesky: true }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(mockDatabase.createReport).toHaveBeenCalledWith(
+      expect.objectContaining({ forward: false })
+    )
+    expect(enqueueBlueskyReport).not.toHaveBeenCalled()
+    expect(mockPublish).not.toHaveBeenCalled()
+  })
+
+  it('keeps a Bluesky report local for a Mastodon forward, which is anonymous', async () => {
+    const blueskyId =
+      'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
+    await POST(
+      createFormRequest(`account_id=${urlToId(blueskyId)}&forward=true`),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(mockDatabase.createReport).toHaveBeenCalledWith(
+      expect.objectContaining({ targetActorId: blueskyId, forward: false })
+    )
+    expect(enqueueBlueskyReport).not.toHaveBeenCalled()
     expect(mockPublish).not.toHaveBeenCalled()
   })
 

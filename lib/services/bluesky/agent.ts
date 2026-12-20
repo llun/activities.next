@@ -5,6 +5,7 @@ import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
   BLUESKY_APPVIEW_SERVICE,
+  BLUESKY_MODERATION_SERVICE,
   type BlueskyOAuthClientKind,
   blueskyOAuthClientKind,
   createBlueskyLock,
@@ -15,6 +16,8 @@ import {
 } from './client'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
+
+const REPORT_NSID = 'com.atproto.moderation.createReport'
 
 /** The PDS refused the stored session for good; the user must link again. */
 export class BlueskySessionEndedError extends Error {
@@ -195,6 +198,10 @@ const createOAuthSend = (
     if (path.startsWith('/xrpc/app.bsky.')) {
       headers['atproto-proxy'] = BLUESKY_APPVIEW_SERVICE
     }
+    // The report scope names this audience, so the PDS must send it there.
+    if (path.startsWith(`/xrpc/${REPORT_NSID}`)) {
+      headers['atproto-proxy'] = BLUESKY_MODERATION_SERVICE
+    }
     if (body !== undefined) {
       headers['Content-Type'] = contentType ?? 'application/json'
     }
@@ -267,6 +274,10 @@ const createAppPasswordSend = (
       method,
       headers: {
         Authorization: `Bearer ${bearer}`,
+        // Reports go to Bluesky's moderators, as an OAuth link sends them.
+        ...(path.startsWith(`/xrpc/${REPORT_NSID}`)
+          ? { 'atproto-proxy': BLUESKY_MODERATION_SERVICE }
+          : {}),
         ...(body !== undefined
           ? { 'Content-Type': contentType ?? 'application/json' }
           : {})

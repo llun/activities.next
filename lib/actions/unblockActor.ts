@@ -1,6 +1,7 @@
 import { applyUnblock } from '@/lib/actions/applyUnblock'
 import { Database } from '@/lib/database/types'
 import { SEND_UNBLOCK_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyRelationSync } from '@/lib/services/bluesky/moderation'
 import { getQueue } from '@/lib/services/queue'
 import { Actor } from '@/lib/types/domain/actor'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -42,8 +43,17 @@ export const unblockActor = async ({
       targetActorId
     })
 
-    // A Bluesky account was blocked here only: no Undo to send.
-    if (isBlueskyId(targetActorId)) return true
+    // A Bluesky account has no ActivityPub inbox: the unblock goes to the
+    // linked Bluesky account instead, when there is one.
+    if (isBlueskyId(targetActorId)) {
+      await enqueueBlueskyRelationSync(
+        database,
+        currentActor.id,
+        targetActorId,
+        'block'
+      )
+      return true
+    }
     getQueue()
       .publish({
         id: getHashFromString(`${existingBlock.uri}/undo`),

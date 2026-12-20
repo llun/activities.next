@@ -7,6 +7,7 @@ import {
 } from '@/lib/actions/utils'
 import { Database } from '@/lib/database/types'
 import { SEND_BLOCK_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyRelationSync } from '@/lib/services/bluesky/moderation'
 import { getQueue } from '@/lib/services/queue'
 import { Actor } from '@/lib/types/domain/actor'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -66,8 +67,17 @@ export const blockActor = async ({
       uri
     })
 
-    // A Bluesky account is blocked here only: it has no ActivityPub inbox.
-    if (isBlueskyId(targetActorId)) return { type: 'ok', targetActorId }
+    // A Bluesky account has no ActivityPub inbox: the block goes to the
+    // linked Bluesky account instead, when there is one.
+    if (isBlueskyId(targetActorId)) {
+      await enqueueBlueskyRelationSync(
+        database,
+        currentActor.id,
+        targetActorId,
+        'block'
+      )
+      return { type: 'ok', targetActorId }
+    }
     getQueue()
       .publish({
         id: getHashFromString(block.uri),

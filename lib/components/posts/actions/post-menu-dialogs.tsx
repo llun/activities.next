@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation'
 import { FC, RefObject, useEffect, useState } from 'react'
 
 import { block, deleteStatus, mute } from '@/lib/client'
+import {
+  BlueskyModerationNote,
+  useBlueskyModerationReach
+} from '@/lib/components/bluesky/BlueskyModerationNote'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import { Checkbox } from '@/lib/components/ui/checkbox'
@@ -43,6 +47,10 @@ interface MuteDialogProps {
   onMuted: (relationship: MastodonRelationship) => void
   /** Where focus goes when it closes, for a dialog opened by a plain button. */
   returnFocusRef?: RefObject<HTMLElement | null>
+  /** The signed-in actor: says whether a Bluesky account is muted there too. */
+  viewerActorId?: string
+  /** A Bluesky account's handle, named in that line. */
+  targetHandle?: string
 }
 
 export const MuteDialog: FC<MuteDialogProps> = ({
@@ -51,9 +59,16 @@ export const MuteDialog: FC<MuteDialogProps> = ({
   actorName,
   targetActorId,
   onMuted,
-  returnFocusRef
+  returnFocusRef,
+  viewerActorId,
+  targetHandle
 }) => {
   const router = useRouter()
+  const { reach } = useBlueskyModerationReach(
+    targetActorId,
+    viewerActorId,
+    open
+  )
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notifications, setNotifications] = useState(true)
@@ -98,6 +113,11 @@ export const MuteDialog: FC<MuteDialogProps> = ({
           <DialogDescription>
             Posts from this account will be hidden from your timelines. They can
             still see and reply to your posts.
+            <BlueskyModerationNote
+              action="mute"
+              reach={reach}
+              targetHandle={targetHandle}
+            />
           </DialogDescription>
         </DialogHeader>
         <div className="flex items-center gap-2">
@@ -142,6 +162,10 @@ interface BlockDialogProps {
   onBlocked: (relationship: MastodonRelationship) => void
   /** Where focus goes when it closes, for a dialog opened by a plain button. */
   returnFocusRef?: RefObject<HTMLElement | null>
+  /** The signed-in actor: says whether a Bluesky account is blocked there too. */
+  viewerActorId?: string
+  /** A Bluesky account's handle, named in that line. */
+  targetHandle?: string
 }
 
 export const BlockDialog: FC<BlockDialogProps> = ({
@@ -150,9 +174,16 @@ export const BlockDialog: FC<BlockDialogProps> = ({
   actorName,
   targetActorId,
   onBlocked,
-  returnFocusRef
+  returnFocusRef,
+  viewerActorId,
+  targetHandle
 }) => {
   const router = useRouter()
+  const { reach } = useBlueskyModerationReach(
+    targetActorId,
+    viewerActorId,
+    open
+  )
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -193,6 +224,11 @@ export const BlockDialog: FC<BlockDialogProps> = ({
           <DialogDescription>
             They will not be able to follow you or see your posts, and you will
             not see posts or notifications from them.
+            <BlueskyModerationNote
+              action="block"
+              reach={reach}
+              targetHandle={targetHandle}
+            />
           </DialogDescription>
         </DialogHeader>
         {errorAlert(error)}

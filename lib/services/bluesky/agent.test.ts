@@ -11,6 +11,7 @@ import {
 } from '@/lib/services/bluesky/agent'
 import {
   BLUESKY_APPVIEW_SERVICE,
+  BLUESKY_MODERATION_SERVICE,
   getBlueskyOAuthClient,
   readStoredBlueskySession,
   writeStoredBlueskySession
@@ -141,6 +142,22 @@ describe('getBlueskyAgent', () => {
           body: '{"a":1}',
           headers: {
             Authorization: 'Bearer access-1',
+            'Content-Type': 'application/json'
+          }
+        })
+      )
+    })
+
+    it('sends a report to Bluesky moderation through the PDS proxy', async () => {
+      vi.mocked(safeRemoteFetch).mockResolvedValue(respond(200, { id: 1 }))
+      const agent = await getBlueskyAgent(database, actor)
+      await agent!.post('com.atproto.moderation.createReport', { a: 1 })
+      expect(safeRemoteFetch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://pds.example.net/xrpc/com.atproto.moderation.createReport',
+          headers: {
+            Authorization: 'Bearer access-1',
+            'atproto-proxy': BLUESKY_MODERATION_SERVICE,
             'Content-Type': 'application/json'
           }
         })
@@ -438,6 +455,27 @@ describe('getBlueskyAgent', () => {
           headers: {
             'Content-Type': 'application/json',
             'atproto-proxy': BLUESKY_APPVIEW_SERVICE
+          }
+        }
+      )
+    })
+
+    it('sends a report to the moderation service the report scope names', async () => {
+      fetchHandler.mockResolvedValue(
+        new Response(JSON.stringify({ id: 1 }), { status: 200 })
+      )
+      const agent = await getBlueskyAgent(database, actor)
+
+      await agent!.post('com.atproto.moderation.createReport', { a: 1 })
+
+      expect(fetchHandler).toHaveBeenCalledWith(
+        '/xrpc/com.atproto.moderation.createReport',
+        {
+          method: 'POST',
+          body: '{"a":1}',
+          headers: {
+            'Content-Type': 'application/json',
+            'atproto-proxy': BLUESKY_MODERATION_SERVICE
           }
         }
       )

@@ -5,6 +5,10 @@ import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 
 import { createReport, getInstanceRules } from '@/lib/client'
+import {
+  resetBlueskyAccountStore,
+  setLinkedBlueskyAccount
+} from '@/lib/components/bluesky/blueskyAccountStore'
 import { createDeferred } from '@/lib/testing/deferred'
 import type { Rule } from '@/lib/types/mastodon/rule'
 
@@ -17,6 +21,10 @@ class ResizeObserverStub {
   unobserve() {}
   disconnect() {}
 }
+
+vi.mock('@/lib/client/blueskyAccount', () => ({
+  getBlueskyAccount: vi.fn()
+}))
 
 vi.mock('@/lib/client', () => ({
   createReport: vi.fn(),
@@ -154,6 +162,10 @@ describe('ReportDialog', () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(onReported).toHaveBeenCalledTimes(1)
+    expect(onReported).toHaveBeenCalledWith({
+      forwarded: false,
+      toBluesky: false
+    })
     expect(screen.queryByText('Report sent')).not.toBeInTheDocument()
   })
 
@@ -351,6 +363,107 @@ describe('ReportDialog', () => {
         expect.not.objectContaining({ forward: expect.anything() })
       )
       expect(screen.getByRole('status')).not.toHaveTextContent('copy')
+    })
+  })
+
+  describe('a Bluesky account', () => {
+    const viewer = 'https://local.test/users/me'
+    const blueskyTarget =
+      'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
+    const link = (moderationAllowed: boolean) =>
+      setLinkedBlueskyAccount(viewer, {
+        did: 'did:plc:me1234567890abcdefghijkl',
+        handle: 'me.bsky.social',
+        pdsUrl: 'https://bsky.social',
+        authType: 'oauth',
+        domainHandle: false,
+        sessionActive: true,
+        fullAccess: false,
+        missingModeration: !moderationAllowed,
+        moderationAllowed,
+        lastSyncedAt: null,
+        homePaused: false,
+        syncError: null,
+        crosspostByDefault: false
+      })
+    const renderBluesky = () =>
+      renderDialog({
+        targetActorId: blueskyTarget,
+        statusId: undefined,
+        viewerActorId: viewer
+      })
+
+    afterEach(() => {
+      resetBlueskyAccountStore()
+    })
+
+    it('sends it to Bluesky moderation too by default', async () => {
+      link(true)
+      vi.mocked(createReport).mockResolvedValue(true)
+      renderBluesky()
+
+      expect(
+        screen.getByRole('checkbox', {
+          name: 'Also send to Bluesky moderation'
+        })
+      ).toBeChecked()
+      expect(
+        screen.getByText(
+          'Bluesky’s moderators see the account, your reason and your Bluesky handle.'
+        )
+      ).toBeInTheDocument()
+      await submit()
+
+      expect(createReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetActorId: blueskyTarget,
+          forwardToBluesky: true
+        })
+      )
+      expect(createReport).toHaveBeenCalledWith(
+        expect.not.objectContaining({ forward: expect.anything() })
+      )
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'A copy is on its way to Bluesky’s moderators.'
+      )
+    })
+
+    it('keeps it here when the box is unticked', async () => {
+      link(true)
+      vi.mocked(createReport).mockResolvedValue(true)
+      renderBluesky()
+
+      fireEvent.click(
+        screen.getByRole('checkbox', {
+          name: 'Also send to Bluesky moderation'
+        })
+      )
+      await submit()
+
+      expect(createReport).toHaveBeenCalledWith(
+        expect.not.objectContaining({
+          forwardToBluesky: expect.anything()
+        })
+      )
+      expect(screen.getByRole('status')).not.toHaveTextContent('copy')
+    })
+
+    it('asks a link without the report permission to sign in again', async () => {
+      link(false)
+      vi.mocked(createReport).mockResolvedValue(true)
+      renderBluesky()
+
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: 'Sign in to Bluesky again' })
+      ).toHaveAttribute('href', '/settings/networks')
+      await submit()
+
+      expect(createReport).toHaveBeenCalledWith(
+        expect.not.objectContaining({
+          forwardToBluesky: expect.anything()
+        })
+      )
     })
   })
 })

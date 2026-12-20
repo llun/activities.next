@@ -168,11 +168,21 @@ const importAccountRow = async ({
     if (isSelf) return { imported: false, error: 'Cannot mute yourself' }
     // Our `notifications` flag is Mastodon's `hide_notifications`
     // (the mute route's `notifications` param, default true).
+    const notifications = data.hide_notifications ?? true
+    const existing = await database.getMute({
+      actorId: actor.id,
+      targetActorId: target.id
+    })
+    // A mute that stays as it is is not applied again, which would send a
+    // Bluesky account's mute to Bluesky again.
+    if (existing?.endsAt === null && existing.notifications === notifications) {
+      return { imported: true }
+    }
     await applyMute({
       database,
       actorId: actor.id,
       targetActorId: target.id,
-      notifications: data.hide_notifications ?? true,
+      notifications,
       endsAt: null
     })
     return { imported: true }

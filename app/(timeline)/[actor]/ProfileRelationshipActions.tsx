@@ -60,6 +60,11 @@ interface ProfileRelationshipActionsProps {
    * ending the row; a signed-in one finds it in the ⋯ menu.
    */
   feedUrl?: string | null
+  /**
+   * The signed-in actor: Mute, Block and Report of a Bluesky account say
+   * whether they reach Bluesky from the actor's linked account.
+   */
+  viewerActorId?: string
 }
 
 export { isBlockedRelationship }
@@ -91,7 +96,8 @@ export const ProfileRelationshipActions: FC<
   targetMoved,
   followDisabledReason,
   reportForwardDomain,
-  feedUrl
+  feedUrl,
+  viewerActorId
 }) => {
   // The row's own copy of the relationship, so the bell, the menu and Follow
   // agree after any of them changes it. A new one from the server (a refresh)
@@ -143,6 +149,11 @@ export const ProfileRelationshipActions: FC<
   }, [targetActorId])
 
   const bluesky = isBlueskyId(targetActorId)
+  // A Bluesky account's handle: its follow handle is `<handle>@bsky.app` (the
+  // dialogs name no DID or unresolved handle).
+  const blueskyHandle = bluesky
+    ? targetHandle.replace(/@bsky\.app$/, '')
+    : undefined
 
   // Every action below renders nothing without a session. A logged-out visitor
   // gets the remote-follow dialog instead, so they can follow from their own
@@ -187,6 +198,8 @@ export const ProfileRelationshipActions: FC<
           initialRelationship={relationship}
           actorName={name}
           onError={showError}
+          viewerActorId={viewerActorId}
+          blueskyHandle={blueskyHandle}
         />
       ) : followTurnedOff ? (
         <FollowTurnedOff />
@@ -228,16 +241,25 @@ export const ProfileRelationshipActions: FC<
           relationship={relationship}
           feedUrl={feedUrl}
           canHideReposts={!bluesky}
-          // A Bluesky account is reported on Bluesky, not to this server.
-          canReport={!bluesky}
           reportForwardDomain={reportForwardDomain}
+          viewerActorId={viewerActorId}
+          blueskyHandle={blueskyHandle}
           onChange={setRelationship}
           onError={showError}
-          onReported={() =>
+          onReported={({ forwarded, toBluesky }) =>
             setNotice({
               tone: 'success',
-              title:
-                'Report sent. The moderators of your server will review it.'
+              title: [
+                'Report sent. The moderators of your server will review it.',
+                forwarded && reportForwardDomain
+                  ? `An anonymous copy is on its way to ${reportForwardDomain}.`
+                  : null,
+                toBluesky
+                  ? 'A copy is on its way to Bluesky’s moderators.'
+                  : null
+              ]
+                .filter(Boolean)
+                .join(' ')
             })
           }
         />

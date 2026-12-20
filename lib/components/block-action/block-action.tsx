@@ -21,6 +21,10 @@ interface BlockActionProps {
    * a profile passes it to show one Alert under its whole action row.
    */
   onError?: (message: string | null) => void
+  /** The signed-in actor: says whether a Bluesky account is blocked there too. */
+  viewerActorId?: string
+  /** A Bluesky account's handle, named in that line. */
+  blueskyHandle?: string
 }
 
 // Block on a profile: an outline button with red text (the only red in the
@@ -30,7 +34,9 @@ export const BlockAction: FC<BlockActionProps> = ({
   isLoggedIn,
   initialRelationship,
   actorName = 'this account',
-  onError
+  onError,
+  viewerActorId,
+  blueskyHandle
 }) => {
   const router = useRouter()
   const [relationship, setRelationship] = useState<MastodonRelationship | null>(
@@ -117,6 +123,8 @@ export const BlockAction: FC<BlockActionProps> = ({
           setRelationship(next)
         }}
         returnFocusRef={buttonRef}
+        viewerActorId={viewerActorId}
+        targetHandle={blueskyHandle}
       />
     </>
   )
