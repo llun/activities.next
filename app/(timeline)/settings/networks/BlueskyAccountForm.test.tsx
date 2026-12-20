@@ -45,7 +45,7 @@ const account: BlueskyLinkedAccount = {
   authType: 'oauth',
   domainHandle: true,
   sessionActive: true,
-  fullAccess: false,
+  oldSignIn: false,
   missingModeration: false,
   moderationAllowed: true,
   lastSyncedAt: null,
@@ -393,16 +393,20 @@ describe('BlueskyAccountForm', () => {
     ).toBeInTheDocument()
   })
 
-  it('offers to sign in again on a full-access OAuth link', async () => {
+  it('asks a link made by the old full-access sign-in to sign in again', async () => {
     vi.mocked(startBlueskySignIn).mockResolvedValue(
       'https://bsky.social/oauth/authorize?request=abc'
     )
-    show(linkedState({ fullAccess: true }))
+    show(linkedState({ oldSignIn: true, sessionActive: false }))
+    expect(screen.getByText('Sign in to Bluesky again')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'This link has full access to your Bluesky account. Sign in again to give this server only what it uses, if your Bluesky server allows it.'
+        'This link used an older Bluesky sign-in that no longer works here. Sign in once to keep posting and syncing with Bluesky.'
       )
     ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Bluesky ended this session.')
+    ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
     await waitFor(() =>
       expect(assign).toHaveBeenCalledWith(
@@ -412,13 +416,17 @@ describe('BlueskyAccountForm', () => {
     expect(startBlueskySignIn).toHaveBeenCalledWith('did:plc:abc123')
   })
 
-  it('does not show the full-access note on a narrow or app-password link, or without sign-in', () => {
-    show(linkedState({ fullAccess: false }))
-    expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
-    show(linkedState({ authType: 'app_password', fullAccess: true }))
-    expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
-    show(linkedState({ fullAccess: true }, { oauthAvailable: false }))
-    expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
+  it('says the session ended for an old sign-in when Bluesky sign-in is not set up here', () => {
+    show(
+      linkedState(
+        { oldSignIn: true, sessionActive: false },
+        { oauthAvailable: false }
+      )
+    )
+    expect(screen.getByText('Bluesky ended this session.')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Sign in again' })
+    ).not.toBeInTheDocument()
   })
 
   it('asks a link made before blocks and quote settings to sign in again', async () => {

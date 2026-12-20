@@ -378,7 +378,7 @@ describe('ReportDialog', () => {
         authType: 'oauth',
         domainHandle: false,
         sessionActive: true,
-        fullAccess: false,
+        oldSignIn: false,
         missingModeration: !moderationAllowed,
         moderationAllowed,
         lastSyncedAt: null,

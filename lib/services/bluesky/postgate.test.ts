@@ -142,6 +142,7 @@ describe('Bluesky copy quote settings', () => {
     vi.mocked(isBlueskyAllowed).mockResolvedValue(true)
     vi.mocked(readStoredBlueskySession).mockResolvedValue({
       type: 'oauth',
+      client: 'scoped',
       session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE } }
     } as never)
     get.mockRejectedValue(notFound())
@@ -255,6 +256,7 @@ describe('Bluesky copy quote settings', () => {
   it('leaves the copy alone for a link made before the postgate scope', async () => {
     vi.mocked(readStoredBlueskySession).mockResolvedValue({
       type: 'oauth',
+      client: 'scoped',
       session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION } }
     } as never)
     const { id } = await postedCopy({ policy: 'nobody' })

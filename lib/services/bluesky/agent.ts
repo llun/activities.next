@@ -6,7 +6,6 @@ import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 import {
   BLUESKY_APPVIEW_SERVICE,
   BLUESKY_MODERATION_SERVICE,
-  type BlueskyOAuthClientKind,
   blueskyOAuthClientKind,
   createBlueskyLock,
   deleteStoredBlueskySession,
@@ -172,18 +171,11 @@ export const buildPath = (nsid: string, params?: BlueskyQueryParams) => {
   return `/xrpc/${nsid}${query ? `?${query}` : ''}`
 }
 
-const createOAuthSend = (
-  database: Database,
-  actor: Actor,
-  did: string,
-  kind: BlueskyOAuthClientKind
-) => {
-  // The session belongs to the client_id of the actor's canonical domain and
-  // to the client document that started its sign-in.
+const createOAuthSend = (database: Database, actor: Actor, did: string) => {
+  // The session belongs to the client_id of the actor's canonical domain.
   const client = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain,
-    kind
+    getServedAuthority(actor.domain) ?? actor.domain
   )
   if (!client) throw new Error('Bluesky sign-in is not set up on this server')
   return async ({
@@ -232,14 +224,10 @@ const createOAuthSend = (
           error instanceof tokenErrors.TokenRevokedError ||
           error instanceof tokenErrors.TokenInvalidError)
       ) {
-        // Relinked while this request ran (an app password, or OAuth through
-        // the other client): the library sees no session of its own, but the
-        // new one is fine, so keep it.
+        // Relinked with an app password while this request ran: the library
+        // sees no session of its own, but the new one is fine, so keep it.
         const stored = await readStoredBlueskySession(database, did)
-        if (
-          stored &&
-          (stored.type !== 'oauth' || blueskyOAuthClientKind(stored) !== kind)
-        ) {
+        if (stored && stored.type !== 'oauth') {
           throw new BlueskySessionChangedError()
         }
         throw new BlueskySessionEndedError()
@@ -394,10 +382,16 @@ export const getBlueskyAgent = async (
   if (!stored || (stored.type !== 'oauth' && stored.type !== 'app_password')) {
     return null
   }
+  // A session of the old full-access client cannot refresh (its client
+  // document is gone): no agent, as with no session. The row is kept so
+  // Settings asks to sign in again, and nothing here tries to use it.
+  if (stored.type === 'oauth' && blueskyOAuthClientKind(stored) === 'legacy') {
+    return null
+  }
   // The stored session's own tag decides how it is used.
   const send =
     stored.type === 'oauth'
-      ? createOAuthSend(database, actor, did, blueskyOAuthClientKind(stored))
+      ? createOAuthSend(database, actor, did)
       : createAppPasswordSend(database, did, pdsUrl, stored)
 
   const run = async <T>(nsid: string, request: XrpcRequest): Promise<T> => {

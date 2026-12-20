@@ -137,7 +137,33 @@ export const BlueskyAccountForm = ({
         <Alert tone={notice.tone} title={notice.title} />
       ) : null}
       {error ? <Alert title={error} /> : null}
-      {account && !account.sessionActive ? (
+      {account?.oldSignIn && state.oauthAvailable ? (
+        <Alert
+          tone="warning"
+          title="Sign in to Bluesky again"
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() =>
+                void run('signin', async () => {
+                  window.location.assign(
+                    // The DID, not the cached handle, which may be stale.
+                    await startBlueskySignIn(account.did)
+                  )
+                })
+              }
+            >
+              {busy === 'signin' ? 'Opening Bluesky…' : 'Sign in again'}
+            </Button>
+          }
+        >
+          This link used an older Bluesky sign-in that no longer works here.
+          Sign in once to keep posting and syncing with Bluesky.
+        </Alert>
+      ) : account && !account.sessionActive ? (
         <Alert tone="warning" title="Bluesky ended this session.">
           Unlink the account and link it again to keep using it here.
         </Alert>
@@ -307,36 +333,6 @@ export const BlueskyAccountForm = ({
         <FormRow label="Server" hint="The server that stores this account.">
           <code className="text-xs break-all">{account.pdsUrl}</code>
         </FormRow>
-        {!hosted &&
-        state.oauthAvailable &&
-        account.authType === 'oauth' &&
-        account.fullAccess ? (
-          <FormRow label="Access">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>
-                This link has full access to your Bluesky account. Sign in again
-                to give this server only what it uses, if your Bluesky server
-                allows it.
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy !== null}
-                onClick={() =>
-                  void run('signin', async () => {
-                    window.location.assign(
-                      // The DID, not the cached handle, which may be stale.
-                      await startBlueskySignIn(account.did)
-                    )
-                  })
-                }
-              >
-                {busy === 'signin' ? 'Opening Bluesky…' : 'Sign in again'}
-              </Button>
-            </div>
-          </FormRow>
-        ) : null}
         <FormRow
           label="Post to Bluesky by default"
           htmlFor="bluesky-crosspost-default"
