@@ -1,0 +1,55 @@
+test/proxy.test.ts
+  s_1313730b71ee19::t_0fae44621fc45c 10-14,1583,1588-1671
+  s_1313730b71ee19::t_3f1f477913dc90 1584-1587
+  s_1313730b71ee19::t_06393de75f2ef1 1672-1673
+lib/services/gallery/lookups/rateLimit.ts
+  s_1313730b71ee19::t_1e2e7e968bd1a3 126-129,164,169-172,182-185
+docs/environment-variables.md
+  s_1313730b71ee19::t_57c92169ef5fc4 146
+  s_1313730b71ee19::t_3f1f477913dc90 144-145,147
+lib/services/pageRateLimit/signedOutPageLimit.ts
+  s_1313730b71ee19::t_3513277ec50ab8 41-47
+  s_1313730b71ee19::t_762395f9538974 1-40,48-79
+lib/services/pageRateLimit/signedOutPageLimit.test.ts
+  s_1313730b71ee19::t_3513277ec50ab8 1-158
+lib/services/gallery/lookups/rateLimit.test.ts
+  s_1313730b71ee19::t_1e2e7e968bd1a3 221-256
+lib/config/authSecret.ts
+  s_1313730b71ee19::t_1e2e7e968bd1a3 1-6
+lib/services/auth/constants.ts
+  s_1313730b71ee19::t_762395f9538974 16-18
+  s_1313730b71ee19::t_d29d5aab1ce0fb 19
+lib/services/pageRateLimit/rateLimitedPage.ts
+  s_1313730b71ee19::t_762395f9538974 1-101
+lib/services/auth/hasSignedSessionCookie.ts
+  s_1313730b71ee19::t_762395f9538974 1-43
+lib/services/pageRateLimit/rateLimitedPage.test.ts
+  s_1313730b71ee19::t_3513277ec50ab8 1-79
+docs/architecture.md
+  s_1313730b71ee19::t_57c92169ef5fc4 233,239-245
+  s_1313730b71ee19::t_9bca418371e0cf 246
+lib/services/auth/hasSignedSessionCookie.test.ts
+  s_1313730b71ee19::t_3513277ec50ab8 1-63
+lib/config/index.ts
+  s_1313730b71ee19::t_1e2e7e968bd1a3 161
+  s_1313730b71ee19::t_762395f9538974 12
+proxy.ts
+  s_1313730b71ee19::t_762395f9538974 4-5,249-272,540-563
+  s_1313730b71ee19::t_44d6dd99178b3d 564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "74f7513ece0c781282c5c9bc0d1e03050e88b32e",
+  "prompts": {},
+  "sessions": {
+    "s_1313730b71ee19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a167a598-00f7-472d-b645-208a346dda2a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
