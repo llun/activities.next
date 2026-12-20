@@ -64,14 +64,15 @@ const FEATURE_OF_KIND: Record<BlueskyRelationKind, BlueskyOptionalFeature> = {
   mute: 'mutes'
 }
 
-// A request Bluesky refuses for good (a 4xx other than 429: no such account,
-// an invalid request) is not retried; an outage (5xx, 429) fails the job so
-// the queue retries it.
+// A request Bluesky refuses for good (a 4xx: no such account, an invalid
+// request) is not retried; an outage (5xx, 429, a timeout) or a 401 (a token
+// whose refresh failed for a moment; a session that ended is its own error)
+// fails the job so the queue retries it.
 const isRefused = (error: unknown) =>
   error instanceof BlueskyRequestError &&
   error.status >= 400 &&
   error.status < 500 &&
-  error.status !== 429
+  ![401, 408, 429].includes(error.status)
 
 // How many pages of the user's own block records are read to find the ones
 // of one account (100 a page).
@@ -112,7 +113,9 @@ const readOwnBlockKeys = async (
       if (record.value?.subject === did) own(record.uri)
     }
     cursor = typeof result?.cursor === 'string' ? result.cursor : undefined
-    if (!cursor || records.length === 0) break
+    // A page can be empty and still go on (a hosted repo skips records it
+    // cannot read): only the cursor ends the list.
+    if (!cursor) break
   }
   try {
     const profile = await agent.get<{ viewer?: { blocking?: unknown } }>(

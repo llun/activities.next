@@ -93,6 +93,8 @@ describe('Bluesky blocks, mutes and reports', () => {
   let repoBlocks: { rkey: string; subject: string }[] = []
   let viewer: string | undefined
   let profileError: Error | null = null
+  // Puts the records on a second page, after an empty first one.
+  let paged = false
   const viewerBlocking = (uri?: string) => {
     viewer = uri
   }
@@ -100,27 +102,31 @@ describe('Bluesky blocks, mutes and reports', () => {
     repoBlocks = []
     viewer = undefined
     profileError = null
-    get.mockImplementation(async (nsid: string) => {
-      if (nsid === 'com.atproto.repo.listRecords') {
-        return {
-          records: [
-            {
-              uri: `at://${OWN_DID}/app.bsky.graph.block/3lunrelated001`,
-              value: { subject: `did:plc:${'u'.repeat(24)}` }
-            },
-            ...repoBlocks.map(({ rkey, subject }) => ({
-              uri: `at://${OWN_DID}/app.bsky.graph.block/${rkey}`,
-              value: { $type: 'app.bsky.graph.block', subject }
-            }))
-          ]
+    paged = false
+    get.mockImplementation(
+      async (nsid: string, params?: { cursor?: string }) => {
+        if (nsid === 'com.atproto.repo.listRecords') {
+          if (paged && !params?.cursor) return { records: [], cursor: 'page-2' }
+          return {
+            records: [
+              {
+                uri: `at://${OWN_DID}/app.bsky.graph.block/3lunrelated001`,
+                value: { subject: `did:plc:${'u'.repeat(24)}` }
+              },
+              ...repoBlocks.map(({ rkey, subject }) => ({
+                uri: `at://${OWN_DID}/app.bsky.graph.block/${rkey}`,
+                value: { $type: 'app.bsky.graph.block', subject }
+              }))
+            ]
+          }
         }
+        if (nsid === 'app.bsky.actor.getProfile') {
+          if (profileError) throw profileError
+          return { did: TARGET_DID, viewer: viewer ? { blocking: viewer } : {} }
+        }
+        throw new Error(`unexpected ${nsid}`)
       }
-      if (nsid === 'app.bsky.actor.getProfile') {
-        if (profileError) throw profileError
-        return { did: TARGET_DID, viewer: viewer ? { blocking: viewer } : {} }
-      }
-      throw new Error(`unexpected ${nsid}`)
-    })
+    )
     post.mockImplementation(
       async (
         nsid: string,
@@ -257,6 +263,30 @@ describe('Bluesky blocks, mutes and reports', () => {
       expect(post).toHaveBeenCalledTimes(2)
     })
 
+    it('finds a block record past the first page', async () => {
+      await block()
+      paged = true
+      repoBlocks = [{ rkey: '3lpaged0000001', subject: TARGET_DID }]
+      await syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      expect(post).not.toHaveBeenCalled()
+      expect(get).toHaveBeenCalledWith('com.atproto.repo.listRecords', {
+        repo: OWN_DID,
+        collection: 'app.bsky.graph.block',
+        limit: 100,
+        cursor: 'page-2'
+      })
+    })
+
+    it('retries a 401, whose token refresh may have failed for a moment', async () => {
+      await block()
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError('com.atproto.repo.createRecord', 401)
+      )
+      await expect(
+        syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      ).rejects.toBeInstanceOf(BlueskyRequestError)
+    })
+
     it('reports a refusal once instead of retrying it', async () => {
       await block()
       const error = vi.spyOn(logger, 'error')
@@ -274,6 +304,9 @@ describe('Bluesky blocks, mutes and reports', () => {
         expect.objectContaining({ message: 'Bluesky refused the block' })
       )
       error.mockRestore()
+      // The lock is free again for the next change.
+      await syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      expect(repoBlocks).toHaveLength(1)
     })
   })
 

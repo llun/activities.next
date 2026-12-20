@@ -29,7 +29,9 @@ export const applyMute = async ({
     notifications,
     endsAt
   })
-  if (endsAt === null || previous?.endsAt === null) {
+  // Re-applying a mute without an end changes nothing on Bluesky.
+  const unchanged = endsAt === null && previous?.endsAt === null
+  if (!unchanged && (endsAt === null || previous?.endsAt === null)) {
     await enqueueBlueskyRelationSync(database, actorId, targetActorId, 'mute')
   }
   return mute

@@ -311,6 +311,32 @@ describe('POST /api/v1/reports', () => {
     )
   })
 
+  it('reads forward_to_bluesky from a urlencoded body', async () => {
+    const blueskyId =
+      'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
+    await POST(
+      createFormRequest(
+        `account_id=${urlToId(blueskyId)}&forward_to_bluesky=true`
+      ),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(enqueueBlueskyReport).toHaveBeenCalled()
+  })
+
+  it('ignores forward_to_bluesky for an account that is not on Bluesky', async () => {
+    await POST(
+      createJsonRequest({ account_id: 'acc1', forward_to_bluesky: true }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(mockDatabase.createReport).toHaveBeenCalledWith(
+      expect.objectContaining({ forward: false })
+    )
+    expect(enqueueBlueskyReport).not.toHaveBeenCalled()
+    expect(mockPublish).not.toHaveBeenCalled()
+  })
+
   it('keeps a Bluesky report local for a Mastodon forward, which is anonymous', async () => {
     const blueskyId =
       'https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx'
