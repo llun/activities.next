@@ -539,10 +539,11 @@ export const POST = traceApiRoute(
       }
     } else if (requestedVariant === FULL_MAP_PYRAMID_VARIANT) {
       // The full map builds its pyramid on every run, so a finished map keeps
-      // its plain job id. Only a build that did not finish needs its state in
-      // the id: without it, the owner's Retry under "Couldn't sharpen this
-      // map" reuses the id of the run that built the row, and the queue drops
-      // it. Like a variant, each such state can be asked for once an hour.
+      // its plain job id. Only a build that did not finish (failed, cancelled
+      // or left generating) needs its state in the id: without it, the
+      // owner's Retry under "Couldn't sharpen this map" reuses the id of the
+      // run that built the row, and the queue drops it. Like a variant, each
+      // such state can be asked for once an hour.
       const pyramid = await database
         .getFitnessRouteHeatmapPyramid({
           actorId: id,
