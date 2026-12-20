@@ -1,0 +1,19 @@
+.env.example
+  s_1313730b71ee19::t_e73d2f5226a1ca 64-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b3581c173fba77bef8d2784b30698c07ed270662",
+  "prompts": {},
+  "sessions": {
+    "s_1313730b71ee19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a167a598-00f7-472d-b645-208a346dda2a",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
