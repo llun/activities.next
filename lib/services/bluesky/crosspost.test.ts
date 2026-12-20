@@ -4,6 +4,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CROSSPOST_BLUESKY_JOB_NAME } from '@/lib/jobs/names'
 import {
   type BlueskyAgent,
+  BlueskyHostedAccountInactiveError,
   BlueskyRequestError,
   BlueskySessionEndedError,
   getBlueskyAgent
@@ -943,6 +944,33 @@ describe('Bluesky cross-post', () => {
 
           expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
           expect(createdRecord()).not.toHaveProperty('embed')
+        }
+      )
+
+      it.each([
+        [
+          'a session Bluesky ended',
+          new BlueskySessionEndedError(),
+          BLUESKY_CROSSPOST_SESSION_ENDED_MESSAGE
+        ],
+        [
+          'a hosted account that is off',
+          new BlueskyHostedAccountInactiveError('off'),
+          new BlueskyHostedAccountInactiveError('off').message
+        ]
+      ])(
+        'fails at once with its reason on %s instead of waiting',
+        async (_case, error, message) => {
+          const { quoted } = await quotedWithCopy()
+          const status = await quoting(quoted.id)
+          get.mockRejectedValue(error)
+
+          await crosspostStatus(database, status.id)
+
+          expect(post).not.toHaveBeenCalled()
+          expect(
+            await database.getBlueskyCrosspost({ statusId: status.id })
+          ).toMatchObject({ state: 'failed', error: message })
         }
       )
 

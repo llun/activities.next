@@ -274,12 +274,30 @@ const resolveQuoteRef = async (
 
 // Whether the agent's account may quote the post at `ref`: `'yes'` when Bluesky
 // shows it to the account, `'no'` when a postgate refuses quotes, `'unknown'`
-// when the read fails or Bluesky does not show it (not indexed yet, say).
+// when the read fails or Bluesky does not show it (not indexed yet, say). A
+// session Bluesky ended, or a hosted account that is off, is thrown instead,
+// so the cross-post fails with its reason rather than waiting for it.
 const canQuoteOnBluesky = async (
   agent: BlueskyAgent,
   ref: StrongRef
 ): Promise<'yes' | 'no' | 'unknown'> => {
-  const views = await readBlueskyViewerPosts(agent, [ref.uri])
+  const ended: { error?: BlueskySessionEndedError } = {}
+  const watched: BlueskyAgent = {
+    did: agent.did,
+    pdsUrl: agent.pdsUrl,
+    get: async (nsid, params) => {
+      try {
+        return await agent.get(nsid, params)
+      } catch (error) {
+        if (error instanceof BlueskySessionEndedError) ended.error = error
+        throw error
+      }
+    },
+    post: (nsid, body) => agent.post(nsid, body),
+    uploadBlob: (bytes, mimeType) => agent.uploadBlob(bytes, mimeType)
+  }
+  const views = await readBlueskyViewerPosts(watched, [ref.uri])
+  if (ended.error) throw ended.error
   const view = views?.get(ref.uri)
   if (!view) return 'unknown'
   return isBlueskyQuoteDisabled(view) ? 'no' : 'yes'
