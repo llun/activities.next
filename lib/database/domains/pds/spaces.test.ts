@@ -1,0 +1,791 @@
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+
+// The space domain and the privacy split it makes in the blob queries: a blob
+// that only a space record names is in use (kept, counted, never pruned) but
+// never public.
+
+const SPACE_TABLES = [
+  'pds_spaces',
+  'pds_space_records',
+  'pds_space_record_oplog',
+  'pds_space_record_blobs'
+] as const
+
+const SET_HASH = new Uint8Array(2048).fill(7)
+
+describe('PDS spaces database domain', () => {
+  const testDb = createTestDatabase()
+  const { database, db } = testDb
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  let repoCount = 0
+  const createRepo = async () => {
+    repoCount += 1
+    const did = `did:plc:spaces${String(repoCount).padStart(18, '0')}`
+    await database.createPdsRepo({
+      did,
+      actorId: `https://spaces.example/users/u${repoCount}`,
+      domain: 'spaces.example',
+      signingKey: `v1:signing-${repoCount}`,
+      signingKeyDid: `did:key:zQ3shSpaces${repoCount}`
+    })
+    return did
+  }
+
+  const spaceUri = (did: string, type: string, skey: string) =>
+    `at:space/${did}/${type}/${skey}`
+
+  const createSpace = async (
+    did: string,
+    type = 'com.example.space',
+    skey = 'self'
+  ) => {
+    const result = await database.createPdsSpace({
+      did,
+      uri: spaceUri(did, type, skey),
+      authorityDid: did,
+      spaceType: type,
+      skey,
+      policy: JSON.stringify({ $type: 'com.atproto.personalspace.policy' })
+    })
+    expect(result.created).toBe(true)
+    return result.space
+  }
+
+  const writeRecord = async (
+    did: string,
+    spaceId: number,
+    {
+      expectedRev,
+      rev,
+      collection = 'com.example.note',
+      rkey,
+      cid,
+      prev = null,
+      blobCids
+    }: {
+      expectedRev: string | null
+      rev: string
+      collection?: string
+      rkey: string
+      cid: string | null
+      prev?: string | null
+      blobCids?: string[]
+    }
+  ) =>
+    database.commitPdsSpaceWrite({
+      did,
+      spaceId,
+      expectedRev,
+      rev,
+      setHash: SET_HASH,
+      ops: [
+        {
+          collection,
+          rkey,
+          cid,
+          prev,
+          ...(cid === null ? {} : { value: Buffer.from(`value-${cid}`) }),
+          blobCids
+        }
+      ]
+    })
+
+  const createBlob = (did: string, cid: string, size = 10) =>
+    database.createPdsBlob({
+      did,
+      cid,
+      mimeType: 'image/png',
+      size,
+      storageKey: `pds-blobs/${did}/${cid}`,
+      createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000)
+    })
+
+  const countSpaceRows = async (did: string, spaceIds: number[]) => {
+    const counts: Record<string, number> = {}
+    for (const table of SPACE_TABLES) {
+      const rows =
+        table === 'pds_space_record_oplog'
+          ? spaceIds.length === 0
+            ? []
+            : await db
+                .selectFrom(table)
+                .select('spaceId')
+                .where('spaceId', 'in', spaceIds)
+                .execute()
+          : await db
+              .selectFrom(table)
+              .select('did')
+              .where('did', '=', did)
+              .execute()
+      counts[table] = rows.length
+    }
+    return counts
+  }
+
+  describe('KEM key columns', () => {
+    it('stores one key, reads it back, and refuses a second or a deleted repo', async () => {
+      const did = await createRepo()
+      expect(await database.getPdsRepoKemKey({ did })).toBeNull()
+      expect(
+        await database.setPdsRepoKemKey({
+          did,
+          kemKey: 'v1:kem-a',
+          kemKeyDid: 'did:key:zDnaeA'
+        })
+      ).toBe(true)
+      expect(
+        await database.setPdsRepoKemKey({
+          did,
+          kemKey: 'v1:kem-b',
+          kemKeyDid: 'did:key:zDnaeB'
+        })
+      ).toBe(false)
+      expect(await database.getPdsRepoKemKey({ did })).toEqual({
+        kemKey: 'v1:kem-a',
+        kemKeyDid: 'did:key:zDnaeA',
+        kemPublishedAt: null
+      })
+      // Never on the public repo shape.
+      const repo = await database.getPdsRepo({ did })
+      expect(repo && 'kemKey' in repo).toBe(false)
+
+      const deleted = await createRepo()
+      await database.updatePdsRepoStatus({ did: deleted, status: 'deleted' })
+      expect(
+        await database.setPdsRepoKemKey({
+          did: deleted,
+          kemKey: 'v1:kem-c',
+          kemKeyDid: 'did:key:zDnaeC'
+        })
+      ).toBe(false)
+    })
+  })
+
+  describe('spaces', () => {
+    it('creates once, lists live spaces in uri order, filters and pages', async () => {
+      const did = await createRepo()
+      const a = await createSpace(did, 'com.example.alpha', 'one')
+      await createSpace(did, 'com.example.alpha', 'two')
+      await createSpace(did, 'com.example.beta', 'one')
+
+      const again = await database.createPdsSpace({
+        did,
+        uri: a.uri,
+        authorityDid: did,
+        spaceType: 'com.example.alpha',
+        skey: 'one'
+      })
+      expect(again).toMatchObject({ created: false, space: { id: a.id } })
+
+      expect(a).toMatchObject({
+        did,
+        authorityDid: did,
+        spaceType: 'com.example.alpha',
+        skey: 'one',
+        setHash: null,
+        rev: null,
+        deletedAt: null
+      })
+
+      const page1 = await database.listPdsSpaces({ did, limit: 2 })
+      expect(page1.spaces.map((space) => space.skey)).toEqual(['one', 'two'])
+      expect(page1.cursor).toBe(spaceUri(did, 'com.example.alpha', 'two'))
+      const page2 = await database.listPdsSpaces({
+        did,
+        limit: 2,
+        cursor: page1.cursor
+      })
+      expect(page2.spaces.map((space) => space.spaceType)).toEqual([
+        'com.example.beta'
+      ])
+      expect(page2.cursor).toBeUndefined()
+
+      const beta = await database.listPdsSpaces({
+        did,
+        spaceType: 'com.example.beta'
+      })
+      expect(beta.spaces).toHaveLength(1)
+      expect(
+        (
+          await database.listPdsSpaces({
+            did,
+            authorityDid: 'did:plc:someoneelse'
+          })
+        ).spaces
+      ).toEqual([])
+
+      expect(
+        await database.updatePdsSpacePolicy({
+          did,
+          uri: a.uri,
+          policy: '{"$type":"x"}'
+        })
+      ).toBe(true)
+      expect((await database.getPdsSpace({ did, uri: a.uri }))?.policy).toBe(
+        '{"$type":"x"}'
+      )
+    })
+
+    it('commits as a compare-and-set on rev and keeps records in path byte order', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+
+      const first = await database.commitPdsSpaceWrite({
+        did,
+        spaceId: space.id,
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        setHash: SET_HASH,
+        ops: [
+          {
+            collection: 'a.b',
+            rkey: 'x',
+            cid: 'bafy-ab',
+            prev: null,
+            value: Buffer.from('ab')
+          },
+          {
+            collection: 'a.b.c',
+            rkey: 'x',
+            cid: 'bafy-abc',
+            prev: null,
+            value: Buffer.from('abc')
+          },
+          {
+            collection: 'a.b',
+            rkey: 'y',
+            cid: 'bafy-ab-y',
+            prev: null,
+            value: Buffer.from('aby')
+          }
+        ]
+      })
+      expect(first).toEqual({ committed: true, deletedBlobStorageKeys: [] })
+
+      // A stale expected rev writes nothing.
+      expect(
+        await writeRecord(did, space.id, {
+          expectedRev: null,
+          rev: '3kaaaaaaaaaa3',
+          rkey: 'z',
+          cid: 'bafy-stale'
+        })
+      ).toEqual({ committed: false, deletedBlobStorageKeys: [] })
+      expect(
+        await database.getPdsSpaceRecord({
+          spaceId: space.id,
+          collection: 'com.example.note',
+          rkey: 'z'
+        })
+      ).toBeNull()
+
+      const stored = await database.getPdsSpace({ did, uri: space.uri })
+      expect(stored?.rev).toBe('3kaaaaaaaaaa2')
+      expect(stored?.setHash).toEqual(Buffer.from(SET_HASH))
+
+      // '.' sorts before '/', so `a.b.c/x` comes before `a.b/x`.
+      const all = await database.listPdsSpaceRecords({ spaceId: space.id })
+      expect(all.records.map((r) => `${r.collection}/${r.rkey}`)).toEqual([
+        'a.b.c/x',
+        'a.b/x',
+        'a.b/y'
+      ])
+      expect(all.records[0].value).toEqual(Buffer.from('abc'))
+
+      const ab = await database.listPdsSpaceRecords({
+        spaceId: space.id,
+        collection: 'a.b',
+        limit: 1,
+        excludeValues: true
+      })
+      expect(ab.records.map((r) => r.rkey)).toEqual(['x'])
+      expect(ab.records[0].value).toBeUndefined()
+      const abNext = await database.listPdsSpaceRecords({
+        spaceId: space.id,
+        collection: 'a.b',
+        cursor: ab.cursor
+      })
+      expect(abNext.records.map((r) => r.rkey)).toEqual(['y'])
+
+      const ops = await database.listPdsSpaceRecordOps({
+        spaceId: space.id,
+        limit: 2
+      })
+      expect(ops.ops.map((op) => [op.idx, op.collection, op.cid])).toEqual([
+        [0, 'a.b', 'bafy-ab'],
+        [1, 'a.b.c', 'bafy-abc']
+      ])
+      expect(ops.cursor).toEqual({ rev: '3kaaaaaaaaaa2', idx: 1 })
+      const opsNext = await database.listPdsSpaceRecordOps({
+        spaceId: space.id,
+        after: ops.cursor
+      })
+      expect(opsNext.ops.map((op) => op.cid)).toEqual(['bafy-ab-y'])
+
+      // Update then delete.
+      await writeRecord(did, space.id, {
+        expectedRev: '3kaaaaaaaaaa2',
+        rev: '3kaaaaaaaaaa4',
+        collection: 'a.b',
+        rkey: 'x',
+        cid: 'bafy-ab-2',
+        prev: 'bafy-ab'
+      })
+      await writeRecord(did, space.id, {
+        expectedRev: '3kaaaaaaaaaa4',
+        rev: '3kaaaaaaaaaa5',
+        collection: 'a.b',
+        rkey: 'y',
+        cid: null,
+        prev: 'bafy-ab-y'
+      })
+      expect(
+        (await database.listPdsSpaceRecords({ spaceId: space.id })).records.map(
+          (r) => `${r.collection}/${r.rkey}=${r.cid}`
+        )
+      ).toEqual(['a.b.c/x=bafy-abc', 'a.b/x=bafy-ab-2'])
+      const since = await database.listPdsSpaceRecordOps({
+        spaceId: space.id,
+        since: '3kaaaaaaaaaa2'
+      })
+      expect(since.ops.map((op) => [op.rev, op.cid, op.prev])).toEqual([
+        ['3kaaaaaaaaaa4', 'bafy-ab-2', 'bafy-ab'],
+        ['3kaaaaaaaaaa5', null, 'bafy-ab-y']
+      ])
+
+      // Clearing empties the space and its oplog in one commit.
+      await database.commitPdsSpaceWrite({
+        did,
+        spaceId: space.id,
+        expectedRev: '3kaaaaaaaaaa5',
+        rev: '3kaaaaaaaaaa6',
+        setHash: SET_HASH,
+        ops: [],
+        clear: true
+      })
+      expect(
+        (await database.listPdsSpaceRecords({ spaceId: space.id })).records
+      ).toEqual([])
+      expect(
+        (await database.listPdsSpaceRecordOps({ spaceId: space.id })).ops
+      ).toEqual([])
+    })
+
+    it('prunes old ops', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      await database.commitPdsSpaceWrite({
+        did,
+        spaceId: space.id,
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        setHash: SET_HASH,
+        ops: [
+          {
+            collection: 'com.example.note',
+            rkey: 'old',
+            cid: 'bafy-old',
+            prev: null,
+            value: Buffer.from('old')
+          }
+        ],
+        now: new Date('2026-01-01T00:00:00Z')
+      })
+      expect(
+        await database.deletePdsSpaceRecordOpsBefore({
+          before: new Date('2026-01-02T00:00:00Z')
+        })
+      ).toBeGreaterThanOrEqual(1)
+      expect(
+        (await database.listPdsSpaceRecordOps({ spaceId: space.id })).ops
+      ).toEqual([])
+      // The record itself stays.
+      expect(
+        await database.getPdsSpaceRecord({
+          spaceId: space.id,
+          collection: 'com.example.note',
+          rkey: 'old'
+        })
+      ).not.toBeNull()
+    })
+
+    it('deletes a space to a tombstone with its orphaned blobs, and revives it empty', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      await createBlob(did, 'bafy-space-only')
+      await createBlob(did, 'bafy-shared')
+      await database.commitPdsRepoWrite({
+        did,
+        rootCid: 'bafy-root',
+        rev: '3kaaaaaaaaaa2',
+        expectedRev: null,
+        blocks: [],
+        recordWrites: [
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.post',
+            rkey: 'public',
+            cid: 'bafy-public',
+            blobCids: ['bafy-shared']
+          }
+        ]
+      })
+      await writeRecord(did, space.id, {
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        rkey: 'private',
+        cid: 'bafy-private',
+        blobCids: ['bafy-space-only', 'bafy-shared']
+      })
+
+      const result = await database.deletePdsSpace({ did, uri: space.uri })
+      expect(result).toEqual({
+        deleted: true,
+        blobStorageKeys: [`pds-blobs/${did}/bafy-space-only`]
+      })
+      expect(
+        await database.getPdsBlob({ did, cid: 'bafy-shared' })
+      ).not.toBeNull()
+      expect(
+        await database.getPdsBlob({
+          did,
+          cid: 'bafy-space-only',
+          includeUnreferenced: true
+        })
+      ).toBeNull()
+      const tombstone = await database.getPdsSpace({ did, uri: space.uri })
+      expect(tombstone).toMatchObject({
+        policy: null,
+        setHash: null,
+        rev: null
+      })
+      expect(tombstone?.deletedAt).not.toBeNull()
+      expect((await database.listPdsSpaces({ did })).spaces).toEqual([])
+      expect(
+        await database.updatePdsSpacePolicy({
+          did,
+          uri: space.uri,
+          policy: '{}'
+        })
+      ).toBe(false)
+      expect(await database.deletePdsSpace({ did, uri: space.uri })).toEqual({
+        deleted: false,
+        blobStorageKeys: []
+      })
+      // Writes to a deleted space are refused.
+      expect(
+        (
+          await writeRecord(did, space.id, {
+            expectedRev: null,
+            rev: '3kaaaaaaaaaa3',
+            rkey: 'late',
+            cid: 'bafy-late'
+          })
+        ).committed
+      ).toBe(false)
+
+      const revived = await createSpace(did)
+      expect(revived.id).toBe(space.id)
+      expect(revived.deletedAt).toBeNull()
+      expect(
+        (await database.listPdsSpaceRecords({ spaceId: space.id })).records
+      ).toEqual([])
+    })
+  })
+
+  describe('blob privacy', () => {
+    it('never serves, lists, prunes or stages a blob only a space record names', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const other = await createSpace(did, 'com.example.other')
+      await createBlob(did, 'bafy-private-blob', 100)
+      await createBlob(did, 'bafy-staged-blob', 5)
+      await writeRecord(did, space.id, {
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        rkey: 'with-blob',
+        cid: 'bafy-record',
+        blobCids: ['bafy-private-blob']
+      })
+
+      // Public reads: not found, not listed.
+      expect(
+        await database.getPdsBlob({ did, cid: 'bafy-private-blob' })
+      ).toBeNull()
+      expect((await database.listPdsBlobs({ did })).blobs).toEqual([])
+      expect(
+        (await database.listPdsBlobs({ did, since: '3kaaaaaaaaaa1' })).blobs
+      ).toEqual([])
+
+      // In use: kept by the prune, the unreferenced delete and the restaging.
+      const stale = await database.listStalePdsBlobs({
+        before: new Date(),
+        limit: 100
+      })
+      const staleCids = stale
+        .filter((row) => row.did === did)
+        .map((row) => row.cid)
+      expect(staleCids).toEqual(['bafy-staged-blob'])
+      expect(
+        await database.deletePdsBlob({
+          did,
+          cid: 'bafy-private-blob',
+          onlyUnreferenced: true
+        })
+      ).toBe(false)
+      const before = await database.getPdsBlob({
+        did,
+        cid: 'bafy-private-blob',
+        includeUnreferenced: true
+      })
+      await database.refreshPdsBlobCreatedAt({
+        did,
+        cid: 'bafy-private-blob',
+        createdAt: new Date()
+      })
+      expect(
+        (
+          await database.getPdsBlob({
+            did,
+            cid: 'bafy-private-blob',
+            includeUnreferenced: true
+          })
+        )?.createdAt
+      ).toBe(before?.createdAt)
+      expect(await database.getPdsBlobUsage({ did })).toEqual({
+        totalBytes: 105,
+        stagedBytes: 5
+      })
+
+      // Readable only through its own space.
+      expect(
+        await database.getPdsSpaceBlob({
+          did,
+          spaceId: space.id,
+          cid: 'bafy-private-blob'
+        })
+      ).toMatchObject({ cid: 'bafy-private-blob', size: 100 })
+      expect(
+        await database.getPdsSpaceBlob({
+          did,
+          spaceId: other.id,
+          cid: 'bafy-private-blob'
+        })
+      ).toBeNull()
+      expect(await database.listPdsSpaceBlobs({ spaceId: space.id })).toEqual({
+        cids: ['bafy-private-blob']
+      })
+      expect(await database.listPdsSpaceBlobs({ spaceId: other.id })).toEqual({
+        cids: []
+      })
+    })
+
+    it('keeps a blob a space record still names when the public record goes, and the reverse', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      await createBlob(did, 'bafy-both')
+      await database.commitPdsRepoWrite({
+        did,
+        rootCid: 'bafy-root-1',
+        rev: '3kaaaaaaaaaa2',
+        expectedRev: null,
+        blocks: [],
+        recordWrites: [
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.post',
+            rkey: 'public',
+            cid: 'bafy-public',
+            blobCids: ['bafy-both']
+          }
+        ]
+      })
+      await writeRecord(did, space.id, {
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        rkey: 'private',
+        cid: 'bafy-private',
+        blobCids: ['bafy-both']
+      })
+      // Named by a public record too: public, as it already was.
+      expect(
+        await database.getPdsBlob({ did, cid: 'bafy-both' })
+      ).not.toBeNull()
+
+      const publicDelete = await database.commitPdsRepoWrite({
+        did,
+        rootCid: 'bafy-root-2',
+        rev: '3kaaaaaaaaaa3',
+        expectedRev: '3kaaaaaaaaaa2',
+        blocks: [],
+        recordWrites: [
+          {
+            action: 'delete',
+            collection: 'app.bsky.feed.post',
+            rkey: 'public'
+          }
+        ]
+      })
+      expect(publicDelete).toMatchObject({
+        committed: true,
+        deletedBlobStorageKeys: []
+      })
+      // Kept, and private again.
+      expect(await database.getPdsBlob({ did, cid: 'bafy-both' })).toBeNull()
+      expect(
+        await database.getPdsSpaceBlob({
+          did,
+          spaceId: space.id,
+          cid: 'bafy-both'
+        })
+      ).not.toBeNull()
+
+      // The space record goes too: now nothing names it, so it is deleted.
+      const spaceDelete = await writeRecord(did, space.id, {
+        expectedRev: '3kaaaaaaaaaa2',
+        rev: '3kaaaaaaaaaa3',
+        rkey: 'private',
+        cid: null,
+        prev: 'bafy-private'
+      })
+      expect(spaceDelete).toEqual({
+        committed: true,
+        deletedBlobStorageKeys: [`pds-blobs/${did}/bafy-both`]
+      })
+      expect(
+        await database.getPdsBlob({
+          did,
+          cid: 'bafy-both',
+          includeUnreferenced: true
+        })
+      ).toBeNull()
+
+      // And a space write never deletes a blob a public record names.
+      await createBlob(did, 'bafy-public-only')
+      await database.commitPdsRepoWrite({
+        did,
+        rootCid: 'bafy-root-3',
+        rev: '3kaaaaaaaaaa4',
+        expectedRev: '3kaaaaaaaaaa3',
+        blocks: [],
+        recordWrites: [
+          {
+            action: 'create',
+            collection: 'app.bsky.feed.post',
+            rkey: 'public-2',
+            cid: 'bafy-public-2',
+            blobCids: ['bafy-public-only']
+          }
+        ]
+      })
+      await writeRecord(did, space.id, {
+        expectedRev: '3kaaaaaaaaaa3',
+        rev: '3kaaaaaaaaaa4',
+        rkey: 'private-2',
+        cid: 'bafy-private-2',
+        blobCids: ['bafy-public-only']
+      })
+      expect(
+        await writeRecord(did, space.id, {
+          expectedRev: '3kaaaaaaaaaa4',
+          rev: '3kaaaaaaaaaa5',
+          rkey: 'private-2',
+          cid: null,
+          prev: 'bafy-private-2'
+        })
+      ).toEqual({ committed: true, deletedBlobStorageKeys: [] })
+      expect(
+        await database.getPdsBlob({ did, cid: 'bafy-public-only' })
+      ).not.toBeNull()
+    })
+  })
+
+  describe('account deletion', () => {
+    const seedSpaceData = async (did: string) => {
+      await database.setPdsRepoKemKey({
+        did,
+        kemKey: 'v1:kem',
+        kemKeyDid: 'did:key:zDnaeKem'
+      })
+      const space = await createSpace(did)
+      await createBlob(did, `bafy-del-${did}`)
+      await writeRecord(did, space.id, {
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        rkey: 'r',
+        cid: 'bafy-r',
+        blobCids: [`bafy-del-${did}`]
+      })
+      // Another account's space must survive.
+      const bystander = await createRepo()
+      const kept = await createSpace(bystander)
+      await writeRecord(bystander, kept.id, {
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        rkey: 'r',
+        cid: 'bafy-kept'
+      })
+      expect(await countSpaceRows(did, [space.id])).toEqual({
+        pds_spaces: 1,
+        pds_space_records: 1,
+        pds_space_record_oplog: 1,
+        pds_space_record_blobs: 1
+      })
+      return { spaceId: space.id, bystander, keptId: kept.id }
+    }
+
+    it('deletePdsRepoContent leaves no space rows and clears the KEM key on the tombstone', async () => {
+      const did = await createRepo()
+      const { spaceId, bystander, keptId } = await seedSpaceData(did)
+
+      const { blobStorageKeys } = await database.deletePdsRepoContent({ did })
+      expect(blobStorageKeys).toContain(`pds-blobs/${did}/bafy-del-${did}`)
+      expect(await countSpaceRows(did, [spaceId])).toEqual({
+        pds_spaces: 0,
+        pds_space_records: 0,
+        pds_space_record_oplog: 0,
+        pds_space_record_blobs: 0
+      })
+      expect(await database.getPdsRepoKemKey({ did })).toBeNull()
+      const row = await db
+        .selectFrom('pds_repos')
+        .select(['kemKey', 'kemKeyDid', 'kemPublishedAt'])
+        .where('did', '=', did)
+        .executeTakeFirstOrThrow()
+      expect(row).toEqual({
+        kemKey: null,
+        kemKeyDid: null,
+        kemPublishedAt: null
+      })
+
+      expect(
+        (await countSpaceRows(bystander, [keptId])).pds_space_records
+      ).toBe(1)
+    })
+
+    it('deletePdsRepoData leaves no space rows', async () => {
+      const did = await createRepo()
+      const { spaceId, bystander, keptId } = await seedSpaceData(did)
+
+      const { blobStorageKeys } = await database.deletePdsRepoData({ did })
+      expect(blobStorageKeys).toContain(`pds-blobs/${did}/bafy-del-${did}`)
+      expect(await countSpaceRows(did, [spaceId])).toEqual({
+        pds_spaces: 0,
+        pds_space_records: 0,
+        pds_space_record_oplog: 0,
+        pds_space_record_blobs: 0
+      })
+      expect(await database.getPdsRepo({ did })).toBeNull()
+      expect((await countSpaceRows(bystander, [keptId])).pds_spaces).toBe(1)
+    })
+  })
+})

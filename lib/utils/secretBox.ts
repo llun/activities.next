@@ -12,6 +12,7 @@ const BASE64URL_NON_EMPTY = /^[A-Za-z0-9_-]+$/
 const BASE64URL_OPTIONAL = /^[A-Za-z0-9_-]*$/
 
 export const PDS_SIGNING_KEY_HKDF_INFO = 'activities.next/pds-signing-key/v1'
+export const PDS_KEM_KEY_HKDF_INFO = 'activities.next/pds-kem-key/v1'
 export const PDS_BLOB_STORAGE_KEY_HKDF_INFO =
   'activities.next/pds-blob-storage-key/v1'
 

@@ -43,7 +43,10 @@ const PDS_TABLES = [
   'pds_record_blobs',
   'pds_preferences',
   'pds_app_passwords',
-  'pds_sessions'
+  'pds_sessions',
+  'pds_spaces',
+  'pds_space_records',
+  'pds_space_record_blobs'
 ] as const
 
 const ownedRows = async (db: Db, actorId: string | null) => ({
