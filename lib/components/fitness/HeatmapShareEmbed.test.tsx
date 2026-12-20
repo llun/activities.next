@@ -109,6 +109,65 @@ describe('HeatmapShareEmbed', () => {
     expect(onUnshare).toHaveBeenCalledTimes(1)
   })
 
+  it('previews the shared map live beside the embed snippet', () => {
+    render(
+      <HeatmapShareEmbed {...defaultProps} shareToken="tok123" defaultOpen />
+    )
+    expect(screen.getByTestId('route-map')).toBeInTheDocument()
+    expect(screen.queryByText(/Filters aren/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'A live, pannable map — it stays in sync with the latest generated version.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('says filters are not shared and leaves out the preview while filtered', () => {
+    render(
+      <HeatmapShareEmbed
+        {...defaultProps}
+        shareToken="tok123"
+        filtered
+        defaultOpen
+      />
+    )
+    expect(
+      screen.getByText(
+        'Sharing uses All sports · All time. Filters aren’t shared.'
+      )
+    ).toBeInTheDocument()
+    // The map on screen is the filtered one, not the map the link shows.
+    expect(screen.queryByTestId('route-map')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/A live, pannable map of All sports · All time/)
+    ).toBeInTheDocument()
+    expect(
+      textboxValues().some((value) =>
+        value.includes('https://llun.test/embed/heatmap/tok123"')
+      )
+    ).toBe(true)
+  })
+
+  it('disables Create public link with the reason when the full map is not ready', () => {
+    const onShare = vi.fn()
+    render(
+      <HeatmapShareEmbed
+        {...defaultProps}
+        filtered
+        unavailableReason="Generate the All sports · All time map to share."
+        onShare={onShare}
+        defaultOpen
+      />
+    )
+    const create = screen.getByRole('button', { name: /Create public link/i })
+    expect(create).toBeDisabled()
+    expect(create).toHaveAccessibleDescription(
+      'Generate the All sports · All time map to share.'
+    )
+    fireEvent.click(create)
+    expect(onShare).not.toHaveBeenCalled()
+  })
+
   it('switches to the image snippet on the Image tab', () => {
     render(
       <HeatmapShareEmbed {...defaultProps} shareToken="tok123" defaultOpen />

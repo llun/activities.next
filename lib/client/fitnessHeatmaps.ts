@@ -90,6 +90,8 @@ export interface FitnessRouteHeatmapSummaryData {
   cursorOffset: number
   isPartial: boolean
   error?: string | null
+  /** Opt-in public embed token; null/undefined when the heatmap is private. */
+  shareToken?: string | null
   createdAt: number
   updatedAt: number
 }

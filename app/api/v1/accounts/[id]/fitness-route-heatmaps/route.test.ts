@@ -73,6 +73,7 @@ describe('GET /api/v1/accounts/[id]/fitness-route-heatmaps', () => {
         totalCount: 5,
         cursorOffset: 0,
         isPartial: false,
+        shareToken: 'share-token-1',
         createdAt: createdTime,
         updatedAt: updatedTime
       },
@@ -115,6 +116,7 @@ describe('GET /api/v1/accounts/[id]/fitness-route-heatmaps', () => {
           cursorOffset: 0,
           isPartial: false,
           error: null,
+          shareToken: 'share-token-1',
           createdAt: createdTime,
           updatedAt: updatedTime
         },
@@ -130,6 +132,7 @@ describe('GET /api/v1/accounts/[id]/fitness-route-heatmaps', () => {
           cursorOffset: 250,
           isPartial: false,
           error: 'parse failed',
+          shareToken: null,
           createdAt: createdTime,
           updatedAt: updatedTime
         }

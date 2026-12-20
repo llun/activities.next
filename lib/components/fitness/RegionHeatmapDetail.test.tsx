@@ -51,12 +51,36 @@ const completedHeatmap: FitnessRouteHeatmapData = {
   updatedAt: TEST_NOW - 30_000
 }
 
+const allMenus = () => ({
+  sport: {
+    value: '',
+    options: [
+      { value: '', label: 'All sports' },
+      { value: 'cycling', label: 'Cycling' }
+    ],
+    onChange: vi.fn()
+  },
+  year: {
+    value: '',
+    options: [
+      { value: '', label: 'All time' },
+      { value: '2026', label: '2026' }
+    ],
+    onChange: vi.fn()
+  }
+})
+
 const defaultProps = {
   region: worldRegion,
-  meta: { activity: 'All activities', period: 'All time' },
+  filters: allMenus(),
   heatmap: null as FitnessRouteHeatmapData | null,
   mapProvider: { type: 'osm' as const },
   embedOrigin: 'https://llun.test',
+  share: {
+    filtered: false,
+    shareToken: null as string | null,
+    unavailableReason: null as string | null
+  },
   isSharing: false,
   onShare: vi.fn(),
   onUnshare: vi.fn(),
@@ -330,7 +354,12 @@ describe('RegionHeatmapDetail', () => {
     render(
       <RegionHeatmapDetail
         {...defaultProps}
-        heatmap={{ ...completedHeatmap, shareToken: 'tok123' }}
+        heatmap={completedHeatmap}
+        share={{
+          filtered: false,
+          shareToken: 'tok123',
+          unavailableReason: null
+        }}
         onUnshare={onUnshare}
       />
     )
@@ -639,5 +668,273 @@ describe('RegionHeatmapDetail', () => {
         }) as HTMLInputElement
       ).value
     ).toBe('Renamed loop')
+  })
+
+  describe('Sport and Year menus', () => {
+    it('lists only the options it is given and reports a pick', () => {
+      const filters = allMenus()
+      render(<RegionHeatmapDetail {...defaultProps} filters={filters} />)
+
+      const sport = screen.getByRole('combobox', { name: 'Sport' })
+      expect(
+        within(sport)
+          .getAllByRole('option')
+          .map((option) => option.textContent)
+      ).toEqual(['All sports', 'Cycling'])
+      const year = screen.getByRole('combobox', { name: 'Year' })
+      expect(
+        within(year)
+          .getAllByRole('option')
+          .map((option) => option.textContent)
+      ).toEqual(['All time', '2026'])
+
+      fireEvent.change(sport, { target: { value: 'cycling' } })
+      expect(filters.sport.onChange).toHaveBeenCalledWith('cycling')
+      fireEvent.change(year, { target: { value: '2026' } })
+      expect(filters.year.onChange).toHaveBeenCalledWith('2026')
+    })
+  })
+
+  describe('tile build state', () => {
+    it('shows how far the sharper map has come under the map', () => {
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          heatmap={{
+            ...completedHeatmap,
+            tileBuild: { status: 'generating', scannedCount: 3, totalCount: 4 }
+          }}
+        />
+      )
+      expect(screen.getByText('Sharpening map… 75%')).toBeInTheDocument()
+      // Only the start is announced, so each poll's percent is not read out.
+      expect(screen.getByRole('status')).toHaveTextContent(/^Sharpening map$/)
+      expect(
+        screen.queryByText("Couldn't sharpen this map")
+      ).not.toBeInTheDocument()
+    })
+
+    it('says nothing about tiles once they are built', () => {
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          heatmap={{
+            ...completedHeatmap,
+            tileBuild: { status: 'completed', scannedCount: 4, totalCount: 4 }
+          }}
+        />
+      )
+      expect(screen.queryByText(/Sharpening map/)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("Couldn't sharpen this map")
+      ).not.toBeInTheDocument()
+    })
+
+    it('offers a retry when the tiles failed to build', () => {
+      const onGenerate = vi.fn()
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          onGenerate={onGenerate}
+          heatmap={{
+            ...completedHeatmap,
+            tileBuild: { status: 'failed', scannedCount: 1, totalCount: 4 }
+          }}
+        />
+      )
+      const alert = screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]') as HTMLElement
+      // Opened already failed: a standing state, not read out as news.
+      expect(alert).not.toHaveAttribute('role')
+      fireEvent.click(within(alert).getByRole('button', { name: /Retry/i }))
+      expect(onGenerate).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('reads out a sharpen failure that happens during the visit', () => {
+    const { rerender } = render(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        heatmap={{
+          ...completedHeatmap,
+          tileBuild: { status: 'generating', scannedCount: 1, totalCount: 4 }
+        }}
+      />
+    )
+    rerender(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        heatmap={{
+          ...completedHeatmap,
+          tileBuild: { status: 'failed', scannedCount: 1, totalCount: 4 }
+        }}
+      />
+    )
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).toHaveAttribute('role', 'alert')
+  })
+
+  it('starts over for the next map, so a failed one opened after a build is not read out', () => {
+    const failed = {
+      ...completedHeatmap,
+      tileBuild: {
+        status: 'failed' as const,
+        scannedCount: 1,
+        totalCount: 4
+      }
+    }
+    const { rerender } = render(
+      <RegionHeatmapDetail {...defaultProps} heatmap={completedHeatmap} busy />
+    )
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={null} />)
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} />)
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).not.toHaveAttribute('role')
+  })
+
+  it('hides an old failure while its retry runs, and reads out only a new one', () => {
+    const failed = {
+      ...completedHeatmap,
+      tileBuild: {
+        status: 'failed' as const,
+        scannedCount: 1,
+        totalCount: 4
+      }
+    }
+    const { rerender } = render(
+      <RegionHeatmapDetail {...defaultProps} heatmap={failed} />
+    )
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} busy />)
+    expect(
+      screen.queryByText("Couldn't sharpen this map")
+    ).not.toBeInTheDocument()
+    // The queued retry shows as sharpening, without a percent yet.
+    expect(screen.getByText('Sharpening map…')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Sharpening map$/)
+    // Cancelled while queued: the same old failure is not news.
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} />)
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).not.toHaveAttribute('role')
+
+    // Retried again, and the run fails anew.
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} busy />)
+    rerender(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        heatmap={{ ...failed, updatedAt: failed.updatedAt + 1000 }}
+      />
+    )
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).toHaveAttribute('role', 'alert')
+  })
+
+  it('does not read out an old failure again when its retry stalls', () => {
+    const failed = {
+      ...completedHeatmap,
+      tileBuild: {
+        status: 'failed' as const,
+        scannedCount: 1,
+        totalCount: 4
+      }
+    }
+    const { rerender } = render(
+      <RegionHeatmapDetail {...defaultProps} heatmap={failed} busy />
+    )
+    rerender(
+      <RegionHeatmapDetail {...defaultProps} heatmap={failed} pollingStalled />
+    )
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).not.toHaveAttribute('role')
+  })
+
+  it('drops the sharpening line once polling stalls', () => {
+    render(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        pollingStalled
+        heatmap={{
+          ...completedHeatmap,
+          tileBuild: { status: 'generating', scannedCount: 1, totalCount: 4 }
+        }}
+      />
+    )
+    expect(screen.queryByText(/Sharpening map…/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Sharpening map$/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText('This route cache is taking longer than expected.')
+    ).toBeInTheDocument()
+  })
+
+  describe('sharing while filtered', () => {
+    it('says the full map is shared and leaves out the preview', () => {
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          heatmap={completedHeatmap}
+          share={{
+            filtered: true,
+            shareToken: 'tok123',
+            unavailableReason: null
+          }}
+        />
+      )
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      expect(
+        screen.getByText(/Sharing uses All sports · All time/)
+      ).toBeInTheDocument()
+      // The embed tab keeps its snippet, of the full map's token.
+      expect(
+        screen
+          .getAllByRole('textbox')
+          .some((node) =>
+            (node as HTMLTextAreaElement).value.includes(
+              'https://llun.test/embed/heatmap/tok123"'
+            )
+          )
+      ).toBe(true)
+    })
+
+    it('disables the public link until the full map is generated', () => {
+      const onShare = vi.fn()
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          onShare={onShare}
+          heatmap={completedHeatmap}
+          share={{
+            filtered: true,
+            shareToken: null,
+            unavailableReason:
+              'Generate the All sports · All time map to share.'
+          }}
+        />
+      )
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      expect(
+        screen.getByText('Generate the All sports · All time map to share.')
+      ).toBeInTheDocument()
+      const create = screen.getByRole('button', {
+        name: /Create public link/i
+      })
+      expect(create).toBeDisabled()
+      fireEvent.click(create)
+      expect(onShare).not.toHaveBeenCalled()
+    })
   })
 })

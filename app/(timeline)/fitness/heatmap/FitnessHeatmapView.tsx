@@ -26,6 +26,15 @@ import {
   withRegionIds
 } from '@/lib/components/fitness/HeatmapRegionPicker'
 import { RegionHeatmapDetail } from '@/lib/components/fitness/RegionHeatmapDetail'
+import {
+  ALL_FILTER_VALUE,
+  FULL_MAP_SELECTION,
+  HeatmapFilterSelection,
+  isFilteredSelection,
+  selectionScope,
+  sportMenuOptions,
+  yearMenuOptions
+} from '@/lib/components/fitness/heatmapFilterMenus'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Section } from '@/lib/components/surface/Section'
 import {
@@ -34,14 +43,12 @@ import {
   serializeRegion
 } from '@/lib/fitness/regions'
 import { formatRelativeTime } from '@/lib/fitness/relativeTime'
-import { formatActivityTypeLabel } from '@/lib/services/fitness-files/activityPresentation'
+import type { RouteHeatmapFilterOptions } from '@/lib/types/database/fitnessRouteHeatmap'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
 // Re-exported so existing imports/tests keep resolving the route map from here.
 export { RouteHeatmapMap } from '@/lib/components/fitness/RouteHeatmapMap'
 export type { RouteHeatmapMapProps } from '@/lib/components/fitness/RouteHeatmapMap'
-
-type PeriodType = 'all_time' | 'yearly' | 'monthly'
 
 interface Props {
   actorId: string
@@ -49,6 +56,8 @@ interface Props {
   mapProvider: PublicMapProvider
   /** Server-computed origin for embed share links (avoids a `window` SSR gap). */
   embedOrigin: string
+  /** The sports and years the Sport and Year menus offer. */
+  filterOptions: RouteHeatmapFilterOptions
 }
 
 const ROUTE_HEATMAP_POLLING_INTERVAL_MS = 5000
@@ -58,15 +67,7 @@ const STALE_IN_FLIGHT_HEATMAP_MS = 15 * 60_000
 
 const WORLD_REGION: PickerRegion = { id: 'world', type: 'world' }
 
-// The Activity + Period source selectors were removed from this page, so the
-// heatmap source is fixed: all activities, all time. These are module constants
-// (not per-render state) so they are evaluated once and stay out of the hook
-// dependency arrays, while the existing source-keyed fetch/poll/share/remove
-// logic — and the detail page's "All activities / All time" meta chips — keep
-// working unchanged.
-const SELECTED_ACTIVITY_TYPE: string | undefined = undefined
-const PERIOD_TYPE: PeriodType = 'all_time'
-const EFFECTIVE_PERIOD_KEY = 'all'
+const SHARE_NEEDS_FULL_MAP = 'Generate the All sports · All time map to share.'
 
 // What to tell the reader about a failed request: the server's own reason when
 // it gave one, otherwise our wording. A network failure is a `TypeError` whose
@@ -76,11 +77,24 @@ const errorReason = (err: unknown, fallback: string): string =>
     ? err.message
     : fallback
 
-const formatActivityLabel = (type?: string): string =>
-  type ? formatActivityTypeLabel(type) : 'All activities'
+/** A row of the full map (All sports · All time), the only one a share uses. */
+const isFullMapScope = (heatmap: {
+  activityType?: string
+  periodType: string
+  periodKey: string
+}): boolean =>
+  (heatmap.activityType ?? '') === '' &&
+  heatmap.periodType === 'all_time' &&
+  heatmap.periodKey === 'all'
 
-const formatPeriodLabel = (periodType: string, periodKey: string): string =>
-  periodType === 'all_time' ? 'All time' : periodKey
+/**
+ * What the focused poll compares between ticks: the row and, since a pyramid
+ * can build under another region's row, where its tiles stand.
+ */
+const focusedFingerprint = (heatmap: FitnessRouteHeatmapData | null): string =>
+  heatmap
+    ? `${heatmap.id}:${heatmap.status}:${heatmap.updatedAt}:${heatmap.tileBuild?.status ?? '-'}:${heatmap.tileBuild?.scannedCount ?? '-'}`
+    : 'missing'
 
 /** Progress percent (0–100) from scanned/total, or null when the total is unknown. */
 const computeProgressPercent = (
@@ -175,7 +189,8 @@ const applyRegionNames = (
 export const FitnessHeatmapView: FC<Props> = ({
   actorId,
   mapProvider,
-  embedOrigin
+  embedOrigin,
+  filterOptions
 }) => {
   // Static id for the default so the initial SSR render and client hydration
   // produce identical state (a dynamically generated id would differ).
@@ -197,8 +212,69 @@ export const FitnessHeatmapView: FC<Props> = ({
   const [isSharing, setIsSharing] = useState(false)
   const [pollingStalled, setPollingStalled] = useState(false)
   const [currentTime, setCurrentTime] = useState<number>(() => Date.now())
+  // The Sport and Year menus. It stays as picked while the owner moves between
+  // regions in this visit.
+  const [selection, setSelection] =
+    useState<HeatmapFilterSelection>(FULL_MAP_SELECTION)
+  // The focus key whose row the last successful load returned, so the first
+  // open of a filtered map can tell "no row" from "not loaded yet".
+  const [loadedFocusKey, setLoadedFocusKey] = useState('')
+
+  const scope = selectionScope(selection)
+  const scopeActivityType = scope.activityType
+  const scopePeriodType = scope.periodType
+  const scopePeriodKey = scope.periodKey
+  const isFiltered = isFilteredSelection(selection)
 
   const focusKeyRef = useRef<string>('')
+  // The open region's key, for results that belong to the region whatever the
+  // menus show (a share always publishes the region's full map).
+  const openRegionKeyRef = useRef<string | null>(null)
+  // Focus keys this visit already asked to build on its own, so a filtered map
+  // is built once on first open and a failure is never retried in a loop.
+  const autoEnqueuedRef = useRef(new Set<string>())
+  // Set when a filtered build is queued over a finished row: until the row or
+  // its tiles move, the poll keeps waiting instead of reading the old finished
+  // row as the new run's end.
+  const awaitingChangeRef = useRef<string | null>(null)
+  // Every read of the heatmaps is numbered when it starts. A share or unshare
+  // this visit made is kept with the number of the last read started before
+  // it saved, and applies only to the region's full map in reads up to that
+  // number: those may have read the old token, and putting it back would flip
+  // the share panel. A read started later is the server's word, whatever it
+  // says (an unshare in another tab, a region removed and drawn again).
+  const readSeqRef = useRef(0)
+  const shareOverridesRef = useRef(
+    new Map<string, { shareToken: string | null; readSeq: number }>()
+  )
+  const startRead = useCallback(() => {
+    readSeqRef.current += 1
+    return readSeqRef.current
+  }, [])
+  const withShareOverride = useCallback(
+    <T extends FitnessRouteHeatmapSummaryData | FitnessRouteHeatmapData>(
+      heatmap: T,
+      readSeq: number
+    ): T => {
+      if (!isFullMapScope(heatmap)) return heatmap
+      const override = shareOverridesRef.current.get(heatmap.region ?? '')
+      if (!override || readSeq > override.readSeq) return heatmap
+      return { ...heatmap, shareToken: override.shareToken }
+    },
+    []
+  )
+  const receiveHeatmaps = useCallback(
+    (list: FitnessRouteHeatmapSummaryData[], readSeq: number) => {
+      setHeatmaps(list.map((heatmap) => withShareOverride(heatmap, readSeq)))
+    },
+    [withShareOverride]
+  )
+  const receiveFocused = useCallback(
+    (heatmap: FitnessRouteHeatmapData | null, readSeq: number) => {
+      setHeatmapData(heatmap && withShareOverride(heatmap, readSeq))
+    },
+    [withShareOverride]
+  )
   const fetchRequestIdRef = useRef(0)
   const pollingProgressRef = useRef<{
     key: string
@@ -221,6 +297,7 @@ export const FitnessHeatmapView: FC<Props> = ({
     setListError(false)
 
     let cancelled = false
+    const readSeq = startRead()
     Promise.all([
       getFitnessRouteHeatmaps({ actorId }),
       // Labels are non-critical metadata: a failed names fetch must not block the
@@ -229,7 +306,7 @@ export const FitnessHeatmapView: FC<Props> = ({
     ])
       .then(([all, names]) => {
         if (cancelled) return
-        setHeatmaps(all)
+        receiveHeatmaps(all, readSeq)
         setRegions((current) =>
           applyRegionNames(mergeDiscoveredRegions(current, all), names)
         )
@@ -251,7 +328,7 @@ export const FitnessHeatmapView: FC<Props> = ({
     : null
 
   const focusKey = openRegion
-    ? `${actorId}:${SELECTED_ACTIVITY_TYPE ?? ''}:${PERIOD_TYPE}:${EFFECTIVE_PERIOD_KEY}:${openRegionKey}`
+    ? `${actorId}:${scopeActivityType ?? ''}:${scopePeriodType}:${scopePeriodKey}:${openRegionKey}`
     : ''
 
   // Built here rather than in the detail because this is the only level that
@@ -259,22 +336,31 @@ export const FitnessHeatmapView: FC<Props> = ({
   // and period are shown, and which region is open. Clipping to that region is
   // what makes the tiled view show the same extent the stored heatmap for it
   // does, and the sport and period pick which pyramid the tiles come from.
+  //
+  // The sport and period come from the row on screen, not from the menus: its
+  // `tileSource.variant` keys the tile cache, so the tiles asked for and the
+  // key they are kept under always name the same map, even in the render
+  // between a menu change and the reset below.
+  const tileActivityType = heatmapData?.activityType
+  const tilePeriodType = heatmapData?.periodType
+  const tilePeriodKey = heatmapData?.periodKey
   const fetchOpenRegionTiles = useCallback(
     (request: FitnessRouteHeatmapTileRequest) =>
       getFitnessRouteHeatmapTiles({
         ...request,
         actorId,
         region: openRegionKey,
-        activityType: SELECTED_ACTIVITY_TYPE,
-        periodType: PERIOD_TYPE,
-        periodKey: EFFECTIVE_PERIOD_KEY
+        activityType: tileActivityType,
+        periodType: tilePeriodType ?? 'all_time',
+        periodKey: tilePeriodKey ?? 'all'
       }),
-    [actorId, openRegionKey]
+    [actorId, openRegionKey, tileActivityType, tilePeriodType, tilePeriodKey]
   )
 
   useEffect(() => {
     focusKeyRef.current = focusKey
-  }, [focusKey])
+    openRegionKeyRef.current = openRegionKey
+  }, [focusKey, openRegionKey])
 
   // Reset the focused state whenever the focused selection changes (including
   // closing the detail), so a stale map/status never carries across regions.
@@ -288,26 +374,45 @@ export const FitnessHeatmapView: FC<Props> = ({
     setIsRetrying(false)
     setIsCancelling(false)
     pollingProgressRef.current = null
+    awaitingChangeRef.current = null
+    // The row is gone until this key loads, so the first-open build must not
+    // read "no row" off a load of an earlier visit to the same key.
+    setLoadedFocusKey('')
   }, [focusKey])
 
   const sourceMatch = useCallback(
     (heatmap: FitnessRouteHeatmapSummaryData): boolean =>
-      (heatmap.activityType ?? '') === (SELECTED_ACTIVITY_TYPE ?? '') &&
-      heatmap.periodType === PERIOD_TYPE &&
-      heatmap.periodKey === EFFECTIVE_PERIOD_KEY,
-    []
+      (heatmap.activityType ?? '') === (scopeActivityType ?? '') &&
+      heatmap.periodType === scopePeriodType &&
+      heatmap.periodKey === scopePeriodKey,
+    [scopeActivityType, scopePeriodType, scopePeriodKey]
   )
 
+  // The region list shows each region's full map, whatever the menus pick.
   const heatmapForRegion = useCallback(
     (region: PickerRegion): FitnessRouteHeatmapSummaryData | null => {
       const key = serializeRegion(toHeatmapRegion(region))
       return (
         heatmaps.find(
-          (heatmap) => sourceMatch(heatmap) && (heatmap.region ?? '') === key
+          (heatmap) => isFullMapScope(heatmap) && (heatmap.region ?? '') === key
         ) ?? null
       )
     },
-    [heatmaps, sourceMatch]
+    [heatmaps]
+  )
+
+  // The open region's full map: a share always publishes it, so the share
+  // panel reads its token and whether it is ready from here.
+  const fullMapSummary = useMemo(
+    () =>
+      openRegionKey === null
+        ? null
+        : (heatmaps.find(
+            (heatmap) =>
+              isFullMapScope(heatmap) &&
+              (heatmap.region ?? '') === openRegionKey
+          ) ?? null),
+    [heatmaps, openRegionKey]
   )
 
   const getRegionStatus = useCallback(
@@ -328,27 +433,36 @@ export const FitnessHeatmapView: FC<Props> = ({
 
     setIsLoading(true)
     setError(null)
+    const readSeq = startRead()
     try {
       const [heatmap, allHeatmaps] = await Promise.all([
         getFitnessRouteHeatmap({
           actorId,
-          activityType: SELECTED_ACTIVITY_TYPE,
-          periodType: PERIOD_TYPE,
-          periodKey: EFFECTIVE_PERIOD_KEY,
+          activityType: scopeActivityType,
+          periodType: scopePeriodType,
+          periodKey: scopePeriodKey,
           region: openRegionKey || undefined
         }),
         getFitnessRouteHeatmaps({ actorId })
       ])
       if (!isCurrent()) return
-      setHeatmapData(heatmap)
-      setHeatmaps(allHeatmaps)
+      receiveFocused(heatmap, readSeq)
+      receiveHeatmaps(allHeatmaps, readSeq)
+      setLoadedFocusKey(key)
     } catch (err) {
       if (!isCurrent()) return
       setError(errorReason(err, 'Failed to load route heatmap data.'))
     } finally {
       if (isCurrent()) setIsLoading(false)
     }
-  }, [actorId, openRegionId, openRegionKey])
+  }, [
+    actorId,
+    openRegionId,
+    openRegionKey,
+    scopeActivityType,
+    scopePeriodType,
+    scopePeriodKey
+  ])
 
   useEffect(() => {
     fetchFocused()
@@ -356,19 +470,29 @@ export const FitnessHeatmapView: FC<Props> = ({
 
   const focusedInFlight =
     generationPending || isRouteHeatmapInFlight(heatmapData?.status)
+  // The map is on screen and its tiles are still building, possibly under
+  // another region's run: keep reading until they are done.
+  const tilesBuilding = heatmapData?.tileBuild?.status === 'generating'
   const shouldPollFocused =
-    Boolean(openRegionId) && focusedInFlight && !pollingStalled
+    Boolean(openRegionId) &&
+    (focusedInFlight || tilesBuilding) &&
+    !pollingStalled
   // The focused region runs its own stall-aware polling, so exclude it here.
   // Otherwise a stuck focused job keeps the list-poll alive, which would reset
   // the focused region's stalled state every tick (an infinite poll loop).
+  // Any map's run counts, not only the menus' pick: the list shows full maps,
+  // and the share panel of a filtered map waits on the region's full map.
   const hasAnyListInFlight = useMemo(
     () =>
       heatmaps.some(
         (heatmap) =>
-          sourceMatch(heatmap) &&
           isRouteHeatmapInFlight(heatmap.status) &&
           currentTime - heatmap.updatedAt <= STALE_IN_FLIGHT_HEATMAP_MS &&
-          (openRegionKey === null || (heatmap.region ?? '') !== openRegionKey)
+          !(
+            openRegionKey !== null &&
+            sourceMatch(heatmap) &&
+            (heatmap.region ?? '') === openRegionKey
+          )
       ),
     [heatmaps, sourceMatch, currentTime, openRegionKey]
   )
@@ -382,18 +506,20 @@ export const FitnessHeatmapView: FC<Props> = ({
         // touch the focused region's stalled state (that is owned by the
         // focused-poll branch / focusKey reset), or a stalled focused job would
         // be un-stalled every tick.
+        const listSeq = startRead()
         getFitnessRouteHeatmaps({ actorId })
-          .then(setHeatmaps)
+          .then((list) => receiveHeatmaps(list, listSeq))
           .catch(() => {})
         return
       }
 
+      const readSeq = startRead()
       Promise.all([
         getFitnessRouteHeatmap({
           actorId,
-          activityType: SELECTED_ACTIVITY_TYPE,
-          periodType: PERIOD_TYPE,
-          periodKey: EFFECTIVE_PERIOD_KEY,
+          activityType: scopeActivityType,
+          periodType: scopePeriodType,
+          periodKey: scopePeriodKey,
           region: openRegionKey || undefined
         }),
         getFitnessRouteHeatmaps({ actorId })
@@ -401,25 +527,33 @@ export const FitnessHeatmapView: FC<Props> = ({
         .then(([heatmap, allHeatmaps]) => {
           if (focusKeyRef.current !== focusKey) return
 
-          setHeatmapData(heatmap)
-          setHeatmaps(allHeatmaps)
+          receiveFocused(heatmap, readSeq)
+          receiveHeatmaps(allHeatmaps, readSeq)
 
-          if (heatmap && !isRouteHeatmapInFlight(heatmap.status)) {
+          const fingerprint = focusedFingerprint(heatmap)
+          // A queued filtered build has not touched the finished row yet.
+          const awaitingChange =
+            generationPending && awaitingChangeRef.current === fingerprint
+          if (!awaitingChange) awaitingChangeRef.current = null
+
+          if (
+            heatmap &&
+            !isRouteHeatmapInFlight(heatmap.status) &&
+            !awaitingChange
+          ) {
             setGenerationPending(false)
           }
 
           const nextFocusedInFlight =
             isRouteHeatmapInFlight(heatmap?.status) ||
-            (generationPending && heatmap === null)
+            heatmap?.tileBuild?.status === 'generating' ||
+            (generationPending && (heatmap === null || awaitingChange))
           if (!nextFocusedInFlight) {
             pollingProgressRef.current = null
             setPollingStalled(false)
             return
           }
 
-          const fingerprint = heatmap
-            ? `${heatmap.id}:${heatmap.status}:${heatmap.updatedAt}`
-            : 'missing'
           const previous = pollingProgressRef.current
           if (
             !previous ||
@@ -467,7 +601,10 @@ export const FitnessHeatmapView: FC<Props> = ({
     actorId,
     openRegionKey,
     focusKey,
-    generationPending
+    generationPending,
+    scopeActivityType,
+    scopePeriodType,
+    scopePeriodKey
   ])
 
   const enqueueGeneration = useCallback(
@@ -476,9 +613,9 @@ export const FitnessHeatmapView: FC<Props> = ({
       const key = focusKeyRef.current
       const success = await triggerFitnessRouteHeatmap({
         actorId,
-        activityType: SELECTED_ACTIVITY_TYPE,
-        periodType: PERIOD_TYPE,
-        periodKey: EFFECTIVE_PERIOD_KEY,
+        activityType: scopeActivityType,
+        periodType: scopePeriodType,
+        periodKey: scopePeriodKey,
         region: openRegionKey || undefined,
         retry
       })
@@ -486,14 +623,33 @@ export const FitnessHeatmapView: FC<Props> = ({
         throw new Error('Failed to enqueue route heatmap refresh.')
       }
       if (focusKeyRef.current !== key) return
+      // A filtered build, or a retry of a failed tile build, always reaches
+      // the queue (its job id carries the tile build's state), so until the
+      // row or its tiles move the old finished row is not this run's end.
+      awaitingChangeRef.current =
+        (isFiltered || heatmapData?.tileBuild?.status === 'failed') &&
+        heatmapData &&
+        !isRouteHeatmapInFlight(heatmapData.status)
+          ? focusedFingerprint(heatmapData)
+          : null
       setGenerationPending(true)
       setPollingStalled(false)
       pollingProgressRef.current = null
+      const listSeq = startRead()
       getFitnessRouteHeatmaps({ actorId })
-        .then(setHeatmaps)
+        .then((list) => receiveHeatmaps(list, listSeq))
         .catch(() => {})
     },
-    [actorId, openRegionId, openRegionKey]
+    [
+      actorId,
+      openRegionId,
+      openRegionKey,
+      scopeActivityType,
+      scopePeriodType,
+      scopePeriodKey,
+      isFiltered,
+      heatmapData
+    ]
   )
 
   const runGeneration = useCallback(async () => {
@@ -522,6 +678,22 @@ export const FitnessHeatmapView: FC<Props> = ({
     }
   }, [heatmapData, enqueueGeneration])
 
+  // The first open of a sport or year map builds it without a click: when the
+  // region has no row for it, or a finished row whose tiles were never built
+  // (or were dropped to keep the eight most recently opened). Once per focus
+  // key in this visit, so a failed build shows Retry instead of looping. The
+  // full map keeps its Generate button.
+  useEffect(() => {
+    if (!isFiltered || !focusKey || loadedFocusKey !== focusKey) return
+    if (autoEnqueuedRef.current.has(focusKey)) return
+    const needsBuild =
+      heatmapData === null ||
+      (heatmapData.status === 'completed' && heatmapData.tileBuild === null)
+    if (!needsBuild) return
+    autoEnqueuedRef.current.add(focusKey)
+    void runGeneration()
+  }, [isFiltered, focusKey, loadedFocusKey, heatmapData, runGeneration])
+
   const handleCancel = useCallback(async () => {
     if (!openRegionId || openRegionKey === null) return
     // Capture the focused selection so a slow request that resolves after the
@@ -532,9 +704,9 @@ export const FitnessHeatmapView: FC<Props> = ({
     try {
       await cancelFitnessRouteHeatmap({
         actorId,
-        activityType: SELECTED_ACTIVITY_TYPE,
-        periodType: PERIOD_TYPE,
-        periodKey: EFFECTIVE_PERIOD_KEY,
+        activityType: scopeActivityType,
+        periodType: scopePeriodType,
+        periodKey: scopePeriodKey,
         region: openRegionKey || undefined
       })
       // Only apply the result to the region still in focus.
@@ -557,59 +729,89 @@ export const FitnessHeatmapView: FC<Props> = ({
       // flag off underneath a cancel that's now in flight for the new region.
       if (focusKeyRef.current === key) setIsCancelling(false)
     }
-  }, [actorId, openRegionId, openRegionKey, fetchFocused])
+  }, [
+    actorId,
+    openRegionId,
+    openRegionKey,
+    scopeActivityType,
+    scopePeriodType,
+    scopePeriodKey,
+    fetchFocused
+  ])
+
+  // Sharing always publishes the region's full map (All sports · All time),
+  // whatever the menus show: shares resolve only for that map. The token lands
+  // on the region's full-map row in the list, and on the open row when that is
+  // the full map itself.
+  const applyShareToken = useCallback(
+    (regionKey: string, shareToken: string | null) => {
+      shareOverridesRef.current.set(regionKey, {
+        shareToken,
+        readSeq: readSeqRef.current
+      })
+      setHeatmaps((current) =>
+        current.map((heatmap) =>
+          isFullMapScope(heatmap) && (heatmap.region ?? '') === regionKey
+            ? { ...heatmap, shareToken }
+            : heatmap
+        )
+      )
+      // Whatever is focused now: a share that lands after a menu change still
+      // belongs to the full map on screen, if it is this region's.
+      setHeatmapData((current) =>
+        current &&
+        isFullMapScope(current) &&
+        (current.region ?? '') === regionKey
+          ? { ...current, shareToken }
+          : current
+      )
+    },
+    []
+  )
 
   const handleShare = useCallback(async () => {
     if (!openRegionId || openRegionKey === null) return
-    // Capture the focused selection so a slow request that resolves after the
-    // user switched/closed regions does not apply its result to another region.
-    const key = focusKeyRef.current
+    // Capture the region so a slow request that resolves after the user
+    // switched or closed regions does not apply its result to another region.
+    const regionKey = openRegionKey
     setIsSharing(true)
     setError(null)
     try {
       const shareToken = await shareFitnessRouteHeatmap({
         actorId,
-        activityType: SELECTED_ACTIVITY_TYPE,
-        periodType: PERIOD_TYPE,
-        periodKey: EFFECTIVE_PERIOD_KEY,
-        region: openRegionKey || undefined
+        periodType: 'all_time',
+        periodKey: 'all',
+        region: regionKey || undefined
       })
-      if (focusKeyRef.current !== key) return
-      setHeatmapData((current) =>
-        current ? { ...current, shareToken } : current
-      )
+      applyShareToken(regionKey, shareToken)
     } catch (err) {
-      if (focusKeyRef.current !== key) return
+      if (openRegionKeyRef.current !== regionKey) return
       setError(errorReason(err, 'Failed to create the embed link.'))
     } finally {
       setIsSharing(false)
     }
-  }, [actorId, openRegionId, openRegionKey])
+  }, [actorId, openRegionId, openRegionKey, applyShareToken])
 
   const handleUnshare = useCallback(async () => {
     if (!openRegionId || openRegionKey === null) return
-    const key = focusKeyRef.current
+    const regionKey = openRegionKey
     setIsSharing(true)
     setError(null)
     try {
       await unshareFitnessRouteHeatmap({
         actorId,
-        activityType: SELECTED_ACTIVITY_TYPE,
-        periodType: PERIOD_TYPE,
-        periodKey: EFFECTIVE_PERIOD_KEY,
-        region: openRegionKey || undefined
+        periodType: 'all_time',
+        periodKey: 'all',
+        region: regionKey || undefined
       })
-      if (focusKeyRef.current !== key) return
-      setHeatmapData((current) =>
-        current ? { ...current, shareToken: null } : current
-      )
+      applyShareToken(regionKey, null)
     } catch (err) {
-      if (focusKeyRef.current !== key) return
+      if (openRegionKeyRef.current !== regionKey) return
       setError(errorReason(err, 'Failed to stop sharing.'))
     } finally {
       setIsSharing(false)
     }
-  }, [actorId, openRegionId, openRegionKey])
+  }, [actorId, openRegionId, openRegionKey, applyShareToken])
 
   const handleRegionRemoved = useCallback(
     async (region: PickerRegion) => {
@@ -617,21 +819,45 @@ export const FitnessHeatmapView: FC<Props> = ({
       // where no region is open — so there is no open-detail to close here.
       setError(null)
       const key = serializeRegion(toHeatmapRegion(region))
-      // Optimistically prune the region's heatmap for the current source so a
-      // removed region doesn't reappear from a stale cache row.
+      // Every map cached for the region goes with it — the full map and any
+      // sport or year map — since the list is rebuilt from the regions those
+      // rows name, and one left behind would bring the region back. The full
+      // map is always asked for, as before, even when the list has no row.
+      const scopes = [
+        { activityType: undefined, periodType: 'all_time', periodKey: 'all' },
+        ...heatmaps
+          .filter(
+            (heatmap) =>
+              (heatmap.region ?? '') === key && !isFullMapScope(heatmap)
+          )
+          .map((heatmap) => ({
+            activityType: heatmap.activityType,
+            periodType: heatmap.periodType,
+            periodKey: heatmap.periodKey
+          }))
+      ]
+      // Optimistically prune the region's rows so a removed region doesn't
+      // reappear from a stale cache row.
+      shareOverridesRef.current.delete(key)
+      // The same rectangle drawn again is a new map: it builds on first open.
+      for (const focus of autoEnqueuedRef.current) {
+        if (focus.endsWith(`:${key}`)) autoEnqueuedRef.current.delete(focus)
+      }
       setHeatmaps((current) =>
-        current.filter(
-          (heatmap) => !(sourceMatch(heatmap) && (heatmap.region ?? '') === key)
-        )
+        current.filter((heatmap) => (heatmap.region ?? '') !== key)
       )
       try {
-        await deleteFitnessRouteHeatmap({
-          actorId,
-          activityType: SELECTED_ACTIVITY_TYPE,
-          periodType: PERIOD_TYPE,
-          periodKey: EFFECTIVE_PERIOD_KEY,
-          region: key || undefined
-        })
+        await Promise.all(
+          scopes.map((scope) =>
+            deleteFitnessRouteHeatmap({
+              actorId,
+              activityType: scope.activityType,
+              periodType: scope.periodType,
+              periodKey: scope.periodKey,
+              region: key || undefined
+            })
+          )
+        )
       } catch (err) {
         // The region has already left the list (the user's curation), but the
         // server-side cache deletion failed — surface it so the user knows the
@@ -644,7 +870,7 @@ export const FitnessHeatmapView: FC<Props> = ({
         )
       }
     },
-    [actorId, sourceMatch]
+    [actorId, heatmaps]
   )
 
   const handleRegionSaved = useCallback(
@@ -706,14 +932,49 @@ export const FitnessHeatmapView: FC<Props> = ({
     return (
       <RegionHeatmapDetail
         region={openRegion}
-        meta={{
-          activity: formatActivityLabel(SELECTED_ACTIVITY_TYPE),
-          period: formatPeriodLabel(PERIOD_TYPE, EFFECTIVE_PERIOD_KEY)
+        filters={{
+          sport: {
+            value: selection.activityType ?? ALL_FILTER_VALUE,
+            options: sportMenuOptions(filterOptions, selection.year),
+            onChange: (value) =>
+              setSelection((current) => ({
+                ...current,
+                activityType: value === ALL_FILTER_VALUE ? undefined : value
+              }))
+          },
+          year: {
+            value:
+              selection.year === null
+                ? ALL_FILTER_VALUE
+                : String(selection.year),
+            options: yearMenuOptions(filterOptions, selection.activityType),
+            onChange: (value) =>
+              setSelection((current) => ({
+                ...current,
+                year: value === ALL_FILTER_VALUE ? null : Number(value)
+              }))
+          }
         }}
         heatmap={heatmapData}
         mapProvider={mapProvider}
         fetchTiles={fetchOpenRegionTiles}
         embedOrigin={embedOrigin}
+        share={
+          isFiltered
+            ? {
+                filtered: true,
+                shareToken: fullMapSummary?.shareToken ?? null,
+                unavailableReason:
+                  fullMapSummary?.status === 'completed'
+                    ? null
+                    : SHARE_NEEDS_FULL_MAP
+              }
+            : {
+                filtered: false,
+                shareToken: heatmapData?.shareToken ?? null,
+                unavailableReason: null
+              }
+        }
         isSharing={isSharing}
         onShare={handleShare}
         onUnshare={handleUnshare}
