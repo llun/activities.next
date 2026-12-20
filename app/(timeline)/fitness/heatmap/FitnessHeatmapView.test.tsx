@@ -1362,6 +1362,14 @@ describe('FitnessHeatmapView', () => {
         .getAllByRole('option')
         .map((option) => option.textContent)
 
+    // Settles pending fetches and the effects they trigger (the first-open
+    // build is called from an effect, synchronously after the row commits),
+    // so a "nothing was enqueued" check reads a settled page.
+    const flushEffects = () =>
+      act(async () => {
+        for (let i = 0; i < 5; i += 1) await Promise.resolve()
+      })
+
     const pick = (name: string, value: string) =>
       fireEvent.change(screen.getByRole('combobox', { name }), {
         target: { value }
@@ -1424,9 +1432,7 @@ describe('FitnessHeatmapView', () => {
           expect.objectContaining({ activityType: 'cycling' })
         )
       })
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      })
+      await flushEffects()
       expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
     })
 
@@ -1451,9 +1457,7 @@ describe('FitnessHeatmapView', () => {
       expect(
         await screen.findByRole('button', { name: /Regenerate/ })
       ).toBeInTheDocument()
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      })
+      await flushEffects()
       expect(mockTriggerFitnessRouteHeatmap).not.toHaveBeenCalled()
 
       pick('Year', '')
@@ -1475,9 +1479,7 @@ describe('FitnessHeatmapView', () => {
 
       pick('Sport', 'cycling')
       expect(await screen.findByText('queue unavailable')).toBeInTheDocument()
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      })
+      await flushEffects()
       expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
       expect(
         screen.getByRole('button', { name: /Generate heatmap/ })
@@ -1549,6 +1551,82 @@ describe('FitnessHeatmapView', () => {
         await vi.advanceTimersByTimeAsync(15_000)
       })
       expect(mockGetFitnessRouteHeatmap.mock.calls.length).toBe(settled)
+    })
+
+    it('does not build again when a filtered map that has its tiles is reopened', async () => {
+      rowsByScope({
+        'cycling:all_time:all': worldHeatmap({
+          id: 'hm-cycling',
+          activityType: 'cycling',
+          tileBuild: { status: 'completed', scannedCount: 1, totalCount: 1 }
+        })
+      })
+      renderWithFilters()
+      await openWorldRegion()
+      pick('Sport', 'cycling')
+      await screen.findByRole('button', { name: /Regenerate/ })
+
+      fireEvent.click(screen.getByRole('button', { name: /All regions/ }))
+      await openWorldRegion()
+      expect(
+        await screen.findByRole('button', { name: /Regenerate/ })
+      ).toBeInTheDocument()
+      await flushEffects()
+      expect(mockTriggerFitnessRouteHeatmap).not.toHaveBeenCalled()
+    })
+
+    it('never builds the full map on its own, even a finished one without tiles', async () => {
+      rowsByScope({ ':all_time:all': worldHeatmap({ tileBuild: null }) })
+      renderWithFilters()
+      await openWorldRegion()
+      expect(
+        await screen.findByRole('button', { name: /Regenerate/ })
+      ).toBeInTheDocument()
+      await flushEffects()
+      expect(mockTriggerFitnessRouteHeatmap).not.toHaveBeenCalled()
+    })
+
+    it('polls a finished map while its tiles build, and stalls on a build that never moves', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(TEST_NOW)
+      let scanned = 1
+      mockGetFitnessRouteHeatmap.mockImplementation(async () =>
+        worldHeatmap({
+          tileBuild: {
+            status: 'generating',
+            scannedCount: scanned,
+            totalCount: 100
+          }
+        })
+      )
+      renderWithFilters()
+      fireEvent.click(
+        screen.getByRole('button', { name: /Open Whole world heatmap/i })
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByText('Sharpening map… 1%')).toBeInTheDocument()
+
+      // Moving tiles keep the poll going past the stall limit.
+      for (let tick = 0; tick < 32; tick += 1) {
+        scanned += 1
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5000)
+        })
+      }
+      expect(screen.getByText('Sharpening map… 33%')).toBeInTheDocument()
+      expect(
+        screen.queryByText(/taking longer than expected/i)
+      ).not.toBeInTheDocument()
+
+      // Tiles that stop moving end in the stalled state, as a run does.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000 * 32)
+      })
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /taking longer than expected/i
+      )
     })
 
     it('shares the region full map while a filter is on', async () => {

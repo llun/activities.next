@@ -332,6 +332,9 @@ export const FitnessHeatmapView: FC<Props> = ({
     setIsCancelling(false)
     pollingProgressRef.current = null
     awaitingChangeRef.current = null
+    // The row is gone until this key loads, so the first-open build must not
+    // read "no row" off a load of an earlier visit to the same key.
+    setLoadedFocusKey('')
   }, [focusKey])
 
   const sourceMatch = useCallback(
@@ -692,7 +695,7 @@ export const FitnessHeatmapView: FC<Props> = ({
   // on the region's full-map row in the list, and on the open row when that is
   // the full map itself.
   const applyShareToken = useCallback(
-    (regionKey: string, shareToken: string | null, key: string) => {
+    (regionKey: string, shareToken: string | null) => {
       setHeatmaps((current) =>
         current.map((heatmap) =>
           isFullMapScope(heatmap) && (heatmap.region ?? '') === regionKey
@@ -700,9 +703,12 @@ export const FitnessHeatmapView: FC<Props> = ({
             : heatmap
         )
       )
-      if (focusKeyRef.current !== key) return
+      // Whatever is focused now: a share that lands after a menu change still
+      // belongs to the full map on screen, if it is this region's.
       setHeatmapData((current) =>
-        current && isFullMapScope(current)
+        current &&
+        isFullMapScope(current) &&
+        (current.region ?? '') === regionKey
           ? { ...current, shareToken }
           : current
       )
@@ -725,7 +731,7 @@ export const FitnessHeatmapView: FC<Props> = ({
         periodKey: 'all',
         region: regionKey || undefined
       })
-      applyShareToken(regionKey, shareToken, key)
+      applyShareToken(regionKey, shareToken)
     } catch (err) {
       if (focusKeyRef.current !== key) return
       setError(errorReason(err, 'Failed to create the embed link.'))
@@ -747,7 +753,7 @@ export const FitnessHeatmapView: FC<Props> = ({
         periodKey: 'all',
         region: regionKey || undefined
       })
-      applyShareToken(regionKey, null, key)
+      applyShareToken(regionKey, null)
     } catch (err) {
       if (focusKeyRef.current !== key) return
       setError(errorReason(err, 'Failed to stop sharing.'))

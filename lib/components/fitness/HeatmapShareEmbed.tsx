@@ -11,7 +11,7 @@ import {
   Share2,
   X
 } from 'lucide-react'
-import { FC, useRef, useState } from 'react'
+import { FC, useId, useRef, useState } from 'react'
 
 import { FitnessRouteHeatmapData } from '@/lib/client'
 import { PublicRouteHeatmapMap } from '@/lib/components/fitness/PublicRouteHeatmapMap'
@@ -143,37 +143,38 @@ const ShareEnableCallout: FC<ShareEnableCalloutProps> = ({
   isSharing,
   onShare,
   unavailableReason
-}) => (
-  <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed bg-muted/30 px-4 py-5 text-sm sm:flex-row sm:items-center sm:justify-between">
-    <p className="text-muted-foreground">
-      {unavailableReason ? (
-        <span id="share-unavailable-reason">{unavailableReason}</span>
-      ) : (
-        <>
-          Publish a public, read-only page and embeds of this heatmap. Anyone
-          with the link can view it — you can stop sharing at any time.
-        </>
-      )}
-    </p>
-    <Button
-      type="button"
-      size="sm"
-      className="shrink-0"
-      disabled={isSharing || Boolean(unavailableReason)}
-      aria-describedby={
-        unavailableReason ? 'share-unavailable-reason' : undefined
-      }
-      onClick={onShare}
-    >
-      {isSharing ? (
-        <Loader2 className="size-4 animate-spin" />
-      ) : (
-        <Share2 className="size-4" />
-      )}
-      Create public link
-    </Button>
-  </div>
-)
+}) => {
+  const reasonId = useId()
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed bg-muted/30 px-4 py-5 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-muted-foreground">
+        {unavailableReason ? (
+          <span id={reasonId}>{unavailableReason}</span>
+        ) : (
+          <>
+            Publish a public, read-only page and embeds of this heatmap. Anyone
+            with the link can view it — you can stop sharing at any time.
+          </>
+        )}
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        className="shrink-0"
+        disabled={isSharing || Boolean(unavailableReason)}
+        aria-describedby={unavailableReason ? reasonId : undefined}
+        onClick={onShare}
+      >
+        {isSharing ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <Share2 className="size-4" />
+        )}
+        Create public link
+      </Button>
+    </div>
+  )
+}
 
 export interface HeatmapShareEmbedProps {
   shareToken: string | null | undefined
@@ -405,8 +406,9 @@ export const HeatmapShareEmbed: FC<HeatmapShareEmbedProps> = ({
                 </div>
               )}
               <p className="text-[11px] text-muted-foreground">
-                A live, pannable map — it stays in sync with the latest
-                generated version.
+                {filtered
+                  ? 'A live, pannable map of All sports · All time — it stays in sync with the latest generated version.'
+                  : 'A live, pannable map — it stays in sync with the latest generated version.'}
               </p>
             </div>
           )}
