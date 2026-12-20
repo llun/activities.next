@@ -51,12 +51,36 @@ const completedHeatmap: FitnessRouteHeatmapData = {
   updatedAt: TEST_NOW - 30_000
 }
 
+const allMenus = () => ({
+  sport: {
+    value: '',
+    options: [
+      { value: '', label: 'All sports' },
+      { value: 'cycling', label: 'Cycling' }
+    ],
+    onChange: vi.fn()
+  },
+  year: {
+    value: '',
+    options: [
+      { value: '', label: 'All time' },
+      { value: '2026', label: '2026' }
+    ],
+    onChange: vi.fn()
+  }
+})
+
 const defaultProps = {
   region: worldRegion,
-  meta: { activity: 'All activities', period: 'All time' },
+  filters: allMenus(),
   heatmap: null as FitnessRouteHeatmapData | null,
   mapProvider: { type: 'osm' as const },
   embedOrigin: 'https://llun.test',
+  share: {
+    filtered: false,
+    shareToken: null as string | null,
+    unavailableReason: null as string | null
+  },
   isSharing: false,
   onShare: vi.fn(),
   onUnshare: vi.fn(),
@@ -330,7 +354,12 @@ describe('RegionHeatmapDetail', () => {
     render(
       <RegionHeatmapDetail
         {...defaultProps}
-        heatmap={{ ...completedHeatmap, shareToken: 'tok123' }}
+        heatmap={completedHeatmap}
+        share={{
+          filtered: false,
+          shareToken: 'tok123',
+          unavailableReason: null
+        }}
         onUnshare={onUnshare}
       />
     )
@@ -639,5 +668,140 @@ describe('RegionHeatmapDetail', () => {
         }) as HTMLInputElement
       ).value
     ).toBe('Renamed loop')
+  })
+
+  describe('Sport and Year menus', () => {
+    it('lists only the options it is given and reports a pick', () => {
+      const filters = allMenus()
+      render(<RegionHeatmapDetail {...defaultProps} filters={filters} />)
+
+      const sport = screen.getByRole('combobox', { name: 'Sport' })
+      expect(
+        within(sport)
+          .getAllByRole('option')
+          .map((option) => option.textContent)
+      ).toEqual(['All sports', 'Cycling'])
+      const year = screen.getByRole('combobox', { name: 'Year' })
+      expect(
+        within(year)
+          .getAllByRole('option')
+          .map((option) => option.textContent)
+      ).toEqual(['All time', '2026'])
+
+      fireEvent.change(sport, { target: { value: 'cycling' } })
+      expect(filters.sport.onChange).toHaveBeenCalledWith('cycling')
+      fireEvent.change(year, { target: { value: '2026' } })
+      expect(filters.year.onChange).toHaveBeenCalledWith('2026')
+    })
+  })
+
+  describe('tile build state', () => {
+    it('shows how far the sharper map has come under the map', () => {
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          heatmap={{
+            ...completedHeatmap,
+            tileBuild: { status: 'generating', scannedCount: 3, totalCount: 4 }
+          }}
+        />
+      )
+      expect(screen.getByText('Sharpening map… 75%')).toBeInTheDocument()
+      expect(
+        screen.queryByText("Couldn't sharpen this map")
+      ).not.toBeInTheDocument()
+    })
+
+    it('says nothing about tiles once they are built', () => {
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          heatmap={{
+            ...completedHeatmap,
+            tileBuild: { status: 'completed', scannedCount: 4, totalCount: 4 }
+          }}
+        />
+      )
+      expect(screen.queryByText(/Sharpening map/)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("Couldn't sharpen this map")
+      ).not.toBeInTheDocument()
+    })
+
+    it('offers a retry when the tiles failed to build', () => {
+      const onGenerate = vi.fn()
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          onGenerate={onGenerate}
+          heatmap={{
+            ...completedHeatmap,
+            tileBuild: { status: 'failed', scannedCount: 1, totalCount: 4 }
+          }}
+        />
+      )
+      const alert = screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[role="alert"], [role="status"]') as HTMLElement
+      fireEvent.click(within(alert).getByRole('button', { name: /Retry/i }))
+      expect(onGenerate).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('sharing while filtered', () => {
+    it('says the full map is shared and leaves out the preview', () => {
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          heatmap={completedHeatmap}
+          share={{
+            filtered: true,
+            shareToken: 'tok123',
+            unavailableReason: null
+          }}
+        />
+      )
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      expect(
+        screen.getByText(/Sharing uses All sports · All time/)
+      ).toBeInTheDocument()
+      // The embed tab keeps its snippet, of the full map's token.
+      expect(
+        screen
+          .getAllByRole('textbox')
+          .some((node) =>
+            (node as HTMLTextAreaElement).value.includes(
+              'https://llun.test/embed/heatmap/tok123"'
+            )
+          )
+      ).toBe(true)
+    })
+
+    it('disables the public link until the full map is generated', () => {
+      const onShare = vi.fn()
+      render(
+        <RegionHeatmapDetail
+          {...defaultProps}
+          onShare={onShare}
+          heatmap={completedHeatmap}
+          share={{
+            filtered: true,
+            shareToken: null,
+            unavailableReason:
+              'Generate the All sports · All time map to share.'
+          }}
+        />
+      )
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      expect(
+        screen.getByText('Generate the All sports · All time map to share.')
+      ).toBeInTheDocument()
+      const create = screen.getByRole('button', {
+        name: /Create public link/i
+      })
+      expect(create).toBeDisabled()
+      fireEvent.click(create)
+      expect(onShare).not.toHaveBeenCalled()
+    })
   })
 })

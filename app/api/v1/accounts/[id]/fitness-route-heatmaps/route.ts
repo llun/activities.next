@@ -39,6 +39,9 @@ const serializeRouteHeatmapSummary = (heatmap: FitnessRouteHeatmapSummary) => ({
   cursorOffset: heatmap.cursorOffset,
   isPartial: heatmap.isPartial,
   error: heatmap.error ?? null,
+  // Owner only (the route answers 403 to anyone else): the heatmaps page
+  // reads a region's share from here while a filter shows another map.
+  shareToken: heatmap.shareToken ?? null,
   createdAt: heatmap.createdAt,
   updatedAt: heatmap.updatedAt
 })

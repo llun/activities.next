@@ -19,7 +19,9 @@ import {
   getFitnessRouteHeatmapRegionNames,
   getFitnessRouteHeatmaps,
   setFitnessRouteHeatmapRegionName,
-  triggerFitnessRouteHeatmap
+  shareFitnessRouteHeatmap,
+  triggerFitnessRouteHeatmap,
+  unshareFitnessRouteHeatmap
 } from '@/lib/client'
 import type {
   FitnessRouteHeatmapData,
@@ -85,6 +87,14 @@ const mockTriggerFitnessRouteHeatmap =
   triggerFitnessRouteHeatmap as jest.MockedFunction<
     typeof triggerFitnessRouteHeatmap
   >
+const mockShareFitnessRouteHeatmap =
+  shareFitnessRouteHeatmap as jest.MockedFunction<
+    typeof shareFitnessRouteHeatmap
+  >
+const mockUnshareFitnessRouteHeatmap =
+  unshareFitnessRouteHeatmap as jest.MockedFunction<
+    typeof unshareFitnessRouteHeatmap
+  >
 const mockCancelFitnessRouteHeatmap =
   cancelFitnessRouteHeatmap as jest.MockedFunction<
     typeof cancelFitnessRouteHeatmap
@@ -109,6 +119,14 @@ const createGlMapConstructor = (
   })
 
 const ACTOR = 'https://llun.test/users/llun'
+const NO_FILTER_OPTIONS = { sports: [], years: [] }
+const FILTER_OPTIONS = {
+  sports: [
+    { activityType: 'cycling', years: [2026, 2025] },
+    { activityType: 'running', years: [2025] }
+  ],
+  years: [2026, 2025]
+}
 const TEST_NOW = 1_700_000_060_000
 const IN_FLIGHT_HISTORY_POLL_WINDOW_MS = 15 * 60_000
 
@@ -276,6 +294,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -311,6 +330,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -338,6 +358,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -352,6 +373,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -391,6 +413,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -410,6 +433,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -427,6 +451,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -459,6 +484,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -499,6 +525,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -526,6 +553,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -551,6 +579,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -572,6 +601,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -609,6 +639,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -655,6 +686,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -683,6 +715,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -719,6 +752,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -754,6 +788,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -794,6 +829,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -845,6 +881,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -899,6 +936,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -944,6 +982,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -969,6 +1008,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1015,6 +1055,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1031,6 +1072,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1070,6 +1112,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1109,6 +1152,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1145,6 +1189,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1197,6 +1242,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1237,6 +1283,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1278,6 +1325,7 @@ describe('FitnessHeatmapView', () => {
         actorId={ACTOR}
         mapProvider={{ type: 'osm' }}
         embedOrigin="https://test.example"
+        filterOptions={NO_FILTER_OPTIONS}
       />
     )
 
@@ -1296,6 +1344,355 @@ describe('FitnessHeatmapView', () => {
     expect(mockGetFitnessRouteHeatmaps).toHaveBeenCalledTimes(
       callsAfterInitialLoad
     )
+  })
+
+  describe('Sport and Year menus', () => {
+    const renderWithFilters = () =>
+      render(
+        <FitnessHeatmapView
+          actorId={ACTOR}
+          mapProvider={{ type: 'osm' }}
+          embedOrigin="https://test.example"
+          filterOptions={FILTER_OPTIONS}
+        />
+      )
+
+    const optionLabels = (name: string) =>
+      within(screen.getByRole('combobox', { name }))
+        .getAllByRole('option')
+        .map((option) => option.textContent)
+
+    const pick = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole('combobox', { name }), {
+        target: { value }
+      })
+
+    // The row the focused fetch answers for a scope, keyed like the server.
+    const rowsByScope = (
+      rows: Record<string, FitnessRouteHeatmapData | null>
+    ) =>
+      mockGetFitnessRouteHeatmap.mockImplementation(
+        async ({ activityType, periodType, periodKey }) =>
+          rows[`${activityType ?? ''}:${periodType}:${periodKey}`] ?? null
+      )
+
+    it('offers only sports and years with routes, each narrowing the other', async () => {
+      renderWithFilters()
+      await openWorldRegion()
+
+      expect(optionLabels('Sport')).toEqual([
+        'All sports',
+        'Cycling',
+        'Running'
+      ])
+      expect(optionLabels('Year')).toEqual(['All time', '2026', '2025'])
+
+      pick('Year', '2026')
+      expect(optionLabels('Sport')).toEqual(['All sports', 'Cycling'])
+
+      pick('Year', '')
+      pick('Sport', 'running')
+      expect(optionLabels('Year')).toEqual(['All time', '2025'])
+    })
+
+    it('builds a filtered map on its first open, once, and never the full map', async () => {
+      renderWithFilters()
+      await openWorldRegion()
+      expect(await screen.findByText('No heatmap yet')).toBeInTheDocument()
+      // The full map keeps its Generate button.
+      expect(mockTriggerFitnessRouteHeatmap).not.toHaveBeenCalled()
+
+      pick('Sport', 'cycling')
+      await waitFor(() => {
+        expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
+      })
+      expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledWith({
+        actorId: ACTOR,
+        activityType: 'cycling',
+        periodType: 'all_time',
+        periodKey: 'all',
+        region: undefined,
+        retry: false
+      })
+
+      // Back to the full map and to cycling again: no second build.
+      pick('Sport', '')
+      await screen.findByText('No heatmap yet')
+      pick('Sport', 'cycling')
+      await waitFor(() => {
+        expect(mockGetFitnessRouteHeatmap).toHaveBeenLastCalledWith(
+          expect.objectContaining({ activityType: 'cycling' })
+        )
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+      expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
+    })
+
+    it('builds the tiles of a finished filtered map that has none, and not of one that has them', async () => {
+      rowsByScope({
+        'cycling:all_time:all': worldHeatmap({
+          id: 'hm-cycling',
+          activityType: 'cycling',
+          tileBuild: null
+        }),
+        ':yearly:2026': worldHeatmap({
+          id: 'hm-2026',
+          periodType: 'yearly',
+          periodKey: '2026',
+          tileBuild: { status: 'completed', scannedCount: 4, totalCount: 4 }
+        })
+      })
+      renderWithFilters()
+      await openWorldRegion()
+
+      pick('Year', '2026')
+      expect(
+        await screen.findByRole('button', { name: /Regenerate/ })
+      ).toBeInTheDocument()
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+      expect(mockTriggerFitnessRouteHeatmap).not.toHaveBeenCalled()
+
+      pick('Year', '')
+      pick('Sport', 'cycling')
+      await waitFor(() => {
+        expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledWith(
+          expect.objectContaining({ activityType: 'cycling', retry: false })
+        )
+      })
+      expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows a failed first build once instead of retrying it in a loop', async () => {
+      mockTriggerFitnessRouteHeatmap.mockRejectedValue(
+        new Error('queue unavailable')
+      )
+      renderWithFilters()
+      await openWorldRegion()
+
+      pick('Sport', 'cycling')
+      expect(await screen.findByText('queue unavailable')).toBeInTheDocument()
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+      expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
+      expect(
+        screen.getByRole('button', { name: /Generate heatmap/ })
+      ).toBeEnabled()
+    })
+
+    it('keeps waiting for a filtered build queued over a finished row, then shows it sharpening', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(TEST_NOW)
+      const finished = worldHeatmap({
+        id: 'hm-cycling',
+        activityType: 'cycling',
+        updatedAt: TEST_NOW - 60_000,
+        tileBuild: null
+      })
+      let current: FitnessRouteHeatmapData | null = finished
+      mockGetFitnessRouteHeatmap.mockImplementation(async ({ activityType }) =>
+        activityType === 'cycling' ? current : null
+      )
+      renderWithFilters()
+      fireEvent.click(
+        screen.getByRole('button', { name: /Open Whole world heatmap/i })
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+
+      pick('Sport', 'cycling')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
+
+      // The job has not touched the row yet: the old finished row is not the
+      // new run's end, so polling goes on.
+      const callsBefore = mockGetFitnessRouteHeatmap.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(mockGetFitnessRouteHeatmap.mock.calls.length).toBe(callsBefore + 2)
+
+      // The run reaches the tiles; the map stays up while they build.
+      current = {
+        ...finished,
+        updatedAt: TEST_NOW,
+        tileBuild: { status: 'generating', scannedCount: 1, totalCount: 4 }
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(screen.getByText('Sharpening map… 25%')).toBeInTheDocument()
+
+      current = {
+        ...finished,
+        updatedAt: TEST_NOW,
+        tileBuild: { status: 'completed', scannedCount: 4, totalCount: 4 }
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(screen.queryByText(/Sharpening map/)).not.toBeInTheDocument()
+
+      // Done: no more focused polls.
+      const settled = mockGetFitnessRouteHeatmap.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000)
+      })
+      expect(mockGetFitnessRouteHeatmap.mock.calls.length).toBe(settled)
+    })
+
+    it('shares the region full map while a filter is on', async () => {
+      mockGetFitnessRouteHeatmaps.mockResolvedValue([
+        worldSummary({ shareToken: 'tok-full' })
+      ])
+      rowsByScope({
+        ':all_time:all': worldHeatmap({ shareToken: 'tok-full' }),
+        'cycling:all_time:all': worldHeatmap({
+          id: 'hm-cycling',
+          activityType: 'cycling',
+          tileBuild: { status: 'completed', scannedCount: 1, totalCount: 1 }
+        })
+      })
+      mockUnshareFitnessRouteHeatmap.mockResolvedValue(undefined)
+      mockShareFitnessRouteHeatmap.mockResolvedValue('tok-new')
+      renderWithFilters()
+      await openWorldRegion()
+      pick('Sport', 'cycling')
+      await screen.findByRole('button', { name: /Regenerate/ })
+
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      expect(
+        screen.getByText(/Sharing uses All sports · All time/)
+      ).toBeInTheDocument()
+      expect(
+        screen
+          .getAllByRole('textbox')
+          .some((node) =>
+            (node as HTMLTextAreaElement).value.includes(
+              '/embed/heatmap/tok-full"'
+            )
+          )
+      ).toBe(true)
+
+      fireEvent.click(screen.getByRole('button', { name: /Stop sharing/i }))
+      await waitFor(() => {
+        expect(mockUnshareFitnessRouteHeatmap).toHaveBeenCalledWith({
+          actorId: ACTOR,
+          periodType: 'all_time',
+          periodKey: 'all',
+          region: undefined
+        })
+      })
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Create public link/i })
+      )
+      await waitFor(() => {
+        expect(mockShareFitnessRouteHeatmap).toHaveBeenCalledWith({
+          actorId: ACTOR,
+          periodType: 'all_time',
+          periodKey: 'all',
+          region: undefined
+        })
+      })
+      expect(
+        await screen.findByRole('button', { name: /Stop sharing/i })
+      ).toBeInTheDocument()
+    })
+
+    it('waits for the full map before a filtered map can be shared', async () => {
+      rowsByScope({
+        'cycling:all_time:all': worldHeatmap({
+          id: 'hm-cycling',
+          activityType: 'cycling',
+          tileBuild: { status: 'completed', scannedCount: 1, totalCount: 1 }
+        })
+      })
+      renderWithFilters()
+      await openWorldRegion()
+      pick('Sport', 'cycling')
+      await screen.findByRole('button', { name: /Regenerate/ })
+
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      expect(
+        screen.getByText('Generate the All sports · All time map to share.')
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /Create public link/i })
+      ).toBeDisabled()
+    })
+
+    it('keeps the pick across regions while the list shows full maps', async () => {
+      mockGetFitnessRouteHeatmaps.mockResolvedValue([
+        worldSummary({ status: 'completed' }),
+        worldSummary({
+          id: 'hm-cycling',
+          activityType: 'cycling',
+          status: 'failed'
+        })
+      ])
+      renderWithFilters()
+      await openWorldRegion()
+      pick('Sport', 'cycling')
+      fireEvent.click(screen.getByRole('button', { name: /All regions/ }))
+
+      expect(await screen.findByText(/^Generated/)).toBeInTheDocument()
+      expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+
+      await openWorldRegion()
+      expect(screen.getByRole('combobox', { name: 'Sport' })).toHaveValue(
+        'cycling'
+      )
+    })
+
+    it('removes every map cached for a removed region', async () => {
+      mockGetFitnessRouteHeatmaps.mockResolvedValue([
+        worldSummary(),
+        worldSummary({
+          id: 'hm-cycling-2026',
+          activityType: 'cycling',
+          periodType: 'yearly',
+          periodKey: '2026'
+        })
+      ])
+      renderWithFilters()
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Remove region' })
+      )
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', {
+          name: 'Remove region'
+        })
+      )
+
+      await waitFor(() => {
+        expect(mockDeleteFitnessRouteHeatmap).toHaveBeenCalledTimes(2)
+      })
+      expect(mockDeleteFitnessRouteHeatmap).toHaveBeenCalledWith({
+        actorId: ACTOR,
+        activityType: undefined,
+        periodType: 'all_time',
+        periodKey: 'all',
+        region: undefined
+      })
+      expect(mockDeleteFitnessRouteHeatmap).toHaveBeenCalledWith({
+        actorId: ACTOR,
+        activityType: 'cycling',
+        periodType: 'yearly',
+        periodKey: '2026',
+        region: undefined
+      })
+    })
   })
 })
 

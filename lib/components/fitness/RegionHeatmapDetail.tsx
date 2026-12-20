@@ -1,11 +1,9 @@
 'use client'
 
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   Ban,
-  Calendar,
   Check,
   Clock,
   Flame,
@@ -22,12 +20,14 @@ import { FitnessRouteHeatmapData } from '@/lib/client'
 import { PickerRegion } from '@/lib/components/fitness/HeatmapRegionPicker'
 import { HeatmapShareEmbed } from '@/lib/components/fitness/HeatmapShareEmbed'
 import { RouteHeatmapMap } from '@/lib/components/fitness/RouteHeatmapMap'
+import type { HeatmapFilterMenuOption } from '@/lib/components/fitness/heatmapFilterMenus'
 import type { HeatmapTileFetcher } from '@/lib/components/fitness/useHeatmapTiles'
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
+import { Select } from '@/lib/components/ui/select'
 import { formatRectRegion } from '@/lib/fitness/regions'
 import { formatRelativeTime } from '@/lib/fitness/relativeTime'
 import { cn } from '@/lib/utils'
@@ -336,10 +336,67 @@ const EditableRegionName: FC<EditableRegionNameProps> = ({
   )
 }
 
+/** One of the Sport and Year menus: its pick, what it offers, and the change. */
+export interface HeatmapFilterMenu {
+  value: string
+  options: readonly HeatmapFilterMenuOption[]
+  onChange: (value: string) => void
+}
+
+interface FilterSelectProps {
+  label: string
+  menu: HeatmapFilterMenu
+}
+
+const FilterSelect: FC<FilterSelectProps> = ({ label, menu }) => (
+  <Select
+    aria-label={label}
+    className="w-auto max-w-full min-w-0"
+    value={menu.value}
+    onChange={(event) => menu.onChange(event.target.value)}
+  >
+    {menu.options.map((option) => (
+      <option key={option.value} value={option.value}>
+        {option.label}
+      </option>
+    ))}
+  </Select>
+)
+
+/** Which map the share panel publishes, and whether it can yet. */
+export interface RegionHeatmapShare {
+  /**
+   * The menus show a sport or a year. Sharing still publishes the region's
+   * full map, so the panel says so and leaves out its live preview.
+   */
+  filtered: boolean
+  /** The full map's share token, null while it is private. */
+  shareToken: string | null
+  /** Why a public link can't be made yet, or null when it can. */
+  unavailableReason: string | null
+}
+
+const formatTileBuildPercent = (
+  tileBuild: NonNullable<FitnessRouteHeatmapData['tileBuild']>
+): number | null =>
+  tileBuild.totalCount > 0
+    ? Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            (Math.min(tileBuild.scannedCount, tileBuild.totalCount) /
+              tileBuild.totalCount) *
+              100
+          )
+        )
+      )
+    : null
+
 export interface RegionHeatmapDetailProps {
   region: PickerRegion
-  /** Pre-formatted activity + period source labels. */
-  meta: { activity: string; period: string }
+  /** The Sport and Year menus. */
+  filters: { sport: HeatmapFilterMenu; year: HeatmapFilterMenu }
   heatmap: FitnessRouteHeatmapData | null
   /** Which map backend renders the map. */
   mapProvider: PublicMapProvider
@@ -347,6 +404,8 @@ export interface RegionHeatmapDetailProps {
   fetchTiles?: HeatmapTileFetcher
   /** Origin used to build embed URLs (the actor's own domain). */
   embedOrigin: string
+  /** What the share panel publishes; see RegionHeatmapShare. */
+  share: RegionHeatmapShare
   /** A share/unshare request is in flight for this region. */
   isSharing: boolean
   onShare: () => void
@@ -379,11 +438,12 @@ export interface RegionHeatmapDetailProps {
 
 export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
   region,
-  meta,
+  filters,
   heatmap,
   mapProvider,
   fetchTiles,
   embedOrigin,
+  share,
   isSharing,
   onShare,
   onUnshare,
@@ -418,6 +478,12 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
   // When stalled, the banner + Generation-tasks panel convey state; suppress the
   // redundant "No heatmap yet" empty block.
   const showEmptyState = !showLoading && !hasMap && !pollingStalled
+  // The map is shown and its finer tiles are still building, or failed to.
+  const tileBuild = hasMap ? heatmap.tileBuild : null
+  const sharpening = tileBuild?.status === 'generating'
+  const sharpenFailed = tileBuild?.status === 'failed'
+  const sharpenPercent =
+    tileBuild && sharpening ? formatTileBuildPercent(tileBuild) : null
 
   return (
     <div className="space-y-4">
@@ -456,15 +522,9 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
                 ? 'Entire globe — every recorded activity'
                 : formatRectRegion(region)}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5">
-                <Activity className="size-3" />
-                {meta.activity}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5">
-                <Calendar className="size-3" />
-                {meta.period}
-              </span>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <FilterSelect label="Sport" menu={filters.sport} />
+              <FilterSelect label="Year" menu={filters.year} />
             </div>
           </div>
         </div>
@@ -557,6 +617,27 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
               heightClassName="h-full w-full"
             />
           </ResizableMapContainer>
+          {sharpening && (
+            <div
+              role="status"
+              className="mt-2 inline-flex items-center gap-1.5 text-xs text-info-text"
+            >
+              <Loader2 className="size-3.5 animate-spin" />
+              {sharpenPercent === null
+                ? 'Sharpening map…'
+                : `Sharpening map… ${sharpenPercent}%`}
+            </div>
+          )}
+          {sharpenFailed && (
+            <Alert
+              tone="warning"
+              className="mt-3"
+              title="Couldn't sharpen this map"
+              onRetry={isRetrying ? undefined : onGenerate}
+            >
+              The map shows a coarser version until its detail is built.
+            </Alert>
+          )}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
               <Check className="size-3.5 text-success-text" />
@@ -573,7 +654,9 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
             )}
           </div>
           <HeatmapShareEmbed
-            shareToken={heatmap.shareToken}
+            shareToken={share.shareToken}
+            filtered={share.filtered}
+            unavailableReason={share.unavailableReason}
             embedOrigin={embedOrigin}
             regionLabel={region.type === 'rect' ? region.name : undefined}
             isWorld={isWorld}

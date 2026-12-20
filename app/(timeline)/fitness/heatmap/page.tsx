@@ -7,7 +7,10 @@ import { getBaseURL } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import type { RouteHeatmapFilterOptions } from '@/lib/types/database/fitnessRouteHeatmap'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { FitnessHeatmapView } from './FitnessHeatmapView'
 
@@ -37,6 +40,20 @@ const Page: FC = async () => {
 
   const mapProvider = getPublicMapProvider()
 
+  // The Sport and Year menus list only what has routes. A failed read costs
+  // the menus their entries, not the page: they still offer All sports and
+  // All time, and the next load asks again.
+  const filterOptions: RouteHeatmapFilterOptions = await database
+    .getRouteHeatmapFilterOptions({ actorId: currentActor.id })
+    .catch((error) => {
+      logger.error({
+        message: 'Failed to read the route heatmap filter options',
+        actorId: currentActor.id,
+        err: toLoggableError(error)
+      })
+      return { sports: [], years: [] }
+    })
+
   // Compute the embed origin on the server (the actor's own canonical domain,
   // falling back to the instance base URL) so the share snippets are identical
   // in SSR and on the client — no `window`, no hydration mismatch.
@@ -58,6 +75,7 @@ const Page: FC = async () => {
         actorId={currentActor.id}
         mapProvider={mapProvider}
         embedOrigin={embedOrigin}
+        filterOptions={filterOptions}
       />
     </div>
   )

@@ -134,23 +134,35 @@ const CopyField: FC<CopyFieldProps> = ({ value, mono, copyLabel }) => {
 interface ShareEnableCalloutProps {
   isSharing: boolean
   onShare: () => void
+  /** Why a public link can't be made yet; disables the button when set. */
+  unavailableReason?: string | null
 }
 
 /** The not-yet-shared state: an opt-in to publish a public, read-only embed. */
 const ShareEnableCallout: FC<ShareEnableCalloutProps> = ({
   isSharing,
-  onShare
+  onShare,
+  unavailableReason
 }) => (
   <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed bg-muted/30 px-4 py-5 text-sm sm:flex-row sm:items-center sm:justify-between">
     <p className="text-muted-foreground">
-      Publish a public, read-only page and embeds of this heatmap. Anyone with
-      the link can view it — you can stop sharing at any time.
+      {unavailableReason ? (
+        <span id="share-unavailable-reason">{unavailableReason}</span>
+      ) : (
+        <>
+          Publish a public, read-only page and embeds of this heatmap. Anyone
+          with the link can view it — you can stop sharing at any time.
+        </>
+      )}
     </p>
     <Button
       type="button"
       size="sm"
       className="shrink-0"
-      disabled={isSharing}
+      disabled={isSharing || Boolean(unavailableReason)}
+      aria-describedby={
+        unavailableReason ? 'share-unavailable-reason' : undefined
+      }
       onClick={onShare}
     >
       {isSharing ? (
@@ -178,6 +190,14 @@ export interface HeatmapShareEmbedProps {
   isSharing: boolean
   onShare: () => void
   onUnshare: () => void
+  /**
+   * The page shows a sport or a year, while a share always publishes the
+   * region's full map: the panel says so, and leaves out the live preview,
+   * which would show the filtered map rather than the one shared.
+   */
+  filtered?: boolean
+  /** Why a public link can't be made yet, or null when it can. */
+  unavailableReason?: string | null
   /** Open the panel by default (used in tests / deep links). */
   defaultOpen?: boolean
 }
@@ -204,6 +224,8 @@ export const HeatmapShareEmbed: FC<HeatmapShareEmbedProps> = ({
   isSharing,
   onShare,
   onUnshare,
+  filtered = false,
+  unavailableReason = null,
   defaultOpen = false
 }) => {
   const [open, setOpen] = useState(defaultOpen)
@@ -280,8 +302,18 @@ export const HeatmapShareEmbed: FC<HeatmapShareEmbedProps> = ({
         </button>
       </div>
 
+      {filtered && (
+        <p className="mb-3 text-xs text-muted-foreground">
+          Sharing uses All sports · All time. Filters aren&rsquo;t shared.
+        </p>
+      )}
+
       {!isShared ? (
-        <ShareEnableCallout isSharing={isSharing} onShare={onShare} />
+        <ShareEnableCallout
+          isSharing={isSharing}
+          onShare={onShare}
+          unavailableReason={unavailableReason}
+        />
       ) : (
         <div className="space-y-3">
           {/* tabs */}
@@ -359,17 +391,19 @@ export const HeatmapShareEmbed: FC<HeatmapShareEmbedProps> = ({
                 mono
                 copyLabel="Copy embed code"
               />
-              <div
-                className="w-full overflow-hidden rounded-lg border"
-                style={{ maxWidth: size.width }}
-              >
-                <PublicRouteHeatmapMap
-                  heatmap={heatmap}
-                  mapProvider={mapProvider}
-                  token={shareToken}
-                  heightClassName="h-[280px]"
-                />
-              </div>
+              {!filtered && (
+                <div
+                  className="w-full overflow-hidden rounded-lg border"
+                  style={{ maxWidth: size.width }}
+                >
+                  <PublicRouteHeatmapMap
+                    heatmap={heatmap}
+                    mapProvider={mapProvider}
+                    token={shareToken}
+                    heightClassName="h-[280px]"
+                  />
+                </div>
+              )}
               <p className="text-[11px] text-muted-foreground">
                 A live, pannable map — it stays in sync with the latest
                 generated version.
