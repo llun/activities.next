@@ -112,53 +112,48 @@ export const BLUESKY_OAUTH_SCOPE = [
   ...Object.values(BLUESKY_OPTIONAL_SCOPES).flat()
 ].join(' ')
 
-// What sign-in asked for before the narrow scopes: full repo write and any
-// RPC. A PDS that does not know the granular scopes still accepts this.
-export const BLUESKY_LEGACY_OAUTH_SCOPE = 'atproto transition:generic'
-
-// Two client documents per domain: the legacy one lists only the legacy scope
-// (so links made before the narrow scopes keep refreshing on every server),
-// the scoped one lists only the narrow set (so a server that refuses unknown
-// scopes still accepts it).
+// Which client a stored OAuth session (or a pending sign-in) belongs to.
+// `scoped` is this server's only client, whose document lists the narrow set.
+// `legacy` (no tag) is the old full-access client (`atproto
+// transition:generic`), which is gone: its client document is no longer
+// served, so such a session cannot refresh and counts as ended.
 export type BlueskyOAuthClientKind = 'legacy' | 'scoped'
 
 /**
- * What a grant covers: the narrow set this server asks for, full access
- * (`transition:generic`), or neither (refuse it).
+ * What a grant covers: the narrow set this server asks for, or not enough of
+ * it (refuse it).
  */
 export const describeBlueskyGrant = (
   scope: string | undefined
-): 'narrow' | 'full' | 'insufficient' => {
+): 'narrow' | 'insufficient' => {
   const granted = new Set((scope ?? '').split(/\s+/).filter(Boolean))
   if (!granted.has('atproto')) return 'insufficient'
-  if (granted.has('transition:generic')) return 'full'
   return BLUESKY_REQUIRED_SCOPE.every((token) => granted.has(token))
     ? 'narrow'
     : 'insufficient'
 }
 
 /**
- * Whether a grant allows an optional feature: full access, or a narrow grant
- * that holds every scope the feature needs.
+ * Whether a grant allows an optional feature: a narrow grant that holds every
+ * scope the feature needs.
  */
 export const blueskyGrantAllows = (
   scope: string | undefined,
   feature: BlueskyOptionalFeature
 ) => {
-  const grant = describeBlueskyGrant(scope)
-  if (grant === 'full') return true
-  if (grant !== 'narrow') return false
+  if (describeBlueskyGrant(scope) !== 'narrow') return false
   const granted = new Set((scope ?? '').split(/\s+/))
   return BLUESKY_OPTIONAL_SCOPES[feature].every((token) => granted.has(token))
 }
 
-/** Whether a grant may rewrite a post: full access, or the update scope. */
+/** Whether a grant may rewrite a post: it holds the update scope. */
 export const blueskyGrantCanEditPosts = (scope: string | undefined) =>
   blueskyGrantAllows(scope, 'edits')
 
 /**
  * Whether a stored session allows an optional feature: an app password writes
- * anything, an OAuth session what its grant covers, a move-out nothing.
+ * anything, an OAuth session of this server's client what its grant covers,
+ * one of the old full-access client or a move-out nothing.
  */
 export const storedSessionAllows = (
   session: StoredBlueskySession,
@@ -166,6 +161,7 @@ export const storedSessionAllows = (
 ) =>
   session.type === 'app_password' ||
   (session.type === 'oauth' &&
+    blueskyOAuthClientKind(session) === 'scoped' &&
     blueskyGrantAllows(session.session.tokenSet?.scope, feature))
 
 // Whether a stored session may rewrite a post: an app password writes
@@ -183,12 +179,13 @@ const LOCK_POLL_MS = 200
 // Each served domain is its own OAuth client (client_id is a URL on it), so a
 // sign-in starts and returns on the domain the actor lives on, where its
 // session cookie is. A session is tied to that client_id, so later calls for
-// an account use the client of its actor's domain too.
+// an account use the client of its actor's domain too. The client_id keeps the
+// `-scoped` name it had beside the old full-access client: links are bound to
+// it.
 export const getBlueskyOAuthUrls = (domain: string) => {
   const base = buildBaseURL(domain)
   return {
-    clientId: `${base}/api/v1/bluesky/client-metadata.json`,
-    scopedClientId: `${base}/api/v1/bluesky/client-metadata-scoped.json`,
+    clientId: `${base}/api/v1/bluesky/client-metadata-scoped.json`,
     jwksUri: `${base}/api/v1/bluesky/jwks.json`,
     redirectUri: `${base}/api/v1/bluesky/callback`
   }
@@ -222,8 +219,8 @@ export type StoredBlueskySession =
   | { type: 'app_password'; accessJwt: string; refreshJwt: string }
   | StoredBlueskyMoveOutSession
 
-// Which client document a stored session belongs to. Absent means legacy, so
-// every row written before the scoped client reads as legacy.
+// Which client a stored session belongs to. Absent means legacy, so every row
+// written before the scoped client reads as legacy.
 export const blueskyOAuthClientKind = (
   stored: StoredBlueskySession
 ): BlueskyOAuthClientKind =>
@@ -272,55 +269,35 @@ export const writeStoredBlueskySession = (
     canEditPosts: storedSessionCanEditPosts(session)
   })
 
-const createStateStore = (
-  database: Database,
-  kind: BlueskyOAuthClientKind
-): NodeSavedStateStore => ({
+const createStateStore = (database: Database): NodeSavedStateStore => ({
   get: async (key) => {
     const value = await database.getBlueskyOAuthState({ key })
     if (!value) return undefined
     const state = JSON.parse(decrypt(value))
-    // Only the client that started a sign-in finishes it (absent is legacy):
-    // its code is bound to that client_id.
-    return (state.client === 'scoped' ? 'scoped' : 'legacy') === kind
-      ? state
-      : undefined
+    // A sign-in the old full-access client started (absent is legacy) cannot
+    // finish here: its code is bound to that client_id.
+    return state.client === 'scoped' ? state : undefined
   },
   set: (key, state) =>
     database.setBlueskyOAuthState({
       key,
-      // The kind rides along so the callback can pick the client that started
-      // the sign-in; the library ignores the extra field.
-      state: encrypt(JSON.stringify({ ...state, client: kind })),
+      // The client rides along, as it did beside the old full-access client;
+      // the library ignores the extra field.
+      state: encrypt(JSON.stringify({ ...state, client: 'scoped' })),
       expiresAt: Date.now() + STATE_TTL_MS
     }),
   del: (key) => database.deleteBlueskyOAuthState({ key })
 })
 
-// The client a pending sign-in started with, read without consuming the state
-// (the library deletes it in the callback). Missing or unreadable is legacy.
-export const readBlueskyOAuthStateKind = async (
-  database: Database,
-  key: string
-): Promise<BlueskyOAuthClientKind> => {
-  try {
-    const value = await database.getBlueskyOAuthState({ key })
-    if (!value) return 'legacy'
-    const { client } = JSON.parse(decrypt(value)) as { client?: unknown }
-    return client === 'scoped' ? 'scoped' : 'legacy'
-  } catch {
-    return 'legacy'
-  }
-}
-
 export const createSessionStore = (
-  database: Database,
-  kind: BlueskyOAuthClientKind
+  database: Database
 ): NodeSavedSessionStore => ({
   get: async (did) => {
     const stored = await readStoredBlueskySession(database, did)
-    // One client never refreshes or revokes the other client's session.
-    return stored?.type === 'oauth' && blueskyOAuthClientKind(stored) === kind
+    // A session of the old full-access client is never refreshed or revoked
+    // here: its client_id is gone.
+    return stored?.type === 'oauth' &&
+      blueskyOAuthClientKind(stored) === 'scoped'
       ? stored.session
       : undefined
   },
@@ -332,7 +309,7 @@ export const createSessionStore = (
     await writeStoredBlueskySession(database, did, {
       type: 'oauth',
       session,
-      ...(kind === 'scoped' ? { client: 'scoped' as const } : {}),
+      client: 'scoped',
       ...(previous?.type === 'oauth' && previous.moderationAskedAt
         ? { moderationAskedAt: previous.moderationAskedAt }
         : {})
@@ -340,7 +317,10 @@ export const createSessionStore = (
   },
   del: async (did) => {
     const stored = await readStoredBlueskySession(database, did)
-    if (stored?.type === 'oauth' && blueskyOAuthClientKind(stored) === kind) {
+    if (
+      stored?.type === 'oauth' &&
+      blueskyOAuthClientKind(stored) === 'scoped'
+    ) {
       await database.deleteBlueskySession({ did })
     }
   }
@@ -384,8 +364,7 @@ export const createBlueskyLock =
 const buildClient = async (
   database: Database,
   config: Config & { bluesky: NonNullable<Config['bluesky']> },
-  domain: string,
-  kind: BlueskyOAuthClientKind
+  domain: string
 ) => {
   // Loaded on first use: `@atproto/*` is ESM-only (multiformats), and the job
   // registry and actor deletion reach this module from CommonJS scripts. Only
@@ -401,16 +380,14 @@ const buildClient = async (
   const keyset = await Promise.all(
     config.bluesky.oauthPrivateKeys.map((jwk) => JoseKey.fromJWK(jwk))
   )
-  const { clientId, scopedClientId, jwksUri, redirectUri } =
-    getBlueskyOAuthUrls(domain)
+  const { clientId, jwksUri, redirectUri } = getBlueskyOAuthUrls(domain)
   return new NodeOAuthClient({
     clientMetadata: {
-      client_id: kind === 'scoped' ? scopedClientId : clientId,
+      client_id: clientId,
       client_name: config.serviceName || config.host,
       client_uri: buildBaseURL(domain),
       redirect_uris: [redirectUri as `https://${string}`],
-      scope:
-        kind === 'scoped' ? BLUESKY_OAUTH_SCOPE : BLUESKY_LEGACY_OAUTH_SCOPE,
+      scope: BLUESKY_OAUTH_SCOPE,
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       application_type: 'web',
@@ -426,8 +403,8 @@ const buildClient = async (
       fetch: blueskyFetch,
       handleResolver: new AtprotoHandleResolverNode({ fetch: blueskyFetch })
     }),
-    stateStore: createStateStore(database, kind),
-    sessionStore: createSessionStore(database, kind),
+    stateStore: createStateStore(database),
+    sessionStore: createSessionStore(database),
     requestLock: createBlueskyLock(database)
   })
 }
@@ -443,13 +420,12 @@ let cached:
   | undefined
 
 /**
- * The OAuth client of one served domain and kind; null when no OAuth keys are
+ * The OAuth client of one served domain; null when no OAuth keys are
  * configured (app passwords still work).
  */
 export const getBlueskyOAuthClient = (
   database: Database,
-  domain: string,
-  kind: BlueskyOAuthClientKind = 'legacy'
+  domain: string
 ): Promise<NodeOAuthClient> | null => {
   const config = getConfig()
   const bluesky = config.bluesky
@@ -458,19 +434,14 @@ export const getBlueskyOAuthClient = (
     cached = { database, config, clients: new Map() }
   }
   const clients = cached.clients
-  const key = `${kind}:${domain.toLowerCase()}`
+  const key = domain.toLowerCase()
   let client = clients.get(key)
   if (!client) {
     // A wildcard trusted host can name any number of subdomains; keep the
     // cache bounded. shortcut: drops every client at the cap, swap for an LRU
     // if a server ever serves more domains than this.
     if (clients.size >= MAX_CACHED_CLIENTS) clients.clear()
-    client = buildClient(
-      database,
-      { ...config, bluesky },
-      domain.toLowerCase(),
-      kind
-    )
+    client = buildClient(database, { ...config, bluesky }, key)
     // A bad key must not stay cached as a rejected promise.
     const built = client
     built.catch(() => {

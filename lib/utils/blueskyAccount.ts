@@ -10,16 +10,16 @@ export interface BlueskyLinkedAccount {
   // hosted: on this server's PDS, managed under "Host my Bluesky account here".
   authType: 'oauth' | 'app_password' | 'hosted'
   domainHandle: boolean
-  // False once the PDS refused the stored session: link again to fix it.
+  // False once the PDS refused the stored session, or when it was made by the
+  // old full-access sign-in, which no longer works: link again to fix it.
   // Always true for a hosted account, which has no session.
   sessionActive: boolean
-  // An OAuth link whose grant is full access (`transition:generic`): made
-  // before this server asked only for what it uses, or on a server without
-  // the narrower scopes. Signing in again narrows it where the server can.
-  fullAccess: boolean
+  // An OAuth link made by the old full-access sign-in, which no longer works
+  // (sessionActive is false): signing in again makes it a working link.
+  oldSignIn: boolean
   // A narrow OAuth link made before this server asked to block, mute, report
   // and set who may quote a copy on Bluesky: those stay here until the user
-  // signs in again. False for full access, an app password or a hosted one.
+  // signs in again. False for an app password or a hosted one.
   missingModeration: boolean
   // Blocks, mutes and reports of Bluesky accounts also reach Bluesky: true
   // for a hosted account, an app password and an OAuth grant holding their

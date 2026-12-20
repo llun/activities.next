@@ -85,6 +85,7 @@ describe('Bluesky blocks, mutes and reports', () => {
   const grant = (scope: string) =>
     vi.mocked(readStoredBlueskySession).mockResolvedValue({
       type: 'oauth',
+      client: 'scoped',
       session: { tokenSet: { scope } }
     } as never)
 

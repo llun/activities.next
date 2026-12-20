@@ -133,7 +133,7 @@ describe('/settings/networks', () => {
           authType: 'oauth',
           domainHandle: true,
           sessionActive: true,
-          fullAccess: false,
+          oldSignIn: false,
           missingModeration: false,
           moderationAllowed: true,
           lastSyncedAt: null,

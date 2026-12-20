@@ -1427,45 +1427,45 @@ sharing. The code is in `lib/services/bluesky/`:
   (`moderationAskedAt`, kept on refresh), and the card stays hidden for a week
   (`BLUESKY_MODERATION_ASK_INTERVAL_MS`), so signing in again does not loop. Each stored session records whether it may rewrite a
   post (`bluesky_sessions.canEditPosts`, written with the session from its
-  grant: an app password always may, an OAuth grant with full access or the
-  update scope may); a link made before the update scope was asked for sends
+  grant: an app password always may, an OAuth grant with the update scope
+  may); a link made before the update scope was asked for sends
   no edits until it signs in again, and a session stored before the column
   existed counts as unable until its first read (any Bluesky call for that
   account) records what its grant allows.
-  Each served domain has two client documents: the scoped one
-  (`GET /api/v1/bluesky/client-metadata-scoped.json`) lists only that set and
-  starts new sign-ins; the legacy one
-  (`GET /api/v1/bluesky/client-metadata.json`) lists only
-  `atproto transition:generic`, so links made before the narrow scopes keep
-  refreshing on every server. A server that refuses the scoped client or
-  scope (`invalid_client_metadata` or `invalid_scope`) is asked once more for
-  full access through the legacy client; one that refuses only the scope is
-  first asked for the narrow set without the postgate, block, mute and report
-  scopes, then without the update scope too, so the link stays narrow and only
-  goes without those. Each stored session records which
-  client it belongs to, and only that client refreshes or revokes it.
+  Each served domain has one client document
+  (`GET /api/v1/bluesky/client-metadata-scoped.json`, a name kept from when a
+  second, full-access client stood beside it), which lists only that set. A
+  server that refuses an optional scope (`invalid_scope`) is first asked for
+  the narrow set without the postgate, block, mute and report scopes, then
+  without the update scope too, so the link stays narrow and only goes without
+  those; one that refuses the client document or the required set gets no
+  full-access fallback: sign-in points to an app password. A stored session
+  records its client (`client: 'scoped'`); one without it was made by the old
+  full-access client (`atproto transition:generic`), whose document is no
+  longer served, so it cannot refresh: the agent answers it as an ended
+  session without trying, keeps the row, and Settings › Other networks shows
+  a "Sign in to Bluesky again" card (with Bluesky sign-in set up here; else
+  "Bluesky ended this session"). Signing in again replaces it; unlinking
+  deletes it without a revoke, since nothing here can revoke that grant, and
+  a pending sign-in that client started cannot finish.
   Every `app.bsky` call made with an OAuth session carries the `atproto-proxy`
   header naming that AppView, because the user's PDS forwards it there;
   `com.atproto` calls do not. A
   callback whose grant covers neither set is refused and its tokens revoked;
   if it was signing in again to a linked account, the link keeps its earlier
-  session when that is still alive (an app password, or a grant through the
-  other client document), and otherwise shows as ended until the next sign-in
+  session when that is still alive (an app password, or a session of the old
+  full-access client, which keeps asking to sign in again), and otherwise shows as ended until the next sign-in
   (an OAuth client revokes its own earlier grant as the new one arrives). A
   sign-in again to the same account that passes both checks but then fails
   on this server (a DID directory timeout, say) keeps the new grant for the
   same reason.
-  An OAuth link whose grant is full access shows a note in Settings with a
-  Sign in again button that starts the same sign-in; it narrows the grant
-  where the PDS offers the granular scopes.
   The sign-in's client metadata is
-  `GET /api/v1/bluesky/client-metadata.json` (the legacy client, whose URL is
-  its `client_id`) and `GET /api/v1/bluesky/client-metadata-scoped.json` (the
-  scoped client), its public keys `GET /api/v1/bluesky/jwks.json`, and the
+  `GET /api/v1/bluesky/client-metadata-scoped.json` (its URL is the
+  `client_id`), its public keys `GET /api/v1/bluesky/jwks.json`, and the
   authorization server returns to `GET /api/v1/bluesky/callback`, which needs
   the signed-in actor that started the sign-in: the OAuth `state` carries that actor's id and a
   callback finished by another actor is refused. Each served domain is its
-  own pair of clients (`client_id` on that domain): sign-in starts and returns
+  own client (`client_id` on that domain): sign-in starts and returns
   on the domain the actor lives on (starting it from another served domain is
   refused with a pointer there, since the session cookie would be missing on
   return), and later calls use that domain's client of the session's kind. A

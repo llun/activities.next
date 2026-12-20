@@ -87,10 +87,11 @@ const revokeStoredSession = async (
     }
     return
   }
+  // The old full-access client is gone, so nothing here can revoke its grant.
+  if (blueskyOAuthClientKind(stored) !== 'scoped') return
   const clientPromise = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain,
-    blueskyOAuthClientKind(stored)
+    getServedAuthority(actor.domain) ?? actor.domain
   )
   if (!clientPromise) return
   const client = await clientPromise
@@ -141,10 +142,11 @@ const revokeCurrentSession = async (
     await revokeStoredSession(database, actor, account, stored, signal)
     return
   }
+  // The old full-access client is gone, so nothing here can revoke its grant.
+  if (blueskyOAuthClientKind(stored) !== 'scoped') return
   const clientPromise = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain,
-    blueskyOAuthClientKind(stored)
+    getServedAuthority(actor.domain) ?? actor.domain
   )
   if (!clientPromise) return
   const client = await clientPromise

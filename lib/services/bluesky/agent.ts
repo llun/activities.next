@@ -6,7 +6,6 @@ import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 import {
   BLUESKY_APPVIEW_SERVICE,
   BLUESKY_MODERATION_SERVICE,
-  type BlueskyOAuthClientKind,
   blueskyOAuthClientKind,
   createBlueskyLock,
   deleteStoredBlueskySession,
@@ -172,18 +171,11 @@ export const buildPath = (nsid: string, params?: BlueskyQueryParams) => {
   return `/xrpc/${nsid}${query ? `?${query}` : ''}`
 }
 
-const createOAuthSend = (
-  database: Database,
-  actor: Actor,
-  did: string,
-  kind: BlueskyOAuthClientKind
-) => {
-  // The session belongs to the client_id of the actor's canonical domain and
-  // to the client document that started its sign-in.
+const createOAuthSend = (database: Database, actor: Actor, did: string) => {
+  // The session belongs to the client_id of the actor's canonical domain.
   const client = getBlueskyOAuthClient(
     database,
-    getServedAuthority(actor.domain) ?? actor.domain,
-    kind
+    getServedAuthority(actor.domain) ?? actor.domain
   )
   if (!client) throw new Error('Bluesky sign-in is not set up on this server')
   return async ({
@@ -232,14 +224,10 @@ const createOAuthSend = (
           error instanceof tokenErrors.TokenRevokedError ||
           error instanceof tokenErrors.TokenInvalidError)
       ) {
-        // Relinked while this request ran (an app password, or OAuth through
-        // the other client): the library sees no session of its own, but the
-        // new one is fine, so keep it.
+        // Relinked with an app password while this request ran: the library
+        // sees no session of its own, but the new one is fine, so keep it.
         const stored = await readStoredBlueskySession(database, did)
-        if (
-          stored &&
-          (stored.type !== 'oauth' || blueskyOAuthClientKind(stored) !== kind)
-        ) {
+        if (stored && stored.type !== 'oauth') {
           throw new BlueskySessionChangedError()
         }
         throw new BlueskySessionEndedError()
@@ -394,10 +382,18 @@ export const getBlueskyAgent = async (
   if (!stored || (stored.type !== 'oauth' && stored.type !== 'app_password')) {
     return null
   }
-  // The stored session's own tag decides how it is used.
+  // The stored session's own tag decides how it is used. A session of the old
+  // full-access client cannot refresh (its client document is gone), so it
+  // counts as ended; it is kept, so Settings asks to sign in again.
+  const oldSignIn =
+    stored.type === 'oauth' && blueskyOAuthClientKind(stored) === 'legacy'
   const send =
     stored.type === 'oauth'
-      ? createOAuthSend(database, actor, did, blueskyOAuthClientKind(stored))
+      ? !oldSignIn
+        ? createOAuthSend(database, actor, did)
+        : async (): Promise<XrpcResponse> => {
+            throw new BlueskySessionEndedError()
+          }
       : createAppPasswordSend(database, did, pdsUrl, stored)
 
   const run = async <T>(nsid: string, request: XrpcRequest): Promise<T> => {
@@ -410,7 +406,7 @@ export const getBlueskyAgent = async (
       return (response.text ? JSON.parse(response.text) : undefined) as T
     } catch (error) {
       // Settings shows "Bluesky ended this session" once the session is gone.
-      if (error instanceof BlueskySessionEndedError) {
+      if (error instanceof BlueskySessionEndedError && !oldSignIn) {
         await deleteStoredBlueskySession(
           database,
           did,

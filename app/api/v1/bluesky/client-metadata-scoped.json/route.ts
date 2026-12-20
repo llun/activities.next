@@ -9,7 +9,8 @@ import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 export const dynamic = 'force-dynamic'
 
-// The narrow-scope client's metadata; its URL is that client's client_id.
+// The atproto OAuth client metadata; its URL is the client_id. The name keeps
+// the `-scoped` it had beside the old full-access client: links are bound to it.
 export const GET = traceApiRoute(
   'blueskyScopedClientMetadata',
   async (req: NextRequest) => {
@@ -18,9 +19,7 @@ export const GET = traceApiRoute(
       ? getBlueskyOAuthClient(
           database,
           // The canonical authority, as sign-in uses: no default port.
-          getServedAuthority(headerHost(req.headers)) ??
-            headerHost(req.headers),
-          'scoped'
+          getServedAuthority(headerHost(req.headers)) ?? headerHost(req.headers)
         )
       : null
     if (!client) {
