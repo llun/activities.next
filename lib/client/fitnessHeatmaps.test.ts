@@ -84,6 +84,65 @@ describe('fitness route heatmap client calls', () => {
     expect(lastUrl().searchParams.has('region')).toBe(false)
   })
 
+  it.each([
+    {
+      description: 'a sport in a year',
+      scope: {
+        activityType: 'Running',
+        periodType: 'yearly',
+        periodKey: '2024'
+      },
+      expected: {
+        activity_type: 'Running',
+        period_type: 'yearly',
+        period_key: '2024'
+      }
+    },
+    {
+      description: 'a year for every sport',
+      scope: { activityType: null, periodType: 'yearly', periodKey: '2024' },
+      expected: {
+        activity_type: null,
+        period_type: 'yearly',
+        period_key: '2024'
+      }
+    },
+    {
+      description: 'a sport with no period, as that sport over all time',
+      scope: { activityType: 'Running' },
+      expected: {
+        activity_type: 'Running',
+        period_type: 'all_time',
+        period_key: 'all'
+      }
+    },
+    {
+      description: 'no scope at all, as the full map',
+      scope: {},
+      expected: { activity_type: null, period_type: null, period_key: null }
+    }
+  ])(
+    'names the pyramid of $description in an owner tile request',
+    async ({ scope, expected }) => {
+      fetchMock.mockResponseOnce(JSON.stringify({ version: 4, tiles: {} }), {
+        status: 200
+      })
+
+      await getFitnessRouteHeatmapTiles({
+        actorId: 'https://llun.test/users/test1',
+        ...scope,
+        ...TILE_BATCH
+      })
+
+      const params = lastUrl().searchParams
+      expect({
+        activity_type: params.get('activity_type'),
+        period_type: params.get('period_type'),
+        period_key: params.get('period_key')
+      }).toEqual(expected)
+    }
+  )
+
   it('supports passing an AbortSignal to owner tile requests', async () => {
     fetchMock.mockResponseOnce(JSON.stringify({ version: 4, tiles: {} }), {
       status: 200

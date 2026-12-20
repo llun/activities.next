@@ -156,7 +156,7 @@ Points are cached **pre-privacy**. Privacy zones are a live setting, so a cache 
 
 Heatmap generation builds the pyramid, two routes serve it as tiles, the static image reads it directly, and **every map now reads it**: a surface draws the untiled `fitness_route_heatmaps` geometry until its first batch of tiles resolves, then draws the tiles instead. The blob is still written exactly as it always was — it is what frames the map before any viewport exists, what a heatmap with no pyramid falls back to, and what a browser that cannot fetch tiles keeps showing — so the two are complementary rather than sequential.
 
-The all-activities/all-time heatmap always builds the full-map pyramid. A single sport or a single year builds its own pyramid only when its job asks for one (`buildTiles`), and a month never does; a job without the flag stays on the blob path, so viewing or sharing a filtered heatmap never creates tiles by itself. The scan a variant run already does is that variant's filter, so its pyramid folds exactly the files of its sport and year. Region is orthogonal: tiles are stored unclipped and a region is applied when they are served, so whichever region row wins the claim builds the same pyramid. Nothing serves a sport or year pyramid yet: `tileSource` and the share routes still answer only for the full map. An empty activity type gets no pyramid at all: the file query reads it as a filter matching nothing, so keyed as the full map it would sweep that empty.
+The all-activities/all-time heatmap always builds the full-map pyramid. A single sport or a single year builds its own pyramid only when its job asks for one (`buildTiles`), and a month never does; a job without the flag stays on the blob path, so viewing or sharing a filtered heatmap never creates tiles by itself. The scan a variant run already does is that variant's filter, so its pyramid folds exactly the files of its sport and year. Region is orthogonal: tiles are stored unclipped and a region is applied when they are served, so whichever region row wins the claim builds the same pyramid. Only the owner is ever served a sport or year pyramid: the owner's heatmap `GET` advertises it as that row's `tileSource`, and the owner tile route serves it when the request names that sport and year. The owner's trigger sets `buildTiles` for a sport or year the owner has routes in (`getRouteHeatmapFilterOptions`), so a caller cannot mint pyramids for scopes that hold nothing, and for one that already has a pyramid, so a rebuild drops a route the owner deleted. Such a run's job id carries the pyramid's state (and, unless it is completed, the hour), so the queue's dedupe of an earlier run without tiles cannot swallow it, and a trigger for a row whose run is already generating is answered as queued without a second job, unless it is a `retry`, which is also how a run stuck generating is restarted. The full map's job id gets the same pyramid state only while its pyramid has not completed (it failed, was cancelled or is left generating), so a retry of a failed full-map tile build is not dropped as a duplicate of the run that built the row. Every public surface reads the full map only. An empty activity type gets no pyramid at all: the file query reads it as a filter matching nothing, so keyed as the full map it would sweep that empty.
 
 `getRouteHeatmapFilterOptions` lists what the sport and year menus can offer: each sport with the UTC years it has routes in, and every such year, newest first, over the activities a heatmap would fold (completed, primary, not deleted) that have a route (a map image, or a cached route with points). It offers only what a request can name: a type stored with surrounding spaces is left out, because the API trims what it is sent and the job matches exactly, and so is a year a yearly heatmap does not accept as a key.
 
@@ -170,9 +170,9 @@ The cache is bounded twice, and the second bound is the one that matters. It mus
 
 Tiles REPLACE the untiled geometry rather than drawing over it: the two describe the same roads at different fidelities, so together every line renders at twice its opacity. The swap happens only once a batch resolves, so a pan never blanks the map, and a failed fetch leaves the previous view standing — tiles are detail on top of geometry the surface already drew.
 
-Two routes serve the pyramid AS TILES: `GET /api/v1/accounts/[id]/fitness-route-heatmap/tiles` for the signed-in owner, and `GET /embed/heatmap/[token]/tiles` for a public share. (A third reader, the static share image, queries the tile rows directly rather than through either route — see The static share image below.) Both take a ladder zoom and a list of `x:y` indices (at most `MAX_TILES_PER_REQUEST`, rejected rather than truncated so a client cannot silently render a map with holes it has no way to notice) and answer `{version, tiles}` — one entry per requested index, `null` for empty, clipped away, or unavailable. A heatmap that has tiles says so with a `tileSource` on its own payload: the version its URLs must carry plus the ladder, which is null unless the row is the all-activities/all-time variant AND the actor's pyramid has completed a build.
+Two routes serve the pyramid AS TILES: `GET /api/v1/accounts/[id]/fitness-route-heatmap/tiles` for the signed-in owner, and `GET /embed/heatmap/[token]/tiles` for a public share. (A third reader, the static share image, queries the tile rows directly rather than through either route — see The static share image below.) Both take a ladder zoom and a list of `x:y` indices (at most `MAX_TILES_PER_REQUEST`, rejected rather than truncated so a client cannot silently render a map with holes it has no way to notice) and answer `{version, tiles}` — one entry per requested index, `null` for empty, clipped away, or unavailable. A heatmap that has tiles says so with a `tileSource` on its own payload: the version its URLs must carry, the ladder, and `variant`, the key of the pyramid it describes. It is null unless the row's own pyramid (`pyramidVariantKey`) has completed a build, and on a public surface unless the row is the all-activities/all-time full map. Versions count per pyramid, so the client keys its tile cache on the variant and the version together.
 
-The public route refuses more than it clips. A share token resolves to a heatmap ROW, and that row carries three axes of scope — sport, period and region — of which the pyramid answers only the third. So the route asks `buildHeatmapTileSource` the same question the pages ask before advertising tiles, and a null answer is a 404: a share cut down to "runs in 2019" is not served from a store covering every sport and every year. Region clipping cannot catch that one, because such a share is usually world-wide. Deriving the refusal from the same helper the pages use, rather than re-deriving the conditions, is deliberate: one predicate cannot drift between the serving path and the advertising path. It also decides `activityType` by testing for null rather than for falsiness, matching the job's own gate: a stored empty string would filter to nothing in the job while reading as "no filter" here, which is the disagreement that serves a whole history behind a row showing none of it. The OWNER route has no equivalent gate and needs none — its request names a region and nothing else, so there is no variant for it to contradict.
+The public route refuses more than it clips. A share token resolves to a heatmap ROW, and that row carries three axes of scope — sport, period and region — of which the pyramid answers only the third. So the route reads only through `getSharedHeatmapPyramid` and asks `buildSharedHeatmapTileSource` the same question the pages ask before advertising tiles, and a null answer is a 404: a share cut down to "runs in 2019" is not served from a store covering every sport and every year. Region clipping cannot catch that one, because such a share is usually world-wide. Deriving the refusal from the same helper the pages use, rather than re-deriving the conditions, is deliberate: one predicate cannot drift between the serving path and the advertising path. It also decides `activityType` by testing for null rather than for falsiness, matching the job's own gate: a stored empty string would filter to nothing in the job while reading as "no filter" here, which is the disagreement that serves a whole history behind a row showing none of it. The OWNER route has no equivalent gate and needs none: every pyramid it can reach is the caller's own, so it takes the sport and year from the request (`parseHeatmapVariantQuery`), and the public route never reads those parameters.
 
 Neither route reads the share's geometry. `segments` on that row is the entire untiled heatmap, and a panning viewport hits these routes many times; a summary-shaped read (`getFitnessRouteHeatmapSummaryByShareToken`) takes the actor, status, scope and region and leaves the megabytes on disk. The two routes also share one query parser, which is not tidiness: two routes that must behave identically disagreeing about how a query is read (a repeated parameter resolving to its last value on one and its first on the other, a malformed `v`) is how the next scope-bearing parameter becomes a leak.
 
@@ -238,7 +238,7 @@ service fetches again; nothing here regenerates it.
 
 The image path enforces the same two boundaries the tile routes do, because
 every path that reads the pyramid has to enforce them again: it refuses a share
-`buildHeatmapTileSource` answers null for, and it clips each tile to the shared
+`buildSharedHeatmapTileSource` answers null for, and it clips each tile to the shared
 row's region. Every failure keeps the stored blob — no completed build, a read
 that throws, or a pyramid holding nothing for this view — because a stale image
 beats no image and a pyramid outage should not take out a working share link.
@@ -378,8 +378,8 @@ Snapping a stretch to roads is a call from this server to a [Valhalla](https://v
 - `GET /api/v1/accounts/:id/fitness-calendar/day?date=YYYY-MM-DD&time_zone=…[&limit&offset]` returns one page of the activities behind a calendar day, oldest first: `{ date, timeZone, activities, hasMore, nextOffset }`. Each row carries only what the day details render, and `title` and `statusPath` are `null` when the post behind it is gone. A post with a content warning is titled by the warning, never by its body, even when the warning is only emoji; a warning made only of invisible characters (zero-width or other format characters, or bare combining marks; also a few known blank characters such as the Hangul filler U+3164) is titled `Content warning`, and a line made only of them is skipped when choosing a first line. `limit` defaults to 20 and is clamped to 1–50, an odd `limit` or `offset` is clamped rather than rejected, and `nextOffset` counts activity rows, not posts. Owner only, like its siblings.
 - `GET /api/v1/accounts/:id/fitness-activity-types`
 - `GET` and `DELETE /api/v1/accounts/:id/fitness-route-heatmaps`
-- `GET`, `POST`, and `DELETE /api/v1/accounts/:id/fitness-route-heatmap`
-- `GET /api/v1/accounts/:id/fitness-route-heatmap/tiles` returns the owner's own pyramid tiles for a view. Owner only, bounded per request.
+- `GET`, `POST`, and `DELETE /api/v1/accounts/:id/fitness-route-heatmap`. `GET` also answers `tileBuild` (`status`, `scannedCount`, `totalCount`; never the failure reason, which can be a raw error naming internal infrastructure), where the pyramid of that row's scope stands, since its build may run under another region's row, or `null` when the scope has no pyramid yet or never gets one (a month).
+- `GET /api/v1/accounts/:id/fitness-route-heatmap/tiles` returns the owner's own pyramid tiles for a view. Owner only, bounded per request. Optional `activity_type`, `period_type` (`all_time` or `yearly`) and `period_key` name a sport or year pyramid; without them it serves the full map, a month or a malformed scope is a 400, and a pyramid never built answers version 0.
 - `POST` and `DELETE /api/v1/accounts/:id/fitness-route-heatmap/share` mint and revoke the share token the public views are reached by. `POST` answers 400 for any row other than the all-activities, all-time heatmap (see Database Schema).
 
 The summary, calendar and day routes share one query contract (`lib/services/fitness-files/calendarQuery.ts`). The client sends calendar days and its IANA zone, never instants: `from`/`to` are real `YYYY-MM-DD` dates from 1970 on (`to` inclusive and not before `from`), and `time_zone` is a named IANA zone (offset forms such as `+05:30` are rejected because they carry no daylight-saving rules; the route and the browser share one pattern, `NAMED_TIME_ZONE_PATTERN` in `lib/fitness/calendar/localDay.ts`). The calendar's `activity_type` is at most 255 characters and must not contain a NUL byte, which PostgreSQL rejects in a bound parameter (`ActivityTypeParam` in `lib/services/fitness-files/queryParams.ts`, shared with the route heatmap). The route turns the days into one half-open instant window with `localDayWindow`. There is deliberately no server-side minimum span: the 7-day minimum for custom ranges is the client's range validator, and the This month and Year to date presets must load on their first day. A malformed or impossible value answers `400` with `{ "error": "Invalid <param>: <reason>" }` naming the first bad parameter; the client throws an `ApiRequestError` carrying that message for any non-OK response (and a plain error for a malformed body), so a failed read shows an error with a retry rather than an empty calendar.
@@ -898,29 +898,29 @@ Read the applicable rules and review checks below before changing this subsystem
 #### Gating and public shares
 
 - **Tiles are stored UNCLIPPED and a region is applied when they are served.**
-  The full-map pyramid covers every activity over all time, so whichever
-  region row wins the claim builds the same tiles — which is also why only the
-  all-activities/all-time heatmap gets a `tileSource`. A row filtered to one
-  sport or one year is not something the pyramid can answer however complete it
-  is, and `isPyramidVariantHeatmap` is the single place that decides it. The
-  job's own `isPyramidVariant` is wider — a sport or year run with `buildTiles`
-  builds that variant's pyramid — but those rows are not served anywhere until
-  a read path names the variant's own pyramid row.
+  A pyramid covers its sport and year everywhere, so whichever region row
+  wins the claim builds the same tiles, and every region of that scope reads
+  them. Which pyramid a surface may read is decided in one place per side:
+  for the OWNER, `buildHeatmapTileSource` answers from the row's own pyramid
+  (`pyramidVariantKey`) and refuses one of another variant; for everyone else,
+  `getSharedHeatmapPyramid` is the only read and `buildSharedHeatmapTileSource`
+  the only gate, and both answer for the full map alone (`isFullMapHeatmap`),
+  whatever the row or the pyramid handed to them.
 - **The public token route refuses any share the pyramid cannot answer, using
   the SAME predicate that decides whether a heatmap advertises a `tileSource`.**
   A share scoped to one sport or one year is not something the full-map,
   all-time pyramid can answer, and serving it from there publishes every sport
   and every year — a leak that region clipping cannot catch, because such a
   share is usually world-wide. Deriving the route's go/no-go from
-  `buildHeatmapTileSource` rather than re-deriving the conditions is what stops
+  `buildSharedHeatmapTileSource` rather than re-deriving the conditions is what stops
   the serving path and the advertising path drifting apart. The predicate
   therefore tests `activityType` for null rather than for falsiness: the job
   keys only a null type as the full map (`pyramidVariantKey`), and reading an
   empty string as "no
   filter" here while the job read it as a filter matching nothing would serve a
   whole history behind a row showing none of it.
-  The OWNER route has no such gate and needs none: its request names a region
-  and nothing else, so there is no variant to disagree with.
+  The OWNER route has no such gate and needs none: every pyramid it can reach
+  is the caller's own, so the sport and year come from its request.
 - **On the public token route, clipping to the SHARED ROW's region is the
   security boundary — not a view option.** The caller sends tile indices and
   nothing else; the region comes from the row the token resolved to. Without
@@ -983,8 +983,9 @@ Read the applicable rules and review checks below before changing this subsystem
   best-effort.** The owner's heatmap GET and both public pages read it only to
   publish a `tileSource`, so each wraps the call in `.catch(() => null)`:
   letting it throw would trade the whole untiled response — the map the user can
-  actually see — for a table nothing renders yet, which is the trade the rule
-  above exists to forbid.
+  actually see — for tiles it may not even have, which is the trade the rule
+  above exists to forbid. The owner `GET`'s `lastOpenedAt` touch for a sport or
+  year pyramid is best-effort the same way.
 - **The `v` request parameter is a cache-buster, never a tile filter.** A
   well-formed version that has since moved is answered with the current tiles
   and the current version; refusing it would blank a map the instant a rebuild
@@ -1012,6 +1013,11 @@ Read the applicable rules and review checks below before changing this subsystem
     fetched batches — and it is bounded by VERTICES as well as tile count,
     since a decoded vertex is a ~82-byte object and the format has no
     per-tile point ceiling. Eviction never touches the current view's tiles.
+- **The tile cache is keyed by variant AND version.** Versions count per
+  pyramid, so a sport's pyramid and the full map can both be at version 3;
+  switching between them clears the cache and aborts the pass in flight, so a
+  late reply for the pyramid left behind is never drawn. "Only ever forward"
+  compares versions within one variant.
 - **Tiles REPLACE the untiled geometry, never draw beside it.** The two describe
   the same roads at different fidelities, so together every line renders at
   twice its opacity. The swap waits for a batch to resolve, so a pan never
@@ -1030,8 +1036,9 @@ Read the applicable rules and review checks below before changing this subsystem
 - **The STATIC share image reads the pyramid too, and enforces the same two
   boundaries the tile routes do.** `buildHeatmapSegmentsFromTiles` takes the
   heatmap ROW, not a bare actor id — pairing a scope with the wrong actor's
-  history is the mistake the signature exists to prevent — gates on
-  `buildHeatmapTileSource` BEFORE the read, and clips every tile to the shared
+  history is the mistake the signature exists to prevent — reads only through
+  `getSharedHeatmapPyramid`, gates on `buildSharedHeatmapTileSource` BEFORE the
+  tile read, and clips every tile to the shared
   row's region.
   - Clipping cannot substitute for the variant gate: it bounds geography and
     nothing else, so a share scoped to one sport or one year drawn from the

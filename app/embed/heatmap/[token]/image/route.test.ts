@@ -137,6 +137,7 @@ describe('/embed/heatmap/[token]/image', () => {
     const pyramid = {
       id: 'pyramid-1',
       actorId: sharedHeatmap.actorId,
+      variantKey: '',
       status: 'completed' as const,
       version: 3,
       claimSeq: 1,
@@ -188,6 +189,22 @@ describe('/embed/heatmap/[token]/image', () => {
       // Shaded, not the flat opacity the untiled path uses.
       expect(svg).not.toContain('stroke-opacity="0.85"')
       expect(svg).toContain('<polyline')
+    })
+
+    it("keeps the stored blob when the pyramid read back is a sport's, not the full map", async () => {
+      mockGetFitnessRouteHeatmapPyramid.mockResolvedValue({
+        ...pyramid,
+        variantKey: 'all_time:all:Ride'
+      })
+
+      const response = await GET(imageRequest(), {
+        params: Promise.resolve({ token: 'token-1' })
+      })
+      const svg = await response.text()
+
+      expect(response.status).toBe(200)
+      expect(mockGetFitnessRouteHeatmapTilesInRange).not.toHaveBeenCalled()
+      expect(svg).toContain('stroke-opacity="0.85"')
     })
 
     it('keeps the stored blob when the actor has no completed build', async () => {

@@ -60,8 +60,20 @@ export interface FitnessRouteHeatmapData {
   shareToken?: string | null
   error?: string | null
   tileSource?: FitnessRouteHeatmapTileSource | null
+  /**
+   * Where this scope's tile pyramid stands (owner route only): its build can
+   * be running under another region's row. Null when the scope has no pyramid
+   * yet, or never gets one (a month).
+   */
+  tileBuild?: FitnessRouteHeatmapTileBuild | null
   createdAt: number
   updatedAt: number
+}
+
+export interface FitnessRouteHeatmapTileBuild {
+  status: 'idle' | 'generating' | 'completed' | 'failed' | 'cancelled'
+  scannedCount: number
+  totalCount: number
 }
 
 export interface FitnessRouteHeatmapSummaryData {
@@ -170,10 +182,16 @@ const readTileBatch = async (
   return (await response.json()) as FitnessRouteHeatmapTileBatch
 }
 
-/** Loads a batch of the signed-in actor's own route heatmap tiles. */
+/**
+ * Loads a batch of the signed-in actor's own route heatmap tiles, from the
+ * pyramid of the sport and year given (the full map when they are left out).
+ */
 export const getFitnessRouteHeatmapTiles = async ({
   actorId,
   region,
+  activityType,
+  periodType,
+  periodKey,
   z,
   tiles,
   version,
@@ -182,6 +200,11 @@ export const getFitnessRouteHeatmapTiles = async ({
   actorId: string
   /** Serialized region scope to clip to. Omit/empty for world-wide. */
   region?: string | null
+  /** The sport, or null/omitted for every sport. */
+  activityType?: string | null
+  /** The period; omitted means all time (`all_time` / `all`). */
+  periodType?: string
+  periodKey?: string
 }): Promise<FitnessRouteHeatmapTileBatch> => {
   const encodedId = toIdPathSegment(actorId)
   const url = new URL(
@@ -192,6 +215,14 @@ export const getFitnessRouteHeatmapTiles = async ({
   url.searchParams.append('v', String(version))
   if (region) {
     url.searchParams.append('region', region)
+  }
+  // Sent whenever any part of the scope is, so a sport given without a period
+  // is that sport over all time and never falls through to the full map, which
+  // is what a request naming no scope at all is answered with.
+  if (activityType || periodType || periodKey) {
+    if (activityType) url.searchParams.append('activity_type', activityType)
+    url.searchParams.append('period_type', periodType ?? 'all_time')
+    url.searchParams.append('period_key', periodKey ?? 'all')
   }
   return readTileBatch(
     await fetch(url.toString(), {

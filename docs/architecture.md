@@ -1138,21 +1138,23 @@ in reveals nothing the blob does not already contain.
   own zoom. A build folds each activity exactly **once**: visit counts
   accumulate, so a double fold is a permanently wrong number nothing downstream
   can detect. The fold gate is positional, against the build's own cursor.
-- Only the **all-activities, all-time** row can be tile-backed. The filters that
-  make a variant (one sport, one year) live on the heatmap row, and the tiles
-  carry neither, so a scoped row is not something the pyramid can answer however
-  complete it is. `buildHeatmapTileSource` is the single predicate for this, and
-  it is what every surface that names a heatmap row gates on. The owner tile
-  route needs no equivalent: its request names a region and nothing else, so
-  there is no variant for it to contradict.
+- Each scope with tiles has its **own pyramid**: the full map (every sport, all
+  time) and, for the owner, a sport, a year or both (`pyramidVariantKey`). The
+  tiles carry no sport or year, so a row is answered only from its own
+  pyramid: `buildHeatmapTileSource` for the owner, and for every public surface
+  `getSharedHeatmapPyramid` with `buildSharedHeatmapTileSource`, which read and
+  accept the full map alone. A share scoped to a sport or a year is never
+  answered from any pyramid. The owner tile route takes the sport and year
+  from its request, since every pyramid it can reach is the caller's own.
 - Tiles are stored **unclipped**, and a share's region is applied when they are
   **served**. That makes clipping a security boundary rather than a view option:
   the region comes from the shared row, never from the caller.
 
 Four surfaces read the pyramid:
 
-- `GET /api/v1/accounts/:id/fitness-route-heatmap/tiles` — the owner's own map.
-  Session-authed and owner-only, clipped to the caller's own region, at most
+- `GET /api/v1/accounts/:id/fitness-route-heatmap/tiles` — the owner's own
+  maps, the full one or the sport or year the request names. Session-authed
+  and owner-only, clipped to the caller's own region, at most
   `MAX_TILES_PER_REQUEST` (128) tiles per request.
 - `GET /embed/heatmap/:token/tiles` — the public one. The capability is the
   share token; out-of-region tiles are settled before any geometry is read, the

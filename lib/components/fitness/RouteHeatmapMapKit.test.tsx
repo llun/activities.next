@@ -192,7 +192,8 @@ describe('RouteHeatmapMapKit tiled rendering', () => {
     minZoom: 4,
     maxZoom: 16,
     ladder: [4, 6, 8, 10, 12, 14, 16],
-    extent: TILE_EXTENT
+    extent: TILE_EXTENT,
+    variant: ''
   }
   const tiled: FitnessRouteHeatmapData = { ...heatmap, tileSource }
 

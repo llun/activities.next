@@ -34,6 +34,8 @@ type MockDatabase = Pick<
   | 'deleteFitnessRouteHeatmap'
   | 'cancelFitnessRouteHeatmapGeneration'
   | 'getFitnessRouteHeatmapPyramid'
+  | 'touchFitnessRouteHeatmapPyramidOpened'
+  | 'getRouteHeatmapFilterOptions'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -46,7 +48,9 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
     getFitnessRouteHeatmapByKey: vi.fn(),
     deleteFitnessRouteHeatmap: vi.fn(),
     cancelFitnessRouteHeatmapGeneration: vi.fn(),
-    getFitnessRouteHeatmapPyramid: vi.fn()
+    getFitnessRouteHeatmapPyramid: vi.fn(),
+    touchFitnessRouteHeatmapPyramidOpened: vi.fn(),
+    getRouteHeatmapFilterOptions: vi.fn()
   }
 
   const encodedId = ACTOR1_ID.replace('https://', '').replaceAll('/', ':')
@@ -78,6 +82,11 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
     mockDb.deleteFitnessRouteHeatmap.mockResolvedValue(true)
     mockDb.cancelFitnessRouteHeatmapGeneration.mockResolvedValue(true)
     mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(null)
+    mockDb.touchFitnessRouteHeatmapPyramidOpened.mockResolvedValue(true)
+    mockDb.getRouteHeatmapFilterOptions.mockResolvedValue({
+      sports: [],
+      years: []
+    })
   })
 
   it('returns route payload for an owner request', async () => {
@@ -152,6 +161,7 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
         shareToken: null,
         error: null,
         tileSource: null,
+        tileBuild: null,
         createdAt: createdTime,
         updatedAt: updatedTime
       }
@@ -172,6 +182,22 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
       totalCount: 3,
       cursorOffset: 0,
       isPartial: false,
+      createdAt: 1,
+      updatedAt: 2
+    }
+
+    const sportPyramid = {
+      variantKey: 'all_time:all:running',
+      id: 'pyramid-running',
+      actorId: ACTOR1_ID,
+      status: 'completed' as const,
+      version: 2,
+      claimSeq: 1,
+      totalCount: 3,
+      scannedCount: 3,
+      activityCount: 3,
+      tileCount: 2,
+      pointCount: 8,
       createdAt: 1,
       updatedAt: 2
     }
@@ -205,8 +231,18 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
         minZoom: 4,
         maxZoom: 16,
         ladder: [4, 6, 8, 10, 12, 14, 16],
-        extent: 256
+        extent: 256,
+        variant: ''
       })
+      expect(heatmap.tileBuild).toEqual({
+        status: 'completed',
+        scannedCount: 3,
+        totalCount: 3
+      })
+      // The full map is never evicted, so opening it records nothing.
+      expect(
+        mockDb.touchFitnessRouteHeatmapPyramidOpened
+      ).not.toHaveBeenCalled()
     })
 
     it('reports none while the pyramid is still building', async () => {
@@ -232,7 +268,155 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
         { params: Promise.resolve({ id: encodedId }) }
       )
 
-      expect((await response.json()).heatmap.tileSource).toBeNull()
+      const { heatmap } = await response.json()
+      expect(heatmap.tileSource).toBeNull()
+      // Mirrors the row so the page can say the map is still sharpening.
+      expect(heatmap.tileBuild).toEqual({
+        status: 'generating',
+        scannedCount: 1,
+        totalCount: 3
+      })
+    })
+
+    it('reports a failed build with its error', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue(allTimeHeatmap)
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue({
+        ...sportPyramid,
+        variantKey: FULL_MAP_PYRAMID_VARIANT,
+        status: 'failed',
+        error: 'Memory guard tripped'
+      })
+
+      const response = await GET(
+        new NextRequest(`${baseUrl}?period_type=all_time&period_key=all`),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+
+      const { heatmap } = await response.json()
+      expect(heatmap.tileSource).toBeNull()
+      // The status, never the raw reason, which can name infrastructure.
+      expect(heatmap.tileBuild).toEqual({
+        status: 'failed',
+        scannedCount: 3,
+        totalCount: 3
+      })
+    })
+
+    it("serves a sport's own pyramid and records that it was opened", async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+        ...allTimeHeatmap,
+        activityType: 'running'
+      })
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(sportPyramid)
+
+      const response = await GET(
+        new NextRequest(
+          `${baseUrl}?period_type=all_time&period_key=all&activity_type=running`
+        ),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+
+      const { heatmap } = await response.json()
+      expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledWith({
+        actorId: ACTOR1_ID,
+        variantKey: 'all_time:all:running'
+      })
+      expect(heatmap.tileSource).toEqual(
+        expect.objectContaining({ version: 2, variant: 'all_time:all:running' })
+      )
+      expect(mockDb.touchFitnessRouteHeatmapPyramidOpened).toHaveBeenCalledWith(
+        {
+          actorId: ACTOR1_ID,
+          variantKey: 'all_time:all:running',
+          openedAt: expect.any(Number)
+        }
+      )
+    })
+
+    it('reads the pyramid of a year for every sport', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+        ...allTimeHeatmap,
+        periodType: 'yearly',
+        periodKey: '2024'
+      })
+
+      await GET(
+        new NextRequest(`${baseUrl}?period_type=yearly&period_key=2024`),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+
+      expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledWith({
+        actorId: ACTOR1_ID,
+        variantKey: 'yearly:2024:'
+      })
+      // Nothing to keep alive: this scope has no pyramid yet.
+      expect(
+        mockDb.touchFitnessRouteHeatmapPyramidOpened
+      ).not.toHaveBeenCalled()
+    })
+
+    it('does not record opening a build that never completed', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+        ...allTimeHeatmap,
+        activityType: 'running'
+      })
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue({
+        ...sportPyramid,
+        status: 'failed'
+      })
+
+      await GET(
+        new NextRequest(
+          `${baseUrl}?period_type=all_time&period_key=all&activity_type=running`
+        ),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+
+      expect(
+        mockDb.touchFitnessRouteHeatmapPyramidOpened
+      ).not.toHaveBeenCalled()
+    })
+
+    it('reads a repeated scope parameter the way the tile route does', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue(null)
+
+      await GET(
+        new NextRequest(
+          `${baseUrl}?period_type=all_time&period_key=all&activity_type=running&activity_type=cycling`
+        ),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+
+      expect(mockDb.getFitnessRouteHeatmapByKey).toHaveBeenCalledWith(
+        expect.objectContaining({ activityType: 'running' })
+      )
+    })
+
+    it('still answers when recording the open fails', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+        ...allTimeHeatmap,
+        activityType: 'running'
+      })
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(sportPyramid)
+      mockDb.touchFitnessRouteHeatmapPyramidOpened.mockRejectedValue(
+        new Error('lock timeout')
+      )
+
+      const response = await GET(
+        new NextRequest(
+          `${baseUrl}?period_type=all_time&period_key=all&activity_type=running`
+        ),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+
+      expect(response.status).toBe(200)
+      expect((await response.json()).heatmap.tileSource).not.toBeNull()
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variantKey: 'all_time:all:running',
+          err: expect.objectContaining({ message: 'lock timeout' })
+        })
+      )
     })
 
     it('still answers the heatmap when the pyramid read fails', async () => {
@@ -264,20 +448,21 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
       )
     })
 
-    it('does not even look for a pyramid the heatmap could not use', async () => {
+    it('does not even look for a pyramid for a month, which never has one', async () => {
       mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
         ...allTimeHeatmap,
-        activityType: 'running'
+        periodType: 'monthly',
+        periodKey: '2024-05'
       })
 
       const response = await GET(
-        new NextRequest(
-          `${baseUrl}?period_type=all_time&period_key=all&activity_type=running`
-        ),
+        new NextRequest(`${baseUrl}?period_type=monthly&period_key=2024-05`),
         { params: Promise.resolve({ id: encodedId }) }
       )
 
-      expect((await response.json()).heatmap.tileSource).toBeNull()
+      const { heatmap } = await response.json()
+      expect(heatmap.tileSource).toBeNull()
+      expect(heatmap.tileBuild).toBeNull()
       expect(mockDb.getFitnessRouteHeatmapPyramid).not.toHaveBeenCalled()
     })
   })
@@ -411,6 +596,467 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
         })
       })
     )
+  })
+
+  describe('building a sport or year pyramid', () => {
+    const trigger = (body: Record<string, unknown>) =>
+      POST(
+        new NextRequest(baseUrl, {
+          method: 'POST',
+          headers: { Origin: 'https://test.llun.dev' },
+          body: JSON.stringify(body)
+        }),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+    const publishedData = () => mockPublish.mock.calls[0][0].data
+
+    beforeEach(() => {
+      mockDb.getRouteHeatmapFilterOptions.mockResolvedValue({
+        sports: [
+          { activityType: 'Cycling', years: [2024] },
+          { activityType: 'Running', years: [2025, 2023] }
+        ],
+        years: [2025, 2024, 2023]
+      })
+    })
+
+    it.each([
+      {
+        description: 'a sport with routes',
+        body: {
+          activity_type: 'Running',
+          period_type: 'all_time',
+          period_key: 'all'
+        }
+      },
+      {
+        description: 'a year with routes',
+        body: { period_type: 'yearly', period_key: '2024' }
+      },
+      {
+        description: 'a sport in a year it has routes in',
+        body: {
+          activity_type: 'Running',
+          period_type: 'yearly',
+          period_key: '2023'
+        }
+      }
+    ])('asks for tiles for $description', async ({ body }) => {
+      expect((await trigger(body)).status).toBe(202)
+      expect(publishedData()).toEqual(
+        expect.objectContaining({ buildTiles: true })
+      )
+    })
+
+    it.each([
+      {
+        description: 'a sport with no routes',
+        body: {
+          activity_type: 'Rowing',
+          period_type: 'all_time',
+          period_key: 'all'
+        }
+      },
+      {
+        description: 'a year with no routes',
+        body: { period_type: 'yearly', period_key: '2019' }
+      },
+      {
+        description: 'a sport in a year it has no routes in',
+        body: {
+          activity_type: 'Running',
+          period_type: 'yearly',
+          period_key: '2024'
+        }
+      },
+      {
+        description: 'a sport differing only in case',
+        body: {
+          activity_type: 'running',
+          period_type: 'all_time',
+          period_key: 'all'
+        }
+      }
+    ])('queues without tiles for $description', async ({ body }) => {
+      expect((await trigger(body)).status).toBe(202)
+      expect(publishedData()).not.toHaveProperty('buildTiles')
+    })
+
+    it('never checks the options for the full map or a month', async () => {
+      await trigger({ period_type: 'all_time', period_key: 'all' })
+      await trigger({ period_type: 'monthly', period_key: '2024-05' })
+
+      expect(mockDb.getRouteHeatmapFilterOptions).not.toHaveBeenCalled()
+      expect(mockPublish).toHaveBeenCalledTimes(2)
+      for (const [job] of mockPublish.mock.calls) {
+        expect(job.data).not.toHaveProperty('buildTiles')
+      }
+    })
+
+    it('still queues the heatmap, without tiles, when the options cannot be read', async () => {
+      mockDb.getRouteHeatmapFilterOptions.mockRejectedValue(
+        new Error('statement timeout')
+      )
+
+      expect(
+        (await trigger({ period_type: 'yearly', period_key: '2024' })).status
+      ).toBe(202)
+      expect(publishedData()).not.toHaveProperty('buildTiles')
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variantKey: 'yearly:2024:',
+          err: expect.objectContaining({ message: 'statement timeout' })
+        })
+      )
+    })
+
+    it('rebuilds an existing pyramid even once its scope has no routes left', async () => {
+      // Rebuilding is how a pyramid drops a route its owner deleted; refusing
+      // would leave the deleted route on the map until eviction.
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue({
+        id: 'pyramid-hiking',
+        actorId: ACTOR1_ID,
+        variantKey: 'all_time:all:Hiking',
+        status: 'completed',
+        version: 2,
+        claimSeq: 4,
+        totalCount: 1,
+        scannedCount: 1,
+        activityCount: 1,
+        tileCount: 1,
+        pointCount: 4,
+        createdAt: 1,
+        updatedAt: 2
+      })
+
+      await trigger({
+        activity_type: 'Hiking',
+        period_type: 'all_time',
+        period_key: 'all'
+      })
+
+      expect(publishedData()).toEqual(
+        expect.objectContaining({ buildTiles: true })
+      )
+    })
+
+    it('gives a run that asks for tiles its own job id, so an earlier run without them cannot swallow it', async () => {
+      await trigger({ period_type: 'yearly', period_key: '2019' })
+      await trigger({ period_type: 'yearly', period_key: '2024' })
+      const withoutTiles = mockPublish.mock.calls[0][0].id
+      const withTiles = mockPublish.mock.calls[1][0].id
+      const plainId = (periodKey: string) =>
+        getHashFromString(`${ACTOR1_ID}:route-heatmap:all:yearly:${periodKey}:`)
+
+      expect(withoutTiles).toBe(plainId('2019'))
+      expect(withTiles).not.toBe(plainId('2024'))
+    })
+
+    it('asks again for tiles once the pyramid has moved on', async () => {
+      const pyramid = {
+        id: 'pyramid-2024',
+        actorId: ACTOR1_ID,
+        variantKey: 'yearly:2024:',
+        status: 'completed' as const,
+        version: 1,
+        claimSeq: 2,
+        totalCount: 1,
+        scannedCount: 0,
+        activityCount: 0,
+        tileCount: 0,
+        pointCount: 0,
+        createdAt: 1,
+        updatedAt: 2
+      }
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValueOnce(pyramid)
+      await trigger({ period_type: 'yearly', period_key: '2024' })
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValueOnce(pyramid)
+      await trigger({ period_type: 'yearly', period_key: '2024' })
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValueOnce({
+        ...pyramid,
+        claimSeq: 3
+      })
+      await trigger({ period_type: 'yearly', period_key: '2024' })
+
+      const ids = mockPublish.mock.calls.map(([job]) => job.id)
+      expect(ids[0]).toBe(ids[1])
+      expect(ids[2]).not.toBe(ids[1])
+    })
+
+    it('lets a stuck or missing pyramid be asked for again each hour', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date('2026-12-20T10:10:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+        vi.setSystemTime(new Date('2026-12-20T10:50:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+        vi.setSystemTime(new Date('2026-12-20T11:05:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+      } finally {
+        vi.useRealTimers()
+      }
+
+      const ids = mockPublish.mock.calls.map(([job]) => job.id)
+      expect(ids[0]).toBe(ids[1])
+      expect(ids[2]).not.toBe(ids[1])
+    })
+
+    it('lets a failed pyramid be asked for again each hour', async () => {
+      mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue({
+        id: 'pyramid-2024',
+        actorId: ACTOR1_ID,
+        variantKey: 'yearly:2024:',
+        status: 'failed',
+        version: 1,
+        claimSeq: 2,
+        totalCount: 1,
+        scannedCount: 0,
+        activityCount: 0,
+        tileCount: 0,
+        pointCount: 0,
+        createdAt: 1,
+        updatedAt: 2
+      })
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date('2026-12-20T10:50:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+        vi.setSystemTime(new Date('2026-12-20T10:55:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+        vi.setSystemTime(new Date('2026-12-20T11:05:00Z'))
+        await trigger({ period_type: 'yearly', period_key: '2024' })
+      } finally {
+        vi.useRealTimers()
+      }
+
+      const ids = mockPublish.mock.calls.map(([job]) => job.id)
+      expect(ids[0]).toBe(ids[1])
+      expect(ids[2]).not.toBe(ids[1])
+    })
+
+    describe('the full map', () => {
+      const fullMap = { period_type: 'all_time', period_key: 'all' }
+      const baseId = getHashFromString(
+        `${ACTOR1_ID}:route-heatmap:all:all_time:all:`
+      )
+      const fullPyramid = (status: 'completed' | 'failed' | 'generating') => ({
+        id: 'pyramid-full',
+        actorId: ACTOR1_ID,
+        variantKey: '',
+        status,
+        version: 1,
+        claimSeq: 3,
+        totalCount: 4,
+        scannedCount: 1,
+        activityCount: 0,
+        tileCount: 0,
+        pointCount: 0,
+        createdAt: 1,
+        updatedAt: 2
+      })
+
+      it('keeps its plain job id when its pyramid finished or never started', async () => {
+        await trigger(fullMap)
+        mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+          fullPyramid('completed')
+        )
+        await trigger(fullMap)
+
+        expect(mockPublish.mock.calls.map(([job]) => job.id)).toEqual([
+          baseId,
+          baseId
+        ])
+        expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledWith({
+          actorId: ACTOR1_ID,
+          variantKey: ''
+        })
+      })
+
+      it('lets a failed pyramid be asked for again, then once an hour', async () => {
+        mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+          fullPyramid('failed')
+        )
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          vi.setSystemTime(new Date('2026-12-20T10:50:00Z'))
+          await trigger(fullMap)
+          vi.setSystemTime(new Date('2026-12-20T10:55:00Z'))
+          await trigger(fullMap)
+          vi.setSystemTime(new Date('2026-12-20T11:05:00Z'))
+          await trigger(fullMap)
+        } finally {
+          vi.useRealTimers()
+        }
+
+        const ids = mockPublish.mock.calls.map(([job]) => job.id)
+        expect(ids[0]).not.toBe(baseId)
+        expect(ids[0]).toBe(ids[1])
+        expect(ids[2]).not.toBe(ids[1])
+        for (const [job] of mockPublish.mock.calls) {
+          expect(job.data).not.toHaveProperty('buildTiles')
+        }
+      })
+
+      it('answers as queued, without a second job, while its row is generating', async () => {
+        mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+          fullPyramid('generating')
+        )
+        mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+          id: 'route-heatmap-full',
+          actorId: ACTOR1_ID,
+          periodType: 'all_time',
+          periodKey: 'all',
+          region: '',
+          status: 'generating',
+          segments: [],
+          activityCount: 0,
+          pointCount: 0,
+          totalCount: 5,
+          cursorOffset: 0,
+          isPartial: false,
+          createdAt: 1,
+          updatedAt: 2
+        })
+
+        const response = await trigger(fullMap)
+
+        expect(response.status).toBe(202)
+        expect(mockPublish).not.toHaveBeenCalled()
+      })
+
+      it('still queues with its plain id when the pyramid cannot be read', async () => {
+        mockDb.getFitnessRouteHeatmapPyramid.mockRejectedValue(
+          new Error('statement timeout')
+        )
+
+        expect((await trigger(fullMap)).status).toBe(202)
+        expect(mockPublish.mock.calls[0][0].id).toBe(baseId)
+      })
+    })
+
+    it.each([
+      {
+        description: 'the full map',
+        body: { period_type: 'all_time', period_key: 'all' }
+      },
+      {
+        description: 'a month',
+        body: { period_type: 'monthly', period_key: '2024-05' }
+      },
+      {
+        description: 'a sport with no routes and no pyramid',
+        body: {
+          activity_type: 'Rowing',
+          period_type: 'all_time',
+          period_key: 'all'
+        }
+      }
+    ])(
+      'still queues $description while its row is generating, as before',
+      async ({ body }) => {
+        mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+          id: 'route-heatmap-generating',
+          actorId: ACTOR1_ID,
+          periodType: body.period_type as 'all_time' | 'monthly',
+          periodKey: body.period_key,
+          region: '',
+          status: 'generating',
+          segments: [],
+          activityCount: 0,
+          pointCount: 0,
+          totalCount: 5,
+          cursorOffset: 0,
+          isPartial: false,
+          createdAt: 1,
+          updatedAt: 2
+        })
+
+        expect((await trigger(body)).status).toBe(202)
+        expect(mockPublish).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('answers a second trigger as queued while its run is generating, without a second job', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+        id: 'route-heatmap-2024',
+        actorId: ACTOR1_ID,
+        periodType: 'yearly',
+        periodKey: '2024',
+        region: '',
+        status: 'generating',
+        segments: [],
+        activityCount: 0,
+        pointCount: 0,
+        totalCount: 5,
+        cursorOffset: 0,
+        isPartial: false,
+        createdAt: 1,
+        updatedAt: 2
+      })
+
+      const response = await trigger({
+        period_type: 'yearly',
+        period_key: '2024'
+      })
+
+      expect(response.status).toBe(202)
+      expect(await response.json()).toEqual({ queued: true })
+      expect(mockPublish).not.toHaveBeenCalled()
+    })
+
+    it('still restarts a generating run on retry', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+        id: 'route-heatmap-2024',
+        actorId: ACTOR1_ID,
+        periodType: 'yearly',
+        periodKey: '2024',
+        region: '',
+        status: 'generating',
+        segments: [],
+        activityCount: 0,
+        pointCount: 0,
+        totalCount: 5,
+        cursorOffset: 0,
+        isPartial: false,
+        createdAt: 1,
+        updatedAt: 2
+      })
+
+      await trigger({ period_type: 'yearly', period_key: '2024', retry: true })
+
+      expect(publishedData()).toEqual(
+        expect.objectContaining({ buildTiles: true })
+      )
+    })
+
+    it('keeps asking for tiles when resuming a failed run', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+        id: 'route-heatmap-2024',
+        actorId: ACTOR1_ID,
+        periodType: 'yearly',
+        periodKey: '2024',
+        region: '',
+        status: 'failed',
+        segments: [],
+        activityCount: 1,
+        pointCount: 2,
+        totalCount: 5,
+        cursorOffset: 2,
+        isPartial: false,
+        createdAt: 1,
+        updatedAt: 2
+      })
+
+      await trigger({ period_type: 'yearly', period_key: '2024' })
+
+      expect(publishedData()).toEqual(
+        expect.objectContaining({
+          buildTiles: true,
+          resume: true,
+          cursorOffset: 2
+        })
+      )
+    })
   })
 
   it('versions the job id when restoring a cleared route heatmap cache', async () => {
@@ -978,6 +1624,22 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
         actorId: ACTOR1_ID,
         id: 'route-heatmap-remove'
       })
+    })
+
+    it('reads a repeated scope parameter first-value-first, like GET', async () => {
+      mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue(null)
+
+      await DELETE(
+        new NextRequest(
+          `${baseUrl}?period_type=yearly&period_key=2026&period_key=2025`,
+          { method: 'DELETE', headers: { Origin: 'https://test.llun.dev' } }
+        ),
+        { params: Promise.resolve({ id: encodedId }) }
+      )
+
+      expect(mockDb.getFitnessRouteHeatmapByKey).toHaveBeenCalledWith(
+        expect.objectContaining({ periodKey: '2026' })
+      )
     })
 
     it('returns deleted=false without deleting when the heatmap is missing', async () => {

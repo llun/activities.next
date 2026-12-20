@@ -5,10 +5,10 @@ import {
   parseTileBatchQuery,
   serveHeatmapTiles
 } from '@/lib/services/fitness-files/heatmapTiles/serveTiles'
-import { buildHeatmapTileSource } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
+import { getSharedHeatmapPyramid } from '@/lib/services/fitness-files/heatmapTiles/sharedPyramid'
+import { buildSharedHeatmapTileSource } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
 import { resolveSharedHeatmapRegionBounds } from '@/lib/services/fitness-files/publicHeatmap'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
-import { FULL_MAP_PYRAMID_VARIANT } from '@/lib/types/database/fitnessRouteHeatmapTile'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 export const dynamic = 'force-dynamic'
@@ -87,10 +87,9 @@ export const GET = traceApiRoute(
     const query = parseTileBatchQuery(url.searchParams)
     if (!query) return refusal(400)
 
-    const pyramid = await database.getFitnessRouteHeatmapPyramid({
-      actorId: heatmap.actorId,
-      variantKey: FULL_MAP_PYRAMID_VARIANT
-    })
+    // Never a sport or year pyramid: those are the owner's alone, and the
+    // variant comes from the shared row, not from anything the caller sent.
+    const pyramid = await getSharedHeatmapPyramid(database, heatmap)
 
     // The SAME predicate that decides whether a heatmap advertises a
     // `tileSource`, so the serving path and the advertising path cannot drift.
@@ -99,7 +98,7 @@ export const GET = traceApiRoute(
     // share scoped to one of those from it publishes all of them. Null also
     // covers a pyramid that has not completed a build — the client falls back
     // to the untiled geometry the page already carries.
-    const tileSource = buildHeatmapTileSource(heatmap, pyramid)
+    const tileSource = buildSharedHeatmapTileSource(heatmap, pyramid)
     if (!tileSource) return refusal(404)
 
     // THE security boundary of this route, resolved before anything can answer.
