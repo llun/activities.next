@@ -240,7 +240,8 @@ export const createPyramidHelpers = ({
       sourceVersion: FITNESS_FILE_ROUTE_SOURCE_VERSION
     })
 
-  // The full map's tiles: the only pyramid these jobs build.
+  // The full map's tiles: the only pyramid these suites build (the sport and
+  // year ones are in the pyramidVariants suite).
   const readTiles = async () => {
     const pyramid = await database.getFitnessRouteHeatmapPyramid({
       actorId: getActor().id,

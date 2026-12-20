@@ -26,17 +26,19 @@ export interface HeatmapTileSource {
 /**
  * Whether a heatmap row is the one variant the pyramid describes.
  *
- * The full-map pyramid (`FULL_MAP_PYRAMID_VARIANT`), the only one built, covers
- * all of an actor's activity types over all time; region is applied when tiles
- * are served, not when they are built. So a row filtered to one sport or one year is not something the pyramid can answer, however
- * complete that pyramid is — mirroring `isPyramidVariant` in the generation
- * job, which is what decides whether a run builds tiles at all.
+ * The full-map pyramid (`FULL_MAP_PYRAMID_VARIANT`) covers all of an actor's
+ * activity types over all time; region is applied when tiles are served, not
+ * when they are built. So a row filtered to one sport or one year is not
+ * something the full-map pyramid can answer, however complete it is. The job
+ * also builds sport and year pyramids on request (`pyramidVariantKey`), but
+ * this answers only for the full map: nothing serves a variant's own pyramid
+ * yet.
  *
  * This is a SECURITY predicate, not only a presentation one: the public tile
  * route refuses a share it answers false for, because serving the pyramid to a
  * share scoped to one sport or one year publishes every sport and every year.
  * That is why it tests `activityType` for null rather than for falsiness — the
- * job's own gate is `activityType === null`, and an empty string, which the API
+ * job keys only a null type as the full map, and an empty string, which the API
  * cannot currently store, would otherwise be read here as "no filter" while the
  * job read it as a filter that matches nothing. Disagreeing in that direction
  * would serve a whole history behind a row showing none of it.

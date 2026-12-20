@@ -13,6 +13,7 @@ import {
   FITNESS_FILE_ROUTE_SOURCE_VERSION,
   buildFitnessFileRoutePoints
 } from '@/lib/services/fitness-files/fileRouteCache'
+import { PYRAMID_HEARTBEAT_STALE_MS } from '@/lib/services/fitness-files/heatmapTiles/constants'
 import {
   type TileEdgeMap,
   mergeTileDelta
@@ -27,6 +28,7 @@ import {
   type TileDelta,
   buildTileDeltasForActivity
 } from '@/lib/services/fitness-files/heatmapTiles/tiler'
+import { pyramidVariantKey } from '@/lib/services/fitness-files/heatmapTiles/variant'
 import type {
   FitnessCoordinate,
   ParseableFitnessFileType
@@ -78,14 +80,9 @@ export const ROUTE_CACHE_PREFETCH_SIZE = 10
 const ROUTE_HEATMAP_MAX_FILES = 1_000_000
 const QUEUE_PUBLISH_MAX_ATTEMPTS = 3
 
-/**
- * How long a pyramid build may go without a heartbeat before another pass may
- * take it over. Six times the job's own 20s budget, so a pass that is simply
- * working — every tile flush heartbeats — is never reclaimed, while one whose
- * worker died is picked up on the next request rather than blocking the actor
- * forever.
- */
-export const PYRAMID_HEARTBEAT_STALE_MS = 120_000
+// Defined beside the tile constants so the recreate can read it without
+// loading this job; re-exported for the job's tests.
+export { PYRAMID_HEARTBEAT_STALE_MS }
 
 /**
  * How many tiles may sit unflushed in the delta map before it is written out,
@@ -151,8 +148,25 @@ const JobData = z.object({
    * Only meaningful alongside the token: a claim that does not resume starts a
    * fresh build, which has read nothing and lost nothing.
    */
-  pyramidUnreadableCount: z.number().int().nonnegative().optional()
+  pyramidUnreadableCount: z.number().int().nonnegative().optional(),
+  /**
+   * Build this run's sport or year pyramid as well as its blob. The full map
+   * (all sports, all time) always builds and ignores this; a month never does.
+   *
+   * Opt-in, because each variant pyramid is a copy of part of the history and
+   * an actor keeps only a few of them: a recreate sets it only for the
+   * variants that already had a pyramid, and a continuation carries it on
+   * with the build's token. Nothing else sets it yet.
+   */
+  buildTiles: z.boolean().optional()
 })
+
+/**
+ * How many sport and year pyramids an actor keeps besides the full map. A
+ * variant build that completes evicts the least recently opened ones past
+ * this; the full map is never evicted.
+ */
+export const KEPT_VARIANT_PYRAMIDS = 8
 
 const getPeriodRange = (
   periodType: string,
@@ -377,7 +391,8 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
       requestedAt,
       pyramidClaimSeq,
       pyramidBuildId,
-      pyramidUnreadableCount: carriedUnreadableCount
+      pyramidUnreadableCount: carriedUnreadableCount,
+      buildTiles
     } = JobData.parse(message.data)
 
     const startedAt = Date.now()
@@ -673,12 +688,26 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
 
       let reachedPageLimit = false
 
-      // The full-map pyramid covers the all-activities/all-time dataset, so
-      // only that variant builds it. Region is orthogonal: tiles
-      // are stored unclipped and a region is applied when they are served, so
-      // whichever region row wins the claim builds the same pyramid.
+      // Which pyramid this run's scope maps to: the full map, a sport, a year,
+      // or none (a month). The scan below is already the variant's own filter,
+      // so a variant pyramid folds exactly the files of its sport and year.
+      // Region is orthogonal: tiles are stored unclipped and a region is
+      // applied when they are served, so whichever region row wins the claim
+      // builds the same pyramid.
+      //
+      // The full map always builds. A sport or year builds only when asked to
+      // (`buildTiles`), or when this pass carries that build's own token, so a
+      // blob-only request never creates a variant pyramid.
+      const variantKey = pyramidVariantKey({
+        activityType,
+        periodType,
+        periodKey
+      })
       const isPyramidVariant =
-        activityType === null && periodType === 'all_time'
+        variantKey !== null &&
+        (variantKey === FULL_MAP_PYRAMID_VARIANT ||
+          buildTiles === true ||
+          carriedPyramidBuild !== undefined)
 
       // `startedAt`, never a fresh `Date.now()` — the checkpoint tests stub the
       // clock with `mockReturnValueOnce(0)` and assume the first call in a run
@@ -710,11 +739,11 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
           requestedCursorOffset: requestedCursorOffset ?? 0
         })
       }
-      if (isPyramidVariant && canOwnPyramidBuild) {
+      if (isPyramidVariant && canOwnPyramidBuild && variantKey !== null) {
         try {
           pyramidClaim = await database.claimFitnessRouteHeatmapPyramidBuild({
             actorId,
-            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            variantKey,
             requestedAt: requestedAt ?? startedAt,
             staleBefore: startedAt - PYRAMID_HEARTBEAT_STALE_MS,
             // The token this run's own predecessor handed it, and the only way
@@ -1070,6 +1099,7 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
             cursorOffset: nextCursorOffset,
             maxCursorOffset: maxCursorOffsetForRun,
             ...(requestedAt !== undefined ? { requestedAt } : {}),
+            ...(buildTiles ? { buildTiles: true } : {}),
             ...(pyramidBuild
               ? {
                   pyramidClaimSeq: pyramidBuild.claimSeq,
@@ -1488,6 +1518,27 @@ export const generateFitnessRouteHeatmapJob = createJobHandle(
                 'Failed to sweep the tiles an earlier route heatmap build left behind',
               actorId,
               err: toLoggableError(sweepError)
+            })
+          }
+        }
+
+        // A sport or year pyramid that just completed may push the actor past
+        // the variants they keep. Cleanup like the sweep, so it has its own
+        // guard: the build it follows is already complete and correct.
+        if (completedTheBuild && variantKey !== FULL_MAP_PYRAMID_VARIANT) {
+          try {
+            await database.evictFitnessRouteHeatmapVariantPyramids({
+              actorId,
+              keep: KEPT_VARIANT_PYRAMIDS,
+              protectPyramidId: build.pyramidId,
+              staleBefore: Date.now() - PYRAMID_HEARTBEAT_STALE_MS
+            })
+          } catch (evictionError) {
+            logger.error({
+              message:
+                'Failed to evict route heatmap pyramids past the kept variants',
+              actorId,
+              err: toLoggableError(evictionError)
             })
           }
         }

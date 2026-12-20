@@ -71,3 +71,13 @@ export interface FitnessRouteHeatmapRegionName {
   region: string
   name: string
 }
+
+/**
+ * What the route heatmap's Sport and Year menus can offer: the sports and the
+ * UTC years with at least one route. Each sport carries its own years, so a
+ * picked sport narrows the Year menu and a picked year narrows the Sport menu.
+ */
+export interface RouteHeatmapFilterOptions {
+  sports: Array<{ activityType: string; years: number[] }>
+  years: number[]
+}
