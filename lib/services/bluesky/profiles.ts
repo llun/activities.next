@@ -123,7 +123,7 @@ export const resolveBlueskyProfile = async (
 // profile read: an unchanged profile does not move it.
 export const claimAppViewRead = async (
   database: Database,
-  kind: 'feed' | 'profile' | 'thread',
+  kind: 'feed' | 'profile' | 'thread' | 'post',
   targetId: string
 ) => {
   const digest = crypto.createHash('sha256').update(targetId).digest('hex')
@@ -141,7 +141,7 @@ export const claimAppViewRead = async (
 // shared read would actually happen.
 export const checkAppViewRead = async (
   database: Database,
-  kind: 'feed' | 'profile' | 'thread',
+  kind: 'feed' | 'profile' | 'thread' | 'post',
   targetId: string
 ) => {
   const digest = crypto.createHash('sha256').update(targetId).digest('hex')

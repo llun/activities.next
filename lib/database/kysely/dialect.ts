@@ -175,6 +175,22 @@ export const utcDay = (
     : sql<string>`to_char(${target} at time zone 'UTC', 'YYYY-MM-DD')`
 }
 
+// A timestamp column as epoch milliseconds, for comparing and ordering a
+// column that may hold the CURRENT_TIMESTAMP default. On SQLite that default
+// is 'YYYY-MM-DD HH:MM:SS' TEXT (read as UTC), which never compares equal to
+// or less than a bound epoch-ms INTEGER; app writes are INTEGER already. On
+// PostgreSQL it is cut to whole milliseconds, the precision a value read back
+// keeps, so a cursor built from a read value matches its own row again.
+export const epochMilliseconds = (
+  db: Db,
+  ref: string | Expression<unknown>
+): RawBuilder<number> => {
+  const target = typeof ref === 'string' ? sql.ref(ref) : ref
+  return getDialectName(db) === 'sqlite'
+    ? sql<number>`(case when typeof(${target}) in ('integer', 'real') then cast(${target} as integer) else cast(round((julianday(${target}) - 2440587.5) * 86400000) as integer) end)`
+    : sql<number>`(floor(extract(epoch from ${target}) * 1000)::bigint)`
+}
+
 // What a full-text match asks of a document's text: every term as a word
 // prefix, every phrase as consecutive whole words, and none of the excluded
 // words or phrases. Every token must be non-empty and made of letters, digits

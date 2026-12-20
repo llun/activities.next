@@ -489,6 +489,19 @@ an open that ends a pause queues a `SyncBlueskyHomeJob` at once to catch up
 actor's lock, the next sweep catches up instead).
 Linking counts as opening, and Settings › Other networks says when the Home
 sync is paused.
+Stored Bluesky posts are not kept for ever: the maintenance sweep deletes one
+posted more than 30 days ago and not stored or met again here in that time (a
+Home, profile or notification load, or a thread load that stores it as a
+parent or reply, moves its record's
+`createdAt` forward, at most daily) once nothing here uses it
+(`lib/database/domains/bluesky/prune.ts` lists what counts: a linked or hosted
+account's post, a like, save, boost, reaction, pin, mute, quote, notification,
+open report, pending reply, a reply to a linked or hosted account's post, or a
+thread someone here posted in, all checked again inside the delete). A pruned post comes back
+when a thread or Home load meets it again, or when its full Bluesky address is
+opened here by a signed-in viewer with a linked account (within their thread
+budget; a signed-out visitor is sent to it on bsky.app); an earlier short link to it (its old random `publicId`) is not
+found.
 
 **Who owns a hosted Bluesky account.** A hosted repo's owner is the Bluesky
 actor row of its DID (`https://bsky.app/profile/<did>`), which carries the

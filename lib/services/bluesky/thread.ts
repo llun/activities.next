@@ -15,7 +15,7 @@ import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
-import { getPublicPostThread } from './appview'
+import { getPublicPostThread, getPublicPosts } from './appview'
 import {
   checkAppViewRead,
   claimAppViewRead,
@@ -23,6 +23,7 @@ import {
 } from './profiles'
 import {
   type BlueskyPostView,
+  blueskyPostUriFromId,
   parseAtUri,
   parseBlueskyPostView,
   storeBlueskyPostView
@@ -145,6 +146,50 @@ export const loadBlueskyThread = async (
       statusId,
       err: toLoggableError(error)
     })
+  }
+}
+
+/**
+ * Stores the Bluesky post `statusId` names again when it is not stored here
+ * (pruned by the maintenance sweep, bluesky/prune.ts), for a viewer with a
+ * linked account opening it, on the same per-viewer and per-post budget as a
+ * thread read. Returns whether the post is stored now. Never throws.
+ */
+export const restoreBlueskyPost = async (
+  database: Database,
+  viewer: Actor,
+  statusId: string
+): Promise<boolean> => {
+  const uri = blueskyPostUriFromId(statusId)
+  if (!uri) return false
+  try {
+    if (await database.getBlueskyRecordByUri({ uri })) return true
+    if (!(await hasLinkedAccount(database, viewer))) return false
+    if (!(await checkAppViewRead(database, 'post', statusId))) return false
+    const viewerDigest = crypto
+      .createHash('sha256')
+      .update(viewer.id)
+      .digest('hex')
+    const viewerBudget = await database.consumeRateLimit({
+      key: `${APP_RATE_LIMIT_KEY_PREFIX}bluesky-thread-viewer:${viewerDigest}`,
+      keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+      ...BLUESKY_THREAD_VIEWER_RATE_LIMIT
+    })
+    if (!viewerBudget.allowed) return false
+    if (!(await claimAppViewRead(database, 'post', statusId))) return false
+    for (const value of await getPublicPosts([uri])) {
+      const post = parseBlueskyPostView(value)
+      if (post?.uri !== uri) continue
+      return Boolean(await storeBlueskyPostView(database, post))
+    }
+    return false
+  } catch (error) {
+    logger.warn({
+      message: 'Failed to fetch an unstored Bluesky post',
+      statusId,
+      err: toLoggableError(error)
+    })
+    return false
   }
 }
 

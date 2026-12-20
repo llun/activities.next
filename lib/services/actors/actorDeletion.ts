@@ -6,6 +6,7 @@ import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expir
 import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
 import { sweepBlueskyPostEdits } from '@/lib/services/bluesky/postEdit'
+import { pruneOldBlueskyPosts } from '@/lib/services/bluesky/prune'
 import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
 import {
   pruneDeletedPdsRepos,
@@ -135,8 +136,9 @@ export const sweepScheduledActorDeletions = async (
  * One pass of every periodic clean-up the actor deletion sweep runs: due
  * scheduled deletions, expired idempotency keys, queued Bluesky replies that
  * have not moved, signature schemes and account
- * archives, stuck archive exports and imports, the PDS retention prunes, and
- * queue jobs past the queue retention.
+ * archives, stuck archive exports and imports, the PDS retention prunes,
+ * queue jobs past the queue retention, and old Bluesky posts nothing here
+ * uses.
  * Each step is logged and skipped on its own failure, so one failing step
  * never stops the rest. Run by `startActorDeletionSweep` on a timer, or by the
  * maintenance sweep job when an outside scheduler drives it.
@@ -328,7 +330,24 @@ export const runActorDeletionSweepSteps = async (
       })
     }
   }
-  await purgeExpiredQueueJobs(database)
+  try {
+    await purgeExpiredQueueJobs(database)
+  } catch (error) {
+    logger.error({
+      message: 'Queue retention sweep failed',
+      err: toLoggableError(error)
+    })
+  }
+  // Last: one pass can walk many threads, and the steps above should not
+  // wait on it.
+  try {
+    await pruneOldBlueskyPosts(database)
+  } catch (error) {
+    logger.error({
+      message: 'Old Bluesky post prune failed',
+      err: toLoggableError(error)
+    })
+  }
 }
 
 /**
