@@ -50,6 +50,7 @@ import {
   QUOTE_EMBED_TYPE,
   QUOTE_WITH_MEDIA_EMBED_TYPE,
   buildCrosspostTextFields,
+  embedMedia,
   isActorUsable,
   isCrosspostImage,
   isCrosspostableStatus
@@ -580,10 +581,7 @@ export const buildEditedRecord = async (
   const quoteEmbedded =
     outer?.$type === QUOTE_EMBED_TYPE ||
     outer?.$type === QUOTE_WITH_MEDIA_EMBED_TYPE
-  const embed =
-    outer?.$type === QUOTE_WITH_MEDIA_EMBED_TYPE && isRecord(outer.media)
-      ? outer.media
-      : outer
+  const embed = embedMedia(outer)
   // The copy's images: an images embed's `images`, or a gallery's `items`.
   const imagesKey =
     embed?.$type === 'app.bsky.embed.images'

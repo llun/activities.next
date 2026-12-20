@@ -44,7 +44,11 @@ import {
   getBlueskyAgent
 } from './agent'
 import { getPublicProfiles } from './appview'
-import { GRAPHIC_MEDIA_LABEL, MAX_CROSSPOST_GALLERY_ITEMS } from './crosspost'
+import {
+  GRAPHIC_MEDIA_LABEL,
+  MAX_CROSSPOST_GALLERY_ITEMS,
+  QUOTE_EMBED_TYPE
+} from './crosspost'
 import {
   type FediverseMention,
   prepareFediverseMentions,
@@ -66,7 +70,6 @@ import { withReplyLock } from './replyLock'
 import {
   BLUESKY_REPLY_REFUSED_MESSAGE,
   PENDING_REPLY_IMAGES_TYPE,
-  QUOTE_EMBED_TYPE,
   enqueueBlueskyReplyWrite,
   readPublicPostByUri
 } from './replyWrite'

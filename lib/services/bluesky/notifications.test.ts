@@ -918,12 +918,26 @@ describe('syncBlueskyNotifications', () => {
       actorId: actor.id,
       seenAt: Date.parse('2026-04-01T00:00:00.000Z')
     })
-    const localNote = async (name: string, text: string) => {
-      const id = `${actor.id}/statuses/${name}`
+    // Another account here, whose cross-posts are the quoter's Bluesky posts.
+    await database.createAccount({
+      email: `quoter@${TEST_DOMAIN}`,
+      username: 'quoter',
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: 'privateKey-quoter',
+      publicKey: 'publicKey-quoter'
+    })
+    const quoterId = `https://${TEST_DOMAIN}/users/quoter`
+    const localNote = async (
+      name: string,
+      text: string,
+      by: string = quoterId
+    ) => {
+      const id = `${by}/statuses/${name}`
       await database.createNote({
         id,
         url: id,
-        actorId: actor.id,
+        actorId: by,
         to: ['https://www.w3.org/ns/activitystreams#Public'],
         cc: [],
         text
@@ -937,7 +951,7 @@ describe('syncBlueskyNotifications', () => {
     ) => {
       await database.claimBlueskyCrosspost({
         statusId: localId,
-        actorId: actor.id
+        actorId: quoterId
       })
       const attemptId = await database.beginBlueskyCrosspostAttempt({
         statusId: localId
@@ -956,7 +970,7 @@ describe('syncBlueskyNotifications', () => {
       }
     ]
     const mine = postView('reader', 'mine2', { text: 'Mine' })
-    const quotedHere = await localNote('quoted-here', 'Mine here')
+    const quotedHere = await localNote('quoted-here', 'Mine here', actor.id)
     const quoteCopy = postView('quoter', 'qcopy', {
       text: 'Quoting you',
       embed: {
@@ -983,17 +997,38 @@ describe('syncBlueskyNotifications', () => {
       value: actor.id
     })
     await copyOf(mentionHere, mentionCopy)
-    // A copy whose post here did not mention the user: Bluesky's is the only
-    // notification, so it is kept.
+    // Copies whose post here did not mention the user, or quoted another
+    // account's post: Bluesky's is the only notification, so it is kept.
     const otherCopy = postView('quoter', 'ocopy', {
       text: 'hey @reader',
       facets: mentionFacet
     })
     await copyOf(await localNote('no-mention-here', 'hey'), otherCopy)
-    publishPost(mine, quoteCopy, mentionCopy, otherCopy)
+    const otherQuoteCopy = postView('quoter', 'oqcopy', {
+      text: 'Quoting you too',
+      embed: {
+        $type: 'app.bsky.embed.record',
+        record: { uri: mine.uri, cid: mine.cid }
+      }
+    })
+    const quoteOfOther = await localNote('quote-of-other', 'Quoting')
+    await database.createStatusQuote({
+      statusId: quoteOfOther,
+      quotedStatusId: await localNote('someone-elses', 'Not yours'),
+      state: 'accepted'
+    })
+    await copyOf(quoteOfOther, otherQuoteCopy)
+    publishPost(mine, quoteCopy, mentionCopy, otherCopy, otherQuoteCopy)
     publishProfile(profileView('quoter'))
     get.mockResolvedValueOnce({
       notifications: [
+        {
+          uri: otherQuoteCopy.uri,
+          author: profileView('quoter'),
+          reason: 'quote',
+          reasonSubject: mine.uri,
+          indexedAt: '2026-04-01T00:04:00.000Z'
+        },
         {
           uri: quoteCopy.uri,
           author: profileView('quoter'),
@@ -1019,6 +1054,7 @@ describe('syncBlueskyNotifications', () => {
     await syncBlueskyNotifications(database, actor, agent)
 
     expect((await notifications()).map((n) => n.statusId)).toEqual([
+      blueskyPostId(did('quoter'), 'oqcopy'),
       blueskyPostId(did('quoter'), 'ocopy')
     ])
   })

@@ -211,7 +211,8 @@ const notifiedByLocalPost = async (
       (tag) => tag.type === 'mention' && tag.value === actor.id
     )
   }
-  if (status.quote?.state !== 'accepted') return false
+  // Any quote edge: one revoked later had already notified the user here.
+  if (!status.quote) return false
   const quoted = await database.getStatus({
     statusId: status.quote.quotedStatusId,
     withReplies: false

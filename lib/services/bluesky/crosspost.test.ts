@@ -838,6 +838,18 @@ describe('Bluesky cross-post', () => {
         return { quoted, ref: { uri, cid: cid('k') } }
       }
 
+      // What Bluesky tells the quoting account about the quoted copy.
+      const showCopy = (
+        ref: { uri: string },
+        viewer: Record<string, unknown> | null = {}
+      ) =>
+        get.mockImplementation(async (nsid: string) => {
+          if (nsid !== 'app.bsky.feed.getPosts') {
+            throw new Error(`unexpected ${nsid}`)
+          }
+          return { posts: viewer ? [{ uri: ref.uri, viewer }] : [] }
+        })
+
       const quoting = async (
         quotedId: string,
         options: { text?: string; summary?: string } = {}
@@ -857,6 +869,7 @@ describe('Bluesky cross-post', () => {
       it("embeds the quoted post's copy instead of linking it", async () => {
         const { quoted, ref } = await quotedWithCopy()
         const status = await quoting(quoted.id)
+        showCopy(ref)
         answerCreate()
 
         await crosspostStatus(database, status.id)
@@ -872,6 +885,7 @@ describe('Bluesky cross-post', () => {
       it('puts its images beside the embedded copy', async () => {
         const { quoted, ref } = await quotedWithCopy()
         const status = await quoting(quoted.id)
+        showCopy(ref)
         await createImageAttachment({ status, index: 1 })
         vi.mocked(readStoredImage).mockResolvedValue({
           buffer: png,
@@ -886,6 +900,115 @@ describe('Bluesky cross-post', () => {
           record: { $type: 'app.bsky.embed.record', record: ref },
           media: { $type: 'app.bsky.embed.images', images: [expect.anything()] }
         })
+      })
+
+      it.each([
+        ['a postgate refuses quotes', { embeddingDisabled: true }],
+        ['Bluesky does not show the copy to the account', null]
+      ])('links the quoted post when %s', async (_case, viewer) => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        showCopy(ref, viewer)
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+        expect(createdRecord()).not.toHaveProperty('embed')
+      })
+
+      it('links the quoted post when Bluesky cannot be read', async () => {
+        const { quoted } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        get.mockRejectedValue(new Error('AppView down'))
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        expect(createdRecord().text).toBe(`Quoting it\n\n${quoted.url}`)
+      })
+
+      it('puts its link card beside the embedded copy', async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id, {
+          text: 'Quoting it, see https://news.test/q'
+        })
+        showCopy(ref)
+        const getStatus = database.getStatus.bind(database)
+        const spy = vi
+          .spyOn(database, 'getStatus')
+          .mockImplementation(async (params) => {
+            const found = await getStatus(params)
+            return found?.id === status.id
+              ? {
+                  ...found,
+                  linkPreview: {
+                    url: 'https://news.test/q',
+                    title: 'News',
+                    description: 'What happened',
+                    imageUrl: null
+                  }
+                }
+              : found
+          })
+        answerCreate()
+
+        try {
+          await crosspostStatus(database, status.id)
+        } finally {
+          spy.mockRestore()
+        }
+
+        expect(createdRecord().embed).toEqual({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: { $type: 'app.bsky.embed.record', record: ref },
+          media: {
+            $type: 'app.bsky.embed.external',
+            external: {
+              uri: 'https://news.test/q',
+              title: 'News',
+              description: 'What happened'
+            }
+          }
+        })
+      })
+
+      it('keeps the quote in the four-image record it writes when the PDS refuses a gallery', async () => {
+        const { quoted, ref } = await quotedWithCopy()
+        const status = await quoting(quoted.id)
+        for (let index = 0; index < 5; index++) {
+          await createImageAttachment({ status, index: 70 + index })
+        }
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer: png,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        showCopy(ref)
+        post.mockRejectedValueOnce(
+          new BlueskyRequestError(
+            'com.atproto.repo.createRecord',
+            400,
+            'InvalidRecord'
+          )
+        )
+        answerCreate()
+
+        await crosspostStatus(database, status.id)
+
+        const quote = { $type: 'app.bsky.embed.record', record: ref }
+        expect(createdRecord(0).embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: quote,
+          media: { $type: 'app.bsky.embed.gallery' }
+        })
+        const fallback = createdRecord(1)
+        expect(fallback.embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: quote,
+          media: { $type: 'app.bsky.embed.images' }
+        })
+        expect(fallback.embed.media.images).toHaveLength(4)
+        expect(fallback.text).toBe(`Quoting it\n\n${status.url}`)
       })
 
       it('links a quoted post that not everyone may quote, whose copy Bluesky gates', async () => {

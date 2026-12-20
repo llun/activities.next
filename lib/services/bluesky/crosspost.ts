@@ -74,6 +74,10 @@ import {
 } from './records'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
 import { deterministicTid } from './tid'
+import {
+  isBlueskyQuoteDisabled,
+  readBlueskyViewerPosts
+} from './viewerModeration'
 
 const POST_COLLECTION = 'app.bsky.feed.post'
 // BCP-47 language tag: 2–3 letter primary subtag with optional
@@ -89,6 +93,14 @@ export const MAX_CROSSPOST_GALLERY_ITEMS = BLUESKY_MAX_POST_IMAGES
 // they go under `media`.
 export const QUOTE_EMBED_TYPE = 'app.bsky.embed.record'
 export const QUOTE_WITH_MEDIA_EMBED_TYPE = 'app.bsky.embed.recordWithMedia'
+
+/** A record's media embed: its own embed, or a quote's `media`. */
+export const embedMedia = (embed: unknown): Record<string, unknown> | null => {
+  if (!isRecord(embed)) return null
+  return embed.$type === QUOTE_WITH_MEDIA_EMBED_TYPE && isRecord(embed.media)
+    ? embed.media
+    : embed
+}
 // The self-label a sensitive post's images carry on Bluesky.
 export const GRAPHIC_MEDIA_LABEL = 'graphic-media'
 const LINK_PREVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -258,6 +270,17 @@ const resolveQuoteRef = async (
   if (copy.state !== 'posted' || !copy.uri || !copy.cid) return null
   if (parseAtUri(copy.uri)?.collection !== POST_COLLECTION) return null
   return { uri: copy.uri, cid: copy.cid }
+}
+
+// Whether the agent's account may quote the post at `ref`: Bluesky shows it to
+// the account and no postgate refuses quotes. A read that fails says no.
+const canQuoteOnBluesky = async (
+  agent: BlueskyAgent,
+  ref: StrongRef
+): Promise<boolean> => {
+  const views = await readBlueskyViewerPosts(agent, [ref.uri])
+  const view = views?.get(ref.uri)
+  return Boolean(view) && !isBlueskyQuoteDisabled(view)
 }
 
 export type CrosspostImage = {
@@ -949,7 +972,15 @@ export const crosspostStatus = async (
             BLUESKY_CROSSPOST_QUOTED_NOT_READY_MESSAGE
           )
         }
-        const quoteRef = quoted === 'retry' ? null : quoted
+        // Bluesky has the last word on whether the copy may be quoted: a gate
+        // this server could not keep in step (an older link, a session that
+        // ended) still refuses it, and a quote read as unreadable links it.
+        const quoteRef =
+          quoted &&
+          quoted !== 'retry' &&
+          (await canQuoteOnBluesky(agent, quoted))
+            ? quoted
+            : null
 
         // Atomically claim the exclusive posting attempt right before uploading
         // media and creating the record: if the per-actor lock later expires
