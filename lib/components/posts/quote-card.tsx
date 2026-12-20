@@ -175,7 +175,10 @@ export const QuoteCard: FC<Props> = ({ quote, currentTime, className }) => {
       <div className="mt-1 line-clamp-3 text-sm text-foreground/90 break-words">
         {warning ? (
           <span className="italic text-muted-foreground">
-            Content warning: {warning.label}
+            {/* Bluesky's own `!warn` is already named "Content warning". */}
+            {warning.label === 'Content warning'
+              ? warning.label
+              : `Content warning: ${warning.label}`}
           </span>
         ) : (
           preview || (

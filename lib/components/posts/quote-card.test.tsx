@@ -98,7 +98,8 @@ describe('QuoteCard', () => {
         currentTime={CURRENT_TIME}
       />
     )
-    expect(await screen.findByText(/^Content warning:/)).toBeInTheDocument()
+    // Named once, not "Content warning: Content warning".
+    expect(await screen.findByText('Content warning')).toBeInTheDocument()
     expect(screen.queryByText('the quoted content')).not.toBeInTheDocument()
   })
 
