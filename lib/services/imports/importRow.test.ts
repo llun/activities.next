@@ -198,6 +198,19 @@ describe('importRow', () => {
           ?.notifications
       ).toBe(true)
     })
+
+    it('leaves a mute that would not change alone', async () => {
+      await run('muting', { acct: 'bob@remote.test', hide_notifications: true })
+      const createMute = vi.spyOn(database, 'createMute')
+      expect(
+        await run('muting', {
+          acct: 'bob@remote.test',
+          hide_notifications: true
+        })
+      ).toEqual({ imported: true })
+      expect(createMute).not.toHaveBeenCalled()
+      createMute.mockRestore()
+    })
   })
 
   describe('domain_blocking', () => {

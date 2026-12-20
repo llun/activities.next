@@ -86,7 +86,9 @@ const MAX_BLOCK_PAGES = 50
  */
 const readOwnBlockKeys = async (
   agent: BlueskyAgent,
-  did: string
+  did: string,
+  // Whether one is enough (a block that exists is kept): stops at the first.
+  firstOnly: boolean
 ): Promise<string[]> => {
   const keys = new Set<string>()
   const own = (uri: unknown) => {
@@ -113,6 +115,7 @@ const readOwnBlockKeys = async (
     for (const record of records) {
       if (record.value?.subject === did) own(record.uri)
     }
+    if (firstOnly && keys.size > 0) return [...keys]
     cursor = typeof result?.cursor === 'string' ? result.cursor : undefined
     // A page can be empty and still go on (a hosted repo skips records it
     // cannot read): only the cursor ends the list.
@@ -140,10 +143,8 @@ const syncBlock = async (
   targetActorId: string,
   did: string
 ) => {
-  const [block, keys] = await Promise.all([
-    database.getBlock({ actorId, targetActorId }),
-    readOwnBlockKeys(agent, did)
-  ])
+  const block = await database.getBlock({ actorId, targetActorId })
+  const keys = await readOwnBlockKeys(agent, did, Boolean(block))
   if (block) {
     if (keys.length > 0) return
     await agent.post('com.atproto.repo.createRecord', {

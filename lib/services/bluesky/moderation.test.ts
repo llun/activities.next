@@ -95,6 +95,8 @@ describe('Bluesky blocks, mutes and reports', () => {
   let profileError: Error | null = null
   // Puts the records on a second page, after an empty first one.
   let paged = false
+  // Answers every page with the same cursor, as a broken PDS might.
+  let stuck = false
   const viewerBlocking = (uri?: string) => {
     viewer = uri
   }
@@ -103,9 +105,11 @@ describe('Bluesky blocks, mutes and reports', () => {
     viewer = undefined
     profileError = null
     paged = false
+    stuck = false
     get.mockImplementation(
       async (nsid: string, params?: { cursor?: string }) => {
         if (nsid === 'com.atproto.repo.listRecords') {
+          if (stuck) return { records: [], cursor: 'again' }
           if (paged && !params?.cursor) return { records: [], cursor: 'page-2' }
           return {
             records: [
@@ -275,6 +279,35 @@ describe('Bluesky blocks, mutes and reports', () => {
         limit: 100,
         cursor: 'page-2'
       })
+    })
+
+    it('stops paging when the cursor repeats', async () => {
+      await block()
+      stuck = true
+      await syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      expect(
+        get.mock.calls.filter(
+          ([nsid]) => nsid === 'com.atproto.repo.listRecords'
+        )
+      ).toHaveLength(2)
+    })
+
+    it('stops at the first record of an account that stays blocked', async () => {
+      await block()
+      paged = true
+      repoBlocks = [{ rkey: '3lpaged0000001', subject: TARGET_DID }]
+      get.mockImplementationOnce(async () => ({
+        records: [
+          {
+            uri: `at://${OWN_DID}/app.bsky.graph.block/3lfirstpage001`,
+            value: { subject: TARGET_DID }
+          }
+        ],
+        cursor: 'page-2'
+      }))
+      await syncBlueskyRelation(database, actor.id, TARGET, 'block')
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(post).not.toHaveBeenCalled()
     })
 
     it.each([401, 408, 429, 503])('retries a %i', async (status) => {
