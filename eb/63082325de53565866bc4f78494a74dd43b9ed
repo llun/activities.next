@@ -1,0 +1,36 @@
+lib/services/auth/getSession.ts
+  s_1313730b71ee19::t_686d56047c3633 7,32,36-37
+lib/services/auth/getSession.test.ts
+  s_1313730b71ee19::t_686d56047c3633 24-37
+lib/services/auth/liveSessions.ts
+  s_1313730b71ee19::t_686d56047c3633 1-28
+lib/services/pageRateLimit/signedOutPageLimit.ts
+  s_1313730b71ee19::t_686d56047c3633 3-4,67,76-83
+lib/services/auth/getSignedSessionToken.test.ts
+  s_1313730b71ee19::t_686d56047c3633 1-63
+lib/services/pageRateLimit/signedOutPageLimit.test.ts
+  s_1313730b71ee19::t_686d56047c3633 5-8,33-37,55,102-103,114-133
+  s_1313730b71ee19::t_7c70f2bbb1aa9b 134
+lib/services/auth/getSignedSessionToken.ts
+  s_1313730b71ee19::t_686d56047c3633 1-43
+lib/services/auth/liveSessions.test.ts
+  s_1313730b71ee19::t_686d56047c3633 1-46
+docs/architecture.md
+  s_1313730b71ee19::t_686d56047c3633 244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb63082325de53565866bc4f78494a74dd43b9ed",
+  "prompts": {},
+  "sessions": {
+    "s_1313730b71ee19": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a167a598-00f7-472d-b645-208a346dda2a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
