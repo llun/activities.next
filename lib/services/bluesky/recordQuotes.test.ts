@@ -377,7 +377,7 @@ describe('storing Bluesky quotes', () => {
     }
   })
 
-  it('shows a quoted post moderators hid as gone, however it was stored', async () => {
+  it('reads a quoted post with its labels, for the quote card to apply', async () => {
     // Stored first by another load (a Home sync), with its label.
     const hidden = parseBlueskyPostView({
       uri: postUri(BOB, 'b9'),
@@ -409,14 +409,19 @@ describe('storing Bluesky quotes', () => {
         })
       })
     ))!
-    // Stored as Bluesky has it, read as gone.
-    expect(await database.getStatusQuote({ statusId })).toMatchObject({
-      state: 'accepted'
-    })
-    expect((await getNote(statusId))?.quote).toMatchObject({
+    // Stored and read as Bluesky has it; the labels go with the edge, for the
+    // quote card to apply the viewer's settings (batch reads too).
+    const expected = {
       quotedStatusId: blueskyPostId(BOB, 'b9'),
-      state: 'deleted'
-    })
+      state: 'accepted',
+      quotedActorId: `https://bsky.app/profile/${BOB}`,
+      quotedBlueskyLabels: [{ val: '!hide', src: 'moderation' }]
+    }
+    expect((await getNote(statusId))?.quote).toMatchObject(expected)
+    const [batched] = (await database.getStatusesByIds({
+      statusIds: [statusId]
+    })) as StatusNote[]
+    expect(batched?.quote).toMatchObject(expected)
   })
 
   it('removes the edge when the post no longer quotes a post', async () => {

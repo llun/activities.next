@@ -8,6 +8,7 @@ import { FC, useEffect, useState } from 'react'
 import { getStatusById } from '@/lib/client'
 import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
+import { usePostModeration } from '@/lib/components/preferences/usePostModeration'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import type { QuoteState, StatusQuote } from '@/lib/types/domain/status'
@@ -55,9 +56,17 @@ const Tombstone: FC<{ text: string; className?: string }> = ({
 export const QuoteCard: FC<Props> = ({ quote, currentTime, className }) => {
   const [quotedStatus, setQuotedStatus] = useState<MastodonStatus | null>(null)
   const [loaded, setLoaded] = useState(false)
+  // The viewer's label settings for a quoted Bluesky post, as in a feed: a
+  // post they hide is not fetched, one they are warned about shows the
+  // warning instead of its text.
+  const { hidden, warning } = usePostModeration({
+    actorId: quote.quotedActorId ?? '',
+    sensitive: false,
+    blueskyLabels: quote.quotedBlueskyLabels
+  })
 
   useEffect(() => {
-    if (quote.state !== 'accepted') return
+    if (quote.state !== 'accepted' || hidden) return
     let active = true
     setLoaded(false)
     getStatusById(quote.quotedStatusId)
@@ -76,11 +85,17 @@ export const QuoteCard: FC<Props> = ({ quote, currentTime, className }) => {
     return () => {
       active = false
     }
-  }, [quote.state, quote.quotedStatusId])
+  }, [quote.state, quote.quotedStatusId, hidden])
 
   if (quote.state !== 'accepted') {
     return (
       <Tombstone text={TOMBSTONE_TEXT[quote.state]} className={className} />
+    )
+  }
+
+  if (hidden) {
+    return (
+      <Tombstone text="This quoted post is unavailable" className={className} />
     )
   }
 
@@ -158,10 +173,16 @@ export const QuoteCard: FC<Props> = ({ quote, currentTime, className }) => {
         </time>
       </div>
       <div className="mt-1 line-clamp-3 text-sm text-foreground/90 break-words">
-        {preview || (
+        {warning ? (
           <span className="italic text-muted-foreground">
-            No content preview
+            Content warning: {warning.label}
           </span>
+        ) : (
+          preview || (
+            <span className="italic text-muted-foreground">
+              No content preview
+            </span>
+          )
         )}
       </div>
     </Link>

@@ -424,30 +424,25 @@ type StatusQuoteEdgeRow = {
   statusId: string
   quotedStatusId: string
   quotedStatusUrl?: string | null
+  quotedActorId?: string | null
   quotedNetwork?: string | null
   quotedBlueskyLabels?: unknown
   state: string
   authorizationUri: string | null
 }
 
-// A quoted Bluesky post its moderators hid (`!hide`, which no viewer setting
-// can show) reads as gone: the quote card and a client's quote show no labels.
-const isHiddenBlueskyPost = (row: StatusQuoteEdgeRow) =>
-  row.quotedNetwork === 'bluesky' &&
-  (storedBlueskyLabels(row.quotedBlueskyLabels) ?? []).some(
-    (label) =>
-      label.val === '!hide' &&
-      label.src === 'moderation' &&
-      (label.exp === undefined || label.exp > Date.now())
-  )
-
 const toStatusQuoteEdge = (row: StatusQuoteEdgeRow): StatusQuote => {
-  const state = QuoteState.parse(row.state)
+  const labels =
+    row.quotedNetwork === 'bluesky'
+      ? storedBlueskyLabels(row.quotedBlueskyLabels)
+      : undefined
   return {
     quotedStatusId: row.quotedStatusId,
     quotedStatusUrl: row.quotedStatusUrl ?? null,
-    state: state === 'accepted' && isHiddenBlueskyPost(row) ? 'deleted' : state,
-    authorizationUri: row.authorizationUri ?? null
+    state: QuoteState.parse(row.state),
+    authorizationUri: row.authorizationUri ?? null,
+    quotedActorId: row.quotedActorId ?? null,
+    ...(labels !== undefined ? { quotedBlueskyLabels: labels } : {})
   }
 }
 
@@ -461,6 +456,7 @@ const selectStatusQuoteEdges = (db: Db) =>
       'status_quotes.state',
       'status_quotes.authorizationUri',
       'statuses.url as quotedStatusUrl',
+      'statuses.actorId as quotedActorId',
       'statuses.network as quotedNetwork',
       'statuses.blueskyLabels as quotedBlueskyLabels'
     ])

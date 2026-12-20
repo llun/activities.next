@@ -96,7 +96,12 @@ export const StatusQuote = z.object({
   quotedStatusId: z.string(),
   quotedStatusUrl: z.string().nullable().optional(),
   state: QuoteState,
-  authorizationUri: z.string().nullable().optional()
+  authorizationUri: z.string().nullable().optional(),
+  // The quoted post's author and, for a Bluesky post, its labels: what the
+  // quote card needs to apply the viewer's label settings to it, as a post
+  // in a feed does (the API status it fetches carries no labels).
+  quotedActorId: z.string().nullable().optional(),
+  quotedBlueskyLabels: z.array(BlueskyLabelSchema).optional()
 })
 export type StatusQuote = z.infer<typeof StatusQuote>
 

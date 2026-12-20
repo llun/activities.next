@@ -71,6 +71,37 @@ const mastodonStatus = (): MastodonStatus =>
 describe('QuoteCard', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it("hides a quoted Bluesky post the viewer's label settings hide, without fetching it", () => {
+    render(
+      <QuoteCard
+        quote={quote({
+          quotedActorId: 'https://bsky.app/profile/did:plc:bob',
+          quotedBlueskyLabels: [{ val: '!hide', src: 'moderation' }]
+        })}
+        currentTime={CURRENT_TIME}
+      />
+    )
+    expect(
+      screen.getByText('This quoted post is unavailable')
+    ).toBeInTheDocument()
+    expect(mockGetStatusById).not.toHaveBeenCalled()
+  })
+
+  it('shows the warning instead of the text of a quoted post with a warning label', async () => {
+    mockGetStatusById.mockResolvedValue(mastodonStatus())
+    render(
+      <QuoteCard
+        quote={quote({
+          quotedActorId: 'https://bsky.app/profile/did:plc:bob',
+          quotedBlueskyLabels: [{ val: '!warn', src: 'moderation' }]
+        })}
+        currentTime={CURRENT_TIME}
+      />
+    )
+    expect(await screen.findByText(/^Content warning:/)).toBeInTheDocument()
+    expect(screen.queryByText('the quoted content')).not.toBeInTheDocument()
+  })
+
   it('renders the quoted post preview for an accepted quote linking to service url', async () => {
     mockGetStatusById.mockResolvedValue(mastodonStatus())
     render(<QuoteCard quote={quote()} currentTime={CURRENT_TIME} />)

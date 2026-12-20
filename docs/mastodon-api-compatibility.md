@@ -1688,8 +1688,11 @@ sharing. The code is in `lib/services/bluesky/`:
   `revoked` when its author detached the quote), shown as a quote card and as
   the Mastodon `quote`; the quoted post is stored with it, one level deep (the
   post it quotes in turn gets only its edge), and a failure to store the
-  quote never loses the post. A quoted post Bluesky's moderators labelled
-  `!hide` reads as `deleted` while the label holds. The text
+  quote never loses the post. The quote edge carries the quoted post's
+  author and labels, so the web quote card applies the viewer's label
+  settings to it as a feed does (a hidden one reads as unavailable and is not
+  fetched, a warned one shows the warning instead of its text); the Mastodon
+  `quote` is served unchanged. The text
   keeps a link to it
   marked `quote-inline`, which the card hides. A post stored before quote
   edges gets its edge, and its old link that mark, when it is met again. A
