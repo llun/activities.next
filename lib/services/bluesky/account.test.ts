@@ -467,6 +467,10 @@ describe('Bluesky account service', () => {
       }
     })
 
+    const isRecentDate = (value: unknown) =>
+      typeof value === 'string' &&
+      Math.abs(Date.parse(value) - Date.now()) < 60_000
+
     // A grant its server gave without the moderation scopes.
     const refusedSession = (refreshToken = 'new-refresh') =>
       storedOAuthSession(refreshToken, BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION)
@@ -934,7 +938,7 @@ describe('Bluesky account service', () => {
       )
       expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
         ...rotated,
-        moderationAskedAt: expect.any(String)
+        moderationAskedAt: expect.toSatisfy(isRecentDate)
       })
       expect(writeStoredBlueskySession).not.toHaveBeenCalledWith(
         database,
@@ -1181,7 +1185,7 @@ describe('Bluesky account service', () => {
       // re-link card does not loop.
       expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
         ...refusedSession('new-refresh'),
-        moderationAskedAt: expect.any(String)
+        moderationAskedAt: expect.toSatisfy(isRecentDate)
       })
     })
 
@@ -1630,6 +1634,15 @@ describe('Bluesky account service', () => {
       expect(await missing()).toBe(false)
       // A week on, a refusal may have passed: asked again.
       refusedAt(8)
+      expect(await missing()).toBe(true)
+      // An unreadable date asks rather than hides the card for good.
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: {
+          tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION }
+        },
+        moderationAskedAt: 'not a date'
+      } as never)
       expect(await missing()).toBe(true)
       vi.mocked(readStoredBlueskySession).mockResolvedValue({
         type: 'oauth',
