@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { getProxyHostConfig } from '@/lib/config/host'
+import { getRateLimitedPage } from '@/lib/services/pageRateLimit/rateLimitedPage'
+import { checkSignedOutPageLimit } from '@/lib/services/pageRateLimit/signedOutPageLimit'
 import { acceptContainsContentTypes } from '@/lib/utils/acceptContainsContentTypes'
 import {
   HOST_HEADER_NAMES,
@@ -274,6 +276,35 @@ const withSecurityHeaders = (
   return response
 }
 
+/** The 429 page when this request is one page too many, else null. */
+const refuseOverPageLimit = async (
+  request: NextRequest,
+  nonce: string | null
+): Promise<NextResponse | null> => {
+  const result = await checkSignedOutPageLimit(request)
+  if (result.allowed) return null
+
+  const { pathname, search } = request.nextUrl
+  const page = getRateLimitedPage({
+    retryAfterSeconds: result.retryAfterSeconds,
+    path: `${pathname}${search}`,
+    embedded: pathname.startsWith('/embed/'),
+    nonce
+  })
+  return withSecurityHeaders(
+    new NextResponse(page, {
+      status: 429,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': String(result.retryAfterSeconds)
+      }
+    }),
+    request,
+    nonce
+  )
+}
+
 // Every page under app/(nosidebar)/auth; test/proxy.test.ts fails when a page
 // there is missing from this list.
 const VALID_AUTH_PAGES = new Set([
@@ -448,20 +479,6 @@ export async function proxy(request: NextRequest) {
       return response
     }
 
-    // The post embed card (`app/embed/[actor]/[status]`) reads its counts on
-    // every request; a minute of browser cache spares a reader's reloads. Set
-    // here because Next gives a dynamic page `private, no-store` unless the
-    // response already carries a Cache-Control (see STATUS_EMBED_CACHE_CONTROL).
-    if (isStatusEmbedPath(pathname)) {
-      const response = withSecurityHeaders(
-        NextResponse.next(forwardedRequestInit(request, nonce)),
-        request,
-        nonce
-      )
-      response.headers.set('Cache-Control', STATUS_EMBED_CACHE_CONTROL)
-      return response
-    }
-
     const acceptValue = request.headers.get('Accept')
     const acceptsActivityPub =
       acceptValue !== null &&
@@ -525,6 +542,25 @@ export async function proxy(request: NextRequest) {
       }
     }
 
+    // After the RSS and ActivityPub rewrites, so feeds and federation are not
+    // counted: an ActivityPub Accept on a remote handle still renders a page.
+    const refusal = await refuseOverPageLimit(request, nonce)
+    if (refusal) return refusal
+
+    // The post embed card (`app/embed/[actor]/[status]`) reads its counts on
+    // every request; a minute of browser cache spares a reader's reloads. Set
+    // here because Next gives a dynamic page `private, no-store` unless the
+    // response already carries a Cache-Control (see STATUS_EMBED_CACHE_CONTROL).
+    if (isStatusEmbedPath(pathname)) {
+      const response = withSecurityHeaders(
+        NextResponse.next(forwardedRequestInit(request, nonce)),
+        request,
+        nonce
+      )
+      response.headers.set('Cache-Control', STATUS_EMBED_CACHE_CONTROL)
+      return response
+    }
+
     // Redirect actor with no host
     if (request.nextUrl.pathname.startsWith('/@')) {
       const pathname = request.nextUrl.pathname
@@ -580,6 +616,11 @@ export async function proxy(request: NextRequest) {
       nonce
     )
   }
+
+  // Next renders the page for a POST that carries a Next-Action header, real or
+  // not, and for the odd method nothing above refuses (QUERY, REPORT).
+  const refusal = await refuseOverPageLimit(request, nonce)
+  if (refusal) return refusal
 
   return withSecurityHeaders(
     NextResponse.next(forwardedRequestInit(request, nonce)),

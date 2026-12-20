@@ -9,6 +9,7 @@ import { normalizeEmail } from '@/lib/utils/normalizeEmail'
 
 import { AltTextConfig, getAltTextConfig } from './altText'
 import { AuthConfig, getAuthConfig } from './auth'
+import { getAuthSecretConfig } from './authSecret'
 import { BlueskyConfig, getBlueskyConfig } from './bluesky'
 import {
   BlueskyPdsConfig,
@@ -157,7 +158,7 @@ const getConfigFromEnvironment = () => {
       serviceName: process.env.ACTIVITIES_SERVICE_NAME,
       serviceDescription: process.env.ACTIVITIES_SERVICE_DESCRIPTION,
       languages: getLanguagesConfig(),
-      secretPhase: process.env.ACTIVITIES_SECRET_PHASE || '',
+      secretPhase: getAuthSecretConfig(),
       allowEmails: JSON.parse(process.env.ACTIVITIES_ALLOW_EMAILS || '[]'),
       // Registration is open unless explicitly disabled. Orthogonal to
       // `allowEmails` (which restricts *who* may register when open): setting

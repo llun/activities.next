@@ -36,11 +36,9 @@ import {
   OAUTH_GRANT_TYPES
 } from './constants'
 import { kyselyAdapter } from './kyselyAdapter'
+import { markSessionLive } from './liveSessions'
 import { toTotpIssuer } from './totpIssuer'
 import { createTrustedOriginsResolver } from './trustedOrigins'
-
-export const AUTH_COOKIE_PREFIX = 'better-auth'
-export const AUTH_SESSION_COOKIE_NAME = 'session_token'
 
 // Internal-only header populated inside `auth.handler` after stripping any
 // client-supplied copy. Driving better-auth's `advanced.ipAddress` from one
@@ -577,7 +575,9 @@ const buildAuth = (baseURL: string, serviceName: string) => {
                   selectAccountActor(actors, account.defaultActorId)?.id ?? null
               }
             }
-          }
+          },
+          // So the first page after signing in is not counted as signed out.
+          after: async (session) => markSessionLive(session.token)
         }
       }
     }
