@@ -270,7 +270,9 @@ export const Actions: FC<Props> = ({
         isBookmarked={bookmark.isBookmarked}
         onReply={onReply}
         onEdit={onEdit}
-        onQuote={isBluesky ? undefined : onQuote}
+        // A Bluesky post is quoted from the viewer's linked Bluesky account:
+        // the menu offers it once that account is known.
+        onQuote={onQuote}
         onPostDeleted={onPostDeleted}
         onBookmarkFolderChanged={(target, folderId) => {
           bookmark.markBookmarked()

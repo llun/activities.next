@@ -6,7 +6,7 @@ import type { ConnectionState } from '@/lib/client/connection'
 import { Button } from '@/lib/components/ui/button'
 import { BLUESKY_REPLY_QUEUE_DISABLED_REASON } from '@/lib/utils/blueskyText'
 
-/** Video and Bluesky replies are never queued. */
+/** Video and Bluesky replies and quotes are never queued. */
 export const getQueueDisabledReason = (
   attachments: ReadonlyArray<{ mediaType: string }>,
   { blueskyReply = false }: { blueskyReply?: boolean } = {}

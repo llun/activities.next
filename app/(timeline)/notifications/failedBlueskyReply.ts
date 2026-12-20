@@ -1,5 +1,8 @@
 import type { Database } from '@/lib/database/types'
-import { failedBlueskyReplyStatusIdOf } from '@/lib/services/bluesky/replyFailedGroupKey'
+import {
+  blueskyWriteKind,
+  failedBlueskyReplyStatusIdOf
+} from '@/lib/services/bluesky/replyFailedGroupKey'
 import type { GroupedNotification } from '@/lib/services/notifications/groupNotifications'
 
 // What a `bluesky_reply_failed` row shows: the reply Bluesky did not take, so
@@ -7,6 +10,8 @@ import type { GroupedNotification } from '@/lib/services/notifications/groupNoti
 export interface FailedBlueskyReply {
   text: string
   reason: string | null
+  // A quote of a Bluesky post that replied to nothing is called a quote.
+  kind: 'reply' | 'quote'
 }
 
 export const resolveFailedBlueskyReply = async (
@@ -22,5 +27,9 @@ export const resolveFailedBlueskyReply = async (
   if (!write || write.actorId !== actorId || write.state !== 'failed') {
     return undefined
   }
-  return { text: write.text, reason: write.error }
+  return {
+    text: write.text,
+    reason: write.error,
+    kind: blueskyWriteKind(write.record)
+  }
 }

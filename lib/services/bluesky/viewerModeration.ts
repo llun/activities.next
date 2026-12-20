@@ -399,6 +399,13 @@ export const isBlueskyAuthorHidden = (author: unknown): boolean => {
 export const isBlueskyReplyDisabled = (view: unknown): boolean =>
   isRecord(view) && isRecord(view.viewer) && view.viewer.replyDisabled === true
 
+// The quoted post's postgate stops new quotes (`embeddingRules`): the AppView
+// would detach one written anyway.
+export const isBlueskyQuoteDisabled = (view: unknown): boolean =>
+  isRecord(view) &&
+  isRecord(view.viewer) &&
+  view.viewer.embeddingDisabled === true
+
 const matchesMedia = (
   embed: unknown,
   mutedWords: BlueskyMutedWord[],

@@ -461,10 +461,34 @@ describe('POST /api/v1/statuses', () => {
         error: 'Replying to Bluesky posts is not supported yet.'
       },
       {
-        description: 'a quote',
-        key: 'quotenow',
-        body: (id: string) => ({ status: 'a quote', quoted_status_id: id }),
-        error: 'Quoting Bluesky posts is not supported yet.'
+        description: 'a scheduled quote',
+        key: 'quotelater',
+        body: (id: string) => ({
+          status: 'a scheduled quote',
+          quoted_status_id: id,
+          scheduled_at: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+        }),
+        error: 'Quotes of Bluesky posts cannot be scheduled.'
+      },
+      {
+        description: 'a backdated quote',
+        key: 'quoteold',
+        body: (id: string) => ({
+          status: 'a backdated quote',
+          quoted_status_id: id,
+          created_at: '2025-01-01T00:00:00.000Z'
+        }),
+        error: 'Backdating Bluesky quotes is not supported.'
+      },
+      {
+        description: 'a reply to a fediverse post that quotes it',
+        key: 'quotefromap',
+        body: (id: string) => ({
+          status: 'a reply quoting Bluesky',
+          in_reply_to_id: `${ACTOR1_ID}/statuses/post-1`,
+          quoted_status_id: id
+        }),
+        error: 'A reply to a fediverse post cannot quote a Bluesky post.'
       }
     ])('refuses $description with 422', async ({ key, body, error }) => {
       const { statusId } = await storeBlueskyPost(database, key)
@@ -698,7 +722,57 @@ describe('POST /api/v1/statuses', () => {
       getWrite.mockRestore()
     })
 
-    it('refuses quoted_status_id in a Bluesky reply with 422', async () => {
+    it('posts a quote of a Bluesky post to Bluesky only, with or without a Bluesky parent', async () => {
+      const { statusId: quotedId } = await storeBlueskyPost(database, 'quoteok')
+      const { statusId: parentId } = await storeBlueskyPost(
+        database,
+        'quoteparent'
+      )
+      const before = await database.getActorStatusesCount({
+        actorId: ACTOR1_ID
+      })
+
+      vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+      await postStatus({ status: 'Quoting', quoted_status_id: quotedId })
+      expect(vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2]).toEqual(
+        expect.objectContaining({ quotedStatusId: quotedId, text: 'Quoting' })
+      )
+      expect(
+        vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2]
+      ).not.toHaveProperty('parentStatusId')
+
+      vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+      await postStatus({
+        status: 'Replying and quoting',
+        in_reply_to_id: parentId,
+        quoted_status_id: quotedId
+      })
+      expect(vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2]).toEqual(
+        expect.objectContaining({
+          parentStatusId: parentId,
+          quotedStatusId: quotedId
+        })
+      )
+      // Neither became a fediverse post.
+      expect(await database.getActorStatusesCount({ actorId: ACTOR1_ID })).toBe(
+        before
+      )
+    })
+
+    it('answers 404 for a quoted Bluesky post that is not stored', async () => {
+      vi.mocked(replyToBlueskyPost).mockClear()
+
+      const response = await postStatus({
+        status: 'Quoting nothing',
+        quoted_status_id:
+          'https://bsky.app/profile/did:plc:nobodyhere/post/3knothing'
+      })
+
+      expect(response.status).toBe(404)
+      expect(replyToBlueskyPost).not.toHaveBeenCalled()
+    })
+
+    it('refuses quoted_status_id of a fediverse post in a Bluesky reply with 422', async () => {
       const { statusId: parentId } = await storeBlueskyPost(
         database,
         'replyquote'
@@ -713,7 +787,7 @@ describe('POST /api/v1/statuses', () => {
 
       expect(response.status).toBe(422)
       await expect(response.json()).resolves.toEqual({
-        error: 'Quoting in Bluesky replies is not supported yet.'
+        error: 'A Bluesky reply can quote only a Bluesky post.'
       })
       expect(replyToBlueskyPost).not.toHaveBeenCalled()
     })

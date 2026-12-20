@@ -506,6 +506,23 @@ export const POST = traceApiRoute(
               })
             }
           }
+          // A quote of a Bluesky post is posted on Bluesky right away, never
+          // scheduled.
+          if (
+            note.quoted_status_id &&
+            isBlueskyId(
+              await resolveStatusIdParam(database, note.quoted_status_id)
+            )
+          ) {
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: {
+                error: 'Quotes of Bluesky posts cannot be scheduled.'
+              },
+              responseStatusCode: 422
+            })
+          }
 
           // When the client omits visibility, a reply inherits its parent's
           // visibility — as an immediate reply does in createNoteFromUserInput
@@ -606,6 +623,153 @@ export const POST = traceApiRoute(
           ? { name: client.name, website: client.website ?? null }
           : undefined
 
+        // A reply to a Bluesky post, a quote of one, or both: posted to the
+        // viewer's linked Bluesky account only (reply.ts), never federated.
+        const postToBluesky = async (target: {
+          parentStatusId?: string
+          quotedStatusId?: string
+        }) => {
+          const kind = target.parentStatusId ? 'replies' : 'quotes'
+          if (note.fitness_file_id) {
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: {
+                error: `Fitness files in Bluesky ${kind} are not supported.`
+              },
+              responseStatusCode: 422
+            })
+          }
+          if (createdAt !== undefined) {
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: { error: `Backdating Bluesky ${kind} is not supported.` },
+              responseStatusCode: 422
+            })
+          }
+          let blueskyReplySaved = false
+          try {
+            const replyResult = await replyToBlueskyPost(
+              database,
+              currentActor,
+              {
+                ...target,
+                text: note.status,
+                visibility: note.visibility,
+                mediaIds: note.media_ids,
+                poll: note.poll,
+                spoilerText: note.spoiler_text,
+                sensitive,
+                language: note.language,
+                idempotency
+              }
+            )
+            blueskyReplySaved = true
+            if (!replyResult.stored) {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE },
+                responseStatusCode: 503
+              })
+            }
+            const blueskyStatus = await database.getStatus({
+              statusId: replyResult.statusId,
+              currentActorId: currentActor.id
+            })
+            if (!blueskyStatus) {
+              // Under the inline NoQueue the write runs in the request, so Bluesky
+              // may already have refused it and the reply be gone: say why,
+              // and keep the composer editable, instead of "saved".
+              const refused = await database.getBlueskyReplyWrite({
+                statusId: replyResult.statusId
+              })
+              if (refused?.state === 'failed') {
+                return apiResponse({
+                  req,
+                  allowedMethods: CORS_HEADERS,
+                  data: {
+                    error: refused.error ?? BLUESKY_REPLY_REFUSED_MESSAGE
+                  },
+                  responseStatusCode: 422
+                })
+              }
+              throw new Error('The saved status could not be loaded')
+            }
+            statusSaved = true
+            const mastodonStatus = await getMastodonStatus(
+              database,
+              blueskyStatus,
+              currentActor.id
+            )
+            if (!mastodonStatus) {
+              throw new Error('The saved status could not be serialized')
+            }
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: mastodonStatus
+            })
+          } catch (error) {
+            if (blueskyReplySaved) {
+              logger.error(
+                { err: toLoggableError(error) },
+                'createStatus: request failed after the Bluesky post was saved'
+              )
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE },
+                responseStatusCode: 503
+              })
+            }
+            if (error instanceof BlueskyReplyRateLimitError) {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: error.message },
+                responseStatusCode: error.status
+              })
+            }
+            const failure = blueskyActionFailure(error, {
+              lockPrefix: BLUESKY_REPLY_LOCK_PREFIX,
+              busy: BLUESKY_REPLY_BUSY_MESSAGE
+            })
+            if (failure) {
+              return apiResponse({
+                req,
+                allowedMethods: CORS_HEADERS,
+                data: { error: failure.error },
+                responseStatusCode: failure.status
+              })
+            }
+            throw error
+          }
+        }
+
+        // A quoted Bluesky post: a quote of it is a Bluesky post too. Read
+        // here, ahead of the reply, so a reply to a Bluesky post can quote one.
+        const quotedBlueskyId = note.quoted_status_id
+          ? await resolveStatusIdParam(database, note.quoted_status_id)
+          : undefined
+        let quotedBlueskyStatus: Status | null = null
+        if (quotedBlueskyId && isBlueskyId(quotedBlueskyId)) {
+          quotedBlueskyStatus = await getReadableStatusForAction({
+            database,
+            statusId: quotedBlueskyId,
+            currentActor
+          })
+          if (!quotedBlueskyStatus || !isBlueskyStatus(quotedBlueskyStatus)) {
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: { error: 'Record not found' },
+              responseStatusCode: 404
+            })
+          }
+        }
+
         // Resolve in_reply_to_id (raw URI, publicId, or legacy colon/apurl_
         // form) to the parent status's stored URI and authorize readability
         // before proceeding. Return 404 when target is not found or not readable.
@@ -629,136 +793,27 @@ export const POST = traceApiRoute(
             })
           }
           if (isBlueskyStatus(targetStatus)) {
-            if (note.quoted_status_id) {
+            if (note.quoted_status_id && !quotedBlueskyStatus) {
               return apiResponse({
                 req,
                 allowedMethods: CORS_HEADERS,
                 data: {
-                  error: 'Quoting in Bluesky replies is not supported yet.'
+                  error: 'A Bluesky reply can quote only a Bluesky post.'
                 },
                 responseStatusCode: 422
               })
             }
-            if (note.fitness_file_id) {
-              return apiResponse({
-                req,
-                allowedMethods: CORS_HEADERS,
-                data: {
-                  error: 'Fitness files in Bluesky replies are not supported.'
-                },
-                responseStatusCode: 422
-              })
-            }
-            if (createdAt !== undefined) {
-              return apiResponse({
-                req,
-                allowedMethods: CORS_HEADERS,
-                data: {
-                  error: 'Backdating Bluesky replies is not supported.'
-                },
-                responseStatusCode: 422
-              })
-            }
-            let blueskyReplySaved = false
-            try {
-              const replyResult = await replyToBlueskyPost(
-                database,
-                currentActor,
-                {
-                  parentStatusId: targetStatus.id,
-                  text: note.status,
-                  visibility: note.visibility,
-                  mediaIds: note.media_ids,
-                  poll: note.poll,
-                  spoilerText: note.spoiler_text,
-                  sensitive,
-                  language: note.language,
-                  idempotency
-                }
-              )
-              blueskyReplySaved = true
-              if (!replyResult.stored) {
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: { error: BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE },
-                  responseStatusCode: 503
-                })
-              }
-              const blueskyStatus = await database.getStatus({
-                statusId: replyResult.statusId,
-                currentActorId: currentActor.id
-              })
-              if (!blueskyStatus) {
-                // Under the inline NoQueue the write runs in the request, so Bluesky
-                // may already have refused it and the reply be gone: say why,
-                // and keep the composer editable, instead of "saved".
-                const refused = await database.getBlueskyReplyWrite({
-                  statusId: replyResult.statusId
-                })
-                if (refused?.state === 'failed') {
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: {
-                      error: refused.error ?? BLUESKY_REPLY_REFUSED_MESSAGE
-                    },
-                    responseStatusCode: 422
-                  })
-                }
-                throw new Error('The saved status could not be loaded')
-              }
-              statusSaved = true
-              const mastodonStatus = await getMastodonStatus(
-                database,
-                blueskyStatus,
-                currentActor.id
-              )
-              if (!mastodonStatus) {
-                throw new Error('The saved status could not be serialized')
-              }
-              return apiResponse({
-                req,
-                allowedMethods: CORS_HEADERS,
-                data: mastodonStatus
-              })
-            } catch (error) {
-              if (blueskyReplySaved) {
-                logger.error(
-                  { err: toLoggableError(error) },
-                  'createStatus: request failed after the Bluesky reply was saved'
-                )
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: { error: BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE },
-                  responseStatusCode: 503
-                })
-              }
-              if (error instanceof BlueskyReplyRateLimitError) {
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: { error: error.message },
-                  responseStatusCode: error.status
-                })
-              }
-              const failure = blueskyActionFailure(error, {
-                lockPrefix: BLUESKY_REPLY_LOCK_PREFIX,
-                busy: BLUESKY_REPLY_BUSY_MESSAGE
-              })
-              if (failure) {
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: { error: failure.error },
-                  responseStatusCode: failure.status
-                })
-              }
-              throw error
-            }
+            return postToBluesky({
+              parentStatusId: targetStatus.id,
+              ...(quotedBlueskyStatus
+                ? { quotedStatusId: quotedBlueskyStatus.id }
+                : {})
+            })
           }
           replyStatusId = targetStatus.id
+        }
+        if (!note.in_reply_to_id && quotedBlueskyStatus) {
+          return postToBluesky({ quotedStatusId: quotedBlueskyStatus.id })
         }
 
         let status
@@ -818,7 +873,10 @@ export const POST = traceApiRoute(
                 quoteResolution.reason === 'not_found'
                   ? { error: 'Record not found' }
                   : quoteResolution.reason === 'bluesky'
-                    ? { error: 'Quoting Bluesky posts is not supported yet.' }
+                    ? {
+                        error:
+                          'A reply to a fediverse post cannot quote a Bluesky post.'
+                      }
                     : { error: 'Quoting is not allowed for this post' },
               responseStatusCode:
                 quoteResolution.reason === 'not_found' ? 404 : 422

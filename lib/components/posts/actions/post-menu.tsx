@@ -923,7 +923,7 @@ export const PostMenu: FC<Props> = ({
               </DropdownMenuSub>
             ) : null}
             <DropdownMenuSeparator />
-            {onQuote ? (
+            {onQuote && (!isBluesky || linkedBlueskyAccount) ? (
               <>
                 <DropdownMenuItem onSelect={() => onQuote(status)}>
                   <MessageSquareQuote className="size-4" />

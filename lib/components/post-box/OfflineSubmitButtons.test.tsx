@@ -11,7 +11,8 @@ import {
 } from './OfflineSubmitButtons'
 
 const REASON = "Videos stay as drafts. Post this when you're back online."
-const BLUESKY_REASON = 'Bluesky replies are posted right away, not queued.'
+const BLUESKY_REASON =
+  'Bluesky replies and quotes are posted right away, not queued.'
 
 describe('getQueueDisabledReason', () => {
   it('blocks the queue for videos and Bluesky replies', () => {

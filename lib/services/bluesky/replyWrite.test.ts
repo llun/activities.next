@@ -421,6 +421,53 @@ describe('Bluesky reply write job', () => {
         expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
       })
 
+      it("writes a quote's images beside the quoted post, and four of them when the PDS refuses a gallery", async () => {
+        const ids: string[] = []
+        for (let index = 0; index < 5; index++) {
+          ids.push(await createImage(40 + index))
+        }
+        const buffer = await png()
+        vi.mocked(readStoredImage).mockResolvedValue({
+          buffer,
+          mimeType: 'image/png'
+        } as Awaited<ReturnType<typeof readStoredImage>>)
+        const quote = { uri: PARENT_URI, cid: cid('p') }
+        const { statusId } = await createPending('Photos', {
+          embed: { $type: PENDING_REPLY_IMAGES_TYPE, mediaIds: ids, quote }
+        })
+        post.mockRejectedValueOnce(
+          new BlueskyRequestError(
+            'com.atproto.repo.createRecord',
+            400,
+            'InvalidRecord'
+          )
+        )
+        answerCreate()
+        const marked = vi.spyOn(database, 'markBlueskyReplyWritePosted')
+
+        await postPendingBlueskyReply(database, statusId)
+
+        // The images under the quote are counted, as a plain images embed's.
+        expect(marked).toHaveBeenCalledWith(
+          expect.objectContaining({ statusId, imageCount: 4 })
+        )
+        marked.mockRestore()
+        const [first, second] = createCalls().map(([, body]) => body.record)
+        expect(first.embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: { $type: 'app.bsky.embed.record', record: quote },
+          media: { $type: 'app.bsky.embed.gallery' }
+        })
+        expect(first.embed.media.items).toHaveLength(5)
+        expect(second.embed).toMatchObject({
+          $type: 'app.bsky.embed.recordWithMedia',
+          record: { $type: 'app.bsky.embed.record', record: quote },
+          media: { $type: 'app.bsky.embed.images' }
+        })
+        expect(second.embed.media.images).toHaveLength(4)
+        expect(await database.getBlueskyReplyWrite({ statusId })).toBeNull()
+      })
+
       it('gives up and tells the author when an image cannot be read', async () => {
         const id = await createImage(30)
         vi.mocked(readStoredImage).mockResolvedValue(null)
@@ -694,6 +741,39 @@ describe('Bluesky reply write job', () => {
       await postPendingBlueskyReply(database, statusId)
       expect(createCalls()).toHaveLength(1)
       expect(await failedNotifications()).toHaveLength(1)
+    })
+
+    it('calls a failed quote a quote in its email', async () => {
+      const { statusId } = await createPending('Quoting this', {
+        reply: undefined,
+        embed: {
+          $type: 'app.bsky.embed.record',
+          record: { uri: PARENT_URI, cid: cid('p') }
+        }
+      })
+      post.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.repo.createRecord',
+          400,
+          'InvalidRecord'
+        )
+      )
+
+      await postPendingBlueskyReply(database, statusId)
+
+      expect(sendNotificationAlerts).toHaveBeenCalledWith(
+        expect.objectContaining({
+          events: [
+            expect.objectContaining({
+              emailContent: expect.objectContaining({
+                subject: expect.stringContaining(
+                  'Your quote was not posted to Bluesky'
+                )
+              })
+            })
+          ]
+        })
+      )
     })
 
     it('fails when the account is no longer linked', async () => {

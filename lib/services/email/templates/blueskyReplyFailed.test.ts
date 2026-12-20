@@ -44,6 +44,19 @@ describe('buildBlueskyReplyFailedEmail', () => {
     expect(email.html).not.toContain('<b>today</b>')
   })
 
+  it('calls a failed quote a quote', () => {
+    const email = buildBlueskyReplyFailedEmail({
+      recipient: actor,
+      reason: 'Bluesky does not let you quote this post.',
+      text: 'Look at this',
+      kind: 'quote'
+    })
+    expect(email.subject).toContain('Your quote was not posted to Bluesky')
+    expect(email.text).toContain('The quote was removed')
+    expect(email.text).toContain('Your quote:')
+    expect(email.text).not.toContain('reply')
+  })
+
   it('keeps the line breaks of a multi-line reply', () => {
     const email = buildBlueskyReplyFailedEmail({
       recipient: actor,

@@ -26,7 +26,8 @@ describe('FailedBlueskyReplyNotification', () => {
       <FailedBlueskyReplyNotification
         reply={{
           text: 'Line one\nLine two',
-          reason: 'Bluesky did not accept the reply.'
+          reason: 'Bluesky did not accept the reply.',
+          kind: 'reply'
         }}
       />
     )
@@ -49,7 +50,7 @@ describe('FailedBlueskyReplyNotification', () => {
   it('leaves the reason out when there is none', () => {
     const { container } = render(
       <FailedBlueskyReplyNotification
-        reply={{ text: 'Just the text', reason: null }}
+        reply={{ text: 'Just the text', reason: null, kind: 'reply' }}
       />
     )
 
@@ -65,7 +66,8 @@ describe('FailedBlueskyReplyNotification', () => {
       <FailedBlueskyReplyNotification
         reply={{
           text: '',
-          reason: 'An image in this reply could not be read.'
+          reason: 'An image in this reply could not be read.',
+          kind: 'reply'
         }}
       />
     )

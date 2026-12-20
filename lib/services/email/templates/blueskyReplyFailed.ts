@@ -23,6 +23,8 @@ export interface BlueskyReplyFailedEmailParams {
   text: string
   /** The visited or recipient domain's name and host; the primary's when omitted. */
   brand?: EmailBrand
+  /** A quote that replied to nothing is called a quote; a reply otherwise. */
+  kind?: 'reply' | 'quote'
 }
 
 // A reason from Bluesky often ends without a full stop, or is cut short.
@@ -37,22 +39,23 @@ export const buildBlueskyReplyFailedEmail = ({
   recipient,
   reason,
   text,
-  brand
+  brand,
+  kind = 'reply'
 }: BlueskyReplyFailedEmailParams): RenderedEmail =>
   renderEmail({
     brand,
-    subject: `Your reply was not posted to Bluesky from ${brandHost(brand)}`,
+    subject: `Your ${kind} was not posted to Bluesky from ${brandHost(brand)}`,
     preheader: reason,
     blocks: [
       typeIcon('bluesky_reply_failed'),
-      headline('Your reply was not posted to Bluesky'),
+      headline(`Your ${kind} was not posted to Bluesky`),
       // A reply may be images alone: then there is no text to keep.
       ...(text.trim()
         ? [
             paragraph(
-              `${withFullStop(reason)} The reply was removed, and its text is below and in Notifications.`
+              `${withFullStop(reason)} The ${kind} was removed, and its text is below and in Notifications.`
             ),
-            label('Your reply:'),
+            label(`Your ${kind}:`),
             // One paragraph per line, tight within a block, so the copied text
             // keeps both its line breaks and its blank lines.
             ...text
@@ -67,7 +70,7 @@ export const buildBlueskyReplyFailedEmail = ({
           ]
         : [
             paragraph(
-              `${withFullStop(reason)} The reply was removed. It had images and no text.`
+              `${withFullStop(reason)} The ${kind} was removed. It had images and no text.`
             )
           ]),
       button({

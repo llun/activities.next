@@ -49,7 +49,7 @@ const toBlueskyReplyWrite = (
 
 export const createPendingBlueskyReply = async (
   db: Db,
-  { post, write, idempotency }: CreatePendingBlueskyReplyParams
+  { post, write, quotedStatusId, idempotency }: CreatePendingBlueskyReplyParams
 ): Promise<string | null> =>
   inTransaction(db, async (trx) => {
     // Only its author reads it until Bluesky has it (markBlueskyReplyWritePosted).
@@ -75,6 +75,22 @@ export const createPendingBlueskyReply = async (
         updatedAt: now
       })
       .execute()
+    // A quote's edge, as a sync of the posted record stores it
+    // (setBlueskyPostQuote): the quote card shows it from the start.
+    if (quotedStatusId) {
+      await trx
+        .insertInto('status_quotes')
+        .values({
+          statusId: stored.statusId,
+          quotedStatusId,
+          state: 'accepted',
+          quoteRequestId: null,
+          authorizationUri: null,
+          createdAt: now,
+          updatedAt: now
+        })
+        .execute()
+    }
     if (idempotency) {
       await createCompletedIdempotencyKey(trx, {
         ...idempotency,
