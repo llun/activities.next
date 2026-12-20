@@ -815,12 +815,37 @@ describe('RegionHeatmapDetail', () => {
     expect(
       screen.queryByText("Couldn't sharpen this map")
     ).not.toBeInTheDocument()
+    // The queued retry shows as sharpening, without a percent yet.
+    expect(screen.getByText('Sharpening map…')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Sharpening map$/)
     rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} />)
     expect(
       screen
         .getByText("Couldn't sharpen this map")
         .closest('[data-slot="alert"]')
     ).toHaveAttribute('role', 'alert')
+  })
+
+  it('does not read out an old failure again when its retry stalls', () => {
+    const failed = {
+      ...completedHeatmap,
+      tileBuild: {
+        status: 'failed' as const,
+        scannedCount: 1,
+        totalCount: 4
+      }
+    }
+    const { rerender } = render(
+      <RegionHeatmapDetail {...defaultProps} heatmap={failed} busy />
+    )
+    rerender(
+      <RegionHeatmapDetail {...defaultProps} heatmap={failed} pollingStalled />
+    )
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).not.toHaveAttribute('role')
   })
 
   describe('sharing while filtered', () => {

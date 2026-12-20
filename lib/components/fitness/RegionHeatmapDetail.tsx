@@ -490,6 +490,9 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
   // mounts afresh as a live alert even when its words are the same.
   const [sawBuild, setSawBuild] = useState(false)
   const building = busy || sharpening
+  // A retry of failed tiles waits in the queue with the old failed row on
+  // screen: say it is sharpening, without a percent, until the run moves.
+  const showSharpening = sharpening || (sharpenFailed && busy)
   if (building ? !sawBuild : !heatmap && sawBuild) setSawBuild(building)
   const sharpenPercent =
     tileBuild && sharpening ? formatTileBuildPercent(tileBuild) : null
@@ -630,9 +633,9 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
               live status; the visible line beside it is hidden from screen
               readers. */}
           <span role="status" className="sr-only">
-            {sharpening ? 'Sharpening map' : ''}
+            {showSharpening ? 'Sharpening map' : ''}
           </span>
-          {sharpening && (
+          {showSharpening && (
             <div
               aria-hidden="true"
               className="mt-2 inline-flex items-center gap-1.5 text-xs text-info-text"
@@ -648,7 +651,7 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
               tone="warning"
               className="mt-3"
               title="Couldn't sharpen this map"
-              live={sawBuild}
+              live={sawBuild && !pollingStalled}
               onRetry={isRetrying ? undefined : onGenerate}
             >
               The map shows a coarser version until its detail is built.

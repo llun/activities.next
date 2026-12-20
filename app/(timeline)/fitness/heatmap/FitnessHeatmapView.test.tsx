@@ -1580,10 +1580,11 @@ describe('FitnessHeatmapView', () => {
       })
       expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
 
-      // The old failure is not shown while the retry waits.
+      // The old failure is not shown while the retry waits; it sharpens.
       expect(
         screen.queryByText("Couldn't sharpen this map")
       ).not.toBeInTheDocument()
+      expect(screen.getByText('Sharpening map…')).toBeInTheDocument()
       // The queued run has not touched the failed row yet, so polling goes on.
       const callsBefore = mockGetFitnessRouteHeatmap.mock.calls.length
       await act(async () => {
