@@ -105,6 +105,7 @@ import {
 } from '@/lib/utils/blueskyEditEligibility'
 import {
   BLUESKY_MAX_POST_IMAGES,
+  BLUESKY_QUOTE_TOO_LONG_MESSAGE,
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
   BLUESKY_REPLY_LOCKING_MESSAGES,
   BLUESKY_TOO_LONG_MESSAGE,
@@ -2727,11 +2728,16 @@ export const PostBox: FC<Props> = ({
   const remainingCharacters = blueskyLengthState
     ? blueskyLengthState.remaining
     : maxStatusCharacters - text.length
-  const blueskyLengthError =
+  const blueskyLengthMessage =
     blueskyLengthState && !draftLocked ? blueskyLengthState.errorMessage : null
   const isBlueskyLimitWarning =
-    Boolean(blueskyLengthError) &&
-    blueskyLengthError === BLUESKY_TOO_LONG_MESSAGE
+    Boolean(blueskyLengthMessage) &&
+    blueskyLengthMessage === BLUESKY_TOO_LONG_MESSAGE
+  // A quote that replies to nothing is called a quote, as the server does.
+  const blueskyLengthError =
+    isBlueskyLimitWarning && isBlueskyQuote && !isBlueskyReply
+      ? BLUESKY_QUOTE_TOO_LONG_MESSAGE
+      : blueskyLengthMessage
   const isInstanceLimitError =
     Boolean(blueskyLengthError) && !isBlueskyLimitWarning
   const blueskyCrosspostOn = Boolean(

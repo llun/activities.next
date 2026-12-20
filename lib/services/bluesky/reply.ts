@@ -12,6 +12,7 @@ import {
 } from '@/lib/database/domains/idempotency/types'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
+import { canActorReadStatus } from '@/lib/services/statusAccess'
 import {
   getAttachmentsFromMediaIds,
   toCanonicalMediaId
@@ -109,6 +110,10 @@ const NOT_LINKED_DELETE =
 const PARENT_NOT_ON_APPVIEW =
   'Bluesky could not find the post you are replying to.'
 const QUOTED_NOT_ON_APPVIEW = 'Bluesky could not find the post you are quoting.'
+// The viewer's own reply or quote that PostBlueskyReplyJob has not written yet
+// (its stored record has no cid) cannot be replied to or quoted.
+const TARGET_PENDING =
+  'This post is still being posted to Bluesky. Try again in a moment.'
 
 // What a refusal calls the post: a reply (that may also quote a post), or a
 // quote that replies to nothing. A reply's wording is unchanged.
@@ -320,15 +325,24 @@ const readReplyImages = async (
   return attachments
 }
 
-// A stored Bluesky post named by `statusId` and its record; a 404 when there
-// is none.
-const readStoredBlueskyPost = async (database: Database, statusId: string) => {
+// A stored Bluesky post named by `statusId` that `actor` may read, and its
+// record; a 404 when there is none (the route checks the same, this keeps
+// any other caller from quoting or answering a post it cannot see).
+const readStoredBlueskyPost = async (
+  database: Database,
+  actor: Actor,
+  statusId: string
+) => {
   const status = await database.getStatus({ statusId, withReplies: false })
   const record =
     status && isBlueskyStatus(status)
       ? await database.getBlueskyRecordByStatusId({ statusId: status.id })
       : null
-  if (!status || !record) {
+  if (
+    !status ||
+    !record ||
+    !(await canActorReadStatus({ database, status, currentActor: actor }))
+  ) {
     throw new BlueskyActionError('Record not found', 404)
   }
   return { status, record }
@@ -393,11 +407,14 @@ const writeReply = async (
     throw new BlueskyActionError('Record not found', 404)
   }
   const parentPost = input.parentStatusId
-    ? await readStoredBlueskyPost(database, input.parentStatusId)
+    ? await readStoredBlueskyPost(database, actor, input.parentStatusId)
     : null
   const quotedPost = input.quotedStatusId
-    ? await readStoredBlueskyPost(database, input.quotedStatusId)
+    ? await readStoredBlueskyPost(database, actor, input.quotedStatusId)
     : null
+  if (parentPost?.record.cid === '' || quotedPost?.record.cid === '') {
+    throw new BlueskyActionError(TARGET_PENDING)
+  }
 
   const images = await readReplyImages(
     database,

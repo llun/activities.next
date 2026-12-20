@@ -149,7 +149,26 @@ const isPermanentWriteFailure = (error: unknown): boolean =>
   error instanceof BlueskyUnexpectedAnswerError ||
   (error instanceof BlueskyRequestError && !isRetryableBlueskyWriteError(error))
 
-const failureReason = (error: unknown): string => {
+// Bluesky's refusal of a quote that replies to nothing names a quote.
+const BLUESKY_QUOTE_REFUSED_MESSAGE = 'Bluesky did not accept the quote.'
+const BLUESKY_QUOTE_IMAGE_MISSING_MESSAGE =
+  'An image in this quote could not be read.'
+
+const failureReason = (
+  error: unknown,
+  kind: 'reply' | 'quote' = 'reply'
+): string => {
+  const reason = replyFailureReason(error)
+  if (kind === 'reply') return reason
+  if (reason === BLUESKY_REPLY_IMAGE_MISSING_MESSAGE) {
+    return BLUESKY_QUOTE_IMAGE_MISSING_MESSAGE
+  }
+  return reason.startsWith(BLUESKY_REPLY_REFUSED_MESSAGE)
+    ? `${BLUESKY_QUOTE_REFUSED_MESSAGE}${reason.slice(BLUESKY_REPLY_REFUSED_MESSAGE.length)}`
+    : reason
+}
+
+const replyFailureReason = (error: unknown): string => {
   if (error instanceof BlueskyHostedAccountInactiveError) return error.message
   if (error instanceof BlueskySessionEndedError) {
     return BLUESKY_REPLY_SESSION_ENDED_MESSAGE
@@ -460,7 +479,9 @@ const writeToPds = async (
       await failWrite(
         database,
         write,
-        permanent ? failureReason(error) : BLUESKY_REPLY_TIMED_OUT_MESSAGE,
+        permanent
+          ? failureReason(error, blueskyWriteKind(write.record))
+          : BLUESKY_REPLY_TIMED_OUT_MESSAGE,
         { attemptId }
       )
       return

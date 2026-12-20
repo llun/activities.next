@@ -27,6 +27,7 @@ import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import {
+  BLUESKY_QUOTE_TOO_LONG_MESSAGE,
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_REPLY_QUEUE_DISABLED_REASON,
@@ -675,6 +676,7 @@ describe('PostBox quoting a Bluesky post', () => {
     const textarea = screen.getByRole('textbox')
     fireEvent.change(textarea, { target: { value: 'x'.repeat(301) } })
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
+    expect(screen.getByText(BLUESKY_QUOTE_TOO_LONG_MESSAGE)).toBeInTheDocument()
 
     fireEvent.change(textarea, { target: { value: 'Look at this' } })
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))

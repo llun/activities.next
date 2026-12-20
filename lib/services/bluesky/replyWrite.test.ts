@@ -172,7 +172,8 @@ describe('Bluesky reply write job', () => {
 
   const createPending = async (
     text = 'Hello Bluesky',
-    extra: Record<string, unknown> = {}
+    extra: Record<string, unknown> = {},
+    quotedStatusId?: string
   ) => {
     const rkey = nextRkey()
     const statusId = (await database.createPendingBlueskyReply({
@@ -193,7 +194,8 @@ describe('Bluesky reply write job', () => {
         parentStatusId,
         record: JSON.stringify({ ...recordFor(text), ...extra }),
         text
-      }
+      },
+      quotedStatusId
     }))!
     expect(statusId).toBe(blueskyPostId(OWN_DID, rkey))
     return { statusId, rkey, uri: replyUri(rkey), text }
@@ -743,14 +745,25 @@ describe('Bluesky reply write job', () => {
       expect(await failedNotifications()).toHaveLength(1)
     })
 
-    it('calls a failed quote a quote in its email', async () => {
-      const { statusId } = await createPending('Quoting this', {
-        reply: undefined,
-        embed: {
-          $type: 'app.bsky.embed.record',
-          record: { uri: PARENT_URI, cid: cid('p') }
-        }
-      })
+    it('calls a failed quote a quote and removes its quote edge', async () => {
+      const { statusId } = await createPending(
+        'Quoting this',
+        {
+          reply: undefined,
+          embed: {
+            $type: 'app.bsky.embed.record',
+            record: { uri: PARENT_URI, cid: cid('p') }
+          }
+        },
+        parentStatusId
+      )
+      const edges = () =>
+        testDb.db
+          .selectFrom('status_quotes')
+          .select('quotedStatusId')
+          .where('statusId', '=', statusId)
+          .execute()
+      expect(await edges()).toEqual([{ quotedStatusId: parentStatusId }])
       post.mockRejectedValueOnce(
         new BlueskyRequestError(
           'com.atproto.repo.createRecord',
@@ -760,6 +773,12 @@ describe('Bluesky reply write job', () => {
       )
 
       await postPendingBlueskyReply(database, statusId)
+
+      expect(await edges()).toEqual([])
+      expect(await database.getBlueskyReplyWrite({ statusId })).toMatchObject({
+        state: 'failed',
+        error: expect.stringMatching(/^Bluesky did not accept the quote\./)
+      })
 
       expect(sendNotificationAlerts).toHaveBeenCalledWith(
         expect.objectContaining({

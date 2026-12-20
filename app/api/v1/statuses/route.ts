@@ -74,6 +74,8 @@ import { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import {
   QuoteApprovalPolicy,
   Status,
+  StatusType,
+  getOriginalStatus,
   isBlueskyStatus
 } from '@/lib/types/domain/status'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -199,6 +201,27 @@ const computeStatusIdempotencyHash = (note: ParsedNote): string =>
 // MAX_STORED_MEDIA_ATTACHMENTS - 1 photos, so photos plus map never pass
 // MAX_STORED_MEDIA_ATTACHMENTS and an edit can send every id back. Import
 // paths apply their own lower caps.
+// The Bluesky post a `quoted_status_id` names, a local boost of one included
+// (a Mastodon app may send the boost's id): a quote of it is a Bluesky post.
+// Undefined for any other post.
+const resolveQuotedBlueskyId = async (
+  database: Database,
+  quotedStatusId: string | null | undefined
+): Promise<string | undefined> => {
+  if (!quotedStatusId) return undefined
+  const resolved = await resolveStatusIdParam(database, quotedStatusId)
+  if (isBlueskyId(resolved)) return resolved
+  const local = await database.getStatus({
+    statusId: resolved,
+    withReplies: false
+  })
+  return local &&
+    local.type === StatusType.enum.Announce &&
+    isBlueskyStatus(local)
+    ? getOriginalStatus(local).id
+    : undefined
+}
+
 const resolveStatusMedia = async (
   database: Database,
   currentActor: Actor,
@@ -508,12 +531,7 @@ export const POST = traceApiRoute(
           }
           // A quote of a Bluesky post is posted on Bluesky right away, never
           // scheduled.
-          if (
-            note.quoted_status_id &&
-            isBlueskyId(
-              await resolveStatusIdParam(database, note.quoted_status_id)
-            )
-          ) {
+          if (await resolveQuotedBlueskyId(database, note.quoted_status_id)) {
             return apiResponse({
               req,
               allowedMethods: CORS_HEADERS,
@@ -750,11 +768,12 @@ export const POST = traceApiRoute(
 
         // A quoted Bluesky post: a quote of it is a Bluesky post too. Read
         // here, ahead of the reply, so a reply to a Bluesky post can quote one.
-        const quotedBlueskyId = note.quoted_status_id
-          ? await resolveStatusIdParam(database, note.quoted_status_id)
-          : undefined
+        const quotedBlueskyId = await resolveQuotedBlueskyId(
+          database,
+          note.quoted_status_id
+        )
         let quotedBlueskyStatus: Status | null = null
-        if (quotedBlueskyId && isBlueskyId(quotedBlueskyId)) {
+        if (quotedBlueskyId) {
           quotedBlueskyStatus = await getReadableStatusForAction({
             database,
             statusId: quotedBlueskyId,

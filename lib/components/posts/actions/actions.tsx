@@ -118,7 +118,7 @@ export const Actions: FC<Props> = ({
     Boolean(actualStatus.isLocalActor) &&
     currentActor.id === actualStatus.actorId
   const hasEditHistory = actualStatus.edits.length > 0
-  // Reacting to and quoting a Bluesky post are not supported.
+  // Reacting to a Bluesky post is not supported.
   const isBluesky = isBlueskyStatus(actualStatus)
 
   // Too narrow to seat every control at a comfortable hit size, so the two

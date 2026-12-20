@@ -481,6 +481,16 @@ describe('POST /api/v1/statuses', () => {
         error: 'Backdating Bluesky quotes is not supported.'
       },
       {
+        description: 'a quote with a fitness file',
+        key: 'quotefitness',
+        body: (id: string) => ({
+          status: 'a quote with a ride',
+          quoted_status_id: id,
+          fitness_file_id: 'fitness-file-123'
+        }),
+        error: 'Fitness files in Bluesky quotes are not supported.'
+      },
+      {
         description: 'a reply to a fediverse post that quotes it',
         key: 'quotefromap',
         body: (id: string) => ({
@@ -766,6 +776,53 @@ describe('POST /api/v1/statuses', () => {
         status: 'Quoting nothing',
         quoted_status_id:
           'https://bsky.app/profile/did:plc:nobodyhere/post/3knothing'
+      })
+
+      expect(response.status).toBe(404)
+      expect(replyToBlueskyPost).not.toHaveBeenCalled()
+    })
+
+    it('quotes the Bluesky post a boost id names', async () => {
+      const { statusId: quotedId } = await storeBlueskyPost(
+        database,
+        'quoteboost'
+      )
+      const boostId = `${ACTOR1_ID}/statuses/boost-of-bluesky`
+      await database.createAnnounce({
+        id: boostId,
+        actorId: ACTOR1_ID,
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: [],
+        originalStatusId: quotedId
+      })
+      vi.mocked(replyToBlueskyPost).mockClear()
+      vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+
+      await postStatus({ status: 'Quoting a boost', quoted_status_id: boostId })
+
+      expect(vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2]).toEqual(
+        expect.objectContaining({ quotedStatusId: quotedId })
+      )
+    })
+
+    it("answers 404 for another account's Bluesky post still being posted", async () => {
+      const { actorId } = await storeBlueskyPost(database, 'quotehidden')
+      const hidden = (await database.upsertBlueskyPost({
+        uri: 'at://did:plc:quotehiddenzzzzzzzzzzzzz/app.bsky.feed.post/pending',
+        cid: '',
+        did: 'did:plc:quotehiddenzzzzzzzzzzzzz',
+        rkey: 'pending',
+        actorId,
+        text: '<p>Not on Bluesky yet</p>',
+        createdAt: Date.now(),
+        attachments: [],
+        addressedTo: [ACTOR2_ID]
+      }))!
+      vi.mocked(replyToBlueskyPost).mockClear()
+
+      const response = await postStatus({
+        status: 'Quoting a hidden post',
+        quoted_status_id: hidden.statusId
       })
 
       expect(response.status).toBe(404)

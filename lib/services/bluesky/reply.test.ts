@@ -1090,6 +1090,54 @@ describe('Bluesky reply & delete service', () => {
       ).toEqual([])
     })
 
+    it('refuses with 422 and stores nothing when only the quoted post stops quotes', async () => {
+      mockAppView()
+      get.mockResolvedValueOnce({
+        posts: [
+          { uri: PARENT_URI, viewer: {} },
+          { uri: QUOTED_URI, viewer: { embeddingDisabled: true } }
+        ]
+      })
+
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          parentStatusId,
+          quotedStatusId,
+          text: 'Both'
+        })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: BLUESKY_QUOTE_DISABLED_MESSAGE
+      })
+      expect(publish).not.toHaveBeenCalled()
+    })
+
+    it.each(['quotedStatusId', 'parentStatusId'] as const)(
+      "refuses the viewer's own post still being posted, as %s, before spending the rate limit",
+      async (field) => {
+        mockAppView()
+        const pending = await replyToBlueskyPost(database, actor, {
+          quotedStatusId,
+          text: 'Not on Bluesky yet'
+        })
+        if (!pending.stored) throw new Error('expected a stored quote')
+        const consume = vi.spyOn(database, 'consumeRateLimit')
+
+        await expect(
+          replyToBlueskyPost(database, actor, {
+            [field]: pending.statusId,
+            text: 'Too soon'
+          })
+        ).rejects.toMatchObject({
+          status: 422,
+          message:
+            'This post is still being posted to Bluesky. Try again in a moment.'
+        })
+        expect(consume).not.toHaveBeenCalled()
+        consume.mockRestore()
+      }
+    )
+
     it('refuses when the AppView no longer has the quoted post', async () => {
       vi.mocked(getPublicPosts).mockResolvedValue([])
 
@@ -1108,6 +1156,32 @@ describe('Bluesky reply & delete service', () => {
           text: 'Hi'
         })
       ).rejects.toMatchObject({ status: 404 })
+    })
+
+    it('answers 404 for a stored Bluesky post the actor may not read', async () => {
+      const hiddenId = (await database.upsertBlueskyPost({
+        uri: `at://${ROOT_DID}/app.bsky.feed.post/3khidden`,
+        cid: QUOTED_CID,
+        did: ROOT_DID,
+        rkey: '3khidden',
+        actorId: (await database.upsertBlueskyActor({
+          did: ROOT_DID,
+          handle: 'quoted.bsky.social'
+        })) as string,
+        text: '<p>Only for someone else</p>',
+        createdAt: Date.now(),
+        attachments: [],
+        addressedTo: ['https://llun.test/users/someone-else']
+      }))!.statusId
+      mockAppView()
+
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          quotedStatusId: hiddenId,
+          text: 'Hi'
+        })
+      ).rejects.toMatchObject({ status: 404 })
+      expect(publish).not.toHaveBeenCalled()
     })
 
     it('words its refusals as a quote', async () => {
