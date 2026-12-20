@@ -15,6 +15,7 @@ import type {
   BlueskyInteractionKind,
   BlueskyPostEditState,
   BlueskyRecord,
+  SetBlueskyPostQuoteParams,
   UpsertBlueskyActorParams,
   UpsertBlueskyPostParams
 } from '@/lib/database/domains/bluesky/types'
@@ -890,6 +891,89 @@ export const setBlueskyPostCounts = async (
   )
 }
 
+/**
+ * Makes a stored Bluesky post's quote edge `quote`, or removes it for null. A
+ * new edge also turns the post's old "Quoted post" paragraph into the marked
+ * fallback the quote card hides (records.ts `quotedPostLinkParagraph`). Only a
+ * Bluesky post's edge is written: a status of this server keeps its own.
+ */
+export const setBlueskyPostQuote = async (
+  db: Db,
+  { statusId, quote }: SetBlueskyPostQuoteParams
+): Promise<void> => {
+  const status = await db
+    .selectFrom('statuses')
+    .select(['network', 'content'])
+    .where('id', '=', statusId)
+    .executeTakeFirst()
+  if (status?.network !== BLUESKY_NETWORK) return
+  const existing = await db
+    .selectFrom('status_quotes')
+    .select(['quotedStatusId', 'state'])
+    .where('statusId', '=', statusId)
+    .executeTakeFirst()
+  if (!quote) {
+    if (existing) {
+      await db
+        .deleteFrom('status_quotes')
+        .where('statusId', '=', statusId)
+        .execute()
+    }
+    return
+  }
+  if (
+    existing?.quotedStatusId === quote.quotedStatusId &&
+    existing.state === quote.state
+  ) {
+    return
+  }
+  const currentTime = new Date()
+  await inTransaction(db, async (trx) => {
+    if (existing) {
+      await trx
+        .updateTable('status_quotes')
+        .set({
+          quotedStatusId: quote.quotedStatusId,
+          state: quote.state,
+          updatedAt: currentTime
+        })
+        .where('statusId', '=', statusId)
+        .execute()
+    } else {
+      await trx
+        .insertInto('status_quotes')
+        .values({
+          statusId,
+          quotedStatusId: quote.quotedStatusId,
+          state: quote.state,
+          quoteRequestId: null,
+          authorizationUri: null,
+          createdAt: currentTime,
+          updatedAt: currentTime
+        })
+        .execute()
+    }
+    const content = getCompatibleJSON<Record<string, unknown>>(
+      status.content ?? {}
+    )
+    if (
+      typeof content.text === 'string' &&
+      content.text.includes(quote.legacyLinkHtml)
+    ) {
+      await trx
+        .updateTable('statuses')
+        .set({
+          content: JSON.stringify({
+            ...content,
+            text: content.text.replace(quote.legacyLinkHtml, quote.linkHtml)
+          })
+        })
+        .where('id', '=', statusId)
+        .execute()
+    }
+  })
+}
+
 export const updateBlueskyAccountSync = async (
   db: Db,
   {
@@ -1351,6 +1435,7 @@ export const blueskyQueries = {
   createBlueskyInteraction,
   deleteBlueskyInteraction,
   setBlueskyPostCounts,
+  setBlueskyPostQuote,
   updateBlueskyAccountSync,
   getBlueskyCrosspost,
   getBlueskyCrosspostByUri,

@@ -89,8 +89,8 @@ const LINK_ATTRS = 'rel="nofollow noopener noreferrer" target="_blank"'
 // (`blueskyStatusHtmlToRecordText`). Sanitizing for display drops it.
 export const BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE = 'data-bluesky-embed'
 
-const linkParagraph = (href: string, label: string) =>
-  `<p ${BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE}><a href="${escapeHtml(href)}" ${LINK_ATTRS}>${escapeHtml(label)}</a></p>`
+const linkParagraph = (href: string, label: string, className?: string) =>
+  `<p ${BLUESKY_EMBED_PARAGRAPH_ATTRIBUTE}${className ? ` class="${className}"` : ''}><a href="${escapeHtml(href)}" ${LINK_ATTRS}>${escapeHtml(label)}</a></p>`
 
 const httpUrl = (value: unknown): string | null => {
   if (typeof value !== 'string') return null
@@ -310,13 +310,103 @@ const videoLinkHtml = (view: unknown, postUrl: string): string => {
   return href ? linkParagraph(href, 'Video on Bluesky') : ''
 }
 
+// The paragraph a quoted post was stored as before quotes became quote edges:
+// a post stored then and met again gets the edge, and this paragraph becomes
+// `quotedPostLinkParagraph` (setBlueskyPostQuote).
+export const legacyQuotedPostLinkParagraph = (quotedStatusId: string) =>
+  linkParagraph(quotedStatusId, 'Quoted post')
+
+// The link to a quoted post, marked as Mastodon's quote fallback
+// (`quote-inline`): the quote card hides it wherever the quote edge is stored,
+// and it stays the only clue where it is not (an edit-history version, a
+// client that cannot show quotes).
+export const quotedPostLinkParagraph = (quotedStatusId: string) =>
+  linkParagraph(quotedStatusId, 'Quoted post', 'quote-inline')
+
 const quotedPostLinkHtml = (recordView: unknown): string => {
   if (!isRecord(recordView) || !isRecord(recordView.record)) return ''
   const quoted = recordView.record
   if (quoted.$type !== 'app.bsky.embed.record#viewRecord') return ''
   const at = parseAtUri(optionalString(quoted.uri) ?? '')
   if (!at || at.collection !== POST_COLLECTION) return ''
-  return linkParagraph(blueskyPostId(at.did, at.rkey), 'Quoted post')
+  return quotedPostLinkParagraph(blueskyPostId(at.did, at.rkey))
+}
+
+export type BlueskyQuote = {
+  quotedStatusId: string
+  // `accepted` for a post the AppView shows (or hides from this viewer only:
+  // a block is between two accounts, and the stored post is everyone's here),
+  // `deleted` for a post it no longer has, `revoked` for a quote its author
+  // detached (postgate `detachedEmbeddingUris`).
+  state: 'accepted' | 'deleted' | 'revoked'
+  // The quoted post as a post view, when the AppView embedded it whole.
+  quotedPost: (BlueskyPostView & { embedKnown: boolean }) | null
+}
+
+// A quote embed's viewRecord as a post view (app.bsky.feed.defs#postView): the
+// record is under `value` and the embed under `embeds`. A viewRecord inside
+// another quote has no `embeds` key (the AppView stops at one level), so its
+// embed is unknown rather than absent: `embedKnown` says which.
+const postViewFromViewRecord = (
+  viewRecord: Record<string, unknown>
+): (BlueskyPostView & { embedKnown: boolean }) | null => {
+  const embeds = viewRecord.embeds
+  const post = parseBlueskyPostView({
+    uri: viewRecord.uri,
+    cid: viewRecord.cid,
+    author: viewRecord.author,
+    record: viewRecord.value,
+    ...(Array.isArray(embeds) && embeds.length > 0
+      ? { embed: embeds[0] }
+      : null),
+    indexedAt: viewRecord.indexedAt,
+    likeCount: viewRecord.likeCount,
+    repostCount: viewRecord.repostCount,
+    replyCount: viewRecord.replyCount,
+    quoteCount: viewRecord.quoteCount,
+    labels: viewRecord.labels
+  })
+  return post ? { ...post, embedKnown: Array.isArray(embeds) } : null
+}
+
+const QUOTE_STATES: Record<string, BlueskyQuote['state']> = {
+  'app.bsky.embed.record#viewRecord': 'accepted',
+  'app.bsky.embed.record#viewBlocked': 'accepted',
+  'app.bsky.embed.record#viewNotFound': 'deleted',
+  'app.bsky.embed.record#viewDetached': 'revoked'
+}
+
+/**
+ * The post a post's embed view quotes (`record#view`, or the record of a
+ * `recordWithMedia#view`); null when it quotes nothing, or something other
+ * than a post (a feed, a list, a starter pack).
+ */
+export const blueskyQuoteFromEmbed = (embed: unknown): BlueskyQuote | null => {
+  if (!isRecord(embed)) return null
+  const recordView =
+    embed.$type === 'app.bsky.embed.recordWithMedia#view'
+      ? embed.record
+      : embed.$type === 'app.bsky.embed.record#view'
+        ? embed
+        : null
+  if (!isRecord(recordView) || !isRecord(recordView.record)) return null
+  const quoted = recordView.record
+  const state = QUOTE_STATES[String(quoted.$type)]
+  if (!state) return null
+  const at = parseAtUri(optionalString(quoted.uri) ?? '')
+  if (!at || at.collection !== POST_COLLECTION) return null
+  const quotedStatusId = blueskyPostId(at.did, at.rkey)
+  if (quotedStatusId.length > MAX_COLUMN_LENGTH) return null
+  const quotedPost =
+    quoted.$type === 'app.bsky.embed.record#viewRecord'
+      ? postViewFromViewRecord(quoted)
+      : null
+  return {
+    quotedStatusId,
+    state,
+    // Only the post the uri names: a viewRecord for another one is not it.
+    quotedPost: quotedPost?.uri === quoted.uri ? quotedPost : null
+  }
 }
 
 const mediaEmbedLinkHtml = (
@@ -501,12 +591,22 @@ export const blueskyPostContent = (post: BlueskyPostView) => {
  * reply links to its Bluesky parent's status id whether or not the parent is
  * stored. `refresh` rewrites a hosted post stored under another cid from this
  * view; any other post is rewritten when the view's `editedAt` is newer than
- * the stored version (see `upsertBlueskyPost`).
+ * the stored version (see `upsertBlueskyPost`). A quote stores the post it
+ * quotes too, one level deep, and the quote edge between them
+ * (`storeBlueskyQuote`).
  */
 export const storeBlueskyPostView = async (
   database: Database,
-  post: BlueskyPostView,
-  { refresh = false }: { refresh?: boolean } = {}
+  post: BlueskyPostView & { embedKnown?: boolean },
+  {
+    refresh = false,
+    quoted = false
+  }: {
+    refresh?: boolean
+    // Stored as the post another one quotes: its own quote gets its edge,
+    // but the post it quotes is not stored.
+    quoted?: boolean
+  } = {}
 ): Promise<string | null> => {
   const { record } = post
   const parentUri =
@@ -580,5 +680,39 @@ export const storeBlueskyPostView = async (
     reposts: optionalCount(post.view.repostCount),
     replies: optionalCount(post.view.replyCount)
   })
+  if (post.embedKnown !== false) {
+    await storeBlueskyQuote(database, statusId, post.view.embed, { quoted })
+  }
   return statusId
+}
+
+/**
+ * Makes the quote edge of a stored Bluesky post match its embed view: the post
+ * it quotes, as `accepted`, `deleted` or `revoked`, or no edge when it quotes
+ * no post. The quoted post is stored too, unless this post is itself a quoted
+ * one (the AppView embeds one level).
+ */
+const storeBlueskyQuote = async (
+  database: Database,
+  statusId: string,
+  embed: unknown,
+  { quoted }: { quoted: boolean }
+) => {
+  const quote = blueskyQuoteFromEmbed(embed)
+  // Never its own quote: a post cannot embed itself, but the view is not ours.
+  if (quote?.quotedStatusId === statusId) return
+  if (quote?.quotedPost && !quoted) {
+    await storeBlueskyPostView(database, quote.quotedPost, { quoted: true })
+  }
+  await database.setBlueskyPostQuote({
+    statusId,
+    quote: quote
+      ? {
+          quotedStatusId: quote.quotedStatusId,
+          state: quote.state,
+          legacyLinkHtml: legacyQuotedPostLinkParagraph(quote.quotedStatusId),
+          linkHtml: quotedPostLinkParagraph(quote.quotedStatusId)
+        }
+      : null
+  })
 }
