@@ -156,9 +156,9 @@ describe('FitnessHeatmapView tile loader', () => {
     )
   })
 
-  it('keeps asking for the shown map until the picked one arrives', async () => {
-    // The picked sport's row never arrives, so the page stays on the render
-    // between the menu change and the reset.
+  it("never asks for the picked sport's tiles before its row arrives", async () => {
+    // The picked sport's row never arrives. The loader the map last held
+    // must still ask for the scope of the row it drew, not the menus'.
     mockGetFitnessRouteHeatmap.mockImplementation(
       async ({ activityType, periodType, periodKey }) =>
         activityType

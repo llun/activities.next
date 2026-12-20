@@ -618,21 +618,29 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
             />
           </ResizableMapContainer>
           {sharpening && (
-            <div
-              role="status"
-              className="mt-2 inline-flex items-center gap-1.5 text-xs text-info-text"
-            >
-              <Loader2 className="size-3.5 animate-spin" />
-              {sharpenPercent === null
-                ? 'Sharpening map…'
-                : `Sharpening map… ${sharpenPercent}%`}
-            </div>
+            <>
+              {/* Only the start is announced: the percent changes on every
+                  poll and would be read out again each time. */}
+              <span role="status" className="sr-only">
+                Sharpening map
+              </span>
+              <div
+                aria-hidden="true"
+                className="mt-2 inline-flex items-center gap-1.5 text-xs text-info-text"
+              >
+                <Loader2 className="size-3.5 animate-spin" />
+                {sharpenPercent === null
+                  ? 'Sharpening map…'
+                  : `Sharpening map… ${sharpenPercent}%`}
+              </div>
+            </>
           )}
           {sharpenFailed && (
             <Alert
               tone="warning"
               className="mt-3"
               title="Couldn't sharpen this map"
+              live={false}
               onRetry={isRetrying ? undefined : onGenerate}
             >
               The map shows a coarser version until its detail is built.

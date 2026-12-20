@@ -1553,6 +1553,54 @@ describe('FitnessHeatmapView', () => {
       expect(mockGetFitnessRouteHeatmap.mock.calls.length).toBe(settled)
     })
 
+    it('keeps polling after a retry of the full map tiles until the run reaches them', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(TEST_NOW)
+      const failed = worldHeatmap({
+        updatedAt: TEST_NOW - 60_000,
+        tileBuild: { status: 'failed', scannedCount: 1, totalCount: 4 }
+      })
+      let current: FitnessRouteHeatmapData | null = failed
+      mockGetFitnessRouteHeatmap.mockImplementation(async ({ activityType }) =>
+        activityType ? null : current
+      )
+      renderWithFilters()
+      fireEvent.click(
+        screen.getByRole('button', { name: /Open Whole world heatmap/i })
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      const alert = screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]') as HTMLElement
+      fireEvent.click(within(alert).getByRole('button', { name: /Retry/i }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mockTriggerFitnessRouteHeatmap).toHaveBeenCalledTimes(1)
+
+      // The queued run has not touched the failed row yet, so polling goes on.
+      const callsBefore = mockGetFitnessRouteHeatmap.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(mockGetFitnessRouteHeatmap.mock.calls.length).toBe(callsBefore + 2)
+
+      current = {
+        ...failed,
+        updatedAt: TEST_NOW,
+        tileBuild: { status: 'generating', scannedCount: 2, totalCount: 4 }
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(screen.getByText('Sharpening map… 50%')).toBeInTheDocument()
+    })
+
     it('does not build again when a filtered map that has its tiles is reopened', async () => {
       rowsByScope({
         'cycling:all_time:all': worldHeatmap({
@@ -1685,6 +1733,63 @@ describe('FitnessHeatmapView', () => {
       expect(
         await screen.findByRole('button', { name: /Stop sharing/i })
       ).toBeInTheDocument()
+    })
+
+    it('keeps a new share when a list read from before it arrives', async () => {
+      // The list never catches up, as a read that started before the share
+      // was saved would not.
+      mockGetFitnessRouteHeatmaps.mockResolvedValue([worldSummary()])
+      const finished = {
+        tileBuild: {
+          status: 'completed' as const,
+          scannedCount: 1,
+          totalCount: 1
+        }
+      }
+      rowsByScope({
+        ':all_time:all': worldHeatmap(),
+        'cycling:all_time:all': worldHeatmap({
+          id: 'hm-cycling',
+          activityType: 'cycling',
+          ...finished
+        }),
+        'cycling:yearly:2026': worldHeatmap({
+          id: 'hm-cycling-2026',
+          activityType: 'cycling',
+          periodType: 'yearly',
+          periodKey: '2026',
+          ...finished
+        })
+      })
+      mockShareFitnessRouteHeatmap.mockResolvedValue('tok-new')
+      renderWithFilters()
+      await openWorldRegion()
+      pick('Sport', 'cycling')
+      await screen.findByRole('button', { name: /Regenerate/ })
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      fireEvent.click(
+        screen.getByRole('button', { name: /Create public link/i })
+      )
+      await screen.findByRole('button', { name: /Stop sharing/i })
+
+      pick('Year', '2026')
+      await waitFor(() => {
+        expect(mockGetFitnessRouteHeatmap).toHaveBeenCalledWith(
+          expect.objectContaining({ periodType: 'yearly', periodKey: '2026' })
+        )
+      })
+      await flushEffects()
+      if (!screen.queryByRole('button', { name: /Stop sharing/i })) {
+        fireEvent.click(
+          await screen.findByRole('button', { name: /Share & embed/i })
+        )
+      }
+      expect(
+        await screen.findByRole('button', { name: /Stop sharing/i })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /Create public link/i })
+      ).not.toBeInTheDocument()
     })
 
     it('still says a share failed after the menus changed', async () => {

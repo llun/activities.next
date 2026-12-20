@@ -707,6 +707,8 @@ describe('RegionHeatmapDetail', () => {
         />
       )
       expect(screen.getByText('Sharpening map… 75%')).toBeInTheDocument()
+      // Only the start is announced, so each poll's percent is not read out.
+      expect(screen.getByRole('status')).toHaveTextContent(/^Sharpening map$/)
       expect(
         screen.queryByText("Couldn't sharpen this map")
       ).not.toBeInTheDocument()
@@ -742,7 +744,9 @@ describe('RegionHeatmapDetail', () => {
       )
       const alert = screen
         .getByText("Couldn't sharpen this map")
-        .closest('[role="alert"], [role="status"]') as HTMLElement
+        .closest('[data-slot="alert"]') as HTMLElement
+      // A standing state, not news: opening the map does not announce it.
+      expect(alert).not.toHaveAttribute('role')
       fireEvent.click(within(alert).getByRole('button', { name: /Retry/i }))
       expect(onGenerate).toHaveBeenCalledTimes(1)
     })

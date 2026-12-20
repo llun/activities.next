@@ -237,6 +237,33 @@ export const FitnessHeatmapView: FC<Props> = ({
   // its tiles move, the poll keeps waiting instead of reading the old finished
   // row as the new run's end.
   const awaitingChangeRef = useRef<string | null>(null)
+  // Shares and unshares this visit made, by region key, until a fetched list
+  // agrees: a list read before the share committed would otherwise put the old
+  // token back, and the filtered share panel reads its token from the list.
+  const shareTokensRef = useRef(new Map<string, string | null>())
+
+  const receiveHeatmaps = useCallback(
+    (list: FitnessRouteHeatmapSummaryData[]) => {
+      const known = shareTokensRef.current
+      if (known.size === 0) {
+        setHeatmaps(list)
+        return
+      }
+      setHeatmaps(
+        list.map((heatmap) => {
+          const regionKey = heatmap.region ?? ''
+          if (!isFullMapScope(heatmap) || !known.has(regionKey)) return heatmap
+          const shareToken = known.get(regionKey) ?? null
+          if ((heatmap.shareToken ?? null) === shareToken) {
+            known.delete(regionKey)
+            return heatmap
+          }
+          return { ...heatmap, shareToken }
+        })
+      )
+    },
+    []
+  )
   const fetchRequestIdRef = useRef(0)
   const pollingProgressRef = useRef<{
     key: string
@@ -267,7 +294,7 @@ export const FitnessHeatmapView: FC<Props> = ({
     ])
       .then(([all, names]) => {
         if (cancelled) return
-        setHeatmaps(all)
+        receiveHeatmaps(all)
         setRegions((current) =>
           applyRegionNames(mergeDiscoveredRegions(current, all), names)
         )
@@ -407,7 +434,7 @@ export const FitnessHeatmapView: FC<Props> = ({
       ])
       if (!isCurrent()) return
       setHeatmapData(heatmap)
-      setHeatmaps(allHeatmaps)
+      receiveHeatmaps(allHeatmaps)
       setLoadedFocusKey(key)
     } catch (err) {
       if (!isCurrent()) return
@@ -467,7 +494,7 @@ export const FitnessHeatmapView: FC<Props> = ({
         // focused-poll branch / focusKey reset), or a stalled focused job would
         // be un-stalled every tick.
         getFitnessRouteHeatmaps({ actorId })
-          .then(setHeatmaps)
+          .then(receiveHeatmaps)
           .catch(() => {})
         return
       }
@@ -486,7 +513,7 @@ export const FitnessHeatmapView: FC<Props> = ({
           if (focusKeyRef.current !== focusKey) return
 
           setHeatmapData(heatmap)
-          setHeatmaps(allHeatmaps)
+          receiveHeatmaps(allHeatmaps)
 
           const fingerprint = focusedFingerprint(heatmap)
           // A queued filtered build has not touched the finished row yet.
@@ -581,18 +608,20 @@ export const FitnessHeatmapView: FC<Props> = ({
         throw new Error('Failed to enqueue route heatmap refresh.')
       }
       if (focusKeyRef.current !== key) return
-      // A filtered build always reaches the queue (its job id carries the
-      // tile build's state), so until the row or its tiles move the old
-      // finished row is not this run's end.
+      // A filtered build, or a retry of a failed tile build, always reaches
+      // the queue (its job id carries the tile build's state), so until the
+      // row or its tiles move the old finished row is not this run's end.
       awaitingChangeRef.current =
-        isFiltered && heatmapData && !isRouteHeatmapInFlight(heatmapData.status)
+        (isFiltered || heatmapData?.tileBuild?.status === 'failed') &&
+        heatmapData &&
+        !isRouteHeatmapInFlight(heatmapData.status)
           ? focusedFingerprint(heatmapData)
           : null
       setGenerationPending(true)
       setPollingStalled(false)
       pollingProgressRef.current = null
       getFitnessRouteHeatmaps({ actorId })
-        .then(setHeatmaps)
+        .then(receiveHeatmaps)
         .catch(() => {})
     },
     [
@@ -700,6 +729,7 @@ export const FitnessHeatmapView: FC<Props> = ({
   // the full map itself.
   const applyShareToken = useCallback(
     (regionKey: string, shareToken: string | null) => {
+      shareTokensRef.current.set(regionKey, shareToken)
       setHeatmaps((current) =>
         current.map((heatmap) =>
           isFullMapScope(heatmap) && (heatmap.region ?? '') === regionKey
