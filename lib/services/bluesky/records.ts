@@ -11,6 +11,8 @@ import {
 } from '@/lib/utils/accountHandle'
 import { BLUESKY_DOMAIN, BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { parseBlueskyPostLabels } from '@/lib/utils/blueskyLabels'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 import { queueBlueskyPostVersions } from './postVersionsQueue'
@@ -310,11 +312,14 @@ const videoLinkHtml = (view: unknown, postUrl: string): string => {
   return href ? linkParagraph(href, 'Video on Bluesky') : ''
 }
 
-// The paragraph a quoted post was stored as before quotes became quote edges:
-// a post stored then and met again gets the edge, and this paragraph becomes
+// The paragraphs a quoted post was stored as before quotes became quote edges
+// (with the embed attribute, and before that without it): a post stored then
+// and met again gets the edge, and its paragraph becomes
 // `quotedPostLinkParagraph` (setBlueskyPostQuote).
-export const legacyQuotedPostLinkParagraph = (quotedStatusId: string) =>
-  linkParagraph(quotedStatusId, 'Quoted post')
+export const legacyQuotedPostLinkParagraphs = (quotedStatusId: string) => [
+  linkParagraph(quotedStatusId, 'Quoted post'),
+  `<p><a href="${escapeHtml(quotedStatusId)}" ${LINK_ATTRS}>Quoted post</a></p>`
+]
 
 // The link to a quoted post, marked as Mastodon's quote fallback
 // (`quote-inline`): the quote card hides it wherever the quote edge is stored,
@@ -329,7 +334,11 @@ const quotedPostLinkHtml = (recordView: unknown): string => {
   if (quoted.$type !== 'app.bsky.embed.record#viewRecord') return ''
   const at = parseAtUri(optionalString(quoted.uri) ?? '')
   if (!at || at.collection !== POST_COLLECTION) return ''
-  return quotedPostLinkParagraph(blueskyPostId(at.did, at.rkey))
+  const quotedStatusId = blueskyPostId(at.did, at.rkey)
+  // Too long to be a quote edge (blueskyQuoteFromEmbed), so no card hides it.
+  return quotedStatusId.length > MAX_COLUMN_LENGTH
+    ? linkParagraph(quotedStatusId, 'Quoted post')
+    : quotedPostLinkParagraph(quotedStatusId)
 }
 
 export type BlueskyQuote = {
@@ -681,7 +690,16 @@ export const storeBlueskyPostView = async (
     replies: optionalCount(post.view.replyCount)
   })
   if (post.embedKnown !== false) {
-    await storeBlueskyQuote(database, statusId, post.view.embed, { quoted })
+    // The quote is extra: a failure to store it must not lose the post.
+    try {
+      await storeBlueskyQuote(database, statusId, post.view.embed, { quoted })
+    } catch (error) {
+      logger.error({
+        message: 'Failed to store the quote of a Bluesky post',
+        statusId,
+        err: toLoggableError(error)
+      })
+    }
   }
   return statusId
 }
@@ -701,7 +719,15 @@ const storeBlueskyQuote = async (
   const quote = blueskyQuoteFromEmbed(embed)
   // Never its own quote: a post cannot embed itself, but the view is not ours.
   if (quote?.quotedStatusId === statusId) return
-  if (quote?.quotedPost && !quoted) {
+  // A post Bluesky's moderators hid is not stored for the card to show (the
+  // card shows no labels); its edge stays, as for a blocked one.
+  if (
+    quote?.quotedPost &&
+    !quoted &&
+    !parseBlueskyPostLabels(quote.quotedPost.view).some(
+      (label) => label.val === '!hide'
+    )
+  ) {
     await storeBlueskyPostView(database, quote.quotedPost, { quoted: true })
   }
   await database.setBlueskyPostQuote({
@@ -710,7 +736,7 @@ const storeBlueskyQuote = async (
       ? {
           quotedStatusId: quote.quotedStatusId,
           state: quote.state,
-          legacyLinkHtml: legacyQuotedPostLinkParagraph(quote.quotedStatusId),
+          legacyLinkHtml: legacyQuotedPostLinkParagraphs(quote.quotedStatusId),
           linkHtml: quotedPostLinkParagraph(quote.quotedStatusId)
         }
       : null

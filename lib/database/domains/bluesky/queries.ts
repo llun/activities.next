@@ -901,71 +901,84 @@ export const setBlueskyPostQuote = async (
   db: Db,
   { statusId, quote }: SetBlueskyPostQuoteParams
 ): Promise<void> => {
-  const status = await db
-    .selectFrom('statuses')
-    .select(['network', 'content'])
-    .where('id', '=', statusId)
-    .executeTakeFirst()
-  if (status?.network !== BLUESKY_NETWORK) return
-  const existing = await db
-    .selectFrom('status_quotes')
-    .select(['quotedStatusId', 'state'])
+  if (!quote) {
+    // Most posts quote nothing: one statement, no read.
+    await db
+      .deleteFrom('status_quotes')
+      .where('statusId', '=', statusId)
+      .where(
+        'statusId',
+        'in',
+        db
+          .selectFrom('statuses')
+          .select('id')
+          .where('id', '=', statusId)
+          .where('network', '=', BLUESKY_NETWORK)
+      )
+      .execute()
+    return
+  }
+  const record = await db
+    .selectFrom('bluesky_records')
+    .select('uri')
     .where('statusId', '=', statusId)
     .executeTakeFirst()
-  if (!quote) {
-    if (existing) {
-      await db
-        .deleteFrom('status_quotes')
-        .where('statusId', '=', statusId)
-        .execute()
-    }
-    return
-  }
-  if (
-    existing?.quotedStatusId === quote.quotedStatusId &&
-    existing.state === quote.state
-  ) {
-    return
-  }
-  const currentTime = new Date()
+  if (!record) return
   await inTransaction(db, async (trx) => {
-    if (existing) {
-      await trx
-        .updateTable('status_quotes')
-        .set({
-          quotedStatusId: quote.quotedStatusId,
-          state: quote.state,
-          updatedAt: currentTime
-        })
-        .where('statusId', '=', statusId)
-        .execute()
-    } else {
-      await trx
-        .insertInto('status_quotes')
-        .values({
-          statusId,
-          quotedStatusId: quote.quotedStatusId,
-          state: quote.state,
-          quoteRequestId: null,
-          authorizationUri: null,
-          createdAt: currentTime,
-          updatedAt: currentTime
-        })
-        .execute()
+    // The lock refreshBlueskyPost takes: an edit written meanwhile must not be
+    // overwritten with the text read here.
+    await lockBlueskyRecord(trx, record.uri)
+    const status = await trx
+      .selectFrom('statuses')
+      .select(['network', 'content'])
+      .where('id', '=', statusId)
+      .executeTakeFirst()
+    if (status?.network !== BLUESKY_NETWORK) return
+    const existing = await trx
+      .selectFrom('status_quotes')
+      .select(['quotedStatusId', 'state'])
+      .where('statusId', '=', statusId)
+      .executeTakeFirst()
+    if (
+      existing?.quotedStatusId === quote.quotedStatusId &&
+      existing.state === quote.state
+    ) {
+      return
     }
+    const currentTime = new Date()
+    // An upsert: another store of the same post (a second Home sync) may
+    // write the edge between the read and this write.
+    await trx
+      .insertInto('status_quotes')
+      .values({
+        statusId,
+        quotedStatusId: quote.quotedStatusId,
+        state: quote.state,
+        quoteRequestId: null,
+        authorizationUri: null,
+        createdAt: currentTime,
+        updatedAt: currentTime
+      })
+      .onConflict((oc) =>
+        oc.column('statusId').doUpdateSet({
+          quotedStatusId: quote.quotedStatusId,
+          state: quote.state,
+          updatedAt: currentTime
+        })
+      )
+      .execute()
     const content = getCompatibleJSON<Record<string, unknown>>(
       status.content ?? {}
     )
-    if (
-      typeof content.text === 'string' &&
-      content.text.includes(quote.legacyLinkHtml)
-    ) {
+    const text = typeof content.text === 'string' ? content.text : null
+    const legacy = quote.legacyLinkHtml.find((html) => text?.includes(html))
+    if (text !== null && legacy) {
       await trx
         .updateTable('statuses')
         .set({
           content: JSON.stringify({
             ...content,
-            text: content.text.replace(quote.legacyLinkHtml, quote.linkHtml)
+            text: text.replace(legacy, quote.linkHtml)
           })
         })
         .where('id', '=', statusId)

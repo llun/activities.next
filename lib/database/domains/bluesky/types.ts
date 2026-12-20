@@ -431,7 +431,8 @@ export interface BlueskyDatabase {
 
   /**
    * Makes a stored Bluesky post's quote edge `quote`, or removes it for null;
-   * a new edge also swaps `legacyLinkHtml` in the post's text for `linkHtml`.
+   * a new or changed edge also swaps a `legacyLinkHtml` form in the post's
+   * text for `linkHtml`.
    * Does nothing for a status that is not a Bluesky post.
    */
   setBlueskyPostQuote(params: SetBlueskyPostQuoteParams): Promise<void>
@@ -573,7 +574,8 @@ export type SetBlueskyPostQuoteParams = {
   quote: {
     quotedStatusId: string
     state: 'accepted' | 'deleted' | 'revoked'
-    legacyLinkHtml: string
+    // Each form an older version stored the link to the quoted post as.
+    legacyLinkHtml: string[]
     linkHtml: string
   } | null
 }

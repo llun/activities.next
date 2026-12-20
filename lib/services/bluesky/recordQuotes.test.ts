@@ -3,7 +3,7 @@ import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import {
   blueskyPostId,
   blueskyQuoteFromEmbed,
-  legacyQuotedPostLinkParagraph,
+  legacyQuotedPostLinkParagraphs,
   parseBlueskyPostView,
   quotedPostLinkParagraph,
   storeBlueskyPostView
@@ -274,44 +274,112 @@ describe('storing Bluesky quotes', () => {
     })
   })
 
-  it('upgrades the link of a post stored before quote edges', async () => {
-    const quotedStatusId = blueskyPostId(BOB, 'b5')
+  it.each([
+    ['with the embed attribute', 0, 's5'],
+    ['without it, as stored before that attribute', 1, 's5b']
+  ])(
+    'upgrades the link of a post stored before quote edges, %s',
+    async (_name, form, rkey) => {
+      const quotedStatusId = blueskyPostId(BOB, 'b5')
+      const embed = {
+        $type: 'app.bsky.embed.record#view',
+        record: viewRecord(BOB, 'b5', 'Old quote', { embeds: [] })
+      }
+      const statusId = (await storeBlueskyPostView(
+        database,
+        quotePost(ALICE, rkey, embed)
+      ))!
+      // As it was stored before: the old paragraph and no edge.
+      await database.setBlueskyPostQuote({ statusId, quote: null })
+      const legacy = legacyQuotedPostLinkParagraphs(quotedStatusId)[form]
+      const status = await getNote(statusId)
+      const legacyText = status!.text.replace(
+        quotedPostLinkParagraph(quotedStatusId),
+        legacy
+      )
+      expect(legacyText).toContain(legacy)
+      const row = await testDb.db
+        .selectFrom('statuses')
+        .select('content')
+        .where('id', '=', statusId)
+        .executeTakeFirstOrThrow()
+      const content = getCompatibleJSON<Record<string, unknown>>(
+        row.content ?? {}
+      )
+      await testDb.db
+        .updateTable('statuses')
+        .set({ content: JSON.stringify({ ...content, text: legacyText }) })
+        .where('id', '=', statusId)
+        .execute()
+
+      await storeBlueskyPostView(database, quotePost(ALICE, rkey, embed))
+      const upgraded = await getNote(statusId)
+      expect(upgraded?.text).toContain(quotedPostLinkParagraph(quotedStatusId))
+      expect(upgraded?.text).not.toContain(legacy)
+      expect(upgraded?.quote).toMatchObject({ quotedStatusId })
+    }
+  )
+
+  it('stores one edge when the same new quote post is stored twice at once', async () => {
     const embed = {
       $type: 'app.bsky.embed.record#view',
-      record: viewRecord(BOB, 'b5', 'Old quote', { embeds: [] })
+      record: viewRecord(BOB, 'b7', 'Twice', { embeds: [] })
     }
+    const ids = await Promise.all([
+      storeBlueskyPostView(database, quotePost(ALICE, 's7', embed)),
+      storeBlueskyPostView(database, quotePost(ALICE, 's7', embed))
+    ])
+    expect(ids).toEqual([
+      blueskyPostId(ALICE, 's7'),
+      blueskyPostId(ALICE, 's7')
+    ])
+    expect(
+      await database.getStatusQuote({ statusId: blueskyPostId(ALICE, 's7') })
+    ).toMatchObject({ quotedStatusId: blueskyPostId(BOB, 'b7') })
+  })
+
+  it('still stores the post when its quote cannot be stored', async () => {
+    const spy = vi
+      .spyOn(database, 'setBlueskyPostQuote')
+      .mockRejectedValueOnce(new Error('edge write failed'))
+    try {
+      const statusId = await storeBlueskyPostView(
+        database,
+        quotePost(ALICE, 's8', {
+          $type: 'app.bsky.embed.record#view',
+          record: viewRecord(BOB, 'b8', 'Quoted', { embeds: [] })
+        })
+      )
+      expect(statusId).toBe(blueskyPostId(ALICE, 's8'))
+      expect(await getNote(statusId!)).not.toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('keeps the edge but does not store a quoted post moderators hid', async () => {
     const statusId = (await storeBlueskyPostView(
       database,
-      quotePost(ALICE, 's5', embed)
+      quotePost(ALICE, 's9', {
+        $type: 'app.bsky.embed.record#view',
+        record: viewRecord(BOB, 'b9', 'Hidden words', {
+          embeds: [],
+          labels: [
+            {
+              src: 'did:plc:ar7c4by46qjdydhdevvrndac',
+              uri: postUri(BOB, 'b9'),
+              val: '!hide',
+              cts: '2026-12-01T00:00:00.000Z'
+            }
+          ]
+        })
+      })
     ))!
-    // As it was stored before: the old paragraph and no edge.
-    await database.setBlueskyPostQuote({ statusId, quote: null })
-    const status = await getNote(statusId)
-    const legacyText = status!.text.replace(
-      quotedPostLinkParagraph(quotedStatusId),
-      legacyQuotedPostLinkParagraph(quotedStatusId)
-    )
-    const row = await testDb.db
-      .selectFrom('statuses')
-      .select('content')
-      .where('id', '=', statusId)
-      .executeTakeFirstOrThrow()
-    const content = getCompatibleJSON<Record<string, unknown>>(
-      row.content ?? {}
-    )
-    await testDb.db
-      .updateTable('statuses')
-      .set({ content: JSON.stringify({ ...content, text: legacyText }) })
-      .where('id', '=', statusId)
-      .execute()
-
-    await storeBlueskyPostView(database, quotePost(ALICE, 's5', embed))
-    const upgraded = await getNote(statusId)
-    expect(upgraded?.text).toContain(quotedPostLinkParagraph(quotedStatusId))
-    expect(upgraded?.text).not.toContain(
-      legacyQuotedPostLinkParagraph(quotedStatusId)
-    )
-    expect(upgraded?.quote).toMatchObject({ quotedStatusId })
+    expect(await database.getStatusQuote({ statusId })).toMatchObject({
+      quotedStatusId: blueskyPostId(BOB, 'b9'),
+      state: 'accepted'
+    })
+    expect(await getNote(blueskyPostId(BOB, 'b9'))).toBeNull()
   })
 
   it('removes the edge when the post no longer quotes a post', async () => {

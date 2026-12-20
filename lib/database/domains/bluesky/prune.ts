@@ -4,7 +4,8 @@
 // (lib/services/bluesky/prune.ts): a pruned post is fetched from Bluesky again
 // when someone opens it. A post is kept while anything here points at it: it
 // is the post of a linked or hosted account, or someone here liked, saved,
-// boosted, reacted to, pinned, quoted or muted it, it is in a notification or
+// boosted, reacted to, pinned, quoted (a stored Bluesky quote of it counts too,
+// until that quote is pruned) or muted it, it is in a notification or
 // an open report, a reply to it is still being written, or it is in a thread
 // that someone here (a local profile or a linked/hosted Bluesky account)
 // posted in.
