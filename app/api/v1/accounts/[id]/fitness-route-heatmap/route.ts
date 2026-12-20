@@ -537,15 +537,40 @@ export const POST = traceApiRoute(
             ? `:tiles:${pyramid.id}:${pyramid.claimSeq}:completed`
             : `:tiles:${pyramid.id}:${pyramid.claimSeq}:${pyramid.status}:${hour}`
       }
+    } else if (requestedVariant === FULL_MAP_PYRAMID_VARIANT) {
+      // The full map builds its pyramid on every run, so a finished map keeps
+      // its plain job id. Only a build that did not finish needs its state in
+      // the id: without it, the owner's Retry under "Couldn't sharpen this
+      // map" reuses the id of the run that built the row, and the queue drops
+      // it. Like a variant, each such state can be asked for once an hour.
+      const pyramid = await database
+        .getFitnessRouteHeatmapPyramid({
+          actorId: id,
+          variantKey: FULL_MAP_PYRAMID_VARIANT
+        })
+        .catch((error: unknown) => {
+          logger.error({
+            message: 'Failed to read the route heatmap pyramid for a trigger',
+            actorId: id,
+            variantKey: FULL_MAP_PYRAMID_VARIANT,
+            err: toLoggableError(error)
+          })
+          return null
+        })
+      if (pyramid && pyramid.status !== 'completed') {
+        const hour = Math.floor(requestedAt / TILE_BUILD_RETRY_WINDOW_MS)
+        tileBuildJobSuffix = `:tiles:${pyramid.id}:${pyramid.claimSeq}:${pyramid.status}:${hour}`
+      }
     }
 
-    // This row's run is already going. Without tiles a second trigger shares
-    // its job id and the queue drops it; with them the id follows the pyramid,
+    // This row's run is already going. With no pyramid state in its id a
+    // second trigger shares the run's job id and the queue drops it; with one
+    // the id follows the pyramid,
     // which that run has just claimed, so it would not be dropped, and a
     // second non-resume run would reset the row under the first and fail its
     // build. Answer as queued instead; `retry` is the way to restart one.
     if (
-      buildTiles &&
+      tileBuildJobSuffix !== '' &&
       retry !== true &&
       existing !== null &&
       !existing.deletedAt &&

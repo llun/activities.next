@@ -834,6 +834,106 @@ describe('/api/v1/accounts/[id]/fitness-route-heatmap', () => {
       expect(ids[2]).not.toBe(ids[1])
     })
 
+    describe('the full map', () => {
+      const fullMap = { period_type: 'all_time', period_key: 'all' }
+      const baseId = getHashFromString(
+        `${ACTOR1_ID}:route-heatmap:all:all_time:all:`
+      )
+      const fullPyramid = (status: 'completed' | 'failed' | 'generating') => ({
+        id: 'pyramid-full',
+        actorId: ACTOR1_ID,
+        variantKey: '',
+        status,
+        version: 1,
+        claimSeq: 3,
+        totalCount: 4,
+        scannedCount: 1,
+        activityCount: 0,
+        tileCount: 0,
+        pointCount: 0,
+        createdAt: 1,
+        updatedAt: 2
+      })
+
+      it('keeps its plain job id when its pyramid finished or never started', async () => {
+        await trigger(fullMap)
+        mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+          fullPyramid('completed')
+        )
+        await trigger(fullMap)
+
+        expect(mockPublish.mock.calls.map(([job]) => job.id)).toEqual([
+          baseId,
+          baseId
+        ])
+        expect(mockDb.getFitnessRouteHeatmapPyramid).toHaveBeenCalledWith({
+          actorId: ACTOR1_ID,
+          variantKey: ''
+        })
+      })
+
+      it('lets a failed pyramid be asked for again, then once an hour', async () => {
+        mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+          fullPyramid('failed')
+        )
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          vi.setSystemTime(new Date('2026-12-20T10:50:00Z'))
+          await trigger(fullMap)
+          vi.setSystemTime(new Date('2026-12-20T10:55:00Z'))
+          await trigger(fullMap)
+          vi.setSystemTime(new Date('2026-12-20T11:05:00Z'))
+          await trigger(fullMap)
+        } finally {
+          vi.useRealTimers()
+        }
+
+        const ids = mockPublish.mock.calls.map(([job]) => job.id)
+        expect(ids[0]).not.toBe(baseId)
+        expect(ids[0]).toBe(ids[1])
+        expect(ids[2]).not.toBe(ids[1])
+        for (const [job] of mockPublish.mock.calls) {
+          expect(job.data).not.toHaveProperty('buildTiles')
+        }
+      })
+
+      it('answers as queued, without a second job, while its row is generating', async () => {
+        mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(
+          fullPyramid('generating')
+        )
+        mockDb.getFitnessRouteHeatmapByKey.mockResolvedValue({
+          id: 'route-heatmap-full',
+          actorId: ACTOR1_ID,
+          periodType: 'all_time',
+          periodKey: 'all',
+          region: '',
+          status: 'generating',
+          segments: [],
+          activityCount: 0,
+          pointCount: 0,
+          totalCount: 5,
+          cursorOffset: 0,
+          isPartial: false,
+          createdAt: 1,
+          updatedAt: 2
+        })
+
+        const response = await trigger(fullMap)
+
+        expect(response.status).toBe(202)
+        expect(mockPublish).not.toHaveBeenCalled()
+      })
+
+      it('still queues with its plain id when the pyramid cannot be read', async () => {
+        mockDb.getFitnessRouteHeatmapPyramid.mockRejectedValue(
+          new Error('statement timeout')
+        )
+
+        expect((await trigger(fullMap)).status).toBe(202)
+        expect(mockPublish.mock.calls[0][0].id).toBe(baseId)
+      })
+    })
+
     it.each([
       {
         description: 'the full map',
