@@ -945,6 +945,56 @@ describe('Bluesky account service', () => {
       )
     })
 
+    it('reads the session to mark inside the refresh lock, and marks it once', async () => {
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
+      )
+      let locked = false
+      usingLock.mockImplementationOnce(
+        async (_name: string, fn: () => Promise<unknown>) => {
+          locked = true
+          try {
+            return await fn()
+          } finally {
+            locked = false
+          }
+        }
+      )
+      const readsInLock: boolean[] = []
+      vi.mocked(readStoredBlueskySession).mockImplementation(async () => {
+        readsInLock.push(locked)
+        return storedOAuthSession() as never
+      })
+      await completeBlueskyOAuth(
+        database,
+        actor('actor-a'),
+        new URLSearchParams('code=c&state=s')
+      )
+      expect(readsInLock.at(-1)).toBe(true)
+      expect(writeStoredBlueskySession).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['already marked', { askedModeration: true }],
+      ['of the other client', { client: 'scoped' }]
+    ])('leaves a session %s unmarked', async (_name, extra) => {
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
+      )
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        ...storedOAuthSession(),
+        ...extra
+      } as never)
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(writeStoredBlueskySession).not.toHaveBeenCalled()
+    })
+
     it('still links when the sign-in mark cannot be written', async () => {
       mockOAuthClient(
         vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' })
@@ -1090,6 +1140,7 @@ describe('Bluesky account service', () => {
         )
       ).toBe('failed')
       expect(await database.getBlueskySession({ did: DID })).toBeNull()
+      expect(writeStoredBlueskySession).not.toHaveBeenCalled()
     })
 
     it('keeps the new grant when signing in again cannot save the link', async () => {
@@ -1122,6 +1173,11 @@ describe('Bluesky account service', () => {
       // The library already revoked the old grant: the new one is the link's.
       expect(await database.getBlueskySession({ did: DID })).toBe('new')
       expect(request).not.toHaveBeenCalled()
+      // The kept grant asked for the moderation scopes: no re-link card.
+      expect(writeStoredBlueskySession).toHaveBeenCalledWith(database, DID, {
+        ...storedOAuthSession('new-refresh'),
+        askedModeration: true
+      })
     })
 
     it('reports a failed exchange', async () => {

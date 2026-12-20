@@ -296,6 +296,8 @@ describe('Bluesky copy quote settings', () => {
       .mockImplementationOnce(real)
       .mockResolvedValueOnce(null)
     await syncBlueskyPostgate(database, id)
+    // Both reads ran: the sync reached the check under the lock.
+    expect(spy).toHaveBeenCalledTimes(2)
     spy.mockRestore()
     expect(post).not.toHaveBeenCalled()
   })
@@ -313,6 +315,8 @@ describe('Bluesky copy quote settings', () => {
         uri: `at://${OWN_DID}/app.bsky.feed.post/3lgatereplaced`
       })
     await syncBlueskyPostgate(database, id)
+    // Both reads ran: the sync reached the check under the lock.
+    expect(spy).toHaveBeenCalledTimes(2)
     spy.mockRestore()
     expect(post).not.toHaveBeenCalled()
   })

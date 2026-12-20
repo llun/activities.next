@@ -89,6 +89,7 @@ export const PUT = traceApiRoute(
         logger.error({
           message: 'Could not update a status interaction policy',
           actorId: currentActor.id,
+          statusId,
           err: toLoggableError(error)
         })
         return apiResponse({
