@@ -155,4 +155,46 @@ describe('FitnessHeatmapView tile loader', () => {
       })
     )
   })
+
+  it('keeps asking for the shown map until the picked one arrives', async () => {
+    // The picked sport's row never arrives, so the page stays on the render
+    // between the menu change and the reset.
+    mockGetFitnessRouteHeatmap.mockImplementation(
+      async ({ activityType, periodType, periodKey }) =>
+        activityType
+          ? new Promise<never>(() => {})
+          : row({ id: 'hm-all', activityType, periodType, periodKey })
+    )
+    render(
+      <FitnessHeatmapView
+        actorId={ACTOR}
+        mapProvider={{ type: 'osm' }}
+        embedOrigin="https://test.example"
+        filterOptions={{
+          sports: [{ activityType: 'cycling', years: [2026] }],
+          years: [2026]
+        }}
+      />
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Open Whole world heatmap/i })
+    )
+    await screen.findByTestId('route-map')
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sport' }), {
+      target: { value: 'cycling' }
+    })
+
+    await captured.fetchTiles?.({ z: 4, tiles: [{ x: 1, y: 2 }], version: 3 })
+    expect(mockGetFitnessRouteHeatmapTiles).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activityType: undefined,
+        periodType: 'all_time',
+        periodKey: 'all'
+      })
+    )
+    expect(mockGetFitnessRouteHeatmapTiles).not.toHaveBeenCalledWith(
+      expect.objectContaining({ activityType: 'cycling' })
+    )
+  })
 })

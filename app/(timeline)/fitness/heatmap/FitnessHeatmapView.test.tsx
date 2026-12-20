@@ -1687,6 +1687,34 @@ describe('FitnessHeatmapView', () => {
       ).toBeInTheDocument()
     })
 
+    it('still says a share failed after the menus changed', async () => {
+      mockGetFitnessRouteHeatmaps.mockResolvedValue([worldSummary()])
+      rowsByScope({
+        ':all_time:all': worldHeatmap(),
+        'cycling:all_time:all': worldHeatmap({
+          id: 'hm-cycling',
+          activityType: 'cycling',
+          tileBuild: { status: 'completed', scannedCount: 1, totalCount: 1 }
+        })
+      })
+      const share = createDeferred<string>()
+      mockShareFitnessRouteHeatmap.mockReturnValue(share.promise)
+      renderWithFilters()
+      await openWorldRegion()
+      await screen.findByRole('button', { name: /Regenerate/ })
+      fireEvent.click(screen.getByRole('button', { name: /Share & embed/i }))
+      fireEvent.click(
+        screen.getByRole('button', { name: /Create public link/i })
+      )
+
+      pick('Sport', 'cycling')
+      await act(async () => {
+        share.reject(new Error('share refused'))
+        await share.promise.catch(() => {})
+      })
+      expect(await screen.findByText('share refused')).toBeInTheDocument()
+    })
+
     it('waits for the full map before a filtered map can be shared', async () => {
       rowsByScope({
         'cycling:all_time:all': worldHeatmap({

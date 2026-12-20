@@ -115,6 +115,11 @@ describe('HeatmapShareEmbed', () => {
     )
     expect(screen.getByTestId('route-map')).toBeInTheDocument()
     expect(screen.queryByText(/Filters aren/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'A live, pannable map — it stays in sync with the latest generated version.'
+      )
+    ).toBeInTheDocument()
   })
 
   it('says filters are not shared and leaves out the preview while filtered', () => {
@@ -133,6 +138,9 @@ describe('HeatmapShareEmbed', () => {
     ).toBeInTheDocument()
     // The map on screen is the filtered one, not the map the link shows.
     expect(screen.queryByTestId('route-map')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/A live, pannable map of All sports · All time/)
+    ).toBeInTheDocument()
     expect(
       textboxValues().some((value) =>
         value.includes('https://llun.test/embed/heatmap/tok123"')

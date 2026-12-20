@@ -227,6 +227,9 @@ export const FitnessHeatmapView: FC<Props> = ({
   const isFiltered = isFilteredSelection(selection)
 
   const focusKeyRef = useRef<string>('')
+  // The open region's key, for results that belong to the region whatever the
+  // menus show (a share always publishes the region's full map).
+  const openRegionKeyRef = useRef<string | null>(null)
   // Focus keys this visit already asked to build on its own, so a filtered map
   // is built once on first open and a failure is never retried in a loop.
   const autoEnqueuedRef = useRef(new Set<string>())
@@ -317,7 +320,8 @@ export const FitnessHeatmapView: FC<Props> = ({
 
   useEffect(() => {
     focusKeyRef.current = focusKey
-  }, [focusKey])
+    openRegionKeyRef.current = openRegionKey
+  }, [focusKey, openRegionKey])
 
   // Reset the focused state whenever the focused selection changes (including
   // closing the detail), so a stale map/status never carries across regions.
@@ -718,9 +722,8 @@ export const FitnessHeatmapView: FC<Props> = ({
 
   const handleShare = useCallback(async () => {
     if (!openRegionId || openRegionKey === null) return
-    // Capture the focused selection so a slow request that resolves after the
-    // user switched/closed regions does not apply its result to another region.
-    const key = focusKeyRef.current
+    // Capture the region so a slow request that resolves after the user
+    // switched or closed regions does not apply its result to another region.
     const regionKey = openRegionKey
     setIsSharing(true)
     setError(null)
@@ -733,7 +736,7 @@ export const FitnessHeatmapView: FC<Props> = ({
       })
       applyShareToken(regionKey, shareToken)
     } catch (err) {
-      if (focusKeyRef.current !== key) return
+      if (openRegionKeyRef.current !== regionKey) return
       setError(errorReason(err, 'Failed to create the embed link.'))
     } finally {
       setIsSharing(false)
@@ -742,7 +745,6 @@ export const FitnessHeatmapView: FC<Props> = ({
 
   const handleUnshare = useCallback(async () => {
     if (!openRegionId || openRegionKey === null) return
-    const key = focusKeyRef.current
     const regionKey = openRegionKey
     setIsSharing(true)
     setError(null)
@@ -755,7 +757,7 @@ export const FitnessHeatmapView: FC<Props> = ({
       })
       applyShareToken(regionKey, null)
     } catch (err) {
-      if (focusKeyRef.current !== key) return
+      if (openRegionKeyRef.current !== regionKey) return
       setError(errorReason(err, 'Failed to stop sharing.'))
     } finally {
       setIsSharing(false)
