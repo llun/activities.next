@@ -97,7 +97,9 @@ describe('next config security hardening', () => {
           "'self'",
           'https://tiles.openfreemap.org',
           'https://huggingface.co',
-          'https://*.hf.co'
+          'https://*.hf.co',
+          'https://video.bsky.app',
+          'https://video.cdn.bsky.app'
         ])
         expect(imageSources).toEqual([
           "'self'",
@@ -223,7 +225,9 @@ describe('next config security hardening', () => {
           "'self'",
           'https://*.apple-mapkit.com',
           'https://huggingface.co',
-          'https://*.hf.co'
+          'https://*.hf.co',
+          'https://video.bsky.app',
+          'https://video.cdn.bsky.app'
         ])
         expect(getCspDirectiveSources('img-src')).toEqual([
           "'self'",
@@ -268,7 +272,9 @@ describe('next config security hardening', () => {
           ])
           expect(getCspDirectiveSources('connect-src')).toEqual([
             "'self'",
-            'https://tiles.openfreemap.org'
+            'https://tiles.openfreemap.org',
+            'https://video.bsky.app',
+            'https://video.cdn.bsky.app'
           ])
           expect(getContentSecurityPolicy()).not.toContain('hf.co')
           expect(getContentSecurityPolicy()).not.toContain('models.example.com')
@@ -291,7 +297,9 @@ describe('next config security hardening', () => {
         expect(getCspDirectiveSources('connect-src')).toEqual([
           "'self'",
           'https://tiles.openfreemap.org',
-          'https://models.example.com'
+          'https://models.example.com',
+          'https://video.bsky.app',
+          'https://video.cdn.bsky.app'
         ])
         expect(getContentSecurityPolicy()).not.toContain('huggingface.co')
         // Model downloads are fetches only: no image, media or worker source.
