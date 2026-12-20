@@ -799,7 +799,7 @@ describe('RegionHeatmapDetail', () => {
     ).not.toHaveAttribute('role')
   })
 
-  it('hides an old failure while its retry runs, then reads out the new one', () => {
+  it('hides an old failure while its retry runs, and reads out only a new one', () => {
     const failed = {
       ...completedHeatmap,
       tileBuild: {
@@ -818,7 +818,22 @@ describe('RegionHeatmapDetail', () => {
     // The queued retry shows as sharpening, without a percent yet.
     expect(screen.getByText('Sharpening map…')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(/^Sharpening map$/)
+    // Cancelled while queued: the same old failure is not news.
     rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} />)
+    expect(
+      screen
+        .getByText("Couldn't sharpen this map")
+        .closest('[data-slot="alert"]')
+    ).not.toHaveAttribute('role')
+
+    // Retried again, and the run fails anew.
+    rerender(<RegionHeatmapDetail {...defaultProps} heatmap={failed} busy />)
+    rerender(
+      <RegionHeatmapDetail
+        {...defaultProps}
+        heatmap={{ ...failed, updatedAt: failed.updatedAt + 1000 }}
+      />
+    )
     expect(
       screen
         .getByText("Couldn't sharpen this map")

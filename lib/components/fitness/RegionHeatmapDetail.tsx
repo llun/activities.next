@@ -482,18 +482,39 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
   const tileBuild = hasMap ? heatmap.tileBuild : null
   const sharpening = tileBuild?.status === 'generating'
   const sharpenFailed = tileBuild?.status === 'failed'
-  // Whether this map was seen building during the visit. A failure that ends
-  // such a build is news and is read out; a map opened already failed is a
-  // standing state and is not. Opening another map starts over: the page
-  // drops the row (heatmap null) whenever the region or the menus change.
-  // While a build runs the old failure is hidden, so the one that ends it
-  // mounts afresh as a live alert even when its words are the same.
-  const [sawBuild, setSawBuild] = useState(false)
   const building = busy || sharpening
   // A retry of failed tiles waits in the queue with the old failed row on
   // screen: say it is sharpening, without a percent, until the run moves.
   const showSharpening = sharpening || (sharpenFailed && busy)
-  if (building ? !sawBuild : !heatmap && sawBuild) setSawBuild(building)
+  // A failure is read out only when it ends a build seen during the visit
+  // and differs from the row that build started on: a map opened already
+  // failed, a Cancel of a queued retry or a stalled one shows the same old
+  // failure, which is a standing state, not news. While a build runs the old
+  // failure is hidden, so a new one mounts afresh as a live alert even when
+  // its words are the same. Opening another map starts over: the page drops
+  // the row (heatmap null) whenever the region or the menus change.
+  const rowState = heatmap
+    ? `${heatmap.updatedAt}:${tileBuild?.status ?? ''}:${tileBuild?.scannedCount ?? ''}`
+    : null
+  const [buildWatch, setBuildWatch] = useState<{
+    active: boolean
+    from: string | null
+  }>({ active: false, from: null })
+  if (rowState === null) {
+    if (buildWatch.active || buildWatch.from !== null) {
+      setBuildWatch({ active: false, from: null })
+    }
+  } else if (building !== buildWatch.active) {
+    setBuildWatch({
+      active: building,
+      from: building ? rowState : buildWatch.from
+    })
+  }
+  const failureIsNews =
+    !buildWatch.active &&
+    buildWatch.from !== null &&
+    buildWatch.from !== rowState &&
+    !pollingStalled
   const sharpenPercent =
     tileBuild && sharpening ? formatTileBuildPercent(tileBuild) : null
 
@@ -651,7 +672,7 @@ export const RegionHeatmapDetail: FC<RegionHeatmapDetailProps> = ({
               tone="warning"
               className="mt-3"
               title="Couldn't sharpen this map"
-              live={sawBuild && !pollingStalled}
+              live={failureIsNews}
               onRetry={isRetrying ? undefined : onGenerate}
             >
               The map shows a coarser version until its detail is built.
