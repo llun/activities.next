@@ -1153,7 +1153,8 @@ in reveals nothing the blob does not already contain.
 Four surfaces read the pyramid:
 
 - `GET /api/v1/accounts/:id/fitness-route-heatmap/tiles` — the owner's own
-  maps, the full one or the sport or year the request names. Session-authed and owner-only, clipped to the caller's own region, at most
+  maps, the full one or the sport or year the request names. Session-authed
+  and owner-only, clipped to the caller's own region, at most
   `MAX_TILES_PER_REQUEST` (128) tiles per request.
 - `GET /embed/heatmap/:token/tiles` — the public one. The capability is the
   share token; out-of-region tiles are settled before any geometry is read, the

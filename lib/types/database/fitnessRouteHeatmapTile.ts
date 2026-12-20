@@ -15,8 +15,9 @@ export interface FitnessRouteHeatmapPyramidCursor {
 
 /**
  * The `variantKey` of an actor's full route heatmap (every sport, all time).
- * An actor has at most one pyramid per variant; today only the full map is
- * built, and only it is ever served to anyone but the owner.
+ * An actor has at most one pyramid per variant (the full map, or a sport, a
+ * year or both: see `pyramidVariantKey`), and only the full map is ever served
+ * to anyone but the owner.
  */
 export const FULL_MAP_PYRAMID_VARIANT = ''
 

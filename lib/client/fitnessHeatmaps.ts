@@ -74,7 +74,6 @@ export interface FitnessRouteHeatmapTileBuild {
   status: 'idle' | 'generating' | 'completed' | 'failed' | 'cancelled'
   scannedCount: number
   totalCount: number
-  error: string | null
 }
 
 export interface FitnessRouteHeatmapSummaryData {
@@ -203,7 +202,7 @@ export const getFitnessRouteHeatmapTiles = async ({
   region?: string | null
   /** The sport, or null/omitted for every sport. */
   activityType?: string | null
-  /** With `periodKey`, the period; both omitted means all time. */
+  /** The period; omitted means all time (`all_time` / `all`). */
   periodType?: string
   periodKey?: string
 }): Promise<FitnessRouteHeatmapTileBatch> => {
@@ -217,10 +216,13 @@ export const getFitnessRouteHeatmapTiles = async ({
   if (region) {
     url.searchParams.append('region', region)
   }
-  if (periodType && periodKey) {
+  // Sent whenever any part of the scope is, so a sport given without a period
+  // is that sport over all time and never falls through to the full map, which
+  // is what a request naming no scope at all is answered with.
+  if (activityType || periodType || periodKey) {
     if (activityType) url.searchParams.append('activity_type', activityType)
-    url.searchParams.append('period_type', periodType)
-    url.searchParams.append('period_key', periodKey)
+    url.searchParams.append('period_type', periodType ?? 'all_time')
+    url.searchParams.append('period_key', periodKey ?? 'all')
   }
   return readTileBatch(
     await fetch(url.toString(), {

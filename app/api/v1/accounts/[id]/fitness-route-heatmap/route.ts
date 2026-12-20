@@ -68,6 +68,18 @@ const FitnessRouteHeatmapQueryParams = z
   })
   .superRefine(refineHeatmapPeriodKey)
 
+/**
+ * The scope parameters as `searchParams.get` reads them, first value winning,
+ * the way the tile route reads the same three: a repeated parameter must not
+ * name one heatmap row here and another pyramid there.
+ */
+const readHeatmapScopeQuery = (searchParams: URLSearchParams) => ({
+  activity_type: searchParams.get('activity_type') ?? undefined,
+  period_type: searchParams.get('period_type') ?? undefined,
+  period_key: searchParams.get('period_key') ?? undefined,
+  region: searchParams.get('region') ?? undefined
+})
+
 const FitnessRouteHeatmapTriggerBody = z
   .object({
     activity_type: TrimmedOptionalActivityTypeParam,
@@ -86,17 +98,21 @@ const FitnessRouteHeatmapTriggerBody = z
  * Where the tile pyramid behind a row stands, for the owner only: lets the page
  * say the map is still sharpening while another region's run holds the build,
  * and that a build failed. Null when the row's scope has no pyramid yet (never
- * built, evicted, or a month, which never gets one).
+ * built, evicted, or a month, which never gets one). The failure reason is
+ * left out: it can be a raw error naming internal infrastructure, and the
+ * status alone says what the page shows.
  */
 const serializeTileBuild = (pyramid: FitnessRouteHeatmapPyramid | null) =>
   pyramid
     ? {
         status: pyramid.status,
         scannedCount: pyramid.scannedCount,
-        totalCount: pyramid.totalCount,
-        error: pyramid.error ?? null
+        totalCount: pyramid.totalCount
       }
     : null
+
+// How often a sport or year with no pyramid may be asked to build one.
+const TILE_BUILD_RETRY_WINDOW_MS = 60 * 60 * 1000
 
 /**
  * Whether the owner has routes in a sport and year scope, so a trigger for it
@@ -207,7 +223,7 @@ export const GET = traceApiRoute(
 
     const url = new URL(req.url)
     const parsed = FitnessRouteHeatmapQueryParams.safeParse(
-      Object.fromEntries(url.searchParams.entries())
+      readHeatmapScopeQuery(url.searchParams)
     )
     if (!parsed.success) {
       return apiResponse({
@@ -269,11 +285,13 @@ export const GET = traceApiRoute(
             })
 
     // Opening a sport or year map keeps its pyramid among the ones the actor
-    // keeps. Only `lastOpenedAt` is written, never the build's heartbeat, and
-    // at most hourly. Best-effort: a missed touch can only let an
-    // often-opened map be evicted a little sooner.
+    // keeps. Only a completed one: a failed or unfinished build serves
+    // nothing, and eviction ranks it oldest on purpose. Only `lastOpenedAt`
+    // is written, never the build's heartbeat, and at most hourly.
+    // Best-effort: a missed touch can only let an often-opened map be evicted
+    // a little sooner.
     if (
-      pyramid &&
+      pyramid?.status === 'completed' &&
       variantKey !== null &&
       variantKey !== FULL_MAP_PYRAMID_VARIANT
     ) {
@@ -449,6 +467,72 @@ export const POST = traceApiRoute(
       (existing.status === 'failed' ||
         existing.status === 'generating' ||
         existing.status === 'cancelled')
+    // A sport or year scope builds its own pyramid when the owner has routes
+    // in it, so a caller cannot mint pyramids for scopes the menus never offer,
+    // or when it already has one: rebuilding is how a pyramid drops a route the
+    // owner deleted, down to nothing once no route is left. The full map always
+    // builds and a month never does, in the job. Both reads are best-effort: if
+    // one fails the run still makes the heatmap, and a later trigger asks again.
+    const requestedVariant = pyramidVariantKey({
+      activityType: activityType ?? null,
+      periodType,
+      periodKey
+    })
+    let buildTiles = false
+    let tileBuildJobSuffix = ''
+    if (
+      requestedVariant !== null &&
+      requestedVariant !== FULL_MAP_PYRAMID_VARIANT
+    ) {
+      const logTileReadFailure = (message: string) => (error: unknown) => {
+        logger.error({
+          message,
+          actorId: id,
+          variantKey: requestedVariant,
+          err: toLoggableError(error)
+        })
+        return null
+      }
+      const [pyramid, hasRoutes] = await Promise.all([
+        database
+          .getFitnessRouteHeatmapPyramid({
+            actorId: id,
+            variantKey: requestedVariant
+          })
+          .catch(
+            logTileReadFailure(
+              'Failed to read the route heatmap pyramid for a trigger'
+            )
+          ),
+        database
+          .getRouteHeatmapFilterOptions({ actorId: id })
+          .then((options) =>
+            hasRoutesInScope(options, {
+              activityType: activityType ?? null,
+              periodType,
+              periodKey
+            })
+          )
+          .catch(
+            logTileReadFailure('Failed to read route heatmap filter options')
+          )
+      ])
+      buildTiles = pyramid !== null || hasRoutes === true
+
+      // A run that asks for tiles is a different job from one that did not:
+      // the queue keeps a finished job's id as its dedupe window, so without
+      // this a completed row that never got its pyramid (generated before
+      // tiles existed, queued while a read above failed, or evicted since)
+      // would have every later ask for tiles dropped as a duplicate. The
+      // pyramid's own state is in the id, so each state of the build can be
+      // asked for once; with no pyramid at all, once an hour.
+      if (buildTiles) {
+        tileBuildJobSuffix = pyramid
+          ? `:tiles:${pyramid.id}:${pyramid.claimSeq}:${pyramid.status}`
+          : `:tiles:none:${Math.floor(requestedAt / TILE_BUILD_RETRY_WINDOW_MS)}`
+      }
+    }
+
     const baseJobId =
       id +
       ':route-heatmap:' +
@@ -460,50 +544,14 @@ export const POST = traceApiRoute(
       ':' +
       region
     const jobId = getHashFromString(
-      shouldResume
+      (shouldResume
         ? `${baseJobId}:resume:${existing.id}:${existing.cursorOffset}`
         : shouldUseRetryId
           ? `${baseJobId}:retry:${existing.id}:${crypto.randomUUID()}`
           : existing?.deletedAt
             ? `${baseJobId}:restore:${existing.id}:${existing.deletedAt}`
-            : baseJobId
+            : baseJobId) + tileBuildJobSuffix
     )
-
-    // A sport or year scope builds its own pyramid only when the owner has
-    // routes in it, so a caller cannot mint pyramids for scopes the menus never
-    // offer. The full map always builds and a month never does, in the job.
-    // Best-effort: if the check fails the run still makes the heatmap, without
-    // tiles, and the next trigger asks again.
-    const requestedVariant = pyramidVariantKey({
-      activityType: activityType ?? null,
-      periodType,
-      periodKey
-    })
-    let buildTiles = false
-    if (
-      requestedVariant !== null &&
-      requestedVariant !== FULL_MAP_PYRAMID_VARIANT
-    ) {
-      buildTiles = await database
-        .getRouteHeatmapFilterOptions({ actorId: id })
-        .then((options) =>
-          hasRoutesInScope(options, {
-            activityType: activityType ?? null,
-            periodType,
-            periodKey
-          })
-        )
-        .catch((error) => {
-          logger.error({
-            message:
-              'Failed to read route heatmap filter options; queuing without tiles',
-            actorId: id,
-            variantKey: requestedVariant,
-            err: toLoggableError(error)
-          })
-          return false
-        })
-    }
 
     try {
       await getQueue().publish({
@@ -612,7 +660,7 @@ export const DELETE = traceApiRoute(
 
     const url = new URL(req.url)
     const parsed = FitnessRouteHeatmapQueryParams.safeParse(
-      Object.fromEntries(url.searchParams.entries())
+      readHeatmapScopeQuery(url.searchParams)
     )
     if (!parsed.success) {
       return apiResponse({

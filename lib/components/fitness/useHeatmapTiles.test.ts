@@ -393,8 +393,9 @@ describe('useHeatmapTiles', () => {
 
   it("switches to another sport's pyramid at the same version without reusing a tile", async () => {
     // Versions count per pyramid, so the full map and a sport can both be at
-    // version 3. Keyed on the version alone, the switch would keep drawing the
-    // full map's cached tiles under the sport's name.
+    // version 3. A switch that only watched the version would keep drawing the
+    // full map's cached tiles under the sport's name. (The variant in the
+    // cache key is a second line of defence behind this reset.)
     const fullMapFetch = vi.fn(async ({ tiles }) => batchOf(tiles, 3))
     const sportFetch = vi.fn(async ({ tiles }) => ({
       version: 3,
