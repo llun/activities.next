@@ -248,6 +248,11 @@ describe('getContentSecurityPolicy img-src youtube poster', () => {
   })
 })
 
+const BLUESKY_VIDEO_SOURCES = [
+  'https://video.bsky.app',
+  'https://video.cdn.bsky.app'
+]
+
 describe('getContentSecurityPolicy connect-src Bluesky video', () => {
   const originalRemoteMediaDomains =
     process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
@@ -314,9 +319,10 @@ describe('getContentSecurityPolicy connect-src Bluesky video', () => {
     process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS = allowRemoteMediaDomains
     resetContentSecurityPolicyCacheForTests()
 
-    const sources = getConnectSources()
-    expect(sources.includes('https://video.bsky.app')).toBe(allowed)
-    expect(sources.includes('https://video.cdn.bsky.app')).toBe(allowed)
+    const videoSources = getConnectSources().filter((source) =>
+      BLUESKY_VIDEO_SOURCES.includes(source)
+    )
+    expect(videoSources).toEqual(allowed ? BLUESKY_VIDEO_SOURCES : [])
   })
 
   // Safari's native player follows the playlist's redirect to the CDN, which

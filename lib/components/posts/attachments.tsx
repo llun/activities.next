@@ -388,11 +388,19 @@ const BlueskyVideoPoster: FC<BlueskyVideoPosterProps> = ({
   const failed =
     useBlueskyVideoPlayback(videoRef, attachment.url, playing) || !playable
   // The tapped poster button is gone, and so is the video once it fails: keep
-  // keyboard focus on what took its place.
+  // keyboard focus on what took its place. Focus left on the page (it fell to
+  // the body with the removed video) moves to the link; focus the viewer has
+  // since taken elsewhere stays there.
   useEffect(() => {
     if (!playing) return
-    if (failed) linkRef.current?.focus()
-    else videoRef.current?.focus()
+    if (!failed) {
+      videoRef.current?.focus()
+      return
+    }
+    const active = document.activeElement
+    if (!active || active === document.body) {
+      linkRef.current?.focus({ preventScroll: true })
+    }
   }, [playing, failed])
 
   const poster = (

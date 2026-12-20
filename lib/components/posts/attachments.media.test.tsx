@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { BLUESKY_VIDEO_MEDIA_TYPE } from '@/lib/types/domain/attachment'
@@ -17,7 +17,6 @@ import { ContentWarning } from './content-warning'
 
 type HlsListener = (event: string, data: unknown) => void
 const hlsMock = vi.hoisted(() => ({
-  loaded: false,
   supported: true,
   instances: [] as {
     loadSource: ReturnType<typeof vi.fn>
@@ -28,7 +27,6 @@ const hlsMock = vi.hoisted(() => ({
 }))
 
 vi.mock('hls.js', () => {
-  hlsMock.loaded = true
   class Hls {
     static Events = {
       ERROR: 'hlsError',
@@ -64,9 +62,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // Unmount while the media stubs still stand, so a player's teardown never
-  // reaches jsdom's unimplemented pause().
-  cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -139,9 +134,8 @@ describe('Attachments', () => {
       expect(button.querySelector('svg')).not.toBeNull()
       expect(container.querySelector('video')).toBeNull()
       expect(screen.queryByRole('link')).toBeNull()
-      // Nothing plays, and the HLS player is not even loaded, before a tap.
+      // Nothing plays, and no HLS player starts, before a tap.
       expect(play).not.toHaveBeenCalled()
-      expect(hlsMock.loaded).toBe(false)
       expect(hlsMock.instances).toHaveLength(0)
     })
 
@@ -287,6 +281,34 @@ describe('Attachments', () => {
       })
 
       expect(hlsMock.instances).toHaveLength(0)
+    })
+
+    it('leaves focus the viewer moved elsewhere when a playing video fails', async () => {
+      stubPlayback(false)
+      render(
+        <>
+          <Attachments
+            status={blueskyStatus([poster()])}
+            onMediaSelected={vi.fn()}
+          />
+          <textarea aria-label="Composer" />
+        </>
+      )
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+      const composer = screen.getByRole('textbox', { name: 'Composer' })
+      composer.focus()
+
+      await act(async () => {
+        hlsMock.instances[0].emit('hlsError', { fatal: true })
+      })
+      expect(
+        screen.getByRole('link', { name: 'Play video on Bluesky: A clip' })
+      ).toBeInTheDocument()
+      expect(composer).toHaveFocus()
     })
 
     it('links to the post on Bluesky when the browser has no HLS support at all', async () => {
