@@ -8,6 +8,10 @@ import {
 } from '@/lib/services/bluesky/agent'
 import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
 import {
+  canWriteBlueskyQuoteSettings,
+  deleteBlueskyPostgate
+} from '@/lib/services/bluesky/postgate'
+import {
   isOwnBlueskyPostRecord,
   parseAtUri
 } from '@/lib/services/bluesky/records'
@@ -111,6 +115,10 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
       ) {
         throw error
       }
+    }
+    // Its quote settings go with it, as Bluesky's own app removes them.
+    if (await canWriteBlueskyQuoteSettings(database, actorId)) {
+      await deleteBlueskyPostgate(agent, uri)
     }
     // The action removed the local copy already; this heals a missed removal.
     await database.deleteBlueskyNativeCopy({ uri })

@@ -1003,6 +1003,7 @@ describe('StatusReplyBox on-device drafts', () => {
       domainHandle: false,
       sessionActive: true,
       fullAccess: false,
+      missingModeration: false,
       lastSyncedAt: null,
       homePaused: false,
       syncError: null,

@@ -29,13 +29,16 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { getClaimableHost } from './claimableHost'
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
+  BLUESKY_MODERATION_FEATURES,
   BLUESKY_OAUTH_SCOPE,
+  BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION,
   BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
   blueskyOAuthClientKind,
   describeBlueskyGrant,
   getBlueskyOAuthClient,
   readBlueskyOAuthStateKind,
   readStoredBlueskySession,
+  storedSessionAllows,
   writeStoredBlueskySession
 } from './client'
 import { isBlueskyHomeIdle } from './homeOpened'
@@ -265,6 +268,12 @@ export const getBlueskyAccountState = async (
           fullAccess:
             stored?.type === 'oauth' &&
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'full',
+          missingModeration:
+            stored?.type === 'oauth' &&
+            describeBlueskyGrant(stored.session.tokenSet.scope) === 'narrow' &&
+            BLUESKY_MODERATION_FEATURES.some(
+              (feature) => !storedSessionAllows(stored, feature)
+            ),
           lastSyncedAt: account.lastSyncedAt
             ? new Date(account.lastSyncedAt).toISOString()
             : null,
@@ -382,19 +391,21 @@ export const startBlueskyOAuth = async (
   let url: URL
   try {
     try {
+      // Refused only for an optional scope (a server holding our client
+      // document from before it was listed): stay narrow, without what that
+      // scope allows, rather than fall back to full access below.
+      const isOptionalScopeRefusal = (error: unknown) =>
+        error instanceof OAuthResponseError && error.error === 'invalid_scope'
       try {
         url = await authorize(BLUESKY_OAUTH_SCOPE)
       } catch (error) {
-        // Refused only for the update scope (a server holding our client
-        // document from before it was listed): stay narrow, without edits,
-        // rather than fall back to full access below.
-        if (
-          !(error instanceof OAuthResponseError) ||
-          error.error !== 'invalid_scope'
-        ) {
-          throw error
+        if (!isOptionalScopeRefusal(error)) throw error
+        try {
+          url = await authorize(BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION)
+        } catch (error) {
+          if (!isOptionalScopeRefusal(error)) throw error
+          url = await authorize(BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE)
         }
-        url = await authorize(BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE)
       }
     } catch (error) {
       // A server that does not know the granular scopes refuses the client

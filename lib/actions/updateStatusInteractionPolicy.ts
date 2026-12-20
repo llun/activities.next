@@ -1,5 +1,6 @@
 import { Database } from '@/lib/database/types'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyPostgateSync } from '@/lib/services/bluesky/postgate'
 import { getQueue } from '@/lib/services/queue'
 import { Actor } from '@/lib/types/domain/actor'
 import {
@@ -71,6 +72,9 @@ export const updateStatusInteractionPolicyFromUserInput = async ({
           data: { actorId: currentActor.id, statusId }
         })
       }
+
+      // The Bluesky copy, when there is one, takes the new setting too.
+      await enqueueBlueskyPostgateSync(database, statusId)
 
       return updatedStatus
     }

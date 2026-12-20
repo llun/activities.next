@@ -5,6 +5,9 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  BLUESKY_OPTIONAL_SCOPES,
+  type BlueskyOptionalFeature,
+  blueskyGrantAllows,
   blueskyGrantCanEditPosts,
   blueskyOAuthClientKind,
   createBlueskyLock,
@@ -14,6 +17,7 @@ import {
   getBlueskyOAuthClient,
   readBlueskyOAuthStateKind,
   readStoredBlueskySession,
+  storedSessionAllows,
   writeStoredBlueskySession
 } from '@/lib/services/bluesky/client'
 
@@ -499,9 +503,82 @@ describe('Bluesky OAuth scopes', () => {
         'app.bsky.notification.updateSeen'
       ].map((nsid) => `rpc:${nsid}?aud=${APPVIEW_AUD}`),
       // Edits sent to a post's Bluesky copy (putRecord).
-      'repo:app.bsky.feed.post?action=update'
+      'repo:app.bsky.feed.post?action=update',
+      // Who may quote a copy, blocks, mutes and reports.
+      'repo:app.bsky.feed.postgate?action=create&action=update&action=delete',
+      'repo:app.bsky.graph.block?action=create&action=delete',
+      `rpc:app.bsky.graph.muteActor?aud=${APPVIEW_AUD}`,
+      `rpc:app.bsky.graph.unmuteActor?aud=${APPVIEW_AUD}`,
+      'rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler'
     ]
     expect(BLUESKY_OAUTH_SCOPE.split(' ').sort()).toEqual(expected.sort())
+  })
+
+  it('asks only for scopes Bluesky reads as permissions', async () => {
+    const { RepoPermission, RpcPermission, BlobPermission } =
+      await import('@atproto/oauth-scopes')
+    for (const token of BLUESKY_OAUTH_SCOPE.split(' ')) {
+      if (token === 'atproto') continue
+      expect(
+        RepoPermission.fromString(token) ??
+          RpcPermission.fromString(token) ??
+          BlobPermission.fromString(token),
+        token
+      ).not.toBeNull()
+    }
+    const report = RpcPermission.fromString(
+      BLUESKY_OAUTH_SCOPE.split(' ').find((token) =>
+        token.includes('createReport')
+      )!
+    )
+    expect(report?.aud).toBe('did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler')
+  })
+
+  it('tells which grants allow each optional feature', () => {
+    const without = (...features: BlueskyOptionalFeature[]) =>
+      BLUESKY_OAUTH_SCOPE.split(' ')
+        .filter(
+          (token) =>
+            !features.some((feature) =>
+              (BLUESKY_OPTIONAL_SCOPES[feature] as readonly string[]).includes(
+                token
+              )
+            )
+        )
+        .join(' ')
+    for (const feature of Object.keys(
+      BLUESKY_OPTIONAL_SCOPES
+    ) as BlueskyOptionalFeature[]) {
+      expect(blueskyGrantAllows(BLUESKY_OAUTH_SCOPE, feature)).toBe(true)
+      expect(blueskyGrantAllows('atproto transition:generic', feature)).toBe(
+        true
+      )
+      // A link made before the feature's scope: narrow, without it.
+      expect(describeBlueskyGrant(without(feature))).toBe('narrow')
+      expect(blueskyGrantAllows(without(feature), feature)).toBe(false)
+      expect(blueskyGrantAllows(undefined, feature)).toBe(false)
+    }
+    // Muting needs both of its methods.
+    const halfMute = BLUESKY_OAUTH_SCOPE.split(' ')
+      .filter((token) => !token.includes('unmuteActor'))
+      .join(' ')
+    expect(blueskyGrantAllows(halfMute, 'mutes')).toBe(false)
+    expect(blueskyGrantAllows(halfMute, 'blocks')).toBe(true)
+    expect(
+      storedSessionAllows(
+        { type: 'app_password', accessJwt: 'a', refreshJwt: 'r' },
+        'reports'
+      )
+    ).toBe(true)
+    expect(
+      storedSessionAllows(
+        {
+          type: 'oauth',
+          session: { tokenSet: { scope: without('blocks') } } as never
+        },
+        'blocks'
+      )
+    ).toBe(false)
   })
 
   it('tells which grants may rewrite a post', () => {

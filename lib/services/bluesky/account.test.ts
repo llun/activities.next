@@ -21,6 +21,7 @@ import {
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
   BLUESKY_OAUTH_SCOPE,
+  BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION,
   BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
   getBlueskyOAuthClient,
   readStoredBlueskySession,
@@ -572,15 +573,20 @@ describe('Bluesky account service', () => {
           scope: BLUESKY_LEGACY_OAUTH_SCOPE,
           state: 'actor-a'
         })
-        // A refused scope is first asked again without the update scope.
+        // A refused scope is first asked again without the moderation
+        // scopes, then without the update scope too.
         if (error === 'invalid_scope') {
+          expect(scopedAuthorize).toHaveBeenNthCalledWith(2, DID, {
+            scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION,
+            state: 'actor-a'
+          })
           expect(scopedAuthorize).toHaveBeenLastCalledWith(DID, {
             scope: BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
             state: 'actor-a'
           })
         }
         expect(scopedAuthorize).toHaveBeenCalledTimes(
-          error === 'invalid_scope' ? 2 : 1
+          error === 'invalid_scope' ? 3 : 1
         )
         expect(legacyAuthorize).toHaveBeenCalledTimes(1)
         // A refused client document may be ours failing to load: a warning.
@@ -594,7 +600,7 @@ describe('Bluesky account service', () => {
       }
     )
 
-    it('stays narrow, without edits, when only the update scope is refused', async () => {
+    it('stays narrow, with edits, when only the moderation scopes are refused', async () => {
       const scopedAuthorize = vi
         .fn()
         .mockRejectedValueOnce(
@@ -602,6 +608,40 @@ describe('Bluesky account service', () => {
             error: 'invalid_scope'
           })
         )
+        .mockResolvedValue(new URL('https://auth.example.net/authorize?m=1'))
+      const legacyAuthorize = vi.fn()
+      vi.mocked(getBlueskyOAuthClient).mockImplementation(((
+        _database: unknown,
+        _domain: string,
+        kind?: string
+      ) =>
+        Promise.resolve({
+          authorize: kind === 'scoped' ? scopedAuthorize : legacyAuthorize
+        })) as never)
+      expect(
+        await startBlueskyOAuth(database, actor('actor-a'), 'alice.example.com')
+      ).toBe('https://auth.example.net/authorize?m=1')
+      expect(scopedAuthorize).toHaveBeenCalledTimes(2)
+      expect(scopedAuthorize).toHaveBeenLastCalledWith(DID, {
+        scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION,
+        state: 'actor-a'
+      })
+      expect(BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION).toContain(
+        'repo:app.bsky.feed.post?action=update'
+      )
+      expect(BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION).not.toContain('postgate')
+      expect(legacyAuthorize).not.toHaveBeenCalled()
+    })
+
+    it('stays narrow, without edits, when the update scope is refused too', async () => {
+      const refused = () =>
+        new OAuthResponseError(new Response(null, { status: 400 }), {
+          error: 'invalid_scope'
+        })
+      const scopedAuthorize = vi
+        .fn()
+        .mockRejectedValueOnce(refused())
+        .mockRejectedValueOnce(refused())
         .mockResolvedValue(new URL('https://auth.example.net/authorize?n=1'))
       const legacyAuthorize = vi.fn()
       vi.mocked(getBlueskyOAuthClient).mockImplementation(((
@@ -629,6 +669,7 @@ describe('Bluesky account service', () => {
       const scopedAuthorize = vi
         .fn()
         .mockRejectedValueOnce(refusal('invalid_scope'))
+        .mockRejectedValueOnce(refusal('invalid_scope'))
         .mockRejectedValueOnce(refusal('invalid_client_metadata'))
       const legacyAuthorize = vi
         .fn()
@@ -644,7 +685,7 @@ describe('Bluesky account service', () => {
       expect(
         await startBlueskyOAuth(database, actor('actor-a'), 'alice.example.com')
       ).toBe('https://auth.example.net/authorize?l=1')
-      expect(scopedAuthorize).toHaveBeenCalledTimes(2)
+      expect(scopedAuthorize).toHaveBeenCalledTimes(3)
       expect(legacyAuthorize).toHaveBeenCalledWith(DID, {
         scope: BLUESKY_LEGACY_OAUTH_SCOPE,
         state: 'actor-a'
@@ -1433,6 +1474,35 @@ describe('Bluesky account service', () => {
         (await getBlueskyAccountState(database, actor('actor-a'))).account
           ?.fullAccess
       ).toBe(false)
+    })
+
+    it('reports a narrow OAuth link made before blocks and quote settings', async () => {
+      await linkAlice()
+      const missing = async () =>
+        (await getBlueskyAccountState(database, actor('actor-a'))).account
+          ?.missingModeration
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION } }
+      } as never)
+      expect(await missing()).toBe(true)
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: { tokenSet: { scope: BLUESKY_OAUTH_SCOPE } }
+      } as never)
+      expect(await missing()).toBe(false)
+      // Full access already allows them.
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'oauth',
+        session: { tokenSet: { scope: 'atproto transition:generic' } }
+      } as never)
+      expect(await missing()).toBe(false)
+      vi.mocked(readStoredBlueskySession).mockResolvedValue({
+        type: 'app_password',
+        accessJwt: 'a',
+        refreshJwt: 'r'
+      } as never)
+      expect(await missing()).toBe(false)
     })
 
     it('reports a move-out session as not a live link', async () => {
