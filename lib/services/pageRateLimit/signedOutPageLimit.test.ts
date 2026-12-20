@@ -129,7 +129,7 @@ describe('signed-out page limit', () => {
     })
   })
 
-  it('gives cookies no page has confirmed one more allowance per block', async () => {
+  it('gives cookies no page has confirmed one more allowance in 10 minutes', async () => {
     // What an ended session, or a passkey challenge cookie sent under the
     // session cookie's name, looks like. A fresh one each time does not help.
     const openWithCookie = async (i: number) =>
@@ -141,6 +141,22 @@ describe('signed-out page limit', () => {
     expect(await openWithCookie(120)).toMatchObject({ allowed: false })
     vi.advanceTimersByTime(SIGNED_OUT_PAGE_BLOCK_MS - 1000)
     expect(await openWithCookie(121)).toMatchObject({ allowed: false })
+    vi.advanceTimersByTime(1000)
+    for (let i = 0; i < 120; i += 1) {
+      expect(await openWithCookie(200 + i)).toEqual({ allowed: true })
+    }
+    expect(await openWithCookie(320)).toMatchObject({ allowed: false })
+  })
+
+  it("tells a visitor with such a cookie when the address's block ends", async () => {
+    const cookie = await signedCookie('challenge')
+    await open(61, '192.0.2.1')
+    vi.advanceTimersByTime(9 * 60_000)
+    await open(60, '192.0.2.1', { cookie })
+    expect(await check(PAGE, '192.0.2.1', { cookie })).toEqual({
+      allowed: false,
+      retryAfterSeconds: 60
+    })
   })
 
   it('counts pages opened with such a cookie against the address too', async () => {

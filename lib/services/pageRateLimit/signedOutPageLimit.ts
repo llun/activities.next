@@ -25,8 +25,8 @@ const counter = createWindowCounter({
 })
 
 // What a blocked address may still open with a signed session cookie this
-// process cannot vouch for. One allowance for the whole block, because anyone
-// can get hold of such a cookie (see getSignedSessionToken).
+// process cannot vouch for: one allowance in 10 minutes, because anyone can get
+// hold of such a cookie (see getSignedSessionToken).
 const unconfirmedCounter = createWindowCounter({
   limit: SIGNED_OUT_PAGE_LIMIT,
   windowMs: SIGNED_OUT_PAGE_BLOCK_MS,
@@ -82,9 +82,9 @@ const getClientKey = (request: NextRequest): string | undefined => {
 }
 
 /**
- * Counts one public page for the visitor's address unless they are signed in. Without a trusted
- * client address nothing is counted, rather than putting everyone in one
- * bucket.
+ * Counts one public page for the visitor's address unless they are signed in.
+ * Without a trusted client address nothing is counted, rather than putting
+ * everyone in one bucket.
  */
 export const checkSignedOutPageLimit = async (
   request: NextRequest
@@ -97,8 +97,11 @@ export const checkSignedOutPageLimit = async (
   const result = counter.consume(key)
   // Signed, but not confirmed in this process: after a restart, on another
   // instance, or a session that has ended. Someone signed in at a blocked
-  // address still reaches a page that confirms it.
-  return !result.allowed && token ? unconfirmedCounter.consume(key) : result
+  // address still reaches a page that confirms it. Once that is used up too,
+  // the wait is the block's own.
+  return !result.allowed && token && unconfirmedCounter.consume(key).allowed
+    ? { allowed: true }
+    : result
 }
 
 export const resetSignedOutPageLimitForTests = () => {
