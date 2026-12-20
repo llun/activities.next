@@ -13,6 +13,10 @@
 // still spell `/api/auth/...` literally; migrating those is out of scope here.)
 export const AUTH_BASE_PATH = '/api/auth'
 
+// better-auth's own cookie names; its options here keep the default prefix.
+export const AUTH_COOKIE_PREFIX = 'better-auth'
+export const AUTH_SESSION_COOKIE_NAME = 'session_token'
+
 // The in-app page better-auth redirects a failed auth/OAuth request to
 // (`onAPIError.errorURL` in `auth.ts`, rendered by
 // `app/(nosidebar)/auth/error/page.tsx`).

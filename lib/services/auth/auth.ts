@@ -39,9 +39,6 @@ import { kyselyAdapter } from './kyselyAdapter'
 import { toTotpIssuer } from './totpIssuer'
 import { createTrustedOriginsResolver } from './trustedOrigins'
 
-export const AUTH_COOKIE_PREFIX = 'better-auth'
-export const AUTH_SESSION_COOKIE_NAME = 'session_token'
-
 // Internal-only header populated inside `auth.handler` after stripping any
 // client-supplied copy. Driving better-auth's `advanced.ipAddress` from one
 // pre-validated header keeps its IP resolution byte-for-byte aligned with

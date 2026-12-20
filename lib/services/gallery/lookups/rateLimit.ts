@@ -123,6 +123,10 @@ export const createLimiter = ({
 export interface WindowCounterOptions {
   limit: number
   windowMs: number
+  // How long a key that goes over its limit stays refused, from the first
+  // refused hit. Refused hits do not extend it. Unset, it is refused only
+  // until its window ends.
+  blockMs?: number
   // The map is bounded. Expired keys are dropped first; when every held key is
   // still live, the oldest is evicted, so a flood of fresh keys cannot refuse
   // everyone else.
@@ -157,11 +161,15 @@ export interface WindowCounter {
 export const createWindowCounter = ({
   limit,
   windowMs,
+  blockMs,
   maxKeys = 1000,
   protectCountsFrom = Number.POSITIVE_INFINITY,
   refuseWhenAllProtected = true
 }: WindowCounterOptions): WindowCounter => {
-  const windows = new Map<string, { count: number; resetAt: number }>()
+  const windows = new Map<
+    string,
+    { count: number; resetAt: number; blocked?: boolean }
+  >()
 
   const retryAfterSeconds = (resetAt: number, now: number) =>
     Math.max(1, Math.ceil((resetAt - now) / 1000))
@@ -171,6 +179,10 @@ export const createWindowCounter = ({
     const current = windows.get(key)
     if (current && current.resetAt > now) {
       if (current.count >= limit) {
+        if (blockMs !== undefined && !current.blocked) {
+          current.blocked = true
+          current.resetAt = now + blockMs
+        }
         return {
           allowed: false,
           retryAfterSeconds: retryAfterSeconds(current.resetAt, now)

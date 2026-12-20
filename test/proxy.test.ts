@@ -7,6 +7,11 @@ import os from 'os'
 import path from 'path'
 
 import { resetHostConfigCacheForTests } from '@/lib/config/host'
+import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustProxyIpHeaders'
+import {
+  SIGNED_OUT_PAGE_LIMIT,
+  resetSignedOutPageLimitForTests
+} from '@/lib/services/pageRateLimit/signedOutPageLimit'
 import { resetContentSecurityPolicyCacheForTests } from '@/lib/utils/http-headers/csp'
 import { proxy, config as proxyConfig } from '@/proxy'
 
@@ -1572,6 +1577,97 @@ describe('proxy', () => {
       expect(response?.headers.get('x-middleware-rewrite')).toBe(
         'https://public.example.com/@u@public.example.com/albums/abc'
       )
+    })
+  })
+
+  describe('signed-out page limit', () => {
+    const open = (
+      path: string,
+      init: ConstructorParameters<typeof NextRequest>[1] = {}
+    ) =>
+      proxy(
+        new NextRequest(`https://llun.social${path}`, {
+          ...init,
+          headers: {
+            host: 'llun.social',
+            'x-forwarded-for': '192.0.2.1',
+            ...init.headers
+          }
+        })
+      )
+    const reachLimit = async () => {
+      for (let i = 0; i < SIGNED_OUT_PAGE_LIMIT; i += 1) await open('/explore')
+    }
+
+    beforeEach(() => {
+      vi.stubEnv('ACTIVITIES_TRUST_PROXY_IP_HEADERS', 'true')
+      vi.stubEnv('ACTIVITIES_TRUST_PROXY_IP_HEADER', 'x-forwarded-for')
+      resetTrustProxyIpHeadersConfigCacheForTests()
+      resetSignedOutPageLimitForTests()
+    })
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      resetTrustProxyIpHeadersConfigCacheForTests()
+      resetSignedOutPageLimitForTests()
+    })
+
+    it('answers the page after the limit with the 429 card', async () => {
+      await reachLimit()
+      const response = await open('/@ada@example.com?tab=replies')
+      const html = (await response?.text()) ?? ''
+      const csp = response?.headers.get('Content-Security-Policy') ?? ''
+      const nonce = csp.match(/'nonce-([^']+)'/)?.[1]
+
+      expect(response?.status).toBe(429)
+      expect(response?.headers.get('Retry-After')).toBe('600')
+      expect(response?.headers.get('Cache-Control')).toBe('no-store')
+      expect(response?.headers.get('Content-Type')).toContain('text/html')
+      expect(response?.headers.get('x-middleware-next')).toBeNull()
+      expect(nonce).toBeTruthy()
+      expect(html).toContain(`<script nonce="${nonce}">`)
+      expect(html).toContain('Too many requests')
+      expect(html).toContain(
+        '/auth/signin?redirectBack=%2F%40ada%40example.com%3Ftab%3Dreplies'
+      )
+    })
+
+    it('limits embedded posts, in a card other sites can still frame', async () => {
+      await reachLimit()
+      const response = await open('/embed/@ada/post-1')
+
+      expect(response?.status).toBe(429)
+      expect(response?.headers.get('Cache-Control')).toBe('no-store')
+      expect(response?.headers.get('Content-Security-Policy')).toContain(
+        'frame-ancestors *'
+      )
+      expect(await response?.text()).toContain('target="_blank"')
+    })
+
+    it('counts a remote handle asked for with an ActivityPub Accept, which renders the page', async () => {
+      await reachLimit()
+      const response = await open('/@ada@example.com', {
+        headers: { Accept: 'application/activity+json' }
+      })
+      expect(response?.status).toBe(429)
+    })
+
+    it.each([
+      ['an RSS feed', '/@ada.rss', {}],
+      ['an actor document', '/@ada', { Accept: 'application/activity+json' }],
+      [
+        'a status document',
+        '/@ada/post-1',
+        { Accept: 'application/activity+json' }
+      ],
+      ['an API route', '/api/v1/timelines/public', {}],
+      ['the sign-in page', '/auth/signin', {}],
+      ['the service worker', '/sw.js', {}]
+    ])('still serves %s to a limited address', async (_, path, headers) => {
+      await reachLimit()
+      await open('/explore')
+      const response = await open(path, { headers })
+      expect(response?.status).toBe(200)
     })
   })
 

@@ -218,6 +218,42 @@ describe('createWindowCounter', () => {
     })
   })
 
+  it('with blockMs, refuses a key that went over for that long, without extending it', () => {
+    const counter = createWindowCounter({
+      limit: 2,
+      windowMs: 1000,
+      blockMs: 10_000
+    })
+    counter.tryHit('a')
+    counter.tryHit('a')
+    vi.advanceTimersByTime(900)
+
+    expect(counter.consume('a')).toEqual({
+      allowed: false,
+      retryAfterSeconds: 10
+    })
+    vi.advanceTimersByTime(9_000)
+    expect(counter.consume('a')).toEqual({
+      allowed: false,
+      retryAfterSeconds: 1
+    })
+    vi.advanceTimersByTime(1_000)
+    expect(counter.tryHit('a')).toBe(true)
+    expect(counter.tryHit('a')).toBe(true)
+    expect(counter.tryHit('a')).toBe(false)
+  })
+
+  it('with blockMs, leaves a key that only reached its limit on the normal window', () => {
+    const counter = createWindowCounter({
+      limit: 1,
+      windowMs: 1000,
+      blockMs: 10_000
+    })
+    counter.tryHit('a')
+    vi.advanceTimersByTime(1000)
+    expect(counter.tryHit('a')).toBe(true)
+  })
+
   it('evicts the oldest live key by default, so a flood of new keys never refuses anyone', () => {
     const counter = createWindowCounter({
       limit: 2,
