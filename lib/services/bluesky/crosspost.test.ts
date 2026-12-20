@@ -3640,16 +3640,24 @@ describe('Bluesky cross-post', () => {
       [
         'a passing failure, so the job tries again with the card',
         new BlueskyRequestError('com.atproto.repo.uploadBlob', 502),
-        'pending'
+        'pending',
+        null
       ],
       [
         'an ended session, so the copy fails with its reason',
         new BlueskySessionEndedError(),
-        'failed'
+        'failed',
+        BLUESKY_CROSSPOST_SESSION_ENDED_MESSAGE
+      ],
+      [
+        'a hosted account turned off, so the copy fails with its reason',
+        new BlueskyHostedAccountInactiveError('off'),
+        'failed',
+        new BlueskyHostedAccountInactiveError('off').message
       ]
     ])(
       'does not post the copy without the card after %s',
-      async (_case, error, state) => {
+      async (_case, error, state, message) => {
         const status = await ridePost(1)
         const upload = uploadBlob.getMockImplementation()!
         uploadBlob.mockImplementation(async (bytes, mimeType: string) => {
@@ -3659,13 +3667,13 @@ describe('Bluesky cross-post', () => {
         answerCreate('3kcardblip')
 
         const run = crosspostStatus(database, status.id)
-        if (state === 'pending') await expect(run).rejects.toThrow()
+        if (state === 'pending') await expect(run).rejects.toBe(error)
         else await run
 
         expect(createCall()).toBeUndefined()
         await expect(
           database.getBlueskyCrosspost({ statusId: status.id })
-        ).resolves.toMatchObject({ state })
+        ).resolves.toMatchObject({ state, error: message })
       }
     )
 
