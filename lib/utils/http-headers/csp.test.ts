@@ -248,6 +248,67 @@ describe('getContentSecurityPolicy img-src youtube poster', () => {
   })
 })
 
+describe('getContentSecurityPolicy connect-src Bluesky video', () => {
+  const originalRemoteMediaDomains =
+    process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
+
+  const getConnectSources = () => getDirectiveSources('connect-src')
+
+  beforeEach(() => {
+    resetContentSecurityPolicyCacheForTests()
+  })
+
+  afterEach(() => {
+    if (originalRemoteMediaDomains === undefined) {
+      delete process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
+    } else {
+      process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS =
+        originalRemoteMediaDomains
+    }
+    resetContentSecurityPolicyCacheForTests()
+  })
+
+  // hls.js fetches the playlist and its segments; the web UI plays nothing
+  // from any other host, so connect-src gains that one host, never https:.
+  it('lets the page fetch the Bluesky video host and its CDN, and only them, by default', () => {
+    delete process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
+    resetContentSecurityPolicyCacheForTests()
+
+    const sources = getConnectSources()
+    expect(sources).toContain('https://video.bsky.app')
+    expect(sources).toContain('https://video.cdn.bsky.app')
+    expect(sources).not.toContain('https:')
+  })
+
+  it.each([
+    {
+      description: 'leaves it out when remote media is fully blocked',
+      allowRemoteMediaDomains: '[]',
+      allowed: false
+    },
+    {
+      description: 'leaves it out when remote media is narrowed to other hosts',
+      allowRemoteMediaDomains: JSON.stringify(['remote-cdn.example.com']),
+      allowed: false
+    },
+    {
+      description: 'keeps it when remote media is narrowed to include it',
+      allowRemoteMediaDomains: JSON.stringify([
+        'remote-cdn.example.com',
+        'video.bsky.app'
+      ]),
+      allowed: true
+    }
+  ])('$description', ({ allowRemoteMediaDomains, allowed }) => {
+    process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS = allowRemoteMediaDomains
+    resetContentSecurityPolicyCacheForTests()
+
+    const sources = getConnectSources()
+    expect(sources.includes('https://video.bsky.app')).toBe(allowed)
+    expect(sources.includes('https://video.cdn.bsky.app')).toBe(allowed)
+  })
+})
+
 describe('getContentSecurityPolicy frame-ancestors', () => {
   beforeEach(() => {
     resetContentSecurityPolicyCacheForTests()

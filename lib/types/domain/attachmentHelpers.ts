@@ -12,11 +12,26 @@ const FITNESS_MEDIA_TYPE_PATTERN = /(?:^|[./+-])(fit|gpx|tcx)(?:$|[./+-])/i
 const FITNESS_FILE_PATH_SEGMENT = '/api/v1/fitness-files/'
 
 // The HLS playlist a Bluesky video's `video#view` carries, stored as the
-// attachment's url with its thumbnail. No `<video src>` here plays it: the web
-// UI shows the thumbnail, a post's with a play mark linking to the post on
-// Bluesky. Mastodon API clients get it as a video, since their players
-// handle HLS.
+// attachment's url with its thumbnail. The web UI shows the thumbnail with a
+// play mark and plays the playlist in place when tapped (natively in Safari,
+// through a lazily loaded hls.js elsewhere). Mastodon API clients get it as a
+// video, since their players handle HLS.
 export const BLUESKY_VIDEO_MEDIA_TYPE = 'application/vnd.apple.mpegurl'
+
+// The one host the web UI plays Bluesky video from, and the CDN it redirects
+// the playlist's parts to. The page's CSP lets `connect-src` reach both (hls.js
+// fetches the playlist and segments), so a playlist anywhere else is never
+// played here: its post links to Bluesky.
+export const BLUESKY_VIDEO_ORIGIN = 'https://video.bsky.app'
+export const BLUESKY_VIDEO_CDN_ORIGIN = 'https://video.cdn.bsky.app'
+
+export const isBlueskyVideoPlaylistUrl = (url: string): boolean => {
+  try {
+    return new URL(url).origin === BLUESKY_VIDEO_ORIGIN
+  } catch {
+    return false
+  }
+}
 
 const getPathnameFromUrl = (value: string) => {
   try {

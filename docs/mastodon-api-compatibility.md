@@ -1683,8 +1683,8 @@ sharing. The code is in `lib/services/bluesky/`:
   blocked) or that cannot be stored (an id too long for its column) is
   dropped, and one failed post never stops the rest; media URLs that are not
   https are left out. Images and gallery images become attachments in their
-  order; a video becomes one too, its poster image with a play mark that opens
-  the post on bsky.app (a video without an https thumbnail and playlist is
+  order; a video becomes one too, its poster image with a play mark that plays
+  it in place (or opens the post on bsky.app when it cannot play here; a video without an https thumbnail and playlist is
   added to the text as a link instead; Mastodon API clients get it as a video
   of its HLS playlist), and a link card is added to the text as a link (the
   card's own URL). A quoted post becomes the post's quote edge

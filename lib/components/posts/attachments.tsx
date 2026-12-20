@@ -33,6 +33,7 @@ import { BlurhashCanvas } from './BlurhashCanvas'
 import { LiferCaption, isCaptionOfLifer } from './LiferCaption'
 import { MediaStripEdges } from './MediaStripEdges'
 import { Media } from './media'
+import { useBlueskyVideoPlayback } from './useBlueskyVideoPlayback'
 import {
   SCROLL_EDGE_TOLERANCE,
   useMediaStripScroll
@@ -348,9 +349,10 @@ const AnimationCard: FC<AnimationCardProps> = ({
   )
 }
 
-// A Bluesky video's poster: the thumbnail in the same box a picture gets, with
-// a play mark that opens the post on Bluesky. It is a link, never the in-app
-// media viewer, and it never creates a `<video>`.
+// A Bluesky video: its thumbnail in the same box a picture gets, with a play
+// mark. Tapping it plays the video in place with the browser's controls (see
+// `useBlueskyVideoPlayback`); it never opens the in-app media viewer. When the
+// video cannot play here, the poster links to the post on Bluesky instead.
 const isBlueskyVideoPoster = (attachment: Attachment, status: Status) =>
   status.network === 'bluesky' &&
   attachment.mediaType === BLUESKY_VIDEO_MEDIA_TYPE &&
@@ -376,24 +378,16 @@ const BlueskyVideoPoster: FC<BlueskyVideoPosterProps> = ({
   revealImmediately
 }) => {
   const alt = attachment.name?.trim()
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={
-        alt ? `Play video on Bluesky: ${alt}` : 'Play video on Bluesky'
-      }
-      className={cn(
-        MEDIA_BOX_CLASS,
-        // The box's zoom cursor belongs to the viewer; this is a link.
-        'cursor-pointer!',
-        MEDIA_FOCUS_CLASS,
-        className
-      )}
-      style={style}
-      onClick={(event) => event.stopPropagation()}
-    >
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const failed = useBlueskyVideoPlayback(videoRef, attachment.url, playing)
+  // The tapped poster button is gone: keep keyboard focus on the video.
+  useEffect(() => {
+    if (playing) videoRef.current?.focus()
+  }, [playing])
+
+  const poster = (
+    <>
       <Media
         className={mediaClassName}
         attachment={attachment}
@@ -409,7 +403,72 @@ const BlueskyVideoPoster: FC<BlueskyVideoPosterProps> = ({
       >
         <Play className="size-4 fill-current ml-0.5" aria-hidden="true" />
       </span>
-    </a>
+    </>
+  )
+
+  if (failed) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={
+          alt ? `Play video on Bluesky: ${alt}` : 'Play video on Bluesky'
+        }
+        className={cn(
+          MEDIA_BOX_CLASS,
+          // The box's zoom cursor belongs to the viewer; this is a link.
+          'cursor-pointer!',
+          MEDIA_FOCUS_CLASS,
+          className
+        )}
+        style={style}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {poster}
+      </a>
+    )
+  }
+
+  if (playing) {
+    return (
+      <div
+        className={cn(MEDIA_BOX_CLASS, 'cursor-auto bg-black', className)}
+        style={style}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <video
+          ref={videoRef}
+          className={cn(mediaClassName, 'object-contain')}
+          poster={attachment.thumbnailUrl ?? undefined}
+          controls
+          playsInline
+          preload="none"
+          aria-label={alt || 'Video'}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={alt ? `Play video: ${alt}` : 'Play video'}
+      className={cn(
+        MEDIA_BOX_CLASS,
+        // The box's zoom cursor belongs to the viewer; this plays in place.
+        'cursor-pointer!',
+        MEDIA_FOCUS_CLASS,
+        className
+      )}
+      style={style}
+      onClick={(event) => {
+        event.stopPropagation()
+        setPlaying(true)
+      }}
+    >
+      {poster}
+    </button>
   )
 }
 

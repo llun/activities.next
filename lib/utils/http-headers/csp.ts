@@ -1,6 +1,10 @@
 import { getProxyHostConfig } from '@/lib/config/host'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getSecurityHeaderConfig } from '@/lib/config/securityHeaders'
+import {
+  BLUESKY_VIDEO_CDN_ORIGIN,
+  BLUESKY_VIDEO_ORIGIN
+} from '@/lib/types/domain/attachmentHelpers'
 
 import { type SecurityHeader, getStaticSecurityHeaders } from './static'
 
@@ -191,6 +195,15 @@ const buildContentSecurityPolicy = (
   // two only diverge under ACTIVITIES_INSECURE_AUTH=true, which is local-dev-only
   // (served over http from 'self') and must not be paired with a CDN-fronted host.
   const appOriginSource = getCspSource(getProxyHostConfig().host)
+  // hls.js fetches a Bluesky video's playlist and segments, so the host the
+  // web UI plays them from (and its CDN, which it redirects segments to) is
+  // reachable when remote media may load from it. Safari plays the same
+  // playlist natively under `media-src`.
+  const blueskyVideoSources =
+    remoteMediaSources.includes('https:') ||
+    remoteMediaSources.includes(BLUESKY_VIDEO_ORIGIN)
+      ? [BLUESKY_VIDEO_ORIGIN, BLUESKY_VIDEO_CDN_ORIGIN]
+      : []
   const connectSources = Array.from(
     new Set([
       "'self'",
@@ -203,6 +216,7 @@ const buildContentSecurityPolicy = (
       ...getDefaultS3CspSources(mediaStorage),
       ...getDefaultS3CspSources(fitnessStorage),
       ...photoEditorModelSources,
+      ...blueskyVideoSources,
       ...(isDevelopment() ? ['ws:', 'wss:'] : [])
     ])
   ).join(' ')

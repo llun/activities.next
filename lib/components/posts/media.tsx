@@ -192,7 +192,7 @@ export const Media: FC<Props> = ({
   }
 
   // A Bluesky video's HLS playlist is not played here: every surface shows
-  // its poster picture instead.
+  // its poster picture, and a post's attachments play it when tapped.
   const isBlueskyVideo =
     attachment.mediaType === BLUESKY_VIDEO_MEDIA_TYPE &&
     Boolean(attachment.thumbnailUrl)
