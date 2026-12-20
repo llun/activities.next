@@ -22,7 +22,10 @@ import type {
   getStatusIfReadable
 } from '@/lib/client/statuses'
 import { EXPECTED_ACTOR_MISMATCH_ERROR } from '@/lib/services/statuses/expectedActor'
-import { isBlueskyStatus } from '@/lib/types/domain/statusHelpers'
+import {
+  getOriginalStatus,
+  isBlueskyStatus
+} from '@/lib/types/domain/statusHelpers'
 import {
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_REPLY_QUEUE_DISABLED_REASON
@@ -169,6 +172,14 @@ const lockMessage = (
     wayOut: wayOut(draft)
   }).message
 
+// A reply to or a quote of a Bluesky post: posted to Bluesky only, never
+// queued or retried automatically (a retry could post it twice there).
+const isBlueskyOnlyDraft = (draft: DraftRecord): boolean =>
+  Boolean(
+    (draft.replyTo && isBlueskyStatus(draft.replyTo)) ||
+    (draft.quoteOf && isBlueskyStatus(getOriginalStatus(draft.quoteOf)))
+  )
+
 /**
  * Turns a failed pre-flight, upload or POST into a queue outcome; the checks
  * run in order, so the first match wins. `preflight`: nothing was POSTed in
@@ -182,7 +193,7 @@ export const classifySendOutcome = (
 ): Outcome => {
   // Bluesky replies are never queued or retried automatically (each retry
   // could post a duplicate reply on Bluesky).
-  if (draft.replyTo && isBlueskyStatus(draft.replyTo)) {
+  if (isBlueskyOnlyDraft(draft)) {
     if (preflight) {
       return needsReview(BLUESKY_REPLY_QUEUE_DISABLED_REASON)
     }
@@ -329,7 +340,7 @@ export const preflight = async (
   now: number,
   signal?: AbortSignal
 ): Promise<Outcome | null> => {
-  if (draft.replyTo && isBlueskyStatus(draft.replyTo)) {
+  if (isBlueskyOnlyDraft(draft)) {
     return needsReview(BLUESKY_REPLY_QUEUE_DISABLED_REASON)
   }
   if (draft.queue && now - draft.queue.queuedAt > MAX_QUEUE_AGE_MS) {
@@ -545,7 +556,7 @@ const sendOne = async (
   let draft = claimed
   let posting = false
   try {
-    if (draft.replyTo && isBlueskyStatus(draft.replyTo)) {
+    if (isBlueskyOnlyDraft(draft)) {
       return {
         draft,
         outcome: needsReview(BLUESKY_REPLY_QUEUE_DISABLED_REASON)

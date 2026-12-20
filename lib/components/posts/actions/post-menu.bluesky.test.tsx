@@ -148,6 +148,45 @@ describe('PostMenu for Bluesky posts', () => {
     resetBlueskyAccountStore()
   })
 
+  it('offers Quote post on a Bluesky post only once the viewer has a linked Bluesky account', async () => {
+    const otherPost = makeBlueskyStatus(OTHER_DID, 'other.bsky.social')
+    const onQuote = vi.fn()
+    const { unmount } = render(
+      <PostMenu
+        status={otherPost}
+        isOwner={false}
+        canEdit={false}
+        viewerId={VIEWER_ID}
+        onQuote={onQuote}
+      />
+    )
+    await openMenu()
+    await waitFor(() => expect(getBlueskyAccount).toHaveBeenCalled())
+    expect(
+      screen.queryByRole('menuitem', { name: 'Quote post' })
+    ).not.toBeInTheDocument()
+    unmount()
+
+    resetBlueskyAccountStore()
+    vi.mocked(getBlueskyAccount).mockResolvedValue({
+      oauthAvailable: true,
+      account: linkedAccount,
+      instanceHandle: null
+    })
+    render(
+      <PostMenu
+        status={otherPost}
+        isOwner={false}
+        canEdit={false}
+        viewerId={VIEWER_ID}
+        onQuote={onQuote}
+      />
+    )
+    await openMenu()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Quote post' }))
+    expect(onQuote).toHaveBeenCalledWith(otherPost)
+  })
+
   it('shows Delete post and hides Edit, Mute, Block, and Report for the viewer own Bluesky post', async () => {
     const ownBlueskyStatus = makeBlueskyStatus(OWN_DID, 'me.bsky.social')
     vi.mocked(getBlueskyAccount).mockResolvedValue({

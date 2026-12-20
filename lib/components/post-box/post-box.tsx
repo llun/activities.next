@@ -105,6 +105,7 @@ import {
 } from '@/lib/utils/blueskyEditEligibility'
 import {
   BLUESKY_MAX_POST_IMAGES,
+  BLUESKY_QUOTE_TOO_LONG_MESSAGE,
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
   BLUESKY_REPLY_LOCKING_MESSAGES,
   BLUESKY_TOO_LONG_MESSAGE,
@@ -297,12 +298,24 @@ export const PostBox: FC<Props> = ({
   const isBlueskyReply = Boolean(
     replyTarget && !editStatus && isBlueskyStatus(replyTarget)
   )
+  // A quote of a Bluesky post goes to Bluesky only, like a reply to one (a
+  // reply to a fediverse post cannot quote one).
+  const quoteTarget = quotedStatus ? getOriginalStatus(quotedStatus) : null
+  const isBlueskyQuote = Boolean(
+    quoteTarget &&
+    !editStatus &&
+    isBlueskyStatus(quoteTarget) &&
+    (!replyTarget || isBlueskyReply)
+  )
+  // Posted to Bluesky only, with Bluesky's limits: a reply to or a quote of a
+  // Bluesky post.
+  const isBlueskyOnly = isBlueskyReply || isBlueskyQuote
   // Editing the viewer's own Bluesky post: Bluesky takes one edit of its text
   // and its images' alt text, in the post's first five minutes. Everything
   // else about the post is fixed, so the composer hides those controls.
   const isBlueskyOwnEdit = Boolean(editStatus && isBlueskyStatus(editStatus))
   // What Bluesky counts and cuts: a reply, or that same post being edited.
-  const isBlueskyLength = isBlueskyReply || isBlueskyOwnEdit
+  const isBlueskyLength = isBlueskyOnly || isBlueskyOwnEdit
   const isWithinPostLengthLimit = useCallback(
     (value: string) =>
       isBlueskyLength
@@ -338,10 +351,10 @@ export const PostBox: FC<Props> = ({
     parentCrosspost?.state === 'pending'
   const canCrosspost =
     !editStatus &&
-    !isBlueskyReply &&
+    !isBlueskyOnly &&
     (!replyTarget ||
       (replyTarget.actorId === profile.id && parentCrosspostContinues))
-  const needsBlueskyAccount = isBlueskyReply || canCrosspost
+  const needsBlueskyAccount = isBlueskyOnly || canCrosspost
   const linkedBlueskyAccount = useLinkedBlueskyAccount(
     needsBlueskyAccount ? profile.id : undefined
   )
@@ -876,7 +889,7 @@ export const PostBox: FC<Props> = ({
     // A locked Bluesky reply was already posted on Bluesky and must not be
     // resent.
     setAllowPost(
-      isBlueskyReply && draftLocked
+      isBlueskyOnly && draftLocked
         ? false
         : draftLocked ||
             canSubmitNewPost(textRef.current, postExtensionRef.current)
@@ -886,7 +899,7 @@ export const PostBox: FC<Props> = ({
     // refs, and every draft edit already recomputes `allowPost` in its handler.
   }, [
     canSubmitNewPost,
-    isBlueskyReply,
+    isBlueskyOnly,
     isPosting,
     editStatus,
     draftLocked,
@@ -1471,7 +1484,7 @@ export const PostBox: FC<Props> = ({
     // Nothing worth keeping (an untouched composer): no empty record.
     if (getDraftContent() === null) return
     if (queue) {
-      if (isBlueskyReply) return
+      if (isBlueskyOnly) return
       if (!allowPost) return
       if (!draftLocked && !isWithinPostLengthLimit(textRef.current)) {
         return
@@ -1527,12 +1540,12 @@ export const PostBox: FC<Props> = ({
   const onPost = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
     if (!allowPost) return
-    if (isBlueskyReply && draftLockedRef.current) return
+    if (isBlueskyOnly && draftLockedRef.current) return
     // A Bluesky reply carrying media other than images (say, restored from a
     // draft) must not upload or silently drop it: keep the draft and its
     // attachments until the user removes them.
     if (
-      isBlueskyReply &&
+      isBlueskyOnly &&
       [
         ...postExtension.attachments,
         ...postExtensionRef.current.attachments
@@ -1831,12 +1844,12 @@ export const PostBox: FC<Props> = ({
       if (!(await checkpointAttempt())) return
       const response = await createNote({
         message,
-        contentWarning: isBlueskyReply ? '' : contentWarning,
+        contentWarning: isBlueskyOnly ? '' : contentWarning,
         replyStatus,
         quotedStatus,
         attachments,
-        fitnessFileId: isBlueskyReply ? undefined : fitnessFileId,
-        visibility: isBlueskyReply ? 'public' : postExtension.visibility,
+        fitnessFileId: isBlueskyOnly ? undefined : fitnessFileId,
+        visibility: isBlueskyOnly ? 'public' : postExtension.visibility,
         quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
         language: postExtension.language,
         sensitive: postExtension.sensitive,
@@ -1867,7 +1880,7 @@ export const PostBox: FC<Props> = ({
       setIsPosting(false)
       reportRequestFailure(error)
       if (
-        isBlueskyReply &&
+        isBlueskyOnly &&
         error instanceof ApiRequestError &&
         error.status === 503 &&
         BLUESKY_REPLY_LOCKING_MESSAGES.includes(error.message)
@@ -1889,7 +1902,7 @@ export const PostBox: FC<Props> = ({
       // Bluesky reply it kept answers with one of the locking messages above,
       // so any other Bluesky reply failure was not kept.
       const keptByServer =
-        !editStatus && !isBlueskyReply && isPostKeptByServer(error)
+        !editStatus && !isBlueskyOnly && isPostKeptByServer(error)
       if (keptByServer) {
         markAttachmentsPosted(createAttempt)
         if (createFitnessFileId) {
@@ -2160,7 +2173,7 @@ export const PostBox: FC<Props> = ({
     // being posted: the submit already captured the attachments, and a late
     // one would upload for nothing.
     if (
-      (isBlueskyReply && !isBlueskyReplyAttachment(attachment)) ||
+      (isBlueskyOnly && !isBlueskyReplyAttachment(attachment)) ||
       submitInFlightRef.current ||
       draftLockedRef.current
     ) {
@@ -2180,7 +2193,7 @@ export const PostBox: FC<Props> = ({
     // check is not redundant with the picker's availableSlots gate or the
     // reducer's cap — do not delete it as a "already checked twice"
     // simplification.
-    const cap = isBlueskyReply
+    const cap = isBlueskyOnly
       ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
       : getMediaAttachmentCap(
           maxMediaAttachments,
@@ -2236,7 +2249,7 @@ export const PostBox: FC<Props> = ({
   }
 
   const onTogglePoll = () => {
-    if (isBlueskyReply) return
+    if (isBlueskyOnly) return
     // The poll replaces any attached media (the reducer drops it and revokes
     // the previews), so delete what was already uploaded for it instead of
     // orphaning it on the server.
@@ -2248,7 +2261,7 @@ export const PostBox: FC<Props> = ({
   }
 
   const onToggleContentWarning = () => {
-    if (isBlueskyReply) return
+    if (isBlueskyOnly) return
     const nextVisible = !postExtension.contentWarningVisible
     dispatch(setContentWarningVisibility(nextVisible))
     if (!editStatus) return
@@ -2345,7 +2358,7 @@ export const PostBox: FC<Props> = ({
         }
         // Media a Bluesky reply cannot carry stays in the draft unuploaded,
         // for its author to remove.
-        const uploads = !isBlueskyReply || isBlueskyReplyAttachment(restored)
+        const uploads = !isBlueskyOnly || isBlueskyReplyAttachment(restored)
         const attachment: PostBoxAttachment = {
           ...restored,
           isLoading: uploads
@@ -2691,7 +2704,7 @@ export const PostBox: FC<Props> = ({
       : null
   const queueDisabledReason = getQueueDisabledReason(
     postExtension.attachments,
-    { blueskyReply: isBlueskyReply }
+    { blueskyReply: isBlueskyOnly }
   )
 
   // Offline an implicit submit (Enter in a lone text field, such as the
@@ -2708,18 +2721,23 @@ export const PostBox: FC<Props> = ({
     : null
   // Media a Bluesky reply cannot carry: anything but images.
   const hasBlueskyAttachments =
-    isBlueskyReply &&
+    isBlueskyOnly &&
     postExtension.attachments.some(
       (attachment) => !isBlueskyReplyAttachment(attachment)
     )
   const remainingCharacters = blueskyLengthState
     ? blueskyLengthState.remaining
     : maxStatusCharacters - text.length
-  const blueskyLengthError =
+  const blueskyLengthMessage =
     blueskyLengthState && !draftLocked ? blueskyLengthState.errorMessage : null
   const isBlueskyLimitWarning =
-    Boolean(blueskyLengthError) &&
-    blueskyLengthError === BLUESKY_TOO_LONG_MESSAGE
+    Boolean(blueskyLengthMessage) &&
+    blueskyLengthMessage === BLUESKY_TOO_LONG_MESSAGE
+  // A quote that replies to nothing is called a quote, as the server does.
+  const blueskyLengthError =
+    isBlueskyLimitWarning && isBlueskyQuote && !isBlueskyReply
+      ? BLUESKY_QUOTE_TOO_LONG_MESSAGE
+      : blueskyLengthMessage
   const isInstanceLimitError =
     Boolean(blueskyLengthError) && !isBlueskyLimitWarning
   const blueskyCrosspostOn = Boolean(
@@ -2903,9 +2921,9 @@ export const PostBox: FC<Props> = ({
                 attachments={postExtension.attachments}
                 fileNames={fileNames}
                 disabled={isPosting || draftLocked}
-                imagesOnly={isBlueskyReply}
+                imagesOnly={isBlueskyOnly}
                 maxAttachments={
-                  isBlueskyReply
+                  isBlueskyOnly
                     ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
                     : getMediaAttachmentCap(
                         maxMediaAttachments,
@@ -2931,7 +2949,7 @@ export const PostBox: FC<Props> = ({
               onChooseFitnessFile={() => fitnessFileInputRef.current?.open()}
               pollShowing={postExtension.poll.showing}
               quoting={Boolean(quotedStatus)}
-              blueskyReply={isBlueskyReply}
+              blueskyReply={isBlueskyOnly}
               blueskyOwnEdit={isBlueskyOwnEdit}
               onTogglePoll={onTogglePoll}
               contentWarningVisible={postExtension.contentWarningVisible}
@@ -2978,11 +2996,13 @@ export const PostBox: FC<Props> = ({
           </div>
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {isBlueskyReply ? (
+            {isBlueskyOnly ? (
               <span className="text-xs text-muted-foreground">
-                {linkedBlueskyAccount?.handle
-                  ? `Replying on Bluesky as ${linkedBlueskyAccount.handle} · public`
-                  : 'Replying on Bluesky · public'}
+                {`${isBlueskyReply ? 'Replying' : 'Quoting'} on Bluesky${
+                  linkedBlueskyAccount?.handle
+                    ? ` as ${linkedBlueskyAccount.handle}`
+                    : ''
+                } · public`}
               </span>
             ) : null}
             {blueskyLengthError ? (
@@ -3031,7 +3051,7 @@ export const PostBox: FC<Props> = ({
             >
               {remainingCharacters}
             </span>
-            {isBlueskyReply || isBlueskyOwnEdit ? null : (
+            {isBlueskyOnly || isBlueskyOwnEdit ? null : (
               // Who will see the post, always in view beside Post (a Bluesky
               // reply is always public, said in the line above instead, and a
               // Bluesky post cannot change who sees it).
@@ -3073,7 +3093,7 @@ export const PostBox: FC<Props> = ({
             {offlineSplit ? (
               <OfflineSubmitButtons
                 disabled={
-                  !allowPost || isPosting || (isBlueskyReply && draftLocked)
+                  !allowPost || isPosting || (isBlueskyOnly && draftLocked)
                 }
                 queueDisabledReason={queueDisabledReason}
                 reasonId={reasonId}
@@ -3088,7 +3108,7 @@ export const PostBox: FC<Props> = ({
                   missingDescription ||
                   settingsLoading ||
                   hasBlueskyAttachments ||
-                  (isBlueskyReply && draftLocked)
+                  (isBlueskyOnly && draftLocked)
                 }
                 type="submit"
                 size="sm"
@@ -3125,7 +3145,7 @@ export const PostBox: FC<Props> = ({
         {lockedMessage ? (
           <div className="mt-3 flex items-center justify-between gap-2">
             <div role="status" className="text-xs text-muted-foreground">
-              {isBlueskyReply
+              {isBlueskyOnly
                 ? lockedMessage
                 : `${lockedMessage} ${DRAFT_LOCKED_NOTICE}`}
             </div>

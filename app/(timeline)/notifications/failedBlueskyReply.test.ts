@@ -43,9 +43,25 @@ describe('resolveFailedBlueskyReply', () => {
       await resolveFailedBlueskyReply(database, notification, AUTHOR_ID)
     ).toEqual({
       text: 'My reply text',
-      reason: 'Bluesky did not accept the reply.'
+      reason: 'Bluesky did not accept the reply.',
+      kind: 'reply'
     })
     expect(getBlueskyReplyWrite).toHaveBeenCalledWith({ statusId: REPLY_ID })
+  })
+
+  it('calls a write that replies to nothing and embeds a post a quote', async () => {
+    getBlueskyReplyWrite.mockResolvedValue(
+      failedWrite({
+        record: JSON.stringify({
+          text: 'Look',
+          embed: { $type: 'app.bsky.embed.record' }
+        })
+      })
+    )
+
+    expect(
+      await resolveFailedBlueskyReply(database, notification, AUTHOR_ID)
+    ).toMatchObject({ kind: 'quote' })
   })
 
   it('returns a null reason when the write has no error', async () => {
@@ -53,7 +69,7 @@ describe('resolveFailedBlueskyReply', () => {
 
     expect(
       await resolveFailedBlueskyReply(database, notification, AUTHOR_ID)
-    ).toEqual({ text: 'My reply text', reason: null })
+    ).toEqual({ text: 'My reply text', reason: null, kind: 'reply' })
   })
 
   it('returns nothing to anyone but the author', async () => {

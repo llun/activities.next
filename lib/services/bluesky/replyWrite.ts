@@ -56,7 +56,10 @@ import {
   parseBlueskyPostView,
   storeBlueskyPostView
 } from './records'
-import { blueskyReplyFailedGroupKey } from './replyFailedGroupKey'
+import {
+  blueskyReplyFailedGroupKey,
+  blueskyWriteKind
+} from './replyFailedGroupKey'
 import { withReplyLock } from './replyLock'
 
 // A write still not done after this is queued for one last attempt by the
@@ -77,7 +80,7 @@ export const BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE =
 export const BLUESKY_REPLY_SESSION_ENDED_MESSAGE =
   'Your Bluesky sign-in ended. Link the account again in Settings › Other networks.'
 export const BLUESKY_REPLY_COLLISION_MESSAGE =
-  'Bluesky already holds a different post under this reply’s key.'
+  'Bluesky already holds a different post under this post’s key.'
 export const BLUESKY_REPLY_UNEXPECTED_MESSAGE =
   'Bluesky answered in a way this server could not use.'
 export const BLUESKY_REPLY_REFUSED_MESSAGE = 'Bluesky did not accept the reply.'
@@ -88,9 +91,12 @@ export const BLUESKY_REPLY_IMAGE_MISSING_MESSAGE =
 const MAX_REASON_LENGTH = 300
 
 // A reply's images are uploaded by its job, not by the request: the stored
-// record carries this placeholder embed naming the author's media rows, and
-// the job writes the uploaded images in its place. It never reaches a PDS.
+// record carries this placeholder embed naming the author's media rows (and,
+// for a quote, the quoted post's strong ref under `quote`), and the job writes
+// the uploaded images in its place. It never reaches a PDS.
 export const PENDING_REPLY_IMAGES_TYPE = 'next.activities.pendingReplyImages'
+export const QUOTE_EMBED_TYPE = 'app.bsky.embed.record'
+const QUOTE_WITH_MEDIA_EMBED_TYPE = 'app.bsky.embed.recordWithMedia'
 
 export const readPublicPostByUri = async (
   uri: string
@@ -143,7 +149,26 @@ const isPermanentWriteFailure = (error: unknown): boolean =>
   error instanceof BlueskyUnexpectedAnswerError ||
   (error instanceof BlueskyRequestError && !isRetryableBlueskyWriteError(error))
 
-const failureReason = (error: unknown): string => {
+// Bluesky's refusal of a quote that replies to nothing names a quote.
+const BLUESKY_QUOTE_REFUSED_MESSAGE = 'Bluesky did not accept the quote.'
+const BLUESKY_QUOTE_IMAGE_MISSING_MESSAGE =
+  'An image in this quote could not be read.'
+
+const failureReason = (
+  error: unknown,
+  kind: 'reply' | 'quote' = 'reply'
+): string => {
+  const reason = replyFailureReason(error)
+  if (kind === 'reply') return reason
+  if (reason === BLUESKY_REPLY_IMAGE_MISSING_MESSAGE) {
+    return BLUESKY_QUOTE_IMAGE_MISSING_MESSAGE
+  }
+  return reason.startsWith(BLUESKY_REPLY_REFUSED_MESSAGE)
+    ? `${BLUESKY_QUOTE_REFUSED_MESSAGE}${reason.slice(BLUESKY_REPLY_REFUSED_MESSAGE.length)}`
+    : reason
+}
+
+const replyFailureReason = (error: unknown): string => {
   if (error instanceof BlueskyHostedAccountInactiveError) return error.message
   if (error instanceof BlueskySessionEndedError) {
     return BLUESKY_REPLY_SESSION_ENDED_MESSAGE
@@ -191,7 +216,8 @@ const notifyFailure = async (database: Database, write: BlueskyReplyWrite) => {
                   recipient: actor,
                   brand: await resolveActorEmailBrand(database, actor),
                   reason: write.error ?? BLUESKY_REPLY_REFUSED_MESSAGE,
-                  text: write.text
+                  text: write.text,
+                  kind: blueskyWriteKind(write.record)
                 })
               }
             : undefined
@@ -306,12 +332,26 @@ const uploadPendingImages = async (
   return images
 }
 
-// How many images `record` carries in an images or gallery embed; undefined
-// for a record with neither, or none to read.
+// The quoted post's strong ref a pending images embed carries, if any.
+const pendingQuote = (
+  record: Record<string, unknown>
+): Record<string, unknown> | null => {
+  const embed = isRecord(record.embed) ? record.embed : null
+  return embed?.$type === PENDING_REPLY_IMAGES_TYPE && isRecord(embed.quote)
+    ? embed.quote
+    : null
+}
+
+// How many images `record` carries in an images or gallery embed (a quote's
+// under its `media`); undefined for a record with neither, or none to read.
 const recordImageCount = (
   record: Record<string, unknown> | undefined
 ): number | undefined => {
-  const embed = isRecord(record?.embed) ? record.embed : null
+  const outer = isRecord(record?.embed) ? record.embed : null
+  const embed =
+    outer?.$type === QUOTE_WITH_MEDIA_EMBED_TYPE && isRecord(outer.media)
+      ? outer.media
+      : outer
   const list =
     embed?.$type === 'app.bsky.embed.images'
       ? embed.images
@@ -378,8 +418,22 @@ const writeToPds = async (
       record
     )
     uploadingImages = false
+    const quote = pendingQuote(record)
+    // A quote's images go beside the quoted post (an older PDS that refuses a
+    // gallery there gets the first images, as below).
     const withImages = (list: CrosspostImage[]) =>
-      list.length > 0 ? { ...record, embed: buildImagesEmbed(list) } : record
+      list.length === 0
+        ? record
+        : {
+            ...record,
+            embed: quote
+              ? {
+                  $type: QUOTE_WITH_MEDIA_EMBED_TYPE,
+                  record: { $type: QUOTE_EMBED_TYPE, record: quote },
+                  media: buildImagesEmbed(list)
+                }
+              : buildImagesEmbed(list)
+          }
     const send = async (sent: Record<string, unknown>) => {
       const result = await createOrRecoverPostRecord(
         agent,
@@ -425,7 +479,9 @@ const writeToPds = async (
       await failWrite(
         database,
         write,
-        permanent ? failureReason(error) : BLUESKY_REPLY_TIMED_OUT_MESSAGE,
+        permanent
+          ? failureReason(error, blueskyWriteKind(write.record))
+          : BLUESKY_REPLY_TIMED_OUT_MESSAGE,
         { attemptId }
       )
       return

@@ -1850,7 +1850,7 @@ describe('drainQueue', () => {
       // preflight marks Bluesky replies needs_review
       await expect(preflight(blueskyDraft, makeDeps(), NOW)).resolves.toEqual({
         kind: 'needs_review',
-        reason: 'Bluesky replies are posted right away, not queued.'
+        reason: 'Bluesky replies and quotes are posted right away, not queued.'
       })
 
       // classifySendOutcome never retries (never checking/waiting/paused)
@@ -1892,8 +1892,30 @@ describe('drainQueue', () => {
       const stored = await getDraft('bsky')
       expect(stored?.queue).toMatchObject({
         state: 'needs_review',
-        reason: 'Bluesky replies are posted right away, not queued.'
+        reason: 'Bluesky replies and quotes are posted right away, not queued.'
       })
+    })
+
+    it('treats a quote of a Bluesky post like a Bluesky reply: never queued', async () => {
+      const blueskyQuoted = {
+        id: 'https://bsky.app/profile/did:plc:alice123/post/3k2',
+        type: 'Note',
+        network: 'bluesky'
+      } as Status
+      const quoteDraft = draft(
+        'bsky-quote',
+        { attempts: 0 },
+        { quoteOf: blueskyQuoted }
+      )
+
+      await expect(preflight(quoteDraft, makeDeps(), NOW)).resolves.toEqual({
+        kind: 'needs_review',
+        reason: 'Bluesky replies and quotes are posted right away, not queued.'
+      })
+      expect(
+        classifySendOutcome(new TypeError('network'), quoteDraft, { now: NOW })
+          .kind
+      ).toBe('couldnt_send')
     })
   })
 })

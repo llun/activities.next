@@ -27,6 +27,7 @@ import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import {
+  BLUESKY_QUOTE_TOO_LONG_MESSAGE,
   BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE,
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_REPLY_QUEUE_DISABLED_REASON,
@@ -239,9 +240,7 @@ describe('PostBox replying to a Bluesky post', () => {
 
     const pollItem = screen.getByRole('menuitemcheckbox', { name: 'Poll' })
     expect(pollItem).toHaveAttribute('aria-disabled', 'true')
-    expect(
-      screen.getAllByText('Not supported on Bluesky replies')
-    ).toHaveLength(2)
+    expect(screen.getAllByText('Not supported on Bluesky')).toHaveLength(2)
 
     const cwItem = screen.getByRole('menuitemcheckbox', {
       name: 'Content warning'
@@ -621,5 +620,75 @@ describe('PostBox replying to a Bluesky post', () => {
       URL.createObjectURL = originalCreateObjectURL
       URL.revokeObjectURL = originalRevokeObjectURL
     }
+  })
+})
+
+describe('PostBox quoting a Bluesky post', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetBlueskyAccountStore()
+    vi.mocked(getBlueskyAccount).mockResolvedValue(null)
+    vi.mocked(useConnectionStatus).mockReturnValue({ state: 'online' } as never)
+    vi.mocked(useDrafts).mockReturnValue(null)
+  })
+
+  afterEach(() => {
+    cleanup()
+    resetBlueskyAccountStore()
+  })
+
+  const renderQuoteBox = async () => {
+    render(
+      <InstanceLimitsProvider maxStatusCharacters={500}>
+        <PostBox
+          host="activities.local"
+          profile={profile}
+          quotedStatus={blueskyReplyTarget}
+          isMediaUploadEnabled
+          onDiscardReply={vi.fn()}
+          onPostCreated={vi.fn()}
+          onPostUpdated={vi.fn()}
+          onDiscardEdit={vi.fn()}
+        />
+      </InstanceLimitsProvider>
+    )
+    await act(async () => {
+      await Promise.resolve()
+    })
+  }
+
+  it('says it quotes on Bluesky, counts to 300 and posts publicly with no content warning', async () => {
+    createNoteMock.mockResolvedValue({
+      status: {
+        ...blueskyReplyTarget,
+        id: 'https://bsky.app/profile/did:plc:me/post/3kquote'
+      },
+      attachments: []
+    })
+    await renderQuoteBox()
+
+    expect(screen.getByText('Quoting on Bluesky · public')).toBeInTheDocument()
+    // No visibility picker: a Bluesky quote is always public.
+    expect(
+      screen.queryByRole('button', { name: /^Set visibility/ })
+    ).not.toBeInTheDocument()
+
+    const textarea = screen.getByRole('textbox')
+    fireEvent.change(textarea, { target: { value: 'x'.repeat(301) } })
+    expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
+    expect(screen.getByText(BLUESKY_QUOTE_TOO_LONG_MESSAGE)).toBeInTheDocument()
+
+    fireEvent.change(textarea, { target: { value: 'Look at this' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+    await waitFor(() => {
+      expect(createNoteMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Look at this',
+          visibility: 'public',
+          contentWarning: '',
+          quotedStatus: blueskyReplyTarget
+        })
+      )
+    })
   })
 })

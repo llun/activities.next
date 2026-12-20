@@ -53,7 +53,7 @@ interface Props {
   pollShowing: boolean
   /** A quote post cannot carry a poll. */
   quoting: boolean
-  /** Replying to a Bluesky post locks visibility to public and disables polls/CW. */
+  /** Replying to or quoting a Bluesky post locks visibility to public and disables polls/CW. */
   blueskyReply?: boolean
   /** Editing a Bluesky post: it has no poll or content warning to change. */
   blueskyOwnEdit?: boolean
@@ -80,8 +80,8 @@ interface Props {
 }
 
 const QUOTE_POLL_EXPLANATION = 'A quote post cannot include a poll'
-const BLUESKY_POLL_EXPLANATION = 'Not supported on Bluesky replies'
-const BLUESKY_CW_EXPLANATION = 'Not supported on Bluesky replies'
+const BLUESKY_POLL_EXPLANATION = 'Not supported on Bluesky'
+const BLUESKY_CW_EXPLANATION = 'Not supported on Bluesky'
 const ITEM_CLASS = 'min-h-10 cursor-pointer gap-3 md:min-h-9'
 
 /** What the "Sensitive media" switch does to the media the post holds now. */

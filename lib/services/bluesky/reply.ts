@@ -1,8 +1,9 @@
-// Replying to a Bluesky post and deleting the viewer's own Bluesky post.
-// A reply is stored here at once, addressed to its author only, and written
-// to the user's linked PDS by a queue job (replyWrite.ts). The parent and
-// mention DIDs come from the public AppView, never from the PDS. Never
-// creates an ActivityPub note or enqueues an ActivityPub delivery.
+// Replying to or quoting a Bluesky post, and deleting the viewer's own
+// Bluesky post. A reply or quote is stored here at once, addressed to its
+// author only, and written to the user's linked PDS by a queue job
+// (replyWrite.ts). The parent, quoted post and mention DIDs come from the
+// public AppView, never from the PDS. Never creates an ActivityPub note or
+// enqueues an ActivityPub delivery.
 import crypto from 'node:crypto'
 
 import {
@@ -11,6 +12,7 @@ import {
 } from '@/lib/database/domains/idempotency/types'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import type { Database } from '@/lib/database/types'
+import { canActorReadStatus } from '@/lib/services/statusAccess'
 import {
   getAttachmentsFromMediaIds,
   toCanonicalMediaId
@@ -21,6 +23,8 @@ import { isBlueskyId } from '@/lib/utils/blueskyId'
 import {
   BLUESKY_MAX_GRAPHEMES,
   BLUESKY_MAX_UTF8_BYTES,
+  BLUESKY_QUOTE_DISABLED_MESSAGE,
+  BLUESKY_QUOTE_TOO_LONG_MESSAGE,
   BLUESKY_REPLY_DISABLED_MESSAGE,
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_TOO_LONG_MESSAGE,
@@ -55,18 +59,21 @@ import {
   blueskyPostUriFromId,
   optionalString,
   parseAtUri,
+  quotedPostLinkParagraph,
   storeBlueskyAuthor
 } from './records'
 import { withReplyLock } from './replyLock'
 import {
   BLUESKY_REPLY_REFUSED_MESSAGE,
   PENDING_REPLY_IMAGES_TYPE,
+  QUOTE_EMBED_TYPE,
   enqueueBlueskyReplyWrite,
   readPublicPostByUri
 } from './replyWrite'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
 import { deterministicTid } from './tid'
 import {
+  isBlueskyQuoteDisabled,
   isBlueskyReplyDisabled,
   readBlueskyViewerPosts
 } from './viewerModeration'
@@ -98,24 +105,47 @@ export class BlueskyReplyRateLimitError extends Error {
 export type ReplyToBlueskyPostResult =
   { stored: true; statusId: string } | { stored: false }
 
-const NOT_LINKED_REPLY =
-  'Link a Bluesky account in Settings › Other networks to reply to Bluesky posts.'
 const NOT_LINKED_DELETE =
   'Link a Bluesky account in Settings › Other networks to delete Bluesky posts.'
-const VISIBILITY_REFUSED =
-  'Replies to Bluesky posts are public: Bluesky has no followers-only or direct posts.'
-const TOO_MANY_IMAGES_REFUSED = `A Bluesky reply takes at most ${MAX_CROSSPOST_GALLERY_ITEMS} images.`
-const ONLY_IMAGES_REFUSED = 'A Bluesky reply takes images only.'
-const MEDIA_NOT_FOUND = 'An image in this reply could not be found.'
-const POLL_REFUSED = 'Polls in Bluesky replies are not supported.'
-const SPOILER_REFUSED = 'Content warnings are not supported on Bluesky replies.'
-const EMPTY_TEXT_REFUSED = 'Reply text cannot be empty.'
 const PARENT_NOT_ON_APPVIEW =
   'Bluesky could not find the post you are replying to.'
-const REPLY_NOT_SAVED = 'Your reply could not be saved. Try again.'
+const QUOTED_NOT_ON_APPVIEW = 'Bluesky could not find the post you are quoting.'
+// The viewer's own reply or quote that PostBlueskyReplyJob has not written yet
+// (its stored record has no cid) cannot be replied to or quoted.
+const TARGET_PENDING =
+  'This post is still being posted to Bluesky. Try again in a moment.'
 
+// What a refusal calls the post: a reply (that may also quote a post), or a
+// quote that replies to nothing. A reply's wording is unchanged.
+type BlueskyWriteKind = 'reply' | 'quote'
+
+const refusals = (kind: BlueskyWriteKind) => {
+  const plural = kind === 'reply' ? 'replies' : 'quotes'
+  const capitalized = kind === 'reply' ? 'Reply' : 'Quote'
+  return {
+    notLinked: `Link a Bluesky account in Settings › Other networks to ${kind === 'reply' ? 'reply to' : 'quote'} Bluesky posts.`,
+    visibility: `${kind === 'reply' ? 'Replies to' : 'Quotes of'} Bluesky posts are public: Bluesky has no followers-only or direct posts.`,
+    tooManyImages: `A Bluesky ${kind} takes at most ${MAX_CROSSPOST_GALLERY_ITEMS} images.`,
+    onlyImages: `A Bluesky ${kind} takes images only.`,
+    mediaNotFound: `An image in this ${kind} could not be found.`,
+    poll: `Polls in Bluesky ${plural} are not supported.`,
+    spoiler: `Content warnings are not supported on Bluesky ${plural}.`,
+    emptyText: `${capitalized} text cannot be empty.`,
+    tooLong:
+      kind === 'reply'
+        ? BLUESKY_TOO_LONG_MESSAGE
+        : BLUESKY_QUOTE_TOO_LONG_MESSAGE,
+    notSaved: `Your ${kind} could not be saved. Try again.`
+  }
+}
+
+/**
+ * A reply to a Bluesky post (`parentStatusId`), a quote of one
+ * (`quotedStatusId`), or a reply that quotes one (both). At least one is set.
+ */
 export interface ReplyToBlueskyPostInput {
-  parentStatusId: string
+  parentStatusId?: string
+  quotedStatusId?: string
   text: string
   visibility?: string
   mediaIds?: string[]
@@ -150,31 +180,32 @@ const MAX_REPLY_MENTION_LOOKUPS = 20
 
 const validateReplyInput = (
   input: ReplyToBlueskyPostInput,
-  normalizedText: string
+  normalizedText: string,
+  refused: ReturnType<typeof refusals>
 ) => {
   if (
     input.visibility !== undefined &&
     input.visibility !== 'public' &&
     input.visibility !== 'unlisted'
   ) {
-    throw new BlueskyActionError(VISIBILITY_REFUSED)
+    throw new BlueskyActionError(refused.visibility)
   }
   const mediaCount = input.mediaIds?.length ?? 0
   if (mediaCount > MAX_CROSSPOST_GALLERY_ITEMS) {
-    throw new BlueskyActionError(TOO_MANY_IMAGES_REFUSED)
+    throw new BlueskyActionError(refused.tooManyImages)
   }
   if (input.poll) {
-    throw new BlueskyActionError(POLL_REFUSED)
+    throw new BlueskyActionError(refused.poll)
   }
   if (input.spoilerText && input.spoilerText.trim().length > 0) {
-    throw new BlueskyActionError(SPOILER_REFUSED)
+    throw new BlueskyActionError(refused.spoiler)
   }
   // Bluesky takes a post of images alone.
   if (mediaCount === 0 && normalizedText.trim().length === 0) {
-    throw new BlueskyActionError(EMPTY_TEXT_REFUSED)
+    throw new BlueskyActionError(refused.emptyText)
   }
   if (isTooLongForBluesky(normalizedText)) {
-    throw new BlueskyActionError(BLUESKY_TOO_LONG_MESSAGE)
+    throw new BlueskyActionError(refused.tooLong)
   }
 }
 
@@ -274,7 +305,8 @@ export const buildBlueskyPostText = async (
 const readReplyImages = async (
   database: Database,
   actor: Actor,
-  mediaIds: string[]
+  mediaIds: string[],
+  refused: ReturnType<typeof refusals>
 ) => {
   if (mediaIds.length === 0) return []
   const attachments = await getAttachmentsFromMediaIds(
@@ -282,15 +314,38 @@ const readReplyImages = async (
     actor,
     mediaIds
   )
-  if (!attachments) throw new BlueskyActionError(MEDIA_NOT_FOUND)
+  if (!attachments) throw new BlueskyActionError(refused.mediaNotFound)
   if (
     attachments.some(
       (attachment) => !attachment.mediaType.toLowerCase().startsWith('image/')
     )
   ) {
-    throw new BlueskyActionError(ONLY_IMAGES_REFUSED)
+    throw new BlueskyActionError(refused.onlyImages)
   }
   return attachments
+}
+
+// A stored Bluesky post named by `statusId` that `actor` may read, and its
+// record; a 404 when there is none (the route checks the same, this keeps
+// any other caller from quoting or answering a post it cannot see).
+const readStoredBlueskyPost = async (
+  database: Database,
+  actor: Actor,
+  statusId: string
+) => {
+  const status = await database.getStatus({ statusId, withReplies: false })
+  const record =
+    status && isBlueskyStatus(status)
+      ? await database.getBlueskyRecordByStatusId({ statusId: status.id })
+      : null
+  if (
+    !status ||
+    !record ||
+    !(await canActorReadStatus({ database, status, currentActor: actor }))
+  ) {
+    throw new BlueskyActionError('Record not found', 404)
+  }
+  return { status, record }
 }
 
 const writeReply = async (
@@ -341,24 +396,32 @@ const writeReply = async (
   if (!(await isBlueskyAllowed(database))) {
     throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
   }
+  const kind: BlueskyWriteKind = input.parentStatusId ? 'reply' : 'quote'
+  const refused = refusals(kind)
   const normalizedText = normalizeBlueskyMentions(input.text)
   // Checked as typed first; the mention lookups wait until every other check
   // has passed, so a refused reply costs none.
-  validateReplyInput(input, normalizedText)
+  validateReplyInput(input, normalizedText, refused)
 
-  const parentStatus = await database.getStatus({
-    statusId: input.parentStatusId,
-    withReplies: false
-  })
-  const parentRecord =
-    parentStatus && isBlueskyStatus(parentStatus)
-      ? await database.getBlueskyRecordByStatusId({ statusId: parentStatus.id })
-      : null
-  if (!parentStatus || !parentRecord) {
+  if (!input.parentStatusId && !input.quotedStatusId) {
     throw new BlueskyActionError('Record not found', 404)
   }
+  const parentPost = input.parentStatusId
+    ? await readStoredBlueskyPost(database, actor, input.parentStatusId)
+    : null
+  const quotedPost = input.quotedStatusId
+    ? await readStoredBlueskyPost(database, actor, input.quotedStatusId)
+    : null
+  if (parentPost?.record.cid === '' || quotedPost?.record.cid === '') {
+    throw new BlueskyActionError(TARGET_PENDING)
+  }
 
-  const images = await readReplyImages(database, actor, input.mediaIds ?? [])
+  const images = await readReplyImages(
+    database,
+    actor,
+    input.mediaIds ?? [],
+    refused
+  )
 
   const actorDigest = crypto.createHash('sha256').update(actor.id).digest('hex')
   const budget = await database.consumeRateLimit({
@@ -370,24 +433,53 @@ const writeReply = async (
     throw new BlueskyReplyRateLimitError()
   }
 
-  const agent = await requireAgent(database, actor, NOT_LINKED_REPLY)
+  const agent = await requireAgent(database, actor, refused.notLinked)
 
-  const parentView = await readPublicPostByUri(parentRecord.uri)
-  if (!parentView) {
+  const [parentView, quotedView] = await Promise.all([
+    parentPost ? readPublicPostByUri(parentPost.record.uri) : null,
+    quotedPost ? readPublicPostByUri(quotedPost.record.uri) : null
+  ])
+  if (parentPost && !parentView) {
     throw new BlueskyActionError(PARENT_NOT_ON_APPVIEW)
   }
-  // The PDS accepts replies the AppView then hides: gated ones, and ones to a
-  // post Bluesky does not show this viewer (a block either way).
-  const viewerPosts = await readBlueskyViewerPosts(agent, [parentRecord.uri])
+  if (quotedPost && !quotedView) {
+    throw new BlueskyActionError(QUOTED_NOT_ON_APPVIEW)
+  }
+  // The PDS accepts replies and quotes the AppView then hides or detaches:
+  // gated ones, and ones of a post Bluesky does not show this viewer (a block
+  // either way).
+  const viewerPosts = await readBlueskyViewerPosts(agent, [
+    ...(parentPost ? [parentPost.record.uri] : []),
+    ...(quotedPost ? [quotedPost.record.uri] : [])
+  ])
   if (
     viewerPosts &&
-    (!viewerPosts.has(parentRecord.uri) ||
-      isBlueskyReplyDisabled(viewerPosts.get(parentRecord.uri)))
+    parentPost &&
+    (!viewerPosts.has(parentPost.record.uri) ||
+      isBlueskyReplyDisabled(viewerPosts.get(parentPost.record.uri)))
   ) {
     throw new BlueskyActionError(BLUESKY_REPLY_DISABLED_MESSAGE)
   }
-  const parent: StrongRef = { uri: parentRecord.uri, cid: parentView.cid }
-  const root: StrongRef = extractReplyRoot(parentView.record) ?? parent
+  if (
+    viewerPosts &&
+    quotedPost &&
+    (!viewerPosts.has(quotedPost.record.uri) ||
+      isBlueskyQuoteDisabled(viewerPosts.get(quotedPost.record.uri)))
+  ) {
+    throw new BlueskyActionError(BLUESKY_QUOTE_DISABLED_MESSAGE)
+  }
+  const parent: StrongRef | null =
+    parentPost && parentView
+      ? { uri: parentPost.record.uri, cid: parentView.cid }
+      : null
+  const root: StrongRef | null = parent
+    ? (extractReplyRoot(parentView?.record ?? {}) ?? parent)
+    : null
+  const quoted: StrongRef | null =
+    quotedPost && quotedView
+      ? { uri: quotedPost.record.uri, cid: quotedView.cid }
+      : null
+  const quotedAt = quoted ? parseAtUri(quoted.uri) : null
 
   const { text, facets } = await buildBlueskyPostText(
     database,
@@ -401,16 +493,20 @@ const writeReply = async (
     $type: POST_COLLECTION,
     text,
     ...(facets.length > 0 ? { facets } : {}),
-    reply: { root, parent },
-    // The job uploads the images and puts their embed here (replyWrite.ts).
+    ...(parent && root ? { reply: { root, parent } } : {}),
+    // The job uploads the images and puts their embed here (replyWrite.ts),
+    // with the quoted post beside them when there is one.
     ...(images.length > 0
       ? {
           embed: {
             $type: PENDING_REPLY_IMAGES_TYPE,
-            mediaIds: images.map((image) => image.id)
+            mediaIds: images.map((image) => image.id),
+            ...(quoted ? { quote: quoted } : {})
           }
         }
-      : {}),
+      : quoted
+        ? { embed: { $type: QUOTE_EMBED_TYPE, record: quoted } }
+        : {}),
     ...(isSensitive
       ? {
           labels: {
@@ -431,8 +527,17 @@ const writeReply = async (
     nowMs,
     `${actor.id}:${input.idempotency?.key ?? crypto.randomUUID()}`
   )
-  const authorId = await ensureOwnBlueskyAuthor(database, agent.did)
-  const parentAt = parseAtUri(parent.uri)
+  const authorId = await ensureOwnBlueskyAuthor(
+    database,
+    agent.did,
+    refused.notSaved
+  )
+  const parentAt = parent ? parseAtUri(parent.uri) : null
+  // The id the quote edge names, as a sync of this post would store it.
+  const quotedStatusId =
+    quotedPost && quotedAt
+      ? blueskyPostId(quotedAt.did, quotedAt.rkey)
+      : quotedPost?.status.id
   const statusId = await database.createPendingBlueskyReply({
     post: {
       uri: `at://${agent.did}/${POST_COLLECTION}/${rkey}`,
@@ -440,11 +545,19 @@ const writeReply = async (
       did: agent.did,
       rkey,
       actorId: authorId,
-      text: blueskyPostToHtml(text, facets),
+      // A quote keeps the link to the quoted post, as a synced one does: the
+      // quote card hides it, and a client without quotes shows it.
+      text:
+        blueskyPostToHtml(text, facets) +
+        (quotedStatusId ? quotedPostLinkParagraph(quotedStatusId) : ''),
       createdAt: nowMs,
-      replyToStatusId: parentAt
-        ? blueskyPostId(parentAt.did, parentAt.rkey)
-        : parentStatus.id,
+      ...(parentPost
+        ? {
+            replyToStatusId: parentAt
+              ? blueskyPostId(parentAt.did, parentAt.rkey)
+              : parentPost.status.id
+          }
+        : {}),
       // Shown from this server, as a cross-posted post's are, and linked to
       // their media rows so deleting one the reply uses is refused.
       attachments: images.map((image) => ({
@@ -461,10 +574,13 @@ const writeReply = async (
     },
     write: {
       actorId: actor.id,
-      parentStatusId: parentStatus.id,
+      // The post a failure notification opens: the one replied to, else the
+      // one quoted.
+      parentStatusId: (parentPost ?? quotedPost)?.status.id ?? '',
       record: JSON.stringify(record),
       text
     },
+    ...(quotedStatusId ? { quotedStatusId } : {}),
     ...(input.idempotency
       ? {
           idempotency: {
@@ -475,7 +591,7 @@ const writeReply = async (
         }
       : {})
   })
-  if (!statusId) throw new BlueskyActionError(REPLY_NOT_SAVED)
+  if (!statusId) throw new BlueskyActionError(refused.notSaved)
   return { stored: true, statusId, created: true }
 }
 
@@ -483,19 +599,20 @@ const writeReply = async (
 // to; stored from the AppView when this server has not seen the account yet.
 const ensureOwnBlueskyAuthor = async (
   database: Database,
-  did: string
+  did: string,
+  notSaved: string
 ): Promise<string> => {
   const actorId = blueskyActorId(did)
   if (await database.getActorFromId({ id: actorId })) return actorId
   const [profile] = await getPublicProfiles([did])
   const stored = profile ? await storeBlueskyAuthor(database, profile) : null
-  if (stored !== actorId) throw new BlueskyActionError(REPLY_NOT_SAVED)
+  if (stored !== actorId) throw new BlueskyActionError(notSaved)
   return actorId
 }
 
 /**
- * Stores a reply to a stored Bluesky post, addressed to the actor only, and
- * queues its write to the actor's linked PDS (replyWrite.ts). Every check that
+ * Stores a reply to (or a quote of) a stored Bluesky post, addressed to the
+ * actor only, and queues its write to the actor's linked PDS (replyWrite.ts). Every check that
  * can refuse it up front runs here. `{ stored: false }` only answers an
  * Idempotency-Key recorded before replies were queued, for a reply that was
  * posted but never stored here.

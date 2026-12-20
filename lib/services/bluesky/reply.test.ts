@@ -34,7 +34,10 @@ import { canActorReadStatus } from '@/lib/services/statusAccess'
 import { getAttachmentsFromMediaIds } from '@/lib/services/statuses/mediaIds'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
-import { BLUESKY_REPLY_DISABLED_MESSAGE } from '@/lib/utils/blueskyText'
+import {
+  BLUESKY_QUOTE_DISABLED_MESSAGE,
+  BLUESKY_REPLY_DISABLED_MESSAGE
+} from '@/lib/utils/blueskyText'
 
 // A merged profile's hosted account counts as public here; the hidden case is
 // in fediverseMentions.test.ts.
@@ -930,6 +933,279 @@ describe('Bluesky reply & delete service', () => {
       expect(result.stored).toBe(true)
       const { write } = await readWrite(result)
       expect(write.state).toBe('pending')
+    })
+  })
+
+  describe('replyToBlueskyPost quoting a Bluesky post', () => {
+    const QUOTED_RKEY = '3kquoted'
+    const QUOTED_URI = `at://${ROOT_DID}/app.bsky.feed.post/${QUOTED_RKEY}`
+    const QUOTED_CID = `bafyrei${'u'.repeat(52)}`
+    let quotedStatusId = ''
+
+    beforeAll(async () => {
+      const quotedActorId = (await database.upsertBlueskyActor({
+        did: ROOT_DID,
+        handle: 'quoted.bsky.social'
+      })) as string
+      quotedStatusId = (await database.upsertBlueskyPost({
+        uri: QUOTED_URI,
+        cid: QUOTED_CID,
+        did: ROOT_DID,
+        rkey: QUOTED_RKEY,
+        actorId: quotedActorId,
+        text: '<p>Worth quoting</p>',
+        createdAt: Date.now() - 1000,
+        attachments: []
+      }))!.statusId
+    })
+
+    // The AppView answers for the parent and the quoted post, by uri.
+    const mockAppView = () =>
+      vi.mocked(getPublicPosts).mockImplementation(async (uris) =>
+        uris.flatMap((uri) =>
+          uri === PARENT_URI
+            ? [
+                makePostView({
+                  uri: PARENT_URI,
+                  cid: PARENT_CID,
+                  did: PARENT_DID,
+                  handle: 'parent.bsky.social',
+                  text: 'Parent post'
+                })
+              ]
+            : uri === QUOTED_URI
+              ? [
+                  makePostView({
+                    uri: QUOTED_URI,
+                    cid: QUOTED_CID,
+                    did: ROOT_DID,
+                    handle: 'quoted.bsky.social',
+                    text: 'Worth quoting'
+                  })
+                ]
+              : []
+        )
+      )
+
+    const edgeOf = (statusId: string) =>
+      testDb.db
+        .selectFrom('status_quotes')
+        .select(['quotedStatusId', 'state'])
+        .where('statusId', '=', statusId)
+        .executeTakeFirst()
+
+    it('stores a quote with a record embed, the quote edge and the quote-inline link, replying to nothing', async () => {
+      mockAppView()
+
+      const result = await replyToBlueskyPost(database, actor, {
+        quotedStatusId,
+        text: 'Look at this'
+      })
+
+      const { statusId, write, record } = await readWrite(result)
+      expect(record.reply).toBeUndefined()
+      expect(record.embed).toEqual({
+        $type: 'app.bsky.embed.record',
+        record: { uri: QUOTED_URI, cid: QUOTED_CID }
+      })
+      // A failure notification opens the quoted post.
+      expect(write.parentStatusId).toBe(quotedStatusId)
+      expect(await edgeOf(statusId)).toEqual({
+        quotedStatusId,
+        state: 'accepted'
+      })
+      const stored = await database.getStatus({ statusId })
+      if (!stored || stored.type !== 'Note') throw new Error('expected a note')
+      expect(stored.reply).toBeFalsy()
+      expect(stored.text).toContain('Look at this')
+      expect(stored.text).toContain('class="quote-inline"')
+      expect(stored.text).toContain(quotedStatusId)
+      expect(publish).toHaveBeenCalledTimes(1)
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('keeps the quoted post beside the images for the job to upload', async () => {
+      mockAppView()
+      vi.mocked(getAttachmentsFromMediaIds).mockResolvedValueOnce([
+        uploadedImage('41')
+      ])
+
+      const result = await replyToBlueskyPost(database, actor, {
+        quotedStatusId,
+        text: 'With a photo',
+        mediaIds: ['41']
+      })
+
+      const { record } = await readWrite(result)
+      expect(record.embed).toEqual({
+        $type: PENDING_REPLY_IMAGES_TYPE,
+        mediaIds: ['41'],
+        quote: { uri: QUOTED_URI, cid: QUOTED_CID }
+      })
+    })
+
+    it('replies and quotes at once', async () => {
+      mockAppView()
+
+      const result = await replyToBlueskyPost(database, actor, {
+        parentStatusId,
+        quotedStatusId,
+        text: 'Both'
+      })
+
+      const { statusId, write, record } = await readWrite(result)
+      expect(record.reply).toEqual({
+        root: { uri: PARENT_URI, cid: PARENT_CID },
+        parent: { uri: PARENT_URI, cid: PARENT_CID }
+      })
+      expect(record.embed).toEqual({
+        $type: 'app.bsky.embed.record',
+        record: { uri: QUOTED_URI, cid: QUOTED_CID }
+      })
+      expect(write.parentStatusId).toBe(parentStatusId)
+      expect(await edgeOf(statusId)).toMatchObject({ quotedStatusId })
+    })
+
+    it.each([
+      ['its postgate stops quotes', { viewer: { embeddingDisabled: true } }],
+      ['Bluesky does not show it to the viewer', null]
+    ])('refuses with 422 and stores nothing when %s', async (_case, view) => {
+      mockAppView()
+      get.mockResolvedValueOnce({
+        posts: view ? [{ uri: QUOTED_URI, ...view }] : []
+      })
+
+      await expect(
+        replyToBlueskyPost(database, actor, { quotedStatusId, text: 'Hi' })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: BLUESKY_QUOTE_DISABLED_MESSAGE
+      })
+      expect(publish).not.toHaveBeenCalled()
+      expect(
+        await testDb.db
+          .selectFrom('bluesky_reply_writes')
+          .select('statusId')
+          .execute()
+      ).toEqual([])
+    })
+
+    it('refuses with 422 and stores nothing when only the quoted post stops quotes', async () => {
+      mockAppView()
+      get.mockResolvedValueOnce({
+        posts: [
+          { uri: PARENT_URI, viewer: {} },
+          { uri: QUOTED_URI, viewer: { embeddingDisabled: true } }
+        ]
+      })
+
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          parentStatusId,
+          quotedStatusId,
+          text: 'Both'
+        })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: BLUESKY_QUOTE_DISABLED_MESSAGE
+      })
+      expect(publish).not.toHaveBeenCalled()
+    })
+
+    it.each(['quotedStatusId', 'parentStatusId'] as const)(
+      "refuses the viewer's own post still being posted, as %s, before spending the rate limit",
+      async (field) => {
+        mockAppView()
+        const pending = await replyToBlueskyPost(database, actor, {
+          quotedStatusId,
+          text: 'Not on Bluesky yet'
+        })
+        if (!pending.stored) throw new Error('expected a stored quote')
+        const consume = vi.spyOn(database, 'consumeRateLimit')
+        try {
+          await expect(
+            replyToBlueskyPost(database, actor, {
+              [field]: pending.statusId,
+              text: 'Too soon'
+            })
+          ).rejects.toMatchObject({
+            status: 422,
+            message:
+              'This post is still being posted to Bluesky. Try again in a moment.'
+          })
+          expect(consume).not.toHaveBeenCalled()
+        } finally {
+          consume.mockRestore()
+        }
+      }
+    )
+
+    it('refuses when the AppView no longer has the quoted post', async () => {
+      vi.mocked(getPublicPosts).mockResolvedValue([])
+
+      await expect(
+        replyToBlueskyPost(database, actor, { quotedStatusId, text: 'Hi' })
+      ).rejects.toMatchObject({
+        status: 422,
+        message: 'Bluesky could not find the post you are quoting.'
+      })
+    })
+
+    it('answers 404 for a quoted post that is not a stored Bluesky post', async () => {
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          quotedStatusId: 'https://social.example/users/x/statuses/1',
+          text: 'Hi'
+        })
+      ).rejects.toMatchObject({ status: 404 })
+    })
+
+    // Someone else's post still being posted: the 404 comes before the
+    // pending refusal, so the refusal does not tell that it exists.
+    it('answers 404 for a stored Bluesky post the actor may not read, even one still being posted', async () => {
+      const hiddenId = (await database.upsertBlueskyPost({
+        uri: `at://${ROOT_DID}/app.bsky.feed.post/3khidden`,
+        cid: '',
+        did: ROOT_DID,
+        rkey: '3khidden',
+        actorId: (await database.upsertBlueskyActor({
+          did: ROOT_DID,
+          handle: 'quoted.bsky.social'
+        })) as string,
+        text: '<p>Only for someone else</p>',
+        createdAt: Date.now(),
+        attachments: [],
+        addressedTo: ['https://llun.test/users/someone-else']
+      }))!.statusId
+      mockAppView()
+
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          quotedStatusId: hiddenId,
+          text: 'Hi'
+        })
+      ).rejects.toMatchObject({ status: 404 })
+      expect(publish).not.toHaveBeenCalled()
+    })
+
+    it('words its refusals as a quote', async () => {
+      await expect(
+        replyToBlueskyPost(database, actor, {
+          quotedStatusId,
+          text: 'Hi',
+          visibility: 'private'
+        })
+      ).rejects.toMatchObject({
+        message:
+          'Quotes of Bluesky posts are public: Bluesky has no followers-only or direct posts.'
+      })
+      vi.mocked(getBlueskyAgent).mockResolvedValue(null)
+      await expect(
+        replyToBlueskyPost(database, actor, { quotedStatusId, text: 'Hi' })
+      ).rejects.toMatchObject({
+        message:
+          'Link a Bluesky account in Settings › Other networks to quote Bluesky posts.'
+      })
     })
   })
 

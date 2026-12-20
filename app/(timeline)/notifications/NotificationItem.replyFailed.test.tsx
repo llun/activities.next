@@ -131,7 +131,8 @@ describe('NotificationItem bluesky_reply_failed', () => {
     renderItem({
       failedBlueskyReply: {
         text: 'What I meant to say',
-        reason: 'Your Bluesky account is no longer linked.'
+        reason: 'Your Bluesky account is no longer linked.',
+        kind: 'reply'
       }
     })
 
@@ -152,6 +153,24 @@ describe('NotificationItem bluesky_reply_failed', () => {
     expect(screen.queryByText('Llun')).not.toBeInTheDocument()
   })
 
+  it('calls a failed quote a quote', () => {
+    renderItem({
+      failedBlueskyReply: {
+        text: 'Look at this',
+        reason: 'Bluesky does not let you quote this post.',
+        kind: 'quote'
+      }
+    })
+
+    expect(
+      screen.getByText('Your quote was not posted to Bluesky')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Your quote was not posted to Bluesky' })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(HEADLINE)).not.toBeInTheDocument()
+  })
+
   it('says the text is gone when the failed reply cannot be read', () => {
     renderItem()
 
@@ -165,7 +184,11 @@ describe('NotificationItem bluesky_reply_failed', () => {
   it('has no row link once the parent post is gone', () => {
     renderItem({
       status: null,
-      failedBlueskyReply: { text: 'Orphaned reply', reason: null }
+      failedBlueskyReply: {
+        text: 'Orphaned reply',
+        reason: null,
+        kind: 'reply'
+      }
     })
 
     expect(screen.getByText(HEADLINE)).toBeInTheDocument()

@@ -188,6 +188,8 @@ export type CreatePendingBlueskyReplyParams = {
     record: string
     text: string
   }
+  // The Bluesky post a quote quotes: stored as an accepted quote edge.
+  quotedStatusId?: string
   idempotency?: { actorId: string; key: string; contentHash: string }
 }
 
@@ -201,8 +203,9 @@ export type BlueskyPostPair = {
 
 export interface BlueskyDatabase {
   /**
-   * Stores a reply to a Bluesky post and its pending write in one transaction
-   * (and the Idempotency-Key, when given). Null when its uri is taken.
+   * Stores a reply to (or quote of) a Bluesky post and its pending write in
+   * one transaction (with its quote edge and Idempotency-Key, when given).
+   * Null when its uri is taken.
    */
   createPendingBlueskyReply(
     params: CreatePendingBlueskyReplyParams

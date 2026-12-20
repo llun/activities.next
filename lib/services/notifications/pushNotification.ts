@@ -174,8 +174,9 @@ const getNotificationContent = (
       }
     case 'bluesky_reply_failed':
       return {
-        title: 'Reply not posted to Bluesky',
-        body: 'Your reply could not be posted to Bluesky. Open Notifications on the web to copy its text.'
+        // A reply or a quote: the push does not read which.
+        title: 'Not posted to Bluesky',
+        body: 'Your reply or quote could not be posted to Bluesky. Open Notifications on the web to copy its text.'
       }
     case 'bluesky_edit_not_shown':
       return {

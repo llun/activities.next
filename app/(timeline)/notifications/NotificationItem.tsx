@@ -29,7 +29,10 @@ import { getActualStatus } from '@/lib/utils/text/getActualStatus'
 
 import { ActivityImportNotification } from './components/ActivityImportNotification'
 import { BlueskyEditNotShownNotification } from './components/BlueskyEditNotShownNotification'
-import { FailedBlueskyReplyNotification } from './components/FailedBlueskyReplyNotification'
+import {
+  FailedBlueskyReplyNotification,
+  failedBlueskyWriteVerb
+} from './components/FailedBlueskyReplyNotification'
 import { FollowNotification } from './components/FollowNotification'
 import { FollowRequestNotification } from './components/FollowRequestNotification'
 import { NotificationTypeBadge } from './components/NotificationTypeBadge'
@@ -295,8 +298,12 @@ export const NotificationItem = ({
       overlayAccessible = true
     } else if (cfg.kind === 'reply_failed') {
       // Self-addressed like 'plain'; its status is the post the reply
-      // answered, which the row opens when it is still here.
-      line1 = <span className="font-semibold text-foreground">{cfg.verb}</span>
+      // answered (or quoted), which the row opens when it is still here.
+      line1 = (
+        <span className="font-semibold text-foreground">
+          {failedBlueskyWriteVerb(notification.failedBlueskyReply, cfg.verb)}
+        </span>
+      )
       const withStatus = hasStatusActor(withAccount) ? withAccount : null
       if (withStatus) {
         statusPath = getNotificationStatusPath(withStatus.status)
@@ -365,13 +372,13 @@ export const NotificationItem = ({
         : cfg.verb
       : cfg?.kind === 'report' && account && notification.adminReport
         ? `${account.display_name || account.username} reported ${notification.adminReport.targetHandle}`
-        : cfg?.kind === 'plain' ||
-            cfg?.kind === 'reply_failed' ||
-            cfg?.kind === 'edit_not_shown'
-          ? cfg.verb
-          : cfg && account
-            ? `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`
-            : 'Open notification'
+        : cfg?.kind === 'reply_failed'
+          ? failedBlueskyWriteVerb(notification.failedBlueskyReply, cfg.verb)
+          : cfg?.kind === 'plain' || cfg?.kind === 'edit_not_shown'
+            ? cfg.verb
+            : cfg && account
+              ? `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`
+              : 'Open notification'
 
   return (
     <div
