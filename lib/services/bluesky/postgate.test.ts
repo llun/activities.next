@@ -295,10 +295,13 @@ describe('Bluesky copy quote settings', () => {
       // The first read sees the copy; the one under the lock finds it gone.
       .mockImplementationOnce(real)
       .mockResolvedValueOnce(null)
-    await syncBlueskyPostgate(database, id)
-    // Both reads ran: the sync reached the check under the lock.
-    expect(spy).toHaveBeenCalledTimes(2)
-    spy.mockRestore()
+    try {
+      await syncBlueskyPostgate(database, id)
+      // Both reads ran: the sync reached the check under the lock.
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
     expect(post).not.toHaveBeenCalled()
   })
 
@@ -314,10 +317,13 @@ describe('Bluesky copy quote settings', () => {
         ...first!,
         uri: `at://${OWN_DID}/app.bsky.feed.post/3lgatereplaced`
       })
-    await syncBlueskyPostgate(database, id)
-    // Both reads ran: the sync reached the check under the lock.
-    expect(spy).toHaveBeenCalledTimes(2)
-    spy.mockRestore()
+    try {
+      await syncBlueskyPostgate(database, id)
+      // Both reads ran: the sync reached the check under the lock.
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
     expect(post).not.toHaveBeenCalled()
   })
 

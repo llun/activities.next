@@ -992,6 +992,8 @@ describe('Bluesky account service', () => {
           new URLSearchParams('code=c&state=s')
         )
       ).toBe('linked')
+      // The mark step ran and chose not to write.
+      expect(usingLock).toHaveBeenCalledTimes(1)
       expect(writeStoredBlueskySession).not.toHaveBeenCalled()
     })
 
