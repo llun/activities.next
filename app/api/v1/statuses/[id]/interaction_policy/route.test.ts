@@ -109,6 +109,28 @@ describe('PUT /api/v1/statuses/[id]/interaction_policy', () => {
     )
   })
 
+  it('answers a queue failure with a CORS 500 in the error shape', async () => {
+    const statusId = `${ACTOR1_ID}/statuses/interaction-policy-queue-down`
+    await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR1_ID,
+      text: 'my post',
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: []
+    })
+    vi.mocked(getQueue().publish).mockRejectedValueOnce(new Error('queue down'))
+
+    const response = await PUT(
+      putRequest(urlToId(statusId), { quote_approval_policy: 'nobody' }),
+      { params: Promise.resolve({ id: urlToId(statusId) }) }
+    )
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({ error: expect.any(String) })
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBeTruthy()
+  })
+
   it('returns 403 when the caller is not the status author', async () => {
     const statusId = `${ACTOR2_ID}/statuses/interaction-policy-not-mine`
     await database.createNote({

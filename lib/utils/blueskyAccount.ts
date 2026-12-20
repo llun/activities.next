@@ -17,6 +17,10 @@ export interface BlueskyLinkedAccount {
   // before this server asked only for what it uses, or on a server without
   // the narrower scopes. Signing in again narrows it where the server can.
   fullAccess: boolean
+  // A narrow OAuth link made before this server asked to block, mute, report
+  // and set who may quote a copy on Bluesky: those stay here until the user
+  // signs in again. False for full access, an app password or a hosted one.
+  missingModeration: boolean
   // ISO time of the last Home sync that finished; null before the first.
   lastSyncedAt: string | null
   // Home has not been opened here for a while, so its Bluesky Home timeline

@@ -1,6 +1,7 @@
 import { updateStatusInteractionPolicyFromUserInput } from '@/lib/actions/updateStatusInteractionPolicy'
 import { Database } from '@/lib/database/types'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
+import { enqueueBlueskyPostgateSync } from '@/lib/services/bluesky/postgate'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status, StatusType } from '@/lib/types/domain/status'
 
@@ -10,6 +11,10 @@ vi.mock('@/lib/services/queue', () => ({
   getQueue: () => ({
     publish
   })
+}))
+
+vi.mock('@/lib/services/bluesky/postgate', () => ({
+  enqueueBlueskyPostgateSync: vi.fn()
 }))
 
 const makeActor = (id: string = 'https://llun.test/users/alice'): Actor =>
@@ -40,6 +45,7 @@ describe('updateStatusInteractionPolicyFromUserInput', () => {
 
   beforeEach(() => {
     publish.mockReset()
+    vi.mocked(enqueueBlueskyPostgateSync).mockReset()
     getStatus = vi.fn().mockResolvedValue(makeStatus())
     updateStatusQuoteApprovalPolicy = vi
       .fn()
@@ -79,6 +85,34 @@ describe('updateStatusInteractionPolicyFromUserInput', () => {
         }
       })
     )
+  })
+
+  it('passes the new setting on to the Bluesky copy', async () => {
+    const status = makeStatus()
+    await updateStatusInteractionPolicyFromUserInput({
+      statusId: status.id,
+      currentActor,
+      quoteApprovalPolicy: 'followers',
+      publish: false,
+      database
+    })
+    expect(enqueueBlueskyPostgateSync).toHaveBeenCalledWith(database, status.id)
+  })
+
+  it('fails the change when the Bluesky copy cannot be told', async () => {
+    const status = makeStatus()
+    vi.mocked(enqueueBlueskyPostgateSync).mockRejectedValueOnce(
+      new Error('queue down')
+    )
+    await expect(
+      updateStatusInteractionPolicyFromUserInput({
+        statusId: status.id,
+        currentActor,
+        quoteApprovalPolicy: 'nobody',
+        publish: false,
+        database
+      })
+    ).rejects.toThrow('queue down')
   })
 
   it('gives the same job id on redelivery of the same logical operationId', async () => {
@@ -142,6 +176,7 @@ describe('updateStatusInteractionPolicyFromUserInput', () => {
     expect(result).toBeNull()
     expect(updateStatusQuoteApprovalPolicy).not.toHaveBeenCalled()
     expect(publish).not.toHaveBeenCalled()
+    expect(enqueueBlueskyPostgateSync).not.toHaveBeenCalled()
   })
 
   it('returns null and does not publish if status type is Announce', async () => {

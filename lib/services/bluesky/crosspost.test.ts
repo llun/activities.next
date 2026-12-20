@@ -326,6 +326,51 @@ describe('Bluesky cross-post', () => {
       })
     })
 
+    it('turns quoting off on the copy of a post nobody may quote', async () => {
+      const note = await createNote({ text: 'No quotes' })
+      await database.updateStatusQuoteApprovalPolicy({
+        statusId: note.id,
+        quoteApprovalPolicy: 'nobody'
+      })
+      const status = await claim(note)
+      answerCreate('3kgated')
+      // No gate yet; then its createRecord.
+      get.mockRejectedValueOnce(
+        new BlueskyRequestError(
+          'com.atproto.repo.getRecord',
+          400,
+          'RecordNotFound'
+        )
+      )
+      post.mockResolvedValueOnce({})
+
+      await crosspostStatus(database, status.id)
+
+      const rkey = deterministicTid(status.createdAt, status.id)
+      expect(createCall(1)).toEqual({
+        repo: OWN_DID,
+        collection: 'app.bsky.feed.postgate',
+        rkey,
+        record: {
+          $type: 'app.bsky.feed.postgate',
+          createdAt: expect.any(String),
+          post: postUri(rkey),
+          embeddingRules: [{ $type: 'app.bsky.feed.postgate#disableRule' }]
+        }
+      })
+    })
+
+    it('writes no quote settings for a post anyone may quote', async () => {
+      const status = await claim(await createNote({ text: 'Quote me' }))
+      answerCreate('3kopen')
+      await crosspostStatus(database, status.id)
+      expect(createCall(1)).toBeUndefined()
+      expect(get).not.toHaveBeenCalledWith(
+        'com.atproto.repo.getRecord',
+        expect.objectContaining({ collection: 'app.bsky.feed.postgate' })
+      )
+    })
+
     it('normalizes underscore language tags to BCP-47 hyphens and omits invalid language values', async () => {
       const zhTw = await claim(
         await createNote({ text: 'Traditional Chinese', language: 'zh_TW' })

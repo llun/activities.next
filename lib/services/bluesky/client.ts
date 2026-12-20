@@ -8,6 +8,7 @@ import type {
 import crypto from 'node:crypto'
 
 import { type Config, buildBaseURL, getConfig } from '@/lib/config'
+import { DEFAULT_BLUESKY_MODERATION_DID } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 import { decrypt, encrypt } from '@/lib/utils/crypto'
 
@@ -58,16 +59,57 @@ const BLUESKY_REQUIRED_SCOPE = [
 // the rest, so a link made before it was asked for still reads as narrow.
 export const BLUESKY_POST_UPDATE_SCOPE = 'repo:app.bsky.feed.post?action=update'
 
-// The narrow set without the update scope: asked for when a server refuses
-// that one (say, it still holds the scoped client document from before it was
-// listed), so the link stays narrow and only sends no edits.
+// Bluesky's moderation service, which a report goes to through the user's PDS.
+export const BLUESKY_MODERATION_SERVICE = DEFAULT_BLUESKY_MODERATION_DID
+
+// Who may quote a copy (an app.bsky.feed.postgate beside it), blocks, mutes
+// and reports. Asked for apart from the required set, as the update scope is:
+// a link made before them stays narrow and works, without these.
+export const BLUESKY_QUOTE_SETTINGS_SCOPE =
+  'repo:app.bsky.feed.postgate?action=create&action=update&action=delete'
+export const BLUESKY_BLOCK_SCOPE =
+  'repo:app.bsky.graph.block?action=create&action=delete'
+export const BLUESKY_MUTE_SCOPES = [
+  'app.bsky.graph.muteActor',
+  'app.bsky.graph.unmuteActor'
+].map((nsid) => `rpc:${nsid}?aud=${BLUESKY_APPVIEW_AUD}`)
+export const BLUESKY_REPORT_SCOPE = `rpc:com.atproto.moderation.createReport?aud=${BLUESKY_MODERATION_SERVICE.replaceAll('#', '%23')}`
+
+// The optional scopes, by what each lets this server do on Bluesky.
+export const BLUESKY_OPTIONAL_SCOPES = {
+  edits: [BLUESKY_POST_UPDATE_SCOPE],
+  quoteSettings: [BLUESKY_QUOTE_SETTINGS_SCOPE],
+  blocks: [BLUESKY_BLOCK_SCOPE],
+  mutes: BLUESKY_MUTE_SCOPES,
+  reports: [BLUESKY_REPORT_SCOPE]
+} as const
+export type BlueskyOptionalFeature = keyof typeof BLUESKY_OPTIONAL_SCOPES
+// The features that came with blocks and quote settings, which a link made
+// before them is asked to sign in again for.
+export const BLUESKY_MODERATION_FEATURES: BlueskyOptionalFeature[] = [
+  'quoteSettings',
+  'blocks',
+  'mutes',
+  'reports'
+]
+
+// The required set alone: asked for when a server refuses an optional scope
+// (say, it still holds the scoped client document from before that one was
+// listed), so the link stays narrow and only goes without those features.
 export const BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE =
   BLUESKY_REQUIRED_SCOPE.join(' ')
+
+// The required set and edits, without the moderation scopes: the step between
+// the two, so a server that only lacks the newer scopes keeps edits.
+export const BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION = [
+  ...BLUESKY_REQUIRED_SCOPE,
+  BLUESKY_POST_UPDATE_SCOPE
+].join(' ')
 
 // Exactly what this server uses.
 export const BLUESKY_OAUTH_SCOPE = [
   ...BLUESKY_REQUIRED_SCOPE,
-  BLUESKY_POST_UPDATE_SCOPE
+  ...Object.values(BLUESKY_OPTIONAL_SCOPES).flat()
 ].join(' ')
 
 // What sign-in asked for before the narrow scopes: full repo write and any
@@ -95,22 +137,41 @@ export const describeBlueskyGrant = (
     : 'insufficient'
 }
 
-/** Whether a grant may rewrite a post: full access, or the update scope. */
-export const blueskyGrantCanEditPosts = (scope: string | undefined) => {
+/**
+ * Whether a grant allows an optional feature: full access, or a narrow grant
+ * that holds every scope the feature needs.
+ */
+export const blueskyGrantAllows = (
+  scope: string | undefined,
+  feature: BlueskyOptionalFeature
+) => {
   const grant = describeBlueskyGrant(scope)
   if (grant === 'full') return true
-  return (
-    grant === 'narrow' &&
-    (scope ?? '').split(/\s+/).includes(BLUESKY_POST_UPDATE_SCOPE)
-  )
+  if (grant !== 'narrow') return false
+  const granted = new Set((scope ?? '').split(/\s+/))
+  return BLUESKY_OPTIONAL_SCOPES[feature].every((token) => granted.has(token))
 }
+
+/** Whether a grant may rewrite a post: full access, or the update scope. */
+export const blueskyGrantCanEditPosts = (scope: string | undefined) =>
+  blueskyGrantAllows(scope, 'edits')
+
+/**
+ * Whether a stored session allows an optional feature: an app password writes
+ * anything, an OAuth session what its grant covers, a move-out nothing.
+ */
+export const storedSessionAllows = (
+  session: StoredBlueskySession,
+  feature: BlueskyOptionalFeature
+) =>
+  session.type === 'app_password' ||
+  (session.type === 'oauth' &&
+    blueskyGrantAllows(session.session.tokenSet?.scope, feature))
 
 // Whether a stored session may rewrite a post: an app password writes
 // anything, an OAuth session what its grant covers.
 const storedSessionCanEditPosts = (session: StoredBlueskySession) =>
-  session.type === 'app_password' ||
-  (session.type === 'oauth' &&
-    blueskyGrantCanEditPosts(session.session.tokenSet?.scope))
+  storedSessionAllows(session, 'edits')
 
 const STATE_TTL_MS = 60 * 60 * 1000
 // Longer than the slowest refresh chain (identity, token call, nonce retry),
@@ -148,7 +209,16 @@ export type StoredBlueskyMoveOutSession = {
 }
 
 export type StoredBlueskySession =
-  | { type: 'oauth'; session: NodeSavedSession; client?: 'scoped' }
+  | {
+      type: 'oauth'
+      session: NodeSavedSession
+      client?: 'scoped'
+      // When a sign-in last asked for the postgate, block, mute and report
+      // scopes and got a grant without some of them (its server refused an
+      // optional scope), kept on every refresh: the link is not asked to sign
+      // in again for them until BLUESKY_MODERATION_ASK_INTERVAL_MS has passed.
+      moderationAskedAt?: string
+    }
   | { type: 'app_password'; accessJwt: string; refreshJwt: string }
   | StoredBlueskyMoveOutSession
 
@@ -254,12 +324,20 @@ export const createSessionStore = (
       ? stored.session
       : undefined
   },
-  set: (did, session) =>
-    writeStoredBlueskySession(database, did, {
+  set: async (did, session) => {
+    // A refresh keeps what the link's sign-in recorded.
+    const previous = await readStoredBlueskySession(database, did).catch(
+      () => null
+    )
+    await writeStoredBlueskySession(database, did, {
       type: 'oauth',
       session,
-      ...(kind === 'scoped' ? { client: 'scoped' as const } : {})
-    }),
+      ...(kind === 'scoped' ? { client: 'scoped' as const } : {}),
+      ...(previous?.type === 'oauth' && previous.moderationAskedAt
+        ? { moderationAskedAt: previous.moderationAskedAt }
+        : {})
+    })
+  },
   del: async (did) => {
     const stored = await readStoredBlueskySession(database, did)
     if (stored?.type === 'oauth' && blueskyOAuthClientKind(stored) === kind) {

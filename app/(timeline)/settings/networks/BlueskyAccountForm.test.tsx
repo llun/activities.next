@@ -46,6 +46,7 @@ const account: BlueskyLinkedAccount = {
   domainHandle: true,
   sessionActive: true,
   fullAccess: false,
+  missingModeration: false,
   lastSyncedAt: null,
   homePaused: false,
   syncError: null,
@@ -417,6 +418,42 @@ describe('BlueskyAccountForm', () => {
     expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
     show(linkedState({ fullAccess: true }, { oauthAvailable: false }))
     expect(screen.queryByText(/full access/)).not.toBeInTheDocument()
+  })
+
+  it('asks a link made before blocks and quote settings to sign in again', async () => {
+    vi.mocked(startBlueskySignIn).mockResolvedValue(
+      'https://bsky.social/oauth/authorize?request=relink'
+    )
+    show(linkedState({ missingModeration: true }))
+    expect(screen.getByText('Sign in to Bluesky again')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Blocks, mutes, reports and quote settings can now reach Bluesky. Sign in once to allow them; until then they stay here only.'
+      )
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(
+        'https://bsky.social/oauth/authorize?request=relink'
+      )
+    )
+    expect(startBlueskySignIn).toHaveBeenCalledWith('did:plc:abc123')
+  })
+
+  it('does not ask to sign in again for blocks when nothing is missing, sign-in is off or the session ended', () => {
+    show(linkedState({ missingModeration: false }))
+    expect(
+      screen.queryByText('Sign in to Bluesky again')
+    ).not.toBeInTheDocument()
+    show(linkedState({ missingModeration: true }, { oauthAvailable: false }))
+    expect(
+      screen.queryByText('Sign in to Bluesky again')
+    ).not.toBeInTheDocument()
+    show(linkedState({ missingModeration: true, sessionActive: false }))
+    expect(
+      screen.queryByText('Sign in to Bluesky again')
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Bluesky ended this session.')).toBeInTheDocument()
   })
 
   describe('Post to Bluesky by default', () => {

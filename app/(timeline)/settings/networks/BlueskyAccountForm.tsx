@@ -141,6 +141,32 @@ export const BlueskyAccountForm = ({
         <Alert tone="warning" title="Bluesky ended this session.">
           Unlink the account and link it again to keep using it here.
         </Alert>
+      ) : account?.missingModeration && state.oauthAvailable ? (
+        <Alert
+          tone="info"
+          title="Sign in to Bluesky again"
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() =>
+                void run('signin', async () => {
+                  window.location.assign(
+                    // The DID, not the cached handle, which may be stale.
+                    await startBlueskySignIn(account.did)
+                  )
+                })
+              }
+            >
+              {busy === 'signin' ? 'Opening Bluesky…' : 'Sign in again'}
+            </Button>
+          }
+        >
+          Blocks, mutes, reports and quote settings can now reach Bluesky. Sign
+          in once to allow them; until then they stay here only.
+        </Alert>
       ) : null}
     </>
   )

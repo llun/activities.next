@@ -29,13 +29,17 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { getClaimableHost } from './claimableHost'
 import {
   BLUESKY_LEGACY_OAUTH_SCOPE,
+  BLUESKY_MODERATION_FEATURES,
   BLUESKY_OAUTH_SCOPE,
+  BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION,
   BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE,
+  type StoredBlueskySession,
   blueskyOAuthClientKind,
   describeBlueskyGrant,
   getBlueskyOAuthClient,
   readBlueskyOAuthStateKind,
   readStoredBlueskySession,
+  storedSessionAllows,
   writeStoredBlueskySession
 } from './client'
 import { isBlueskyHomeIdle } from './homeOpened'
@@ -44,6 +48,16 @@ import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import { revokeBlueskyAccess, revokeBlueskyGrant } from './revoke'
 
 const INVALID_HANDLE = 'handle.invalid'
+
+// How long a link whose sign-in was refused the moderation scopes waits before
+// it is asked to sign in again: a refusal is often brief (a server still
+// holding this server's client document from before the scopes were listed).
+export const BLUESKY_MODERATION_ASK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
+
+const lacksModeration = (stored: StoredBlueskySession) =>
+  BLUESKY_MODERATION_FEATURES.some(
+    (feature) => !storedSessionAllows(stored, feature)
+  )
 
 // The `scope` claim of a PDS access token, read without verifying it: the
 // PDS that issued it was just asked over HTTPS, and the token is only stored.
@@ -265,6 +279,15 @@ export const getBlueskyAccountState = async (
           fullAccess:
             stored?.type === 'oauth' &&
             describeBlueskyGrant(stored.session.tokenSet.scope) === 'full',
+          missingModeration:
+            stored?.type === 'oauth' &&
+            !(
+              stored.moderationAskedAt &&
+              Date.now() - Date.parse(stored.moderationAskedAt) <
+                BLUESKY_MODERATION_ASK_INTERVAL_MS
+            ) &&
+            describeBlueskyGrant(stored.session.tokenSet.scope) === 'narrow' &&
+            lacksModeration(stored),
           lastSyncedAt: account.lastSyncedAt
             ? new Date(account.lastSyncedAt).toISOString()
             : null,
@@ -382,19 +405,21 @@ export const startBlueskyOAuth = async (
   let url: URL
   try {
     try {
+      // Refused only for an optional scope (a server holding our client
+      // document from before it was listed): stay narrow, without what that
+      // scope allows, rather than fall back to full access below.
+      const isOptionalScopeRefusal = (error: unknown) =>
+        error instanceof OAuthResponseError && error.error === 'invalid_scope'
       try {
         url = await authorize(BLUESKY_OAUTH_SCOPE)
       } catch (error) {
-        // Refused only for the update scope (a server holding our client
-        // document from before it was listed): stay narrow, without edits,
-        // rather than fall back to full access below.
-        if (
-          !(error instanceof OAuthResponseError) ||
-          error.error !== 'invalid_scope'
-        ) {
-          throw error
+        if (!isOptionalScopeRefusal(error)) throw error
+        try {
+          url = await authorize(BLUESKY_OAUTH_SCOPE_WITHOUT_MODERATION)
+        } catch (error) {
+          if (!isOptionalScopeRefusal(error)) throw error
+          url = await authorize(BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE)
         }
-        url = await authorize(BLUESKY_OAUTH_SCOPE_WITHOUT_UPDATE)
       }
     } catch (error) {
       // A server that does not know the granular scopes refuses the client
@@ -550,6 +575,38 @@ export const completeBlueskyOAuth = async (
       )
     }
   }
+  // This sign-in asked for the moderation scopes; a grant without some of
+  // them is all its server gives for now, so the link is not asked again
+  // until the interval has passed. Written under the library's refresh lock
+  // on a fresh read, so a refresh that rotated the tokens meanwhile is not
+  // overwritten. Best effort: the link works without the mark, which only
+  // hides that card.
+  const markAskedModeration = async (did: string) => {
+    try {
+      await (
+        await client
+      ).runtime.usingLock(`@atproto-oauth-client-${did}`, async () => {
+        const fresh = await readStoredBlueskySession(database, did)
+        if (
+          fresh?.type !== 'oauth' ||
+          blueskyOAuthClientKind(fresh) !== kind ||
+          !lacksModeration(fresh)
+        ) {
+          return
+        }
+        await writeStoredBlueskySession(database, did, {
+          ...fresh,
+          moderationAskedAt: new Date().toISOString()
+        })
+      })
+    } catch (error) {
+      logger.warn({
+        message: 'Could not record a Bluesky sign-in on its session',
+        actorId: actor.id,
+        err: toLoggableError(error)
+      })
+    }
+  }
   let result: { session: { did: string }; state?: string | null }
   try {
     result = await (await client).callback(params)
@@ -611,9 +668,11 @@ export const completeBlueskyOAuth = async (
       (!previous.stored ||
         (previous.stored.type === 'oauth' &&
           blueskyOAuthClientKind(previous.stored) === kind))
-    if (!keepsNewGrant) await dropRefusedGrant(did)
+    if (keepsNewGrant) await markAskedModeration(did)
+    else await dropRefusedGrant(did)
     return taken ? 'did_taken' : 'failed'
   }
+  await markAskedModeration(did)
   // The old grant is no longer used here: signing in again replaced it (an
   // app password or an earlier OAuth grant), or the link moved to another
   // account. A sign-in that handed back the same grant keeps it.

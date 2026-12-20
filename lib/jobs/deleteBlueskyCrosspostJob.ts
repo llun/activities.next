@@ -8,6 +8,10 @@ import {
 } from '@/lib/services/bluesky/agent'
 import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
 import {
+  canWriteBlueskyQuoteSettings,
+  deleteBlueskyPostgate
+} from '@/lib/services/bluesky/postgate'
+import {
   isOwnBlueskyPostRecord,
   parseAtUri
 } from '@/lib/services/bluesky/records'
@@ -87,7 +91,11 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
           error instanceof BlueskyRequestError &&
           (error.error === 'RecordNotFound' || error.status === 404)
         ) {
-          // Gone already (an earlier run deleted it, then failed here).
+          // Gone already (an earlier run deleted it, then failed here): its
+          // gate may still be there.
+          if (await canWriteBlueskyQuoteSettings(database, actorId)) {
+            await deleteBlueskyPostgate(agent, uri)
+          }
           await database.deleteBlueskyNativeCopy({ uri })
           return
         }
@@ -111,6 +119,13 @@ export const deleteBlueskyCrosspostJob: JobHandle = createJobHandle(
       ) {
         throw error
       }
+    }
+    // Its quote settings go with it, as Bluesky's own app removes them.
+    // shortcut: this does not take the gate sync's lock, so a sync already
+    // past its check can still write a gate after this; it names a post that
+    // is gone and an rkey never reused, so it does nothing.
+    if (await canWriteBlueskyQuoteSettings(database, actorId)) {
+      await deleteBlueskyPostgate(agent, uri)
     }
     // The action removed the local copy already; this heals a missed removal.
     await database.deleteBlueskyNativeCopy({ uri })

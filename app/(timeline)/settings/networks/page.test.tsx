@@ -134,6 +134,7 @@ describe('/settings/networks', () => {
           domainHandle: true,
           sessionActive: true,
           fullAccess: false,
+          missingModeration: false,
           lastSyncedAt: null,
           homePaused: false,
           syncError: null,

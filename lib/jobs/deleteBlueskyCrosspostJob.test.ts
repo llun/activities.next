@@ -10,6 +10,7 @@ import {
   getBlueskyAgent
 } from '@/lib/services/bluesky/agent'
 import { isBlueskyAllowed } from '@/lib/services/bluesky/policy'
+import { canWriteBlueskyQuoteSettings } from '@/lib/services/bluesky/postgate'
 import { logger } from '@/lib/utils/logger'
 
 vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
@@ -20,6 +21,11 @@ vi.mock('@/lib/services/bluesky/agent', async (importOriginal) => ({
 vi.mock('@/lib/services/bluesky/policy', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   isBlueskyAllowed: vi.fn()
+}))
+
+vi.mock('@/lib/services/bluesky/postgate', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  canWriteBlueskyQuoteSettings: vi.fn()
 }))
 
 const OWN_DID = `did:plc:${'a'.repeat(24)}`
@@ -51,6 +57,7 @@ describe('deleteBlueskyCrosspostJob', () => {
     database.getBlueskyCrosspostByUri.mockReset().mockResolvedValue(null)
     database.deleteBlueskyNativeCopy.mockReset().mockResolvedValue(true)
     vi.mocked(isBlueskyAllowed).mockReset().mockResolvedValue(true)
+    vi.mocked(canWriteBlueskyQuoteSettings).mockReset().mockResolvedValue(false)
     vi.mocked(getBlueskyAgent)
       .mockReset()
       .mockResolvedValue({ did: OWN_DID, get, post } as unknown as BlueskyAgent)
@@ -73,6 +80,46 @@ describe('deleteBlueskyCrosspostJob', () => {
     expect(
       database.deleteBlueskyNativeCopy.mock.invocationCallOrder[0]
     ).toBeGreaterThan(post.mock.invocationCallOrder[0])
+  })
+
+  it('deletes the quote settings beside the copy when the link may', async () => {
+    vi.mocked(canWriteBlueskyQuoteSettings).mockResolvedValue(true)
+    await run(`at://${OWN_DID}/app.bsky.feed.post/3kgate`)
+    expect(post).toHaveBeenNthCalledWith(1, 'com.atproto.repo.deleteRecord', {
+      repo: OWN_DID,
+      collection: 'app.bsky.feed.post',
+      rkey: '3kgate'
+    })
+    expect(post).toHaveBeenNthCalledWith(2, 'com.atproto.repo.deleteRecord', {
+      repo: OWN_DID,
+      collection: 'app.bsky.feed.postgate',
+      rkey: '3kgate'
+    })
+    expect(canWriteBlueskyQuoteSettings).toHaveBeenCalledWith(
+      database,
+      ACTOR_ID
+    )
+    expect(database.deleteBlueskyNativeCopy).toHaveBeenCalled()
+  })
+
+  it('deletes the quote settings of a copy already gone from Bluesky', async () => {
+    vi.mocked(canWriteBlueskyQuoteSettings).mockResolvedValue(true)
+    const uri = `at://${OWN_DID}/app.bsky.feed.post/3kgone`
+    get.mockRejectedValueOnce(
+      new BlueskyRequestError(
+        'com.atproto.repo.getRecord',
+        400,
+        'RecordNotFound'
+      )
+    )
+    await run(uri, { expectedCreatedAt: '2024-10-27T03:33:20.000Z' })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('com.atproto.repo.deleteRecord', {
+      repo: OWN_DID,
+      collection: 'app.bsky.feed.postgate',
+      rkey: '3kgone'
+    })
+    expect(database.deleteBlueskyNativeCopy).toHaveBeenCalledWith({ uri })
   })
 
   it('keeps the local copy when the remote delete fails, so the retry removes both', async () => {

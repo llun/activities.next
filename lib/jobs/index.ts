@@ -97,6 +97,7 @@ import {
   SEND_UPDATE_NOTE_JOB_NAME,
   SYNCHRONIZE_FOLLOWERS_JOB_NAME,
   SYNC_BLUESKY_HOME_JOB_NAME,
+  SYNC_BLUESKY_POSTGATE_JOB_NAME,
   SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME,
   UPDATE_ACTOR_JOB_NAME,
   UPDATE_NOTE_JOB_NAME,
@@ -133,6 +134,7 @@ import { sendUndoFollowJob } from './sendUndoFollowJob'
 import { sendUpdateActorJob } from './sendUpdateActorJob'
 import { sendUpdateNoteJob } from './sendUpdateNoteJob'
 import { syncBlueskyHomeJob } from './syncBlueskyHomeJob'
+import { syncBlueskyPostgateJob } from './syncBlueskyPostgateJob'
 import { syncHostedBlueskyProfileJob } from './syncHostedBlueskyProfileJob'
 import { synchronizeFollowersJob } from './synchronizeFollowersJob'
 import { updateActorJob } from './updateActorJob'
@@ -335,6 +337,9 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [FILL_BLUESKY_POST_VERSIONS_JOB_NAME]() {
     return fillBlueskyPostVersionsJob
+  },
+  get [SYNC_BLUESKY_POSTGATE_JOB_NAME]() {
+    return syncBlueskyPostgateJob
   },
   get [DELETE_BLUESKY_CROSSPOST_JOB_NAME]() {
     return deleteBlueskyCrosspostJob

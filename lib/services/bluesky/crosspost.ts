@@ -64,6 +64,7 @@ import {
   createOrRecoverPostRecord,
   isRetryableBlueskyWriteError
 } from './postRecord'
+import { writeNewCopyPostgate } from './postgate'
 import {
   isOwnBlueskyPostRecord,
   optionalString,
@@ -791,7 +792,8 @@ export const crosspostStatus = async (
       uri: string
       expectedCreatedAt: string
     } | null
-  } = { attemptId: null, createAttempt: null }
+    posted: boolean
+  } = { attemptId: null, createAttempt: null, posted: false }
   try {
     await createBlueskyLock(database)(
       `${BLUESKY_CROSSPOST_LOCK_PREFIX}${status.actorId}`,
@@ -956,6 +958,7 @@ export const crosspostStatus = async (
 
         state.attemptId = null
         state.createAttempt = null
+        state.posted = posted
 
         if (!posted) {
           // Delete only when no cross-post row exists for the status any more
@@ -1024,7 +1027,10 @@ export const crosspostStatus = async (
         error: failureMessage(error)
       })
     }
+    return
   }
+  // Outside the actor's cross-post lock, which the gate does not need.
+  if (state.posted) await writeNewCopyPostgate(database, statusId)
 }
 
 /**
