@@ -107,6 +107,7 @@
     "fast-xml-parser": "^5.12.1",
     "fit-file-parser": "^6.2.12",
     "got": "^16.2.0",
+    "hls.js": "^1.7.5",
     "html-react-parser": "^6.1.11",
     "htmlparser2": "^12.0.0",
     "jose": "^6.3.1",

@@ -3932,12 +3932,23 @@ The full rules live in
   visual attachment, videos included. The sensitive-content gate applies:
   `ContentWarning` mounts nothing while collapsed, so no `<video>` exists, and no
   request is made, until it is expanded.
-- **A Bluesky video is a link to the post, not a player.** Its attachment is
-  the HLS playlist (`BLUESKY_VIDEO_MEDIA_TYPE`) with a thumbnail, and no browser
-  here plays HLS without a library, so `Media` shows the thumbnail on every
-  surface and `Attachments` wraps it, lone or in the strip, in an `<a>` to the
-  post on Bluesky with a centred play mark (`MEDIA_OVERLAY_BUTTON_CLASS`, the
-  gifv chip's style). It never opens the lightbox or creates a `<video>`.
+- **A Bluesky video plays in place only when tapped.** Its attachment is the HLS
+  playlist (`BLUESKY_VIDEO_MEDIA_TYPE`) with a thumbnail. `Media` shows the
+  thumbnail on every surface; `Attachments` wraps it, lone or in the strip, in a
+  play button with a centred play mark (`MEDIA_OVERLAY_BUTTON_CLASS`, the gifv
+  chip's style). A tap swaps it for a `<video controls>`, and
+  `useBlueskyVideoPlayback` plays the playlist natively where the browser says
+  it can (Safari) and otherwise through `hls.js`, imported only then so a feed
+  never loads it; a native attempt that errors (Chrome says `maybe` but refuses
+  the MPEG-TS segments) gets hls.js next. Only a playlist on
+  `BLUESKY_VIDEO_ORIGIN` is played (any other playlist is a link from the
+  start), because that host and the CDN it redirects to
+  (`BLUESKY_VIDEO_CDN_ORIGIN`) are the ones the CSP's `connect-src` names, added
+  only when remote media may already load from both (`https:`, both hosts, or a
+  wildcard over them); an allowlist that leaves either out keeps them out, and
+  the video links to Bluesky. When it cannot play (no HLS support, a fatal load
+  error) the poster becomes an `<a>` to the post on Bluesky, and focus moves to
+  it if it was on the removed video. It never opens the lightbox.
 - **A stored dimension of `0` means "unknown", not "zero pixels"** — several
   media-storage paths persist `metaData.width ?? 0` — so every read goes through
   `getMediaGeometry`, which also clamps pathological shapes and falls back to a

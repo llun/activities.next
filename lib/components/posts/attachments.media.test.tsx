@@ -15,8 +15,50 @@ import {
 } from './attachments.testUtils'
 import { ContentWarning } from './content-warning'
 
+type HlsListener = (event: string, data: unknown) => void
+const hlsMock = vi.hoisted(() => ({
+  supported: true,
+  instances: [] as {
+    loadSource: ReturnType<typeof vi.fn>
+    attachMedia: ReturnType<typeof vi.fn>
+    destroy: ReturnType<typeof vi.fn>
+    emit: (event: string, data: unknown) => void
+  }[]
+}))
+
+vi.mock('hls.js', () => {
+  class Hls {
+    static Events = {
+      ERROR: 'hlsError',
+      MANIFEST_PARSED: 'hlsManifestParsed'
+    }
+    static isSupported = () => hlsMock.supported
+    listeners = new Map<string, HlsListener[]>()
+    loadSource = vi.fn()
+    attachMedia = vi.fn()
+    destroy = vi.fn()
+    constructor() {
+      hlsMock.instances.push(this)
+    }
+    on(event: string, listener: HlsListener) {
+      this.listeners.set(event, [
+        ...(this.listeners.get(event) ?? []),
+        listener
+      ])
+    }
+    emit(event: string, data: unknown) {
+      for (const listener of this.listeners.get(event) ?? []) {
+        listener(event, data)
+      }
+    }
+  }
+  return { default: Hls }
+})
+
 beforeEach(() => {
   resetAttachmentTestState()
+  hlsMock.supported = true
+  hlsMock.instances.length = 0
 })
 
 afterEach(() => {
@@ -61,7 +103,21 @@ describe('Attachments', () => {
       url: 'https://bsky.app/profile/did:plc:abc/post/3kpost'
     })
 
-    it('renders the thumbnail as a link with a play mark, never a video', () => {
+    const stubPlayback = (canPlayHls: boolean) => {
+      vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue(
+        canPlayHls ? 'maybe' : ''
+      )
+      const play = vi
+        .spyOn(HTMLMediaElement.prototype, 'play')
+        .mockResolvedValue(undefined)
+      vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(
+        () => undefined
+      )
+      return play
+    }
+
+    it('renders the thumbnail as a play button with a play mark, not yet a video', () => {
+      const play = stubPlayback(true)
       const onMediaSelected = vi.fn()
       const { container } = render(
         <Attachments
@@ -70,29 +126,271 @@ describe('Attachments', () => {
         />
       )
 
+      const button = screen.getByRole('button', { name: 'Play video: A clip' })
+      expect(button.querySelector('img')).toHaveAttribute(
+        'src',
+        'https://video.bsky.app/watch/x/thumbnail.jpg'
+      )
+      expect(button.querySelector('svg')).not.toBeNull()
+      expect(container.querySelector('video')).toBeNull()
+      expect(screen.queryByRole('link')).toBeNull()
+      // Nothing plays, and no HLS player starts, before a tap.
+      expect(play).not.toHaveBeenCalled()
+      expect(hlsMock.instances).toHaveLength(0)
+    })
+
+    it('plays the playlist in place with controls when tapped, natively where the browser plays HLS', async () => {
+      const play = stubPlayback(true)
+      const onMediaSelected = vi.fn()
+      const { container } = render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={onMediaSelected}
+        />
+      )
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+
+      const video = container.querySelector('video')
+      expect(video).not.toBeNull()
+      expect(video).toHaveAttribute('controls')
+      expect(video).toHaveAttribute('playsinline')
+      expect(video).toHaveAttribute(
+        'poster',
+        'https://video.bsky.app/watch/x/thumbnail.jpg'
+      )
+      expect(video).toHaveAttribute(
+        'src',
+        'https://video.bsky.app/watch/x/playlist.m3u8'
+      )
+      expect(play).toHaveBeenCalled()
+      expect(hlsMock.instances).toHaveLength(0)
+      // Playing in place is not the in-app media viewer.
+      expect(onMediaSelected).not.toHaveBeenCalled()
+    })
+
+    it('plays through hls.js where the browser cannot play HLS', async () => {
+      const play = stubPlayback(false)
+      const { container } = render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+
+      const video = container.querySelector('video')
+      expect(video).not.toHaveAttribute('src')
+      expect(hlsMock.instances).toHaveLength(1)
+      const [hls] = hlsMock.instances
+      expect(hls.loadSource).toHaveBeenCalledWith(
+        'https://video.bsky.app/watch/x/playlist.m3u8'
+      )
+      expect(hls.attachMedia).toHaveBeenCalledWith(video)
+
+      await act(async () => {
+        hls.emit('hlsManifestParsed', {})
+      })
+      expect(play).toHaveBeenCalled()
+    })
+
+    it('links to the post on Bluesky once hls.js reports a fatal error', async () => {
+      stubPlayback(false)
+      const { container } = render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+      const [hls] = hlsMock.instances
+
+      await act(async () => {
+        hls.emit('hlsError', { fatal: false })
+      })
+      expect(container.querySelector('video')).not.toBeNull()
+
+      await act(async () => {
+        hls.emit('hlsError', { fatal: true })
+      })
+      expect(container.querySelector('video')).toBeNull()
+      expect(hls.destroy).toHaveBeenCalled()
       const link = screen.getByRole('link', {
         name: 'Play video on Bluesky: A clip'
       })
+      // Focus follows the failed video to the link that replaced it.
+      expect(link).toHaveFocus()
       expect(link).toHaveAttribute(
         'href',
         'https://bsky.app/profile/did:plc:abc/post/3kpost'
       )
       expect(link).toHaveAttribute('target', '_blank')
       expect(link).toHaveAttribute('rel', 'noopener noreferrer')
-      expect(link.querySelector('img')).toHaveAttribute(
-        'src',
-        'https://video.bsky.app/watch/x/thumbnail.jpg'
-      )
-      expect(link.querySelector('svg')).not.toBeNull()
-      expect(container.querySelector('video')).toBeNull()
-
-      // The poster is a link, not the in-app media viewer.
-      fireEvent.click(link)
-      expect(onMediaSelected).not.toHaveBeenCalled()
     })
 
-    it('renders each poster in a strip as its own link', () => {
+    it('tears the player down when the post unmounts mid-play', async () => {
+      stubPlayback(false)
+      const { unmount } = render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+      const [hls] = hlsMock.instances
+      await act(async () => {
+        hls.emit('hlsManifestParsed', {})
+      })
+
+      unmount()
+      expect(hls.destroy).toHaveBeenCalled()
+    })
+
+    it('starts no player when the post unmounts before hls.js has loaded', async () => {
+      stubPlayback(false)
+      const { unmount } = render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      // The click starts the import; unmounting before it resolves.
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Play video: A clip' })
+      )
+      unmount()
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(hlsMock.instances).toHaveLength(0)
+    })
+
+    it('leaves focus the viewer moved elsewhere when a playing video fails', async () => {
+      stubPlayback(false)
       render(
+        <>
+          <Attachments
+            status={blueskyStatus([poster()])}
+            onMediaSelected={vi.fn()}
+          />
+          <textarea aria-label="Composer" />
+        </>
+      )
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+      const composer = screen.getByRole('textbox', { name: 'Composer' })
+      composer.focus()
+
+      await act(async () => {
+        hlsMock.instances[0].emit('hlsError', { fatal: true })
+      })
+      expect(
+        screen.getByRole('link', { name: 'Play video on Bluesky: A clip' })
+      ).toBeInTheDocument()
+      expect(composer).toHaveFocus()
+    })
+
+    it('links to the post on Bluesky when the browser has no HLS support at all', async () => {
+      stubPlayback(false)
+      hlsMock.supported = false
+      render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+
+      expect(hlsMock.instances).toHaveLength(0)
+      expect(
+        screen.getByRole('link', { name: 'Play video on Bluesky: A clip' })
+      ).toBeInTheDocument()
+    })
+
+    it('falls back to hls.js when the native player refuses the playlist', async () => {
+      stubPlayback(true)
+      const { container } = render(
+        <Attachments
+          status={blueskyStatus([poster()])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Play video: A clip' })
+        )
+      })
+      const video = container.querySelector('video') as HTMLVideoElement
+      expect(hlsMock.instances).toHaveLength(0)
+
+      await act(async () => {
+        fireEvent.error(video)
+      })
+      expect(video).not.toHaveAttribute('src')
+      expect(hlsMock.instances).toHaveLength(1)
+      expect(hlsMock.instances[0].attachMedia).toHaveBeenCalledWith(video)
+
+      await act(async () => {
+        hlsMock.instances[0].emit('hlsError', { fatal: true })
+      })
+      expect(
+        screen.getByRole('link', { name: 'Play video on Bluesky: A clip' })
+      ).toBeInTheDocument()
+    })
+
+    it('shows a playlist off the Bluesky video host as a link from the start', () => {
+      const play = stubPlayback(true)
+      render(
+        <Attachments
+          status={blueskyStatus([
+            buildAttachment({
+              ...poster(),
+              url: 'https://video.example.com/watch/x/playlist.m3u8'
+            })
+          ])}
+          onMediaSelected={vi.fn()}
+        />
+      )
+
+      expect(screen.queryByRole('button', { name: /Play video/ })).toBeNull()
+      expect(
+        screen.getByRole('link', { name: 'Play video on Bluesky: A clip' })
+      ).toHaveAttribute(
+        'href',
+        'https://bsky.app/profile/did:plc:abc/post/3kpost'
+      )
+      expect(play).not.toHaveBeenCalled()
+      expect(hlsMock.instances).toHaveLength(0)
+    })
+
+    it('renders each poster in a strip as its own play button', async () => {
+      stubPlayback(true)
+      const { container } = render(
         <Attachments
           status={blueskyStatus([
             buildAttachment({ ...poster(), id: 'video-1' }),
@@ -101,19 +399,22 @@ describe('Attachments', () => {
           onMediaSelected={vi.fn()}
         />
       )
-      const links = screen.getAllByRole('link', {
-        name: 'Play video on Bluesky: A clip'
+      const buttons = screen.getAllByRole('button', {
+        name: 'Play video: A clip'
       })
-      expect(links).toHaveLength(2)
-      for (const link of links) {
-        expect(link).toHaveAttribute(
-          'href',
-          'https://bsky.app/profile/did:plc:abc/post/3kpost'
-        )
-      }
+      expect(buttons).toHaveLength(2)
+
+      await act(async () => {
+        fireEvent.click(buttons[1])
+      })
+      expect(container.querySelectorAll('video')).toHaveLength(1)
+      expect(
+        screen.getAllByRole('button', { name: 'Play video: A clip' })
+      ).toHaveLength(1)
     })
 
-    it('names the link without alt text', () => {
+    it('names the button without alt text', () => {
+      stubPlayback(true)
       render(
         <Attachments
           status={blueskyStatus([buildAttachment({ ...poster(), name: '' })])}
@@ -121,7 +422,7 @@ describe('Attachments', () => {
         />
       )
       expect(
-        screen.getByRole('link', { name: 'Play video on Bluesky' })
+        screen.getByRole('button', { name: 'Play video' })
       ).toBeInTheDocument()
     })
 

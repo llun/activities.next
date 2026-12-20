@@ -1,6 +1,10 @@
 import { getProxyHostConfig } from '@/lib/config/host'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getSecurityHeaderConfig } from '@/lib/config/securityHeaders'
+import {
+  BLUESKY_VIDEO_CDN_ORIGIN,
+  BLUESKY_VIDEO_ORIGIN
+} from '@/lib/types/domain/attachmentHelpers'
 
 import { type SecurityHeader, getStaticSecurityHeaders } from './static'
 
@@ -119,6 +123,18 @@ const getRemoteMediaCspSources = (
   return remoteMediaSources.length > 0 ? remoteMediaSources : ['https:']
 }
 
+// Whether remote media sources (as `getRemoteMediaCspSources` returns them)
+// already let the page load from an https origin: `https:`, the origin itself,
+// or a `https://*.parent` wildcard over it.
+const remoteMediaSourcesAllow = (sources: string[], origin: string) => {
+  const hostname = new URL(origin).hostname
+  return sources.some((source) => {
+    if (source === 'https:' || source === origin) return true
+    const wildcard = /^https:\/\/\*\.([^/:]+)$/.exec(source)
+    return Boolean(wildcard && hostname.endsWith(`.${wildcard[1]}`))
+  })
+}
+
 let cachedContentSecurityPolicy: string | null = null
 let cachedEmbedContentSecurityPolicy: string | null = null
 
@@ -191,6 +207,17 @@ const buildContentSecurityPolicy = (
   // two only diverge under ACTIVITIES_INSECURE_AUTH=true, which is local-dev-only
   // (served over http from 'self') and must not be paired with a CDN-fronted host.
   const appOriginSource = getCspSource(getProxyHostConfig().host)
+  // hls.js fetches a Bluesky video's playlist and segments from the host the
+  // web UI plays them from and the CDN it redirects segments to, so both join
+  // `connect-src` when remote media may already load from both. An allowlist
+  // that leaves either out keeps them out, and the video links to Bluesky.
+  // Safari plays the same playlist natively under `media-src`.
+  const blueskyVideoOrigins = [BLUESKY_VIDEO_ORIGIN, BLUESKY_VIDEO_CDN_ORIGIN]
+  const blueskyVideoSources = blueskyVideoOrigins.every((origin) =>
+    remoteMediaSourcesAllow(remoteMediaSources, origin)
+  )
+    ? blueskyVideoOrigins
+    : []
   const connectSources = Array.from(
     new Set([
       "'self'",
@@ -203,6 +230,7 @@ const buildContentSecurityPolicy = (
       ...getDefaultS3CspSources(mediaStorage),
       ...getDefaultS3CspSources(fitnessStorage),
       ...photoEditorModelSources,
+      ...blueskyVideoSources,
       ...(isDevelopment() ? ['ws:', 'wss:'] : [])
     ])
   ).join(' ')
