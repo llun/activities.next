@@ -8,6 +8,7 @@ import { DELIVER_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
 import { SalvageableDeliveryError } from '@/lib/services/federation/deliveryError'
 import { getQueue } from '@/lib/services/queue'
 import { setupRecordingTracer } from '@/lib/testing/recordingTracer'
+import { logger } from '@/lib/utils/logger'
 
 import { POST } from './route'
 
@@ -552,9 +553,19 @@ describe('POST /api/v1/queue/cloudtasks', () => {
       }
     )
 
+    const warn = vi.spyOn(logger, 'warn')
     const response = await POST(request, { params: Promise.resolve({}) })
     expect(response.status).toBe(500)
     expect(mockCreateDeadLetterJob).not.toHaveBeenCalled()
+    // Which job failed, without its data.
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobName: 'failingJob',
+        jobId: 'msg-retry',
+        message: 'Cloud Tasks job execution failed, returning 500 for retry'
+      })
+    )
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('"data"')
   })
 
   it('returns 200 ACK and creates record in dead_letter_jobs on terminal retry failure', async () => {
@@ -580,8 +591,17 @@ describe('POST /api/v1/queue/cloudtasks', () => {
       }
     )
 
+    const errorLog = vi.spyOn(logger, 'error')
     const response = await POST(request, { params: Promise.resolve({}) })
     expect(response.status).toBe(200)
+    expect(errorLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobName: 'terminalJob',
+        jobId: 'msg-terminal',
+        message:
+          'Cloud Tasks job failed terminally, capturing in dead letter queue'
+      })
+    )
 
     expect(mockCreateDeadLetterJob).toHaveBeenCalledWith({
       jobName: 'terminalJob',

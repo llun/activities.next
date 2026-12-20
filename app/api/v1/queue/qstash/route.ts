@@ -6,6 +6,7 @@ import { NextRequest } from 'next/server'
 import { Config, getConfig } from '@/lib/config'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { getQueue } from '@/lib/services/queue'
+import { jobLogFields } from '@/lib/services/queue/jobLogFields'
 import { JobMessage } from '@/lib/services/queue/type'
 import { dynamicImport } from '@/lib/utils/dynamicImport'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -82,12 +83,14 @@ export const POST = traceApiRoute(
         logger.warn({
           err,
           retriedCount,
+          ...jobLogFields(jsonBody),
           message: 'Failed to process qstash message, returning 500 for retry'
         })
       } else {
         logger.error({
           err,
           retriedCount,
+          ...jobLogFields(jsonBody),
           message:
             'QStash job failed terminally, returning 500 for native DLQ capture'
         })
