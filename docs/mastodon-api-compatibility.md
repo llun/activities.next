@@ -1442,9 +1442,11 @@ sharing. The code is in `lib/services/bluesky/`:
   full-access fallback: sign-in points to an app password. A stored session
   records its client (`client: 'scoped'`); one without it was made by the old
   full-access client (`atproto transition:generic`), whose document is no
-  longer served, so it cannot refresh: the agent answers it as an ended
-  session without trying, keeps the row, and Settings › Other networks shows
-  a "Sign in to Bluesky again" card (with Bluesky sign-in set up here; else
+  longer served, so it cannot refresh: it gives no agent, as if there were
+  no session (so cross-posts, syncs and jobs skip it as they do an unlinked
+  account), the row is kept (its first read clears its
+  `canEditPosts`, so no edit is offered for it), and Settings › Other
+  networks shows a "Sign in to Bluesky again" card (with Bluesky sign-in set up here; else
   "Bluesky ended this session"). Signing in again replaces it; unlinking
   deletes it without a revoke, since nothing here can revoke that grant, and
   a pending sign-in that client started cannot finish.
@@ -1453,12 +1455,14 @@ sharing. The code is in `lib/services/bluesky/`:
   `com.atproto` calls do not. A
   callback whose grant covers neither set is refused and its tokens revoked;
   if it was signing in again to a linked account, the link keeps its earlier
-  session when that is still alive (an app password, or a session of the old
-  full-access client, which keeps asking to sign in again), and otherwise shows as ended until the next sign-in
-  (an OAuth client revokes its own earlier grant as the new one arrives). A
-  sign-in again to the same account that passes both checks but then fails
-  on this server (a DID directory timeout, say) keeps the new grant for the
-  same reason.
+  session when the library left it (an app password, still alive, or a
+  session of the old full-access client, which keeps asking to sign in
+  again), and otherwise shows as ended until the next sign-in (an OAuth
+  client revokes its own earlier grant as the new one arrives). A sign-in
+  again to the same account that passes both checks but then fails on this
+  server (a DID directory timeout, say) keeps the new grant for the same
+  reason, and over an old full-access session too, since that one cannot be
+  used.
   The sign-in's client metadata is
   `GET /api/v1/bluesky/client-metadata-scoped.json` (its URL is the
   `client_id`), its public keys `GET /api/v1/bluesky/jwks.json`, and the
@@ -1468,7 +1472,7 @@ sharing. The code is in `lib/services/bluesky/`:
   own client (`client_id` on that domain): sign-in starts and returns
   on the domain the actor lives on (starting it from another served domain is
   refused with a pointer there, since the session cookie would be missing on
-  return), and later calls use that domain's client of the session's kind. A
+  return), and later calls use that domain's client. A
   DID another profile on the server holds is refused before the redirect,
   because finishing the sign-in makes the OAuth client revoke and replace the stored
   session for that DID; a user who switches accounts on the authorization

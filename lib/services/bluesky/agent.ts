@@ -382,18 +382,16 @@ export const getBlueskyAgent = async (
   if (!stored || (stored.type !== 'oauth' && stored.type !== 'app_password')) {
     return null
   }
-  // The stored session's own tag decides how it is used. A session of the old
-  // full-access client cannot refresh (its client document is gone), so it
-  // counts as ended; it is kept, so Settings asks to sign in again.
-  const oldSignIn =
-    stored.type === 'oauth' && blueskyOAuthClientKind(stored) === 'legacy'
+  // A session of the old full-access client cannot refresh (its client
+  // document is gone): no agent, as with no session. The row is kept so
+  // Settings asks to sign in again, and nothing here tries to use it.
+  if (stored.type === 'oauth' && blueskyOAuthClientKind(stored) === 'legacy') {
+    return null
+  }
+  // The stored session's own tag decides how it is used.
   const send =
     stored.type === 'oauth'
-      ? !oldSignIn
-        ? createOAuthSend(database, actor, did)
-        : async (): Promise<XrpcResponse> => {
-            throw new BlueskySessionEndedError()
-          }
+      ? createOAuthSend(database, actor, did)
       : createAppPasswordSend(database, did, pdsUrl, stored)
 
   const run = async <T>(nsid: string, request: XrpcRequest): Promise<T> => {
@@ -406,7 +404,7 @@ export const getBlueskyAgent = async (
       return (response.text ? JSON.parse(response.text) : undefined) as T
     } catch (error) {
       // Settings shows "Bluesky ended this session" once the session is gone.
-      if (error instanceof BlueskySessionEndedError && !oldSignIn) {
+      if (error instanceof BlueskySessionEndedError) {
         await deleteStoredBlueskySession(
           database,
           did,

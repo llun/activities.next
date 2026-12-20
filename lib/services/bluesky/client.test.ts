@@ -160,6 +160,16 @@ describe('Bluesky OAuth client', () => {
     )
     expect(await canEditPosts('did:plc:cannot')).toBe(true)
 
+    // An old full-access session was stored as able to edit; its first read
+    // records that it no longer is.
+    await testDb.db
+      .updateTable('bluesky_sessions')
+      .set({ canEditPosts: true })
+      .where('did', '=', 'did:plc:can-full')
+      .execute()
+    await readStoredBlueskySession(database, 'did:plc:can-full')
+    expect(await canEditPosts('did:plc:can-full')).toBe(false)
+
     // Stored before the column: read as unable until first read.
     const unset = (did: string) =>
       testDb.db

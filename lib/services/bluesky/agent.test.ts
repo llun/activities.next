@@ -419,16 +419,14 @@ describe('getBlueskyAgent', () => {
       )
     })
 
-    it('ends a session of the old full-access client, keeping it so Settings asks to sign in again', async () => {
+    it('gives no agent for a session of the old full-access client, and keeps it so Settings asks to sign in again', async () => {
       await writeStoredBlueskySession(database, DID, {
         type: 'oauth',
         session: {} as never
       })
-      const agent = await getBlueskyAgent(database, actor)
 
-      await expect(agent!.get('app.bsky.feed.getTimeline')).rejects.toThrow(
-        BlueskySessionEndedError
-      )
+      // As with no session: callers skip it rather than fail on every call.
+      expect(await getBlueskyAgent(database, actor)).toBeNull()
       // Its client_id is gone: nothing tries to refresh it.
       expect(getBlueskyOAuthClient).not.toHaveBeenCalled()
       expect(restore).not.toHaveBeenCalled()

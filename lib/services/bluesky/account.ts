@@ -650,12 +650,12 @@ export const completeBlueskyOAuth = async (
     // A failure on our side after the grant passed both checks, signing in
     // again to the same account: the library already revoked the old grant,
     // so keep the new one rather than end the link.
+    // A session of the old full-access client counts as none: it cannot be
+    // used, so the new grant is the only working one.
     const keepsNewGrant =
       !taken &&
       previous?.account.did === did &&
-      (!previous.stored ||
-        (previous.stored.type === 'oauth' &&
-          blueskyOAuthClientKind(previous.stored) === 'scoped'))
+      (!previous.stored || previous.stored.type === 'oauth')
     if (keepsNewGrant) await markAskedModeration(did)
     else await dropRefusedGrant(did)
     return taken ? 'did_taken' : 'failed'

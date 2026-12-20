@@ -234,9 +234,18 @@ export const readStoredBlueskySession = async (
   if (!value) return null
   const stored = JSON.parse(decrypt(value)) as StoredBlueskySession
   // A session stored before `canEditPosts` existed reads as unable to edit
-  // until rewritten; its first use records what its grant allows.
-  if (storedSessionCanEditPosts(stored)) {
-    await database.markBlueskySessionCanEditPosts({ did, session: value })
+  // until rewritten; its first use records what its grant allows. One of the
+  // old full-access client was stored as able to edit and no longer is.
+  const canEditPosts = storedSessionCanEditPosts(stored)
+  if (
+    canEditPosts ||
+    (stored.type === 'oauth' && blueskyOAuthClientKind(stored) === 'legacy')
+  ) {
+    await database.markBlueskySessionCanEditPosts({
+      did,
+      session: value,
+      canEditPosts
+    })
   }
   return stored
 }

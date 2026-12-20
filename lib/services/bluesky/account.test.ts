@@ -1095,6 +1095,75 @@ describe('Bluesky account service', () => {
       })
     })
 
+    it('keeps the new grant over an old full-access session when the link cannot be saved', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      await database.setBlueskySession({ did: DID, session: 'new' })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      // The link was made by the old full-access client, which cannot be used.
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce({
+          ...storedOAuthSession('old-refresh', 'atproto transition:generic'),
+          client: undefined
+        } as never)
+        .mockResolvedValue(storedOAuthSession('new-refresh') as never)
+      resolve.mockRejectedValueOnce(new Error('plc.directory timed out'))
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('failed')
+      // Not the dead session put back: the new, working grant stays.
+      expect(await database.getBlueskySession({ did: DID })).toBe('new')
+      expect(writeStoredBlueskySession).not.toHaveBeenCalled()
+      expect(request).not.toHaveBeenCalled()
+    })
+
+    it('replaces an old full-access session when signing in again succeeds', async () => {
+      await database.saveBlueskyAccount({
+        actorId: 'actor-a',
+        did: DID,
+        handle: 'alice.example.com',
+        pdsUrl: PDS,
+        authType: 'oauth',
+        domainHandle: true
+      })
+      await database.setBlueskySession({ did: DID, session: 'new' })
+      const request = vi.fn().mockResolvedValue(undefined)
+      mockOAuthClient(
+        vi.fn().mockResolvedValue({ session: { did: DID }, state: 'actor-a' }),
+        request
+      )
+      vi.mocked(readStoredBlueskySession)
+        .mockResolvedValueOnce({
+          ...storedOAuthSession('old-refresh', 'atproto transition:generic'),
+          client: undefined
+        } as never)
+        .mockResolvedValue(storedOAuthSession('new-refresh') as never)
+      expect(
+        await completeBlueskyOAuth(
+          database,
+          actor('actor-a'),
+          new URLSearchParams('code=c&state=s')
+        )
+      ).toBe('linked')
+      expect(await database.getBlueskySession({ did: DID })).toBe('new')
+      // Nothing here can revoke the old client's grant: no request is made.
+      expect(request).not.toHaveBeenCalled()
+    })
+
     it('reports a failed exchange', async () => {
       vi.mocked(getBlueskyOAuthClient).mockReturnValue(
         Promise.resolve({
