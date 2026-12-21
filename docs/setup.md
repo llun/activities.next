@@ -602,7 +602,9 @@ pinned by `test/testSizes.test.ts`), and
   `test/interop/spaces/compose.yml` (images pinned by digest, ports on
   loopback), and runs `docker compose down --volumes` and deletes the file
   afterwards, whether the suite passed or not. An interrupted run can leave the
-  stack up: `docker compose -p activities-spaces-interop down --volumes`.
+  stack up: the next run removes it first, volumes included (to keep a
+  stack you started, set `PDS_INTEROP_URL`), or remove it with
+  `docker compose -p activities-spaces-interop down --volumes`.
 - To iterate on the suite, bring the stack up yourself (same compose file and
   env-file variables), then run
   `PDS_INTEROP_URL=http://localhost:2583 yarn test:interop`: with
@@ -610,7 +612,8 @@ pinned by `test/testSizes.test.ts`), and
   `PDS_INTEROP_PLC_URL` (default `http://localhost:2582`) is where the
   reference account's `atproto_kem` key is read.
 - It compares record CIDs, commits, `listRecords` pages, the `getRepo` STAR
-  bytes, `listRepoOps` (revs differ, so they are compared by order of
+  (its record entries byte for byte, its metadata with names taken out),
+  `listRepoOps` (revs differ, so they are compared by order of
   appearance), commit and record MACs, and error names. Cursors are opaque and
   differ (a record path here, an AT-URI there), so pages are compared, not
   cursors. Known differences it asserts: a memberspace policy is

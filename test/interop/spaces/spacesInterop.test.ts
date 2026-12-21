@@ -239,9 +239,9 @@ const pages = async (
     expect(answer.status, `${side.name} ${nsid}`).toBe(200)
     out.push(answer.body[key] as unknown[])
     cursor = answer.body.cursor as string | undefined
-    if (!cursor) break
+    if (!cursor) return out
   }
-  return out
+  throw new Error(`${side.name} ${nsid}: still paging after 20 pages`)
 }
 
 const answerOf = async (response: Response): Promise<Answer> => {

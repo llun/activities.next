@@ -50,6 +50,10 @@ export default function setup() {
   }
 
   try {
+    // A stack left up by an interrupted run keeps its database volume,
+    // whose old password would not match the new secrets above: remove it,
+    // volumes included, before starting a fresh one.
+    compose('down', '--volumes', '--remove-orphans')
     compose('up', '--detach', '--wait', '--wait-timeout', '180')
   } catch (error) {
     teardown()
