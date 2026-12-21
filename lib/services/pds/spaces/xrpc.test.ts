@@ -815,6 +815,26 @@ describe('atproto Spaces methods', () => {
         }
       )
       expect(create.status).toBe(200)
+      // An update-only grant puts over an existing record.
+      const updateOnly = await oauth(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&collection=x.a.b&action=update`
+      )
+      const updated = await xrpc(
+        updateOnly,
+        'POST',
+        'com.atproto.space.putRecord',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            collection: 'x.a.b',
+            rkey: 'k1',
+            record: { text: 'v3' }
+          }
+        }
+      )
+      expect(updated.status).toBe(200)
     })
 
     it('tells a session without the grant nothing about whether the space exists, and spends nothing', async () => {
@@ -828,6 +848,29 @@ describe('atproto Spaces methods', () => {
         OWNER,
         `atproto space:${TYPE}?authority=${OWNER}&collection=com.example.note&action=create`
       )
+      // Sessions of the allowed account with no write grant in this type.
+      const noGrant = [
+        await oauth(OWNER, 'atproto'),
+        await oauth(OWNER, 'atproto transition:generic'),
+        await oauth(
+          OWNER,
+          `atproto space:com.example.other?authority=${OWNER}&collection=com.example.note`
+        )
+      ]
+      const batches = [
+        // An empty batch is valid, and still needs a grant.
+        { writes: [] },
+        {
+          writes: [
+            {
+              $type: 'com.atproto.space.applyWrites#create',
+              collection: 'com.example.note',
+              rkey: 'k9',
+              value: {}
+            }
+          ]
+        }
+      ]
       const consume = vi.spyOn(database, 'consumeRateLimit')
       try {
         for (const [credentials, nsid, body] of [
@@ -836,7 +879,10 @@ describe('atproto Spaces methods', () => {
             'putRecord',
             { collection: 'x.a.b', rkey: 'k1', record: {} }
           ],
-          [createOnly, 'clearRecords', {}]
+          [createOnly, 'clearRecords', {}],
+          ...noGrant.flatMap((credentials) =>
+            batches.map((batch) => [credentials, 'applyWrites', batch] as const)
+          )
         ] as const) {
           const answers = []
           for (const target of [space, missing]) {

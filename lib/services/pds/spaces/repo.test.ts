@@ -7,6 +7,8 @@ import {
 } from '@atproto/syntax'
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { writeStoredBlueskySession } from '@/lib/services/bluesky/client'
+import { deleteMoveOutSession } from '@/lib/services/pds/moveSession'
 import { pruneExpiredPdsSpaceOps } from '@/lib/services/pds/retention'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
@@ -443,7 +445,15 @@ describe('Spaces write engine', () => {
     expect((await getSpace(ref)).policy).toBe(JSON.stringify(POLICY))
   })
 
-  it('refuses every write under the lock once the account is turned off or taken down', async () => {
+  // A space with a record, and a check that every engine entry point is
+  // refused with `code` and changes nothing, for an account that `turnOff`
+  // stops after its session check passed; `turnOn` undoes it.
+  const expectEveryWriteRefused = async (
+    name: string,
+    code: string,
+    turnOff: () => Promise<unknown>,
+    turnOn: () => Promise<unknown>
+  ) => {
     const ref = await newSpace()
     await applySpaceWrites(database, {
       did: DID,
@@ -451,54 +461,78 @@ describe('Spaces write engine', () => {
       writes: [{ action: 'create', collection: 'x.a.b', rkey: 'k', record: {} }]
     })
     const before = await getSpace(ref)
-    // The session check ran before the status changed: the engine still
-    // refuses, as the public commit path does.
+    const other = new SpaceRef(
+      DID,
+      'com.example.test.space' as NsidString,
+      `late-${name}` as RecordKeyString
+    )
+    await turnOff()
+    try {
+      // One at a time: each waits for the repo lock.
+      for (const write of [
+        () =>
+          applySpaceWrites(database, {
+            did: DID,
+            ref,
+            writes: [
+              { action: 'create', collection: 'x.a.b', rkey: 'j', record: {} }
+            ]
+          }),
+        () => clearSpaceRecords(database, { did: DID, ref }),
+        () =>
+          updatePdsSpaceForAccount(database, { did: DID, ref, policy: POLICY }),
+        () => deletePdsSpaceForAccount(database, { did: DID, ref }),
+        () =>
+          createPdsSpaceForAccount(database, {
+            did: DID,
+            ref: other,
+            policy: POLICY
+          })
+      ]) {
+        await expect(write()).rejects.toMatchObject({ code })
+      }
+    } finally {
+      await turnOn()
+    }
+    await expect(
+      database.getPdsSpace({ did: DID, uri: other.toString() })
+    ).resolves.toBeNull()
+    expect(await getSpace(ref)).toEqual(before)
+  }
+
+  // The session check ran before each change below: the engine still refuses
+  // under the repo lock, as the public commit path does.
+  it('refuses every write under the lock once the account is turned off or taken down', async () => {
     for (const [status, code] of [
       ['deactivated', 'RepoDeactivated'],
       ['takendown', 'RepoTakendown']
     ] as const) {
-      await database.updatePdsRepoStatus({ did: DID, status })
-      try {
-        const other = new SpaceRef(
-          DID,
-          'com.example.test.space' as NsidString,
-          `late-${status}` as RecordKeyString
-        )
-        // One at a time: each waits for the repo lock.
-        for (const write of [
-          () =>
-            applySpaceWrites(database, {
-              did: DID,
-              ref,
-              writes: [
-                { action: 'create', collection: 'x.a.b', rkey: 'j', record: {} }
-              ]
-            }),
-          () => clearSpaceRecords(database, { did: DID, ref }),
-          () =>
-            updatePdsSpaceForAccount(database, {
-              did: DID,
-              ref,
-              policy: POLICY
-            }),
-          () => deletePdsSpaceForAccount(database, { did: DID, ref }),
-          () =>
-            createPdsSpaceForAccount(database, {
-              did: DID,
-              ref: other,
-              policy: POLICY
-            })
-        ]) {
-          await expect(write()).rejects.toMatchObject({ code })
-        }
-        await expect(
-          database.getPdsSpace({ did: DID, uri: other.toString() })
-        ).resolves.toBeNull()
-      } finally {
-        await database.updatePdsRepoStatus({ did: DID, status: 'active' })
-      }
+      await expectEveryWriteRefused(
+        status,
+        code,
+        () => database.updatePdsRepoStatus({ did: DID, status }),
+        () => database.updatePdsRepoStatus({ did: DID, status: 'active' })
+      )
     }
-    expect(await getSpace(ref)).toEqual(before)
+  })
+
+  it('refuses every write under the lock once a move out starts', async () => {
+    await expectEveryWriteRefused(
+      'moving',
+      'MoveOutPending',
+      () =>
+        writeStoredBlueskySession(database, DID, {
+          type: 'move-out',
+          pdsUrl: 'https://dest.pds.example',
+          destDid: 'did:web:dest.pds.example',
+          handle: 'engine.dest.pds.example',
+          accessJwt: 'a',
+          refreshJwt: 'r',
+          importedRev: null,
+          switchedAt: null
+        }),
+      () => deleteMoveOutSession(database, DID)
+    )
   })
 
   it('prunes ops older than the retention window', async () => {

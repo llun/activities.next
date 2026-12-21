@@ -189,19 +189,25 @@ const assertCreateOrUpdate = (
   assertSpace(session, ref, { action, collection })
 }
 
-// `clearRecords` needs a delete grant on some collection of the space before
-// anything is looked up; the engine then asks for each stored collection.
-const assertSomeDelete = (session: PdsAccessPrincipal, ref: SpaceRef) => {
+// A batch needs some write grant in the space before anything is looked up
+// (`clearRecords` a delete, `applyWrites` any write, even for no writes), so
+// a session without one gets the same refusal whether or not the space
+// exists; each write's own collection is checked after.
+const assertSomeWrite = (
+  session: PdsAccessPrincipal,
+  ref: SpaceRef,
+  actions: readonly ('create' | 'update' | 'delete')[]
+) => {
   const granted = [...(session.permissions?.scopes ?? [])].flatMap(
     (scope) => SpacePermission.fromString(scope)?.collection ?? []
   )
-  const collection = granted.find((candidate) =>
-    session.permissions?.allowsSpace(ref, {
-      action: 'delete',
-      collection: candidate
-    })
-  )
-  assertSpace(session, ref, { action: 'delete', collection: collection ?? '*' })
+  for (const action of actions) {
+    const collection = granted.find((candidate) =>
+      session.permissions?.allowsSpace(ref, { action, collection: candidate })
+    )
+    if (collection) return assertSpace(session, ref, { action, collection })
+  }
+  assertSpace(session, ref, { action: actions[0], collection: '*' })
 }
 
 const recordResult = (result: PdsSpaceWriteResult) =>
@@ -535,6 +541,7 @@ export const handleApplySpaceWrites = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertOwnRepo(session, body.repo)
+    assertSomeWrite(session, ref, ['create', 'update', 'delete'])
     const writes = body.writes.map((write): PdsSpaceWriteInput => {
       assertNotPdsSpacePolicyRecord(write.collection)
       const action = write.$type.slice(WRITE_TYPE.length + 1) as
@@ -581,7 +588,7 @@ export const handleClearSpaceRecords = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertOwnRepo(session, body.repo)
-    assertSomeDelete(session, ref)
+    assertSomeWrite(session, ref, ['delete'])
     return withWriteLimit(
       database,
       session.did,
