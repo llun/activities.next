@@ -105,7 +105,8 @@ const Flag = z
 // One Spaces method: the session (`withSpaceSession`), then `run`; every
 // answer, a refusal included, is `Cache-Control: private, no-store`, and a
 // method that can answer with a MAC varies on `Accept-Signature` in every
-// answer, an error included, as the reference PDS does.
+// answer, an error included (the reference adds it only after its own
+// permission and repo checks).
 const spaceMethod =
   (
     access: PdsSpaceAccess,
@@ -896,8 +897,12 @@ export const handleListSpaceRepoOps = spaceMethod(
     )
     // `rev/idx`, read as the reference reads it (`parseInt` of the index).
     const [cursorRev, cursorIdx] = (params.cursor ?? '').split('/')
-    const idx = parseInt(cursorIdx, 10)
-    cursorOrInvalid(params.cursor, !Number.isNaN(idx))
+    const parsedIdx = parseInt(cursorIdx, 10)
+    cursorOrInvalid(params.cursor, !Number.isNaN(parsedIdx))
+    // The `idx` column is a 32-bit integer: clamp, so an index past either
+    // end pages as it does on the reference (no op of that rev is beyond it)
+    // instead of failing the query on PostgreSQL.
+    const idx = Math.min(Math.max(parsedIdx, -(2 ** 31)), 2 ** 31 - 1)
     const commit = requireCommit(space, ref)
     // Ops up to the commit read above, so a write landing since never puts
     // ops past the commit this page returns.

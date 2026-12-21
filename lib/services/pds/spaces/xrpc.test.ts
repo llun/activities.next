@@ -799,6 +799,22 @@ describe('atproto Spaces methods', () => {
           error: 'InvalidCursor'
         })
       }
+      // An index past the 32-bit column pages on (nothing more of that rev)
+      // instead of failing the query on PostgreSQL.
+      const ops = await get(owner, 'listRepoOps', { space, repo: OWNER })
+      const lastRev = (ops.body.ops as { rev: string }[]).at(-1)?.rev
+      for (const idx of [
+        '3000000000',
+        '100000000000000000000',
+        '-3000000000'
+      ]) {
+        const res = await get(owner, 'listRepoOps', {
+          space,
+          repo: OWNER,
+          cursor: `${lastRev}/${idx}`
+        })
+        expect({ idx, status: res.status }).toEqual({ idx, status: 200 })
+      }
     })
 
     it('parses getBlob’s CID, in any base', async () => {
