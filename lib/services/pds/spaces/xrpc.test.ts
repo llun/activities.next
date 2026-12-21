@@ -1,5 +1,6 @@
 import { TID } from '@atproto/common'
 import { Secp256k1Keypair } from '@atproto/crypto'
+import { parseCid } from '@atproto/lex-data'
 import { jsonToLex } from '@atproto/lex-json'
 import {
   COMMIT_MAC_PROFILE,
@@ -11,6 +12,7 @@ import {
   verifyRecord,
   verifyRepoStarFull
 } from '@atproto/space'
+import { SpaceRef } from '@atproto/syntax'
 import { NextRequest } from 'next/server'
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -43,6 +45,8 @@ import { pruneDeletedPdsRepos } from '@/lib/services/pds/retention'
 import { createPdsSession } from '@/lib/services/pds/sessions'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
+import { applySpaceWrites } from './repo'
+
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
 vi.mock('@/lib/services/auth/passwordHash', async (importOriginal) => {
@@ -69,6 +73,22 @@ const COLLECTIONS = [
   'app.bsky.feed.post',
   'app.bsky.graph.follow'
 ]
+// A CID's bytes in base58btc (`z…`), a base the canonical base32 form is not.
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const toBase58btc = (bytes: Uint8Array) => {
+  let value = BigInt(`0x${Buffer.from(bytes).toString('hex')}`)
+  let out = ''
+  while (value > 0n) {
+    out = BASE58[Number(value % 58n)] + out
+    value /= 58n
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break
+    out = `1${out}`
+  }
+  return `z${out}`
+}
+
 const hash = (value: string) =>
   crypto.createHash('sha256').update(value).digest('base64url')
 
@@ -637,6 +657,254 @@ describe('atproto Spaces methods', () => {
         }
       )
       expect(badCursor.body.error).toBe('InvalidCursor')
+    })
+  })
+
+  describe('reads, as the reference PDS reads them', () => {
+    // A space with three records over two commits; the first commit's rev.
+    const writtenSpace = async (owner: Credentials) => {
+      const space = await createSpace(owner)
+      const write = (writes: { collection: string; rkey: string }[]) =>
+        xrpc(owner, 'POST', 'com.atproto.space.applyWrites', {
+          body: {
+            space,
+            repo: OWNER,
+            writes: writes.map((w) => ({
+              $type: 'com.atproto.space.applyWrites#create',
+              ...w,
+              value: { text: w.rkey }
+            }))
+          }
+        })
+      expect(
+        (
+          await write([
+            { collection: 'x.a.b', rkey: 'k1' },
+            { collection: 'x.a.b', rkey: 'k2' }
+          ])
+        ).status
+      ).toBe(200)
+      const first = await database.getPdsSpace({ did: OWNER, uri: space })
+      expect(
+        (await write([{ collection: 'com.example.note', rkey: 'k3' }])).status
+      ).toBe(200)
+      return { space, firstRev: first!.rev! }
+    }
+    const get = (
+      owner: Credentials,
+      nsid: string,
+      params: Record<string, string>,
+      headers?: Record<string, string>
+    ) => xrpc(owner, 'GET', `com.atproto.space.${nsid}`, { params, headers })
+
+    it('never lists ops past the commit listRepoOps returns', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const { space } = await writtenSpace(owner)
+      const list = database.listPdsSpaceRecordOps.bind(database)
+      const spy = vi
+        .spyOn(database, 'listPdsSpaceRecordOps')
+        .mockImplementationOnce(async (params) => {
+          // A write lands after the handler read the commit.
+          await applySpaceWrites(database, {
+            did: OWNER,
+            ref: SpaceRef.parse(space),
+            writes: [
+              {
+                action: 'create',
+                collection: 'com.example.note',
+                rkey: 'late',
+                record: {}
+              }
+            ]
+          })
+          return list(params)
+        })
+      try {
+        const res = await get(owner, 'listRepoOps', { space, repo: OWNER })
+        const commit = toCommit(res.body.commit)
+        const ops = res.body.ops as { rev: string; rkey: string }[]
+        expect(ops.map((op) => op.rkey)).toEqual(['k1', 'k2', 'k3'])
+        for (const op of ops) expect(op.rev <= commit.rev).toBe(true)
+      } finally {
+        spy.mockRestore()
+      }
+      const next = await get(owner, 'listRepoOps', { space, repo: OWNER })
+      expect((next.body.ops as unknown[]).length).toBe(4)
+    })
+
+    it('filters ops by since and leaves values out when asked', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const { space, firstRev } = await writtenSpace(owner)
+      const since = await get(owner, 'listRepoOps', {
+        space,
+        repo: OWNER,
+        since: firstRev
+      })
+      expect(
+        (since.body.ops as { rkey: string }[]).map((op) => op.rkey)
+      ).toEqual(['k3'])
+      for (const [nsid, key] of [
+        ['listRepoOps', 'ops'],
+        ['listRecords', 'records']
+      ] as const) {
+        const withValues = await get(owner, nsid, { space, repo: OWNER })
+        const values = (withValues.body[key] as { value?: unknown }[]).map(
+          (item) => item.value
+        )
+        expect(values).toHaveLength(3)
+        expect(values.every(Boolean)).toBe(true)
+        const without = await get(owner, nsid, {
+          space,
+          repo: OWNER,
+          excludeValues: 'true'
+        })
+        const items = without.body[key] as { value?: unknown }[]
+        expect(items).toHaveLength(3)
+        expect(items.map((item) => item.value)).toEqual([
+          undefined,
+          undefined,
+          undefined
+        ])
+      }
+    })
+
+    it('reads an empty cursor as none and refuses a malformed one', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const { space } = await writtenSpace(owner)
+      for (const [nsid, params, key] of [
+        ['listRecords', { space, repo: OWNER }, 'records'],
+        ['listRepoOps', { space, repo: OWNER }, 'ops'],
+        ['listBlobs', { space, repo: OWNER }, 'cids'],
+        ['listSpaces', { spaceDid: OWNER, spaceType: TYPE }, 'spaces']
+      ] as const) {
+        const plain = await get(owner, nsid, params)
+        const empty = await get(owner, nsid, { ...params, cursor: '' })
+        expect({ nsid, status: empty.status, body: empty.body[key] }).toEqual({
+          nsid,
+          status: 200,
+          body: plain.body[key]
+        })
+      }
+      for (const [nsid, cursor] of [
+        ['listRecords', 'nope'],
+        ['listRecords', 'x.a.b/k1/extra'],
+        // The index is read with parseInt, as the reference reads it.
+        ['listRepoOps', 'zzz/'],
+        ['listRepoOps', 'zzz']
+      ] as const) {
+        const res = await get(owner, nsid, { space, repo: OWNER, cursor })
+        expect({ nsid, cursor, error: res.body.error }).toEqual({
+          nsid,
+          cursor,
+          error: 'InvalidCursor'
+        })
+      }
+    })
+
+    it('parses getBlob’s CID, in any base', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const blob = await uploadPdsBlob(database, {
+        did: OWNER,
+        bytes: Buffer.from('a blob in another base'),
+        mimeType: 'image/png'
+      })
+      const created = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            collection: 'com.example.note',
+            record: {
+              image: {
+                $type: 'blob',
+                ref: { $link: blob.cid },
+                mimeType: blob.mimeType,
+                size: blob.size
+              }
+            }
+          }
+        }
+      )
+      expect(created.status).toBe(200)
+      const malformed = await get(owner, 'getBlob', {
+        space,
+        repo: OWNER,
+        cid: 'not-a-cid'
+      })
+      expect(malformed).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidRequest' }
+      })
+      const base58 = toBase58btc(parseCid(blob.cid).bytes)
+      expect(base58).not.toBe(blob.cid)
+      const found = await get(owner, 'getBlob', {
+        space,
+        repo: OWNER,
+        cid: base58
+      })
+      expect(found.status).toBe(200)
+      expect(Buffer.from(found.bytes).toString()).toBe('a blob in another base')
+    })
+
+    it('varies on Accept-Signature in every answer of a MAC-capable method, errors included', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const badKey = {
+        'accept-signature': formatMacRequest(
+          COMMIT_MAC_PROFILE,
+          'did:key:zDnaeNotAKeyShareAtAll' as never
+        )
+      }
+      for (const [nsid, params, headers] of [
+        // No commit before the first write.
+        ['getLatestCommit', { space, repo: OWNER }, undefined],
+        ['getRepo', { space, repo: OWNER }, undefined],
+        ['listRepoOps', { space, repo: OWNER }, undefined],
+        [
+          'getRecord',
+          { space, repo: OWNER, collection: 'x.a.b', rkey: 'none' },
+          undefined
+        ],
+        ['getLatestCommit', { space, repo: OWNER }, badKey]
+      ] as const) {
+        const res = await get(owner, nsid, params, headers)
+        expect(res.status).toBe(400)
+        expect({ nsid, vary: res.headers.get('vary') }).toEqual({
+          nsid,
+          vary: expect.stringContaining('Accept-Signature')
+        })
+      }
+    })
+
+    it('refuses a MAC request from an account with no KEM key', async () => {
+      const did = 'did:plc:spacexrpcnokemnokemnokemn'
+      await createAccount('spacenokem', did)
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER, did] } })
+      const session = await oauth(did, fullScope(did))
+      expect(await database.getPdsRepoKemKey({ did })).toBeNull()
+      const mac = await encapsulate(await kemKeyDid())
+      const res = await xrpc(
+        session,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space: `at:space/${did}/${TYPE}/none`, repo: did },
+          headers: {
+            'accept-signature': formatMacRequest(
+              COMMIT_MAC_PROFILE,
+              mac.keyShare
+            )
+          }
+        }
+      )
+      expect(res).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidSpaceMac', message: 'Account has no KEM key' }
+      })
     })
   })
 

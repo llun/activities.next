@@ -500,7 +500,8 @@ export const listPdsSpaceRecordOps = async (
     since,
     after,
     limit,
-    includeValues = false
+    includeValues = false,
+    untilRev
   }: ListPdsSpaceRecordOpsParams
 ): Promise<{
   ops: PdsSpaceRecordOp[]
@@ -530,6 +531,9 @@ export const listPdsSpaceRecordOps = async (
     .where('pds_space_record_oplog.spaceId', '=', spaceId)
   if (since !== undefined) {
     query = query.where('pds_space_record_oplog.rev', '>', since)
+  }
+  if (untilRev !== undefined) {
+    query = query.where('pds_space_record_oplog.rev', '<=', untilRev)
   }
   if (after !== undefined) {
     query = query.where((eb) =>

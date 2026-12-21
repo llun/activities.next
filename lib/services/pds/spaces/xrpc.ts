@@ -1,5 +1,5 @@
 import { TID } from '@atproto/common'
-import { parseCid } from '@atproto/lex-data'
+import { parseCid, parseCidSafe } from '@atproto/lex-data'
 import { lexToJson } from '@atproto/lex-json'
 import {
   SpacePermission,
@@ -60,7 +60,11 @@ import {
   assertPdsSpacePermission,
   withSpaceSession
 } from './auth'
-import { getPdsSpaceMacRequest, withPdsSpaceMac } from './mac'
+import {
+  getPdsSpaceMacRequest,
+  varyOnPdsSpaceMac,
+  withPdsSpaceMac
+} from './mac'
 import { assertNotPdsSpacePolicyRecord } from './policy'
 import { toSpaceRef } from './ref'
 import {
@@ -99,7 +103,9 @@ const Flag = z
   .transform((value) => value === 'true')
 
 // One Spaces method: the session (`withSpaceSession`), then `run`; every
-// answer, a refusal included, is `Cache-Control: private, no-store`.
+// answer, a refusal included, is `Cache-Control: private, no-store`, and a
+// method that can answer with a MAC varies on `Accept-Signature` in every
+// answer, an error included, as the reference PDS does.
 const spaceMethod =
   (
     access: PdsSpaceAccess,
@@ -107,7 +113,8 @@ const spaceMethod =
       database: Database,
       session: PdsAccessPrincipal,
       context: PdsXrpcHandlerContext
-    ) => Promise<Response>
+    ) => Promise<Response>,
+    { mac = false }: { mac?: boolean } = {}
   ): PdsXrpcHandler =>
   async (context) => {
     const response = await withSpaceSession(
@@ -116,8 +123,15 @@ const spaceMethod =
       (database, session) => run(database, session, context)
     )
     response.headers.set('Cache-Control', 'private, no-store')
+    if (mac) varyOnPdsSpaceMac(response)
     return response
   }
+
+// A cursor parameter; an empty one is no cursor, as the reference reads it.
+const Cursor = z
+  .string()
+  .optional()
+  .transform((value) => value || undefined)
 
 const invalidRequest = (message: string) =>
   xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400 })
@@ -346,7 +360,7 @@ const ListSpacesParams = z.object({
   spaceDid: Did.optional(),
   spaceType: Nsid.optional(),
   limit: Limit(100, 50),
-  cursor: z.string().optional()
+  cursor: Cursor
 })
 
 /**
@@ -712,7 +726,8 @@ export const handleGetSpaceRecord = spaceMethod(
       mac,
       { uri, cid: parseCid(record.cid, { flavor: 'cbor' }) }
     )
-  }
+  },
+  { mac: true }
 )
 
 const cursorOrInvalid = (cursor: string | undefined, valid: boolean) => {
@@ -734,7 +749,7 @@ export const handleListSpaceRecords = spaceMethod(
       RepoParams.extend({
         collection: Nsid.optional(),
         limit: Limit(1000, 50),
-        cursor: z.string().optional(),
+        cursor: Cursor,
         excludeValues: Flag
       })
     )
@@ -794,7 +809,8 @@ export const handleGetSpaceLatestCommit = spaceMethod(
       mac,
       { commit }
     )
-  }
+  },
+  { mac: true }
 )
 
 // The space's records in path order, a page at a time, as a STAR needs them.
@@ -850,7 +866,8 @@ export const handleGetSpaceRepo = spaceMethod(
       mac,
       { commit }
     )
-  }
+  },
+  { mac: true }
 )
 
 /**
@@ -865,7 +882,7 @@ export const handleListSpaceRepoOps = spaceMethod(
       RepoParams.extend({
         since: z.string().optional(),
         limit: Limit(1000, 100),
-        cursor: z.string().optional(),
+        cursor: Cursor,
         excludeValues: Flag
       })
     )
@@ -877,19 +894,20 @@ export const handleListSpaceRepoOps = spaceMethod(
       session.did,
       COMMIT_MAC_PROFILE
     )
-    const [cursorRev, cursorIdx, ...rest] = (params.cursor ?? '').split('/')
-    const idx = Number(cursorIdx)
-    cursorOrInvalid(
-      params.cursor,
-      rest.length === 0 && Boolean(cursorRev) && Number.isSafeInteger(idx)
-    )
+    // `rev/idx`, read as the reference reads it (`parseInt` of the index).
+    const [cursorRev, cursorIdx] = (params.cursor ?? '').split('/')
+    const idx = parseInt(cursorIdx, 10)
+    cursorOrInvalid(params.cursor, !Number.isNaN(idx))
     const commit = requireCommit(space, ref)
+    // Ops up to the commit read above, so a write landing since never puts
+    // ops past the commit this page returns.
     const { ops, cursor } = await database.listPdsSpaceRecordOps({
       spaceId: (space as PdsSpace).id,
       since: params.since,
       after: params.cursor ? { rev: cursorRev, idx } : undefined,
       limit: params.limit,
-      includeValues: !params.excludeValues
+      includeValues: !params.excludeValues,
+      untilRev: commit.rev
     })
     return withPdsSpaceMac(
       xrpcJsonResponse(
@@ -911,7 +929,8 @@ export const handleListSpaceRepoOps = spaceMethod(
       mac,
       { commit }
     )
-  }
+  },
+  { mac: true }
 )
 
 const blobNotFound = () => new PdsError('Blob not found', 'BlobNotFound')
@@ -926,11 +945,16 @@ export const handleGetSpaceBlob = spaceMethod(
     const params = readParams(context, RepoParams.extend({ cid: z.string() }))
     if (params instanceof Response) return params
     const { space } = await readSpace(database, session, params)
+    // Parsed after the permission, as the reference does: a malformed CID is
+    // `InvalidRequest`, and one in another base finds the blob by its
+    // canonical form.
+    const cid = parseCidSafe(params.cid)
+    if (!cid) throw new PdsError('Invalid cid', 'InvalidRequest')
     const blob = space
       ? await database.getPdsSpaceBlob({
           did: session.did,
           spaceId: space.id,
-          cid: params.cid
+          cid: cid.toString()
         })
       : null
     if (!blob) throw blobNotFound()
@@ -953,7 +977,7 @@ export const handleListSpaceBlobs = spaceMethod(
       context,
       RepoParams.extend({
         limit: Limit(1000, 500),
-        cursor: z.string().optional()
+        cursor: Cursor
       })
     )
     if (params instanceof Response) return params

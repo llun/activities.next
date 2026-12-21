@@ -59,9 +59,15 @@ const appendHeaderList = (headers: Headers, name: string, values: string[]) => {
   headers.set(name, [...(current ? [current] : []), ...values].join(', '))
 }
 
+/** Marks an answer of a MAC-capable method as varying on the MAC request. */
+export const varyOnPdsSpaceMac = (response: Response): Response => {
+  appendHeaderList(response.headers, 'Vary', ['Accept-Signature'])
+  return response
+}
+
 /**
- * An answer that can carry a MAC: `Vary: Accept-Signature` always, and with a
- * MAC its headers, exposed to a browser app.
+ * An answer that can carry a MAC: with a MAC its headers, exposed to a
+ * browser app (`Vary` is the method's, on every answer: `varyOnPdsSpaceMac`).
  */
 export const withPdsSpaceMac = (
   response: Response,
@@ -69,7 +75,6 @@ export const withPdsSpaceMac = (
   mac: CreateMacParams | undefined,
   covered: { commit: SpaceCommit } | { uri: string; cid: Cid }
 ): Response => {
-  appendHeaderList(response.headers, 'Vary', ['Accept-Signature'])
   if (!mac) return response
   const { headers } =
     'commit' in covered

@@ -576,6 +576,8 @@ export type ListPdsSpaceRecordOpsParams = {
   limit?: number
   /** Add each op's record value while the record still has the op's CID. */
   includeValues?: boolean
+  /** Only ops at or before this rev: a page never runs past a commit read first. */
+  untilRev?: string
 }
 
 /** One record change of a space commit, in commit order. */
