@@ -348,7 +348,7 @@ describe('buildPdsOAuthGrant with a set’s space permissions', () => {
     vi.mocked(resolvePdsSpaceType).mockReset()
   })
 
-  it('refuses another authority a set carries', async () => {
+  it('drops a space permission a set carries for another authority, and looks nothing up', async () => {
     vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
       type: 'permission-set',
       permissions: [
@@ -357,6 +357,11 @@ describe('buildPdsOAuthGrant with a set’s space permissions', () => {
           resource: 'space',
           spaceType: 'app.example.list',
           authority: '*'
+        },
+        {
+          type: 'permission',
+          resource: 'repo',
+          collection: ['app.example.item']
         }
       ]
     })
@@ -364,11 +369,23 @@ describe('buildPdsOAuthGrant with a set’s space permissions', () => {
       buildPdsOAuthGrant('atproto include:app.example.authBasic', {
         spaces: true
       })
+    ).resolves.toEqual({
+      scope: 'atproto repo:app.example.item',
+      spaceTitles: {}
+    })
+    expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+  })
+
+  it('still refuses another authority the app asks for itself', async () => {
+    await expect(
+      buildPdsOAuthGrant('atproto space:app.example.list?authority=*', {
+        spaces: true
+      })
     ).rejects.toBeInstanceOf(PdsUnsupportedScopeError)
     expect(resolvePdsSpaceType).not.toHaveBeenCalled()
   })
 
-  it('refuses more than ten space types before looking any up', async () => {
+  it('keeps at most ten space types from a set, looking up no more', async () => {
     vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
       type: 'permission-set',
       permissions: Array.from({ length: 11 }, (_, i) => ({
@@ -377,12 +394,36 @@ describe('buildPdsOAuthGrant with a set’s space permissions', () => {
         spaceType: `app.example.type${i}`
       }))
     })
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      collections: []
+    })
+    const { scope } = await buildPdsOAuthGrant(
+      'atproto include:app.example.authBasic',
+      { spaces: true }
+    )
+    expect(scope.split(' ')).toEqual([
+      'atproto',
+      ...Array.from({ length: 10 }, (_, i) => `space:app.example.type${i}`)
+    ])
+    expect(resolvePdsSpaceType).toHaveBeenCalledTimes(10)
+  })
+
+  it('drops a bare space permission a set carries whose type cannot be loaded', async () => {
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: [
+        { type: 'permission', resource: 'space', spaceType: 'app.example.list' }
+      ]
+    })
+    vi.mocked(resolvePdsSpaceType).mockRejectedValue(
+      new PdsSpaceTypeError('app.example.list')
+    )
     await expect(
       buildPdsOAuthGrant('atproto include:app.example.authBasic', {
         spaces: true
       })
-    ).rejects.toThrow('At most 10 space types may be granted')
-    expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+    ).resolves.toEqual({ scope: 'atproto', spaceTitles: {} })
   })
 })
 

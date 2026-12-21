@@ -9,6 +9,7 @@ import type { Database } from '@/lib/database/types'
 import { PdsError } from '@/lib/services/pds/errors'
 import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { getPdsAudience } from '@/lib/services/pds/sessions'
+import { logger } from '@/lib/utils/logger'
 
 import {
   PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
@@ -211,7 +212,7 @@ const exchangeAuthorizationCode = async ({
   const { expiresAt, refreshExpiresAt } = sessionLifetimes(clientAuth, now)
   let scope = ''
   let created = false
-  let tooLong = false
+  let checked = false
   for (const approvedScope of approvals) {
     scope = resolvePdsOAuthTokenScope(approvedScope, {
       did: request.did,
@@ -220,9 +221,17 @@ const exchangeAuthorizationCode = async ({
     // Resolving `self` lengthens the scope: a token past the limit would not
     // fit a header, so that attempt is skipped.
     if (scope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
-      tooLong = true
+      // The token response's scope shows the app what it got.
+      logger.warn({
+        message:
+          'Bluesky OAuth space permissions left out: the resolved scope is too long',
+        domain,
+        clientId: client.clientId,
+        length: scope.length
+      })
       continue
     }
+    checked = true
     // Consent recorded the approval; Sign out removes it with the app's
     // sessions. The session is made only while the approval still covers
     // what was shown (before `self` was resolved).
@@ -245,9 +254,9 @@ const exchangeAuthorizationCode = async ({
   }
   if (!created) {
     throw invalidGrantError(
-      tooLong
-        ? 'This app asks for more permissions than can be granted'
-        : 'The app is no longer allowed for this account'
+      checked
+        ? 'The app is no longer allowed for this account'
+        : 'This app asks for more permissions than can be granted'
     )
   }
 

@@ -6,6 +6,7 @@ import {
   TEST_DOMAIN as STUB_DOMAIN,
   TEST_PASSWORD_HASH
 } from '@/lib/stub/const'
+import { logger } from '@/lib/utils/logger'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
@@ -444,18 +445,25 @@ describe('handlePdsOAuthToken', () => {
       expect(refreshed.scope).toBe('atproto')
     })
 
-    it('issues no space: when resolving self would pass the limit', async () => {
-      const longDid = `did:web:${'a'.repeat(120)}.example`
+    it.each([
+      ['issues no space: when resolving self would pass the limit', 'a', true],
+      [
+        'refuses as no longer allowed when the shorter scope is not approved either',
+        'b',
+        false
+      ]
+    ])('%s', async (_label, name, approved) => {
+      const longDid = `did:web:${name.repeat(120)}.example`
       await database.createAccount({
-        email: `longdid@${STUB_DOMAIN}`,
-        username: 'longdid',
+        email: `longdid${name}@${STUB_DOMAIN}`,
+        username: `longdid${name}`,
         passwordHash: TEST_PASSWORD_HASH,
         domain: STUB_DOMAIN,
-        privateKey: 'priv-longdid',
-        publicKey: 'pub-longdid'
+        privateKey: `priv-longdid${name}`,
+        publicKey: `pub-longdid${name}`
       })
       const actor = await database.getActorFromUsername({
-        username: 'longdid',
+        username: `longdid${name}`,
         domain: STUB_DOMAIN
       })
       if (!actor) throw new Error('Missing actor')
@@ -463,8 +471,8 @@ describe('handlePdsOAuthToken', () => {
         did: longDid,
         actorId: actor.id,
         domain: TEST_DOMAIN,
-        signingKey: 'v1:key-longdid',
-        signingKeyDid: 'did:key:zQ3shlongdid',
+        signingKey: `v1:key-longdid${name}`,
+        signingKeyDid: `did:key:zQ3shlongdid${name}`,
         status: 'active'
       })
       setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [longDid] } })
@@ -499,18 +507,35 @@ describe('handlePdsOAuthToken', () => {
       const request = await database.getPdsOAuthRequest({ id: requestId })
       const granted = String(request?.parameters.granted_scope)
       expect(granted.length).toBeLessThanOrEqual(4096)
-      // What consent records: the permissions shown.
+      // What consent records: the permissions shown, or (not approved) an
+      // approval that covers neither scope.
       await database.upsertPdsOAuthAuthorizedClient({
         did: longDid,
         clientId: bigClient,
-        scope: granted
+        scope: approved ? granted : 'transition:generic'
       })
+      const warn = vi.spyOn(logger, 'warn')
       // The resolved space: would pass the limit: the token goes without it.
-      const result = await exchange({ key, code, clientId: bigClient })
-      expect(result.scope).toBe('atproto')
-      await expect(
-        database.getPdsOAuthSession({ id: requestId })
-      ).resolves.toMatchObject({ scope: 'atproto' })
+      const exchanged = exchange({ key, code, clientId: bigClient })
+      if (approved) {
+        const result = await exchanged
+        expect(result.scope).toBe('atproto')
+        await expect(
+          database.getPdsOAuthSession({ id: requestId })
+        ).resolves.toMatchObject({ scope: 'atproto' })
+      } else {
+        await expect(exchanged).rejects.toMatchObject({
+          error: 'invalid_grant',
+          message: 'The app is no longer allowed for this account'
+        })
+      }
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('space permissions left out'),
+          clientId: bigClient
+        })
+      )
+      warn.mockRestore()
     })
 
     it('issues no space: to an account allowed after it consented, instead of failing', async () => {

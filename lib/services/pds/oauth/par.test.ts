@@ -316,6 +316,46 @@ describe('handlePdsOAuthPar', () => {
       })
     })
 
+    it('signs in an app whose permission set carries a space permission it cannot have', async () => {
+      setPdsOAuthEnv({ spaces: { enabled: true } })
+      vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+        type: 'permission-set',
+        permissions: [
+          {
+            type: 'permission',
+            resource: 'space',
+            spaceType: 'app.example.list',
+            authority: '*'
+          },
+          {
+            type: 'permission',
+            resource: 'space',
+            spaceType: 'app.example.missing'
+          },
+          {
+            type: 'permission',
+            resource: 'repo',
+            collection: ['app.example.item']
+          }
+        ]
+      })
+      vi.mocked(resolvePdsSpaceType).mockRejectedValue(
+        new PdsSpaceTypeError('app.example.missing')
+      )
+      const setScope = 'atproto include:app.example.authBasic'
+      const setClient = `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: setScope
+      })}`
+      await expect(
+        run({ client_id: setClient, scope: setScope })
+      ).resolves.toMatchObject({ requestUri: expect.any(String) })
+      expect(stored[0].parameters).toMatchObject({
+        granted_scope: 'atproto repo:app.example.item'
+      })
+      vi.mocked(resolvePdsPermissionSet).mockReset()
+    })
+
     it('refuses space: when the spaces value is malformed', async () => {
       setPdsOAuthEnv({ spaces: 'yes' })
       await expect(

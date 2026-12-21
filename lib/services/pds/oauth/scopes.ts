@@ -153,22 +153,20 @@ export type PdsOAuthGrant = {
 }
 
 /**
- * Each named space type's declaration, by NSID. A bare `space:<type>` takes
- * its collections from it, so that one must load (`PdsSpaceTypeError`
- * otherwise); for a permission that names its collections the declaration
- * gives only the title, and a failure leaves it out.
+ * Each named space type's declaration, by NSID. A type in `required` (a bare
+ * `space:<type>` the app asked for itself) must load, since it takes its
+ * collections from it (`PdsSpaceTypeError` otherwise); any other failure
+ * leaves the type out.
  */
 const resolveSpaceTypes = async (
-  permissions: SpacePermission[]
+  permissions: SpacePermission[],
+  required: Set<string>
 ): Promise<Map<string, PdsSpaceType>> => {
-  const required = new Set<string>()
-  const optional = new Set<string>()
-  for (const permission of permissions) {
-    if (permission.spaceType === '*') continue
-    if (permission.hasCollections) optional.add(permission.spaceType)
-    else required.add(permission.spaceType)
-  }
-  for (const nsid of required) optional.delete(nsid)
+  const optional = new Set(
+    permissions
+      .map((permission) => permission.spaceType)
+      .filter((type) => type !== '*' && !required.has(type))
+  )
   const entries = await Promise.all([
     ...[...required].map(
       async (nsid) => [nsid, await resolvePdsSpaceType(nsid)] as const
@@ -184,17 +182,34 @@ const resolveSpaceTypes = async (
 // A space permission in its canonical `space:` spelling, a bare
 // `space:<type>` given the collections its type declares, as the reference
 // provider's `expandSpaceCollections`. A type that declares none stays bare:
-// it grants reads and management, and no record writes.
+// it grants reads and management, and no record writes. Null for a bare
+// permission whose type did not load.
 const expandSpaceCollections = (
-  value: string,
+  permission: SpacePermission,
   types: Map<string, PdsSpaceType>
-): string => {
-  const permission = SpacePermission.fromString(value)
-  if (!permission) return value
+): string | null => {
   if (permission.spaceType === '*' || permission.hasCollections)
     return permission.toString()
-  const collections = types.get(permission.spaceType)?.collections ?? []
-  return permission.withDefaultCollections(collections).toString()
+  const type = types.get(permission.spaceType)
+  if (!type) return null
+  return permission.withDefaultCollections(type.collections ?? []).toString()
+}
+
+// The space permissions a permission set carries that can be granted: the
+// account's own spaces only, and no more types than the cap allows beside
+// the ones the app asked for itself (`types`, added to as it goes). The rest
+// are dropped, not refused, so the set's other permissions still sign in.
+const keepSetSpacePermission = (
+  permission: SpacePermission,
+  types: Set<string>
+): boolean => {
+  if (!permission.isSelfAuthority) return false
+  if (permission.spaceType === '*' || types.has(permission.spaceType)) {
+    return true
+  }
+  if (types.size >= PDS_OAUTH_MAX_SPACE_TYPES) return false
+  types.add(permission.spaceType)
+  return true
 }
 
 /**
@@ -204,9 +219,9 @@ const expandSpaceCollections = (
  * every bare `space:<type>` given the collections its type's lexicon declares
  * (with the types' titles for the screen); elsewhere no `space:` permission.
  * `authority=self` stays as it is: the code exchange resolves it
- * (`resolvePdsOAuthTokenScope`). Throws `PdsLexiconError`, or
- * `PdsUnsupportedScopeError` for a set whose space permissions can't be
- * granted (another authority, too many types).
+ * (`resolvePdsOAuthTokenScope`). A space permission the app asks for itself
+ * must be grantable (`PdsUnsupportedScopeError`, `PdsSpaceTypeError`); one a
+ * set carries is dropped when it is not. Throws `PdsLexiconError` too.
  */
 export const buildPdsOAuthGrant = async (
   scope: string,
@@ -228,20 +243,60 @@ export const buildPdsOAuthGrant = async (
       spaceTitles: {}
     }
   }
-  // Again with the permission sets' own space permissions, before any type
-  // is looked up.
-  const permissions = getSpacePermissions(granted)
-  const unsupported = findUnsupportedSpacePermission(permissions)
+  // The app's own space permissions were checked with the request
+  // (`findUnsupportedPdsOAuthScope`); a set's are kept only when grantable,
+  // before any type is looked up.
+  const direct = getSpacePermissions(values)
+  const directValues = new Set(
+    values.filter((value) => SpacePermission.fromString(value))
+  )
+  const unsupported = findUnsupportedSpacePermission(direct)
   if (unsupported) throw new PdsUnsupportedScopeError(unsupported)
-  const types = await resolveSpaceTypes(permissions)
+  const types = new Set(
+    direct
+      .map((permission) => permission.spaceType)
+      .filter((type) => type !== '*')
+  )
+  const kept = granted.flatMap(
+    (value): { value: string; permission: SpacePermission | null }[] => {
+      const permission = SpacePermission.fromString(value)
+      if (!permission)
+        return isPdsSpacePermission(value) ? [] : [{ value, permission: null }]
+      if (
+        !directValues.has(value) &&
+        !keepSetSpacePermission(permission, types)
+      ) {
+        return []
+      }
+      return [{ value, permission }]
+    }
+  )
+  const required = new Set(
+    direct
+      .filter(
+        (permission) =>
+          permission.spaceType !== '*' && !permission.hasCollections
+      )
+      .map((permission) => permission.spaceType)
+  )
+  const spaceTypes = await resolveSpaceTypes(
+    kept.flatMap((entry) => entry.permission ?? []),
+    required
+  )
   const spaceTitles: Record<string, string> = {}
-  for (const [nsid, type] of types) {
+  for (const [nsid, type] of spaceTypes) {
     const title = displayClientName(type.title, '')
     if (title) spaceTitles[nsid] = title
   }
   return {
     scope: [
-      ...new Set(granted.map((value) => expandSpaceCollections(value, types)))
+      ...new Set(
+        kept.flatMap(({ value, permission }) => {
+          if (!permission) return [value]
+          // A set's bare permission whose type did not load is dropped.
+          return expandSpaceCollections(permission, spaceTypes) ?? []
+        })
+      )
     ].join(' '),
     spaceTitles
   }
