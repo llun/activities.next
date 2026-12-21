@@ -258,6 +258,16 @@ describe('atproto Spaces methods', () => {
     return { status: res.status, headers: res.headers, body: parsed, bytes }
   }
 
+  // The write budgets a spy on `consumeRateLimit` saw spent, by bucket and
+  // window, with their cost (the OAuth replay check is not a budget).
+  const writeBudgetSpends = (consume: {
+    mock: { calls: Parameters<Database['consumeRateLimit']>[] }
+  }) =>
+    consume.mock.calls.flatMap(([params]) => {
+      const bucket = params.key.match(/:(pds-(?:space-)?write-[a-z]+):/)?.[1]
+      return bucket ? [[bucket, params.cost]] : []
+    })
+
   const createSpace = async (owner: Credentials) => {
     const res = await xrpc(owner, 'POST', 'com.atproto.space.createSpace', {
       body: { spaceType: TYPE, skey: `s${++skey}`, policy: POLICY }
@@ -320,7 +330,7 @@ describe('atproto Spaces methods', () => {
       const first = await database.getPdsSpace({ did: OWNER, uri: space })
       expect(first?.rev).toEqual(expect.any(String))
 
-      // putRecord updates, deleteRecord is idempotent, the op log tells it all.      // putRecord updates, deleteRecord is idempotent, listRepoOps tells it all.
+      // putRecord updates, deleteRecord is idempotent, the op log tells it all.
       const put = await xrpc(owner, 'POST', 'com.atproto.space.putRecord', {
         body: {
           space,
@@ -496,10 +506,13 @@ describe('atproto Spaces methods', () => {
         xrpc(credentials, 'GET', 'com.atproto.space.getSpace', {
           params: { space }
         })
-      expect((await read(await appPassword(OWNER))).body).toEqual({
-        error: 'InvalidToken',
-        message: 'Bad token scope'
+      const password = await read(await appPassword(OWNER))
+      expect(password).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidToken', message: 'Bad token scope' }
       })
+      // A refusal is as private as an answer.
+      expect(password.headers.get('cache-control')).toBe('private, no-store')
       const generic = await read(
         await oauth(OWNER, 'atproto transition:generic')
       )
@@ -565,6 +578,9 @@ describe('atproto Spaces methods', () => {
         status: 403,
         body: { error: 'Forbidden' }
       })
+      expect(otherRepoWrite.headers.get('cache-control')).toBe(
+        'private, no-store'
+      )
       const foreign = `at:space/${OTHER}/${TYPE}/s1`
       const foreignWrite = await xrpc(
         owner,
@@ -643,11 +659,242 @@ describe('atproto Spaces methods', () => {
     it('spends the account’s Spaces write budget', async () => {
       const owner = await oauth(OWNER, fullScope(OWNER))
       const space = await createSpace(owner)
-      const res = await xrpc(owner, 'POST', 'com.atproto.space.createRecord', {
-        body: { space, repo: OWNER, collection: 'com.example.note', record: {} }
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      try {
+        const res = await xrpc(
+          owner,
+          'POST',
+          'com.atproto.space.createRecord',
+          {
+            body: {
+              space,
+              repo: OWNER,
+              collection: 'com.example.note',
+              record: {}
+            }
+          }
+        )
+        expect(Number(res.headers.get('ratelimit-limit'))).toBeGreaterThan(0)
+        expect(res.headers.get('ratelimit-policy')).toBeTruthy()
+        // Its own bucket, at the create price, not the public write budget.
+        expect(writeBudgetSpends(consume)).toEqual([
+          ['pds-space-write-hour', 3],
+          ['pds-space-write-day', 3]
+        ])
+      } finally {
+        consume.mockRestore()
+      }
+    })
+
+    // A space with records the note-only sessions below may not touch.
+    const seededSpace = async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const seeded = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.applyWrites',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            writes: ['x.a.b', 'com.example.note'].map((collection) => ({
+              $type: 'com.atproto.space.applyWrites#create',
+              collection,
+              rkey: 'k1',
+              value: { text: collection }
+            }))
+          }
+        }
+      )
+      expect(seeded.status).toBe(200)
+      const state = async () => {
+        const row = await database.getPdsSpace({ did: OWNER, uri: space })
+        return { rev: row!.rev, paths: await storedPaths(space) }
+      }
+      return { space, state, before: await state() }
+    }
+
+    it('checks every record write’s collection and stores nothing it refuses', async () => {
+      const { space, state, before } = await seededSpace()
+      const noteOnly = await oauth(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&collection=com.example.note`
+      )
+      const post = (nsid: string, body: Record<string, unknown>) =>
+        xrpc(noteOnly, 'POST', `com.atproto.space.${nsid}`, {
+          body: { space, repo: OWNER, ...body }
+        })
+      const write = (type: string, extra: Record<string, unknown> = {}) => ({
+        $type: `com.atproto.space.applyWrites#${type}`,
+        collection: 'x.a.b',
+        rkey: 'k1',
+        ...extra
       })
-      expect(Number(res.headers.get('ratelimit-limit'))).toBeGreaterThan(0)
-      expect(res.headers.get('ratelimit-policy')).toBeTruthy()
+      const refused = [
+        await post('putRecord', {
+          collection: 'x.a.b',
+          rkey: 'k1',
+          record: { text: 'v2' }
+        }),
+        await post('putRecord', {
+          collection: 'x.a.b',
+          rkey: 'k2',
+          record: { text: 'new' }
+        }),
+        await post('applyWrites', {
+          writes: [write('create', { rkey: 'k2', value: {} })]
+        }),
+        await post('applyWrites', {
+          writes: [write('update', { value: { text: 'v2' } })]
+        }),
+        await post('applyWrites', { writes: [write('delete')] }),
+        // A granted write in the batch does not carry the refused one.
+        await post('applyWrites', {
+          writes: [
+            {
+              $type: 'com.atproto.space.applyWrites#create',
+              collection: 'com.example.note',
+              rkey: 'k2',
+              value: {}
+            },
+            write('delete')
+          ]
+        }),
+        await post('deleteRecord', { collection: 'x.a.b', rkey: 'k1' }),
+        // The session may delete notes, not the x.a.b record clear would take.
+        await post('clearRecords', {})
+      ]
+      for (const res of refused) {
+        expect(res).toMatchObject({
+          status: 403,
+          body: { error: 'InsufficientScope' }
+        })
+      }
+      expect(await state()).toEqual(before)
+    })
+
+    it('asks putRecord for the permission the stored record needs', async () => {
+      const { space, state, before } = await seededSpace()
+      const createOnly = await oauth(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&collection=x.a.b&action=create`
+      )
+      // k1 exists, so this put is an update the session was not granted.
+      const update = await xrpc(
+        createOnly,
+        'POST',
+        'com.atproto.space.putRecord',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            collection: 'x.a.b',
+            rkey: 'k1',
+            record: { text: 'v2' }
+          }
+        }
+      )
+      expect(update).toMatchObject({
+        status: 403,
+        body: { error: 'InsufficientScope' }
+      })
+      expect(await state()).toEqual(before)
+      const create = await xrpc(
+        createOnly,
+        'POST',
+        'com.atproto.space.putRecord',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            collection: 'x.a.b',
+            rkey: 'k2',
+            record: { text: 'new' }
+          }
+        }
+      )
+      expect(create.status).toBe(200)
+    })
+
+    it('tells a session without the grant nothing about whether the space exists, and spends nothing', async () => {
+      const { space } = await seededSpace()
+      const missing = `at:space/${OWNER}/${TYPE}/never`
+      const noteOnly = await oauth(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&collection=com.example.note`
+      )
+      const createOnly = await oauth(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&collection=com.example.note&action=create`
+      )
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      try {
+        for (const [credentials, nsid, body] of [
+          [
+            noteOnly,
+            'putRecord',
+            { collection: 'x.a.b', rkey: 'k1', record: {} }
+          ],
+          [createOnly, 'clearRecords', {}]
+        ] as const) {
+          const answers = []
+          for (const target of [space, missing]) {
+            const res = await xrpc(
+              credentials,
+              'POST',
+              `com.atproto.space.${nsid}`,
+              { body: { space: target, repo: OWNER, ...body } }
+            )
+            // The message names the space asked for, so it is left out.
+            answers.push({
+              status: res.status,
+              error: res.body.error,
+              message: String(res.body.message).replace(/&skey=[^&]+/, '')
+            })
+          }
+          expect(answers[0]).toMatchObject({
+            status: 403,
+            error: 'InsufficientScope'
+          })
+          expect(answers[1]).toEqual(answers[0])
+        }
+        expect(writeBudgetSpends(consume)).toEqual([])
+      } finally {
+        consume.mockRestore()
+      }
+    })
+
+    it('refuses a body over 2 MiB, a record over 1 MiB and more than 200 writes', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const create = (text: string) =>
+        xrpc(owner, 'POST', 'com.atproto.space.createRecord', {
+          body: {
+            space,
+            repo: OWNER,
+            collection: 'com.example.note',
+            record: { text }
+          }
+        })
+      expect((await create('x'.repeat(2 * 1024 * 1024 + 1))).status).toBe(413)
+      const large = await create('x'.repeat(1024 * 1024 + 1))
+      expect(large.status).toBe(400)
+      expect(String(large.body.message)).toContain('exceeds maximum')
+      const many = await xrpc(owner, 'POST', 'com.atproto.space.applyWrites', {
+        body: {
+          space,
+          repo: OWNER,
+          writes: Array.from({ length: 201 }, (_, i) => ({
+            $type: 'com.atproto.space.applyWrites#create',
+            collection: 'com.example.note',
+            rkey: `w${i}`,
+            value: {}
+          }))
+        }
+      })
+      expect(many.status).toBe(400)
+      expect(await storedPaths(space)).toEqual([])
     })
   })
 
@@ -789,34 +1036,42 @@ describe('atproto Spaces methods', () => {
   })
 
   describe('deletion', () => {
-    const putPhoto = async (
-      owner: Credentials,
-      space: string,
-      text: string
-    ) => {
-      const blob = await uploadPdsBlob(database, {
-        did: OWNER,
+    const upload = (did: string, text: string) =>
+      uploadPdsBlob(database, {
+        did,
         bytes: Buffer.from(text),
         mimeType: 'image/png'
       })
-      const res = await xrpc(owner, 'POST', 'com.atproto.space.createRecord', {
-        body: {
-          space,
-          repo: OWNER,
-          collection: 'com.example.note',
-          record: {
-            image: {
-              $type: 'blob',
-              ref: { $link: blob.cid },
-              mimeType: 'image/png',
-              size: blob.size
+    // A space record naming `blob`; the path of the blob's file.
+    const putPhoto = async (
+      credentials: Credentials,
+      did: string,
+      space: string,
+      blob: { cid: string; size: number }
+    ) => {
+      const res = await xrpc(
+        credentials,
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: {
+            space,
+            repo: did,
+            collection: 'com.example.note',
+            record: {
+              image: {
+                $type: 'blob',
+                ref: { $link: blob.cid },
+                mimeType: 'image/png',
+                size: blob.size
+              }
             }
           }
         }
-      })
+      )
       expect(res.status).toBe(200)
       const row = await database.getPdsBlob({
-        did: OWNER,
+        did,
         cid: blob.cid,
         includeUnreferenced: true
       })
@@ -832,14 +1087,41 @@ describe('atproto Spaces methods', () => {
       const owner = await oauth(OWNER, fullScope(OWNER))
       const kept = await createSpace(owner)
       const dropped = await createSpace(owner)
-      const keptFile = await putPhoto(owner, kept, 'kept photo')
-      const droppedFile = await putPhoto(owner, dropped, 'dropped photo')
+      const keptFile = await putPhoto(
+        owner,
+        OWNER,
+        kept,
+        await upload(OWNER, 'kept photo')
+      )
+      const droppedFile = await putPhoto(
+        owner,
+        OWNER,
+        dropped,
+        await upload(OWNER, 'dropped photo')
+      )
       expect(await exists(droppedFile)).toBe(true)
       await xrpc(owner, 'POST', 'com.atproto.space.deleteSpace', {
         body: { space: dropped }
       })
       expect(await exists(droppedFile)).toBe(false)
       expect(await exists(keptFile)).toBe(true)
+    })
+
+    it('deleteSpace keeps a blob file another space still names', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const first = await createSpace(owner)
+      const second = await createSpace(owner)
+      const shared = await upload(OWNER, 'shared photo')
+      const file = await putPhoto(owner, OWNER, first, shared)
+      expect(await putPhoto(owner, OWNER, second, shared)).toBe(file)
+      await xrpc(owner, 'POST', 'com.atproto.space.deleteSpace', {
+        body: { space: first }
+      })
+      expect(await exists(file)).toBe(true)
+      await xrpc(owner, 'POST', 'com.atproto.space.deleteSpace', {
+        body: { space: second }
+      })
+      expect(await exists(file)).toBe(false)
     })
 
     it('account deletion and retention leave no space rows, blob files or KEM key', async () => {
@@ -852,9 +1134,13 @@ describe('atproto Spaces methods', () => {
           body: { spaceType: TYPE, policy: POLICY }
         })
       ).body.space as string
-      await xrpc(leaver, 'POST', 'com.atproto.space.createRecord', {
-        body: { space, repo: did, collection: 'com.example.note', record: {} }
-      })
+      const file = await putPhoto(
+        leaver,
+        did,
+        space,
+        await upload(did, 'leaver photo')
+      )
+      expect(await exists(file)).toBe(true)
       expect(await database.getPdsRepoKemKey({ did })).not.toBeNull()
       const { deleteHostedBlueskyAccount } =
         await import('@/lib/services/pds/accounts')
@@ -885,6 +1171,7 @@ describe('atproto Spaces methods', () => {
       })
       expect(await spaceRows()).toBe(0)
       expect(await database.getPdsRepo({ did })).toBeNull()
+      expect(await exists(file)).toBe(false)
     })
   })
 })

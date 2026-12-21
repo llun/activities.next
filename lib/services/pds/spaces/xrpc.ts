@@ -1,6 +1,9 @@
 import { TID } from '@atproto/common'
 import { lexToJson } from '@atproto/lex-json'
-import type { SpacePermissionMatchOperation } from '@atproto/oauth-scopes'
+import {
+  SpacePermission,
+  type SpacePermissionMatchOperation
+} from '@atproto/oauth-scopes'
 import { LtHash } from '@atproto/space'
 import {
   type NsidString,
@@ -168,6 +171,38 @@ const authorizeWrites =
       assertSpace(session, ref, { action, collection })
     }
   }
+
+// Checked before the space is looked up or the budget spent, so a session
+// without the grant learns nothing about the space: `putRecord` needs create
+// or update on its collection (the engine then asks for the one it does).
+const assertCreateOrUpdate = (
+  session: PdsAccessPrincipal,
+  ref: SpaceRef,
+  collection: string
+) => {
+  const action = session.permissions?.allowsSpace(ref, {
+    action: 'create',
+    collection: collection as NsidString
+  })
+    ? 'create'
+    : 'update'
+  assertSpace(session, ref, { action, collection })
+}
+
+// `clearRecords` needs a delete grant on some collection of the space before
+// anything is looked up; the engine then asks for each stored collection.
+const assertSomeDelete = (session: PdsAccessPrincipal, ref: SpaceRef) => {
+  const granted = [...(session.permissions?.scopes ?? [])].flatMap(
+    (scope) => SpacePermission.fromString(scope)?.collection ?? []
+  )
+  const collection = granted.find((candidate) =>
+    session.permissions?.allowsSpace(ref, {
+      action: 'delete',
+      collection: candidate
+    })
+  )
+  assertSpace(session, ref, { action: 'delete', collection: collection ?? '*' })
+}
 
 const recordResult = (result: PdsSpaceWriteResult) =>
   result.action === 'delete'
@@ -402,24 +437,31 @@ export const handleCreateSpaceRecord = recordWrite(
  */
 export const handlePutSpaceRecord = recordWrite(
   CreateRecordBody.extend({ rkey: RecordKey }),
-  (database, session, ref, body) =>
-    withWriteLimit(database, session.did, PDS_WRITE_POINTS.update, async () => {
-      const { results } = await applySpaceWrites(database, {
-        did: session.did,
-        ref,
-        validate: body.validate,
-        writes: [
-          {
-            action: 'put',
-            collection: body.collection,
-            rkey: body.rkey,
-            record: body.record
-          }
-        ],
-        authorize: authorizeWrites(session, ref)
-      })
-      return xrpcJsonResponse(recordResult(results[0]))
-    })
+  (database, session, ref, body) => {
+    assertCreateOrUpdate(session, ref, body.collection)
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.update,
+      async () => {
+        const { results } = await applySpaceWrites(database, {
+          did: session.did,
+          ref,
+          validate: body.validate,
+          writes: [
+            {
+              action: 'put',
+              collection: body.collection,
+              rkey: body.rkey,
+              record: body.record
+            }
+          ],
+          authorize: authorizeWrites(session, ref)
+        })
+        return xrpcJsonResponse(recordResult(results[0]))
+      }
+    )
+  }
 )
 
 /** `com.atproto.space.deleteRecord`: a missing record is already deleted. */
@@ -539,6 +581,7 @@ export const handleClearSpaceRecords = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertOwnRepo(session, body.repo)
+    assertSomeDelete(session, ref)
     return withWriteLimit(
       database,
       session.did,

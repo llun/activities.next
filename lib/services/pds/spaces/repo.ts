@@ -27,7 +27,9 @@ import {
   validatePdsRecord
 } from '@/lib/services/pds/lexicons'
 import { withPdsRepoLock } from '@/lib/services/pds/lock'
+import { refusePdsWriteWhileMoving } from '@/lib/services/pds/moveGuard'
 import { preparePdsRecordPayload } from '@/lib/services/pds/prepare'
+import { assertPdsRepoAvailable } from '@/lib/services/pds/reads'
 
 import { ensurePdsKemKey } from './kem'
 import {
@@ -94,6 +96,28 @@ export class PdsSpaceRecordNotFoundError extends PdsError {
 }
 
 const parseCborCid = (cid: string): Cid => parseCid(cid, { flavor: 'cbor' })
+
+/**
+ * Under the repo lock, the account may still write: the session was checked
+ * before the lock, so a deactivation, takedown or move out that landed since
+ * refuses the write here, as the public commit path re-checks its repo.
+ */
+const withWritableSpaceRepo = <T>(
+  database: Database,
+  did: string,
+  run: () => Promise<T>,
+  options?: { ttlMs?: number }
+): Promise<T> =>
+  withPdsRepoLock(
+    database,
+    did,
+    async () => {
+      await assertPdsRepoAvailable(database, { did })
+      await refusePdsWriteWhileMoving(database, did)
+      return run()
+    },
+    options
+  )
 
 /** The account's live space at `ref`, or `SpaceNotFound`. */
 export const requirePdsSpace = async (
@@ -241,7 +265,7 @@ export const applySpaceWrites = async (
   for (const input of writes) {
     prepared.push(await prepareSpaceWrite(did, ref, input, validate))
   }
-  return withPdsRepoLock(
+  return withWritableSpaceRepo(
     database,
     did,
     async () => {
@@ -331,7 +355,7 @@ export const clearSpaceRecords = async (
     authorize?: (actions: PdsSpaceWriteAction[]) => void
   }
 ): Promise<{ rev: string | null }> =>
-  withPdsRepoLock(
+  withWritableSpaceRepo(
     database,
     did,
     async () => {
@@ -359,7 +383,7 @@ export const createPdsSpaceForAccount = async (
 ): Promise<void> => {
   const normalized = normalizePdsSpacePolicy(policy)
   await ensurePdsKemKey(database, did)
-  const { created } = await withPdsRepoLock(database, did, () =>
+  const { created } = await withWritableSpaceRepo(database, did, () =>
     database.createPdsSpace({
       did,
       uri: ref.toString(),
@@ -380,7 +404,7 @@ export const updatePdsSpaceForAccount = async (
   { did, ref, policy }: { did: string; ref: SpaceRef; policy: unknown }
 ): Promise<void> => {
   const normalized = normalizePdsSpacePolicy(policy)
-  const updated = await withPdsRepoLock(database, did, async () => {
+  const updated = await withWritableSpaceRepo(database, did, async () => {
     await requirePdsSpace(database, did, ref)
     return database.updatePdsSpacePolicy({
       did,
@@ -400,7 +424,7 @@ export const deletePdsSpaceForAccount = async (
   database: Database,
   { did, ref }: { did: string; ref: SpaceRef }
 ): Promise<void> => {
-  const blobStorageKeys = await withPdsRepoLock(
+  const blobStorageKeys = await withWritableSpaceRepo(
     database,
     did,
     async () => {

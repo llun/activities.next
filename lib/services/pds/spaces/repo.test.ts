@@ -8,6 +8,7 @@ import {
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { pruneExpiredPdsSpaceOps } from '@/lib/services/pds/retention'
+import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 import {
   type PdsSpaceWriteInput,
@@ -69,10 +70,24 @@ describe('Spaces write engine', () => {
   beforeAll(async () => {
     await testDb.prepare()
     await database.migrate()
+    // Real accounts, so the engine's locked status check sees them active.
     for (const did of [DID, OTHER]) {
+      const username = `space${did.slice(-6)}`
+      await database.createAccount({
+        email: `${username}@space.example`,
+        username,
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: 'space.example',
+        privateKey: `priv-${username}`,
+        publicKey: `pub-${username}`
+      })
+      const actor = await database.getActorFromUsername({
+        username,
+        domain: 'space.example'
+      })
       await database.createPdsRepo({
         did,
-        actorId: `https://space.example/users/${did.slice(-4)}`,
+        actorId: actor!.id,
         domain: 'space.example',
         signingKey: 'v1:signing',
         signingKeyDid: 'did:key:zQ3shSigning'
@@ -426,6 +441,64 @@ describe('Spaces write engine', () => {
       })
     ).resolves.toBeUndefined()
     expect((await getSpace(ref)).policy).toBe(JSON.stringify(POLICY))
+  })
+
+  it('refuses every write under the lock once the account is turned off or taken down', async () => {
+    const ref = await newSpace()
+    await applySpaceWrites(database, {
+      did: DID,
+      ref,
+      writes: [{ action: 'create', collection: 'x.a.b', rkey: 'k', record: {} }]
+    })
+    const before = await getSpace(ref)
+    // The session check ran before the status changed: the engine still
+    // refuses, as the public commit path does.
+    for (const [status, code] of [
+      ['deactivated', 'RepoDeactivated'],
+      ['takendown', 'RepoTakendown']
+    ] as const) {
+      await database.updatePdsRepoStatus({ did: DID, status })
+      try {
+        const other = new SpaceRef(
+          DID,
+          'com.example.test.space' as NsidString,
+          `late-${status}` as RecordKeyString
+        )
+        // One at a time: each waits for the repo lock.
+        for (const write of [
+          () =>
+            applySpaceWrites(database, {
+              did: DID,
+              ref,
+              writes: [
+                { action: 'create', collection: 'x.a.b', rkey: 'j', record: {} }
+              ]
+            }),
+          () => clearSpaceRecords(database, { did: DID, ref }),
+          () =>
+            updatePdsSpaceForAccount(database, {
+              did: DID,
+              ref,
+              policy: POLICY
+            }),
+          () => deletePdsSpaceForAccount(database, { did: DID, ref }),
+          () =>
+            createPdsSpaceForAccount(database, {
+              did: DID,
+              ref: other,
+              policy: POLICY
+            })
+        ]) {
+          await expect(write()).rejects.toMatchObject({ code })
+        }
+        await expect(
+          database.getPdsSpace({ did: DID, uri: other.toString() })
+        ).resolves.toBeNull()
+      } finally {
+        await database.updatePdsRepoStatus({ did: DID, status: 'active' })
+      }
+    }
+    expect(await getSpace(ref)).toEqual(before)
   })
 
   it('prunes ops older than the retention window', async () => {
