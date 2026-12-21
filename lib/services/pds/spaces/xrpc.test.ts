@@ -638,7 +638,7 @@ describe('atproto Spaces methods', () => {
       const badUri = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
         params: { space: 'at://not-a-space' }
       })
-      expect(badUri.body.error).toBe('InvalidSpaceUri')
+      expect(badUri.body.error).toBe('InvalidRequest')
       const noCommit = await xrpc(
         owner,
         'GET',
