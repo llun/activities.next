@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getConfig } from '@/lib/config'
 import { getQueue } from '@/lib/services/queue'
 import { setupRecordingTracer } from '@/lib/testing/recordingTracer'
+import { logger } from '@/lib/utils/logger'
 
 import { POST } from './route'
 
@@ -159,8 +160,12 @@ describe('POST /api/v1/queue/qstash', () => {
       }
     )
 
+    const warn = vi.spyOn(logger, 'warn')
     const response = await POST(request, { params: Promise.resolve({}) })
     expect(response.status).toBe(500)
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ jobName: 'testJob', jobId: 'msg-retry' })
+    )
   })
 
   it('returns 500 on terminal retry failure so QStash captures message to native DLQ', async () => {
@@ -180,8 +185,15 @@ describe('POST /api/v1/queue/qstash', () => {
       }
     )
 
+    const errorLog = vi.spyOn(logger, 'error')
     const response = await POST(request, { params: Promise.resolve({}) })
     expect(response.status).toBe(500)
+    expect(errorLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobName: 'DeliverActivityJob',
+        jobId: 'msg-terminal'
+      })
+    )
     const json = await response.json()
     expect(json).toEqual(
       expect.objectContaining({

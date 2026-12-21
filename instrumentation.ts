@@ -4,7 +4,8 @@ import { type Instrumentation } from 'next'
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { getConfig, getMaintenanceConfig } = await import('@/lib/config')
-    const { getEffectiveQueueConfig } = await import('@/lib/config/queue')
+    const { getEffectiveQueueConfig, isDatabaseQueueRunnerEnabled } =
+      await import('@/lib/config/queue')
     const config = getConfig()
     // With no queue configured this is the database queue (null, inline, only
     // under tests or on Vercel); see lib/config/queue.ts.
@@ -39,11 +40,20 @@ export async function register() {
         config: config.database
       })
       if (queue?.type === 'database') {
-        const { startDatabaseQueueRunner } =
-          await import('@/lib/services/queue/databaseRunner')
-        startDatabaseQueueRunner(database, {
-          pollIntervalMs: queue.pollIntervalMs
-        })
+        if (isDatabaseQueueRunnerEnabled()) {
+          const { startDatabaseQueueRunner } =
+            await import('@/lib/services/queue/databaseRunner')
+          startDatabaseQueueRunner(database, {
+            pollIntervalMs: queue.pollIntervalMs
+          })
+        } else {
+          // ACTIVITIES_QUEUE_DATABASE_RUNNER=off: another process runs jobs.
+          const { logger } = await import('@/lib/utils/logger')
+          logger.info({
+            message:
+              'Database queue runner is off in this process (ACTIVITIES_QUEUE_DATABASE_RUNNER=off); jobs wait in queue_jobs for a process that runs them'
+          })
+        }
       }
       if (timersOn) {
         // Delayed actor deletions are carried out by a delayed job under a

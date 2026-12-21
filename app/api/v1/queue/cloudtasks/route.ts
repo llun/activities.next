@@ -10,6 +10,7 @@ import {
   droppedFailureStatusCode,
   isDroppedTerminalFailure
 } from '@/lib/services/queue/droppedFailure'
+import { jobLogFields } from '@/lib/services/queue/jobLogFields'
 import { JobMessage } from '@/lib/services/queue/type'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
@@ -156,6 +157,7 @@ export const POST = traceApiRoute(
           err,
           retryCount,
           executionCount,
+          ...jobLogFields(jobMessage),
           message: 'Cloud Tasks job execution failed, returning 500 for retry'
         })
         return apiResponse({
@@ -171,7 +173,7 @@ export const POST = traceApiRoute(
           err,
           retryCount,
           executionCount,
-          jobName: String(jobMessage.name),
+          ...jobLogFields(jobMessage),
           statusCode: droppedFailureStatusCode(e),
           message:
             'Cloud Tasks delivery dropped after its last retry failed with a salvageable delivery error'
@@ -187,6 +189,7 @@ export const POST = traceApiRoute(
         err,
         retryCount,
         executionCount,
+        ...jobLogFields(jobMessage),
         message:
           'Cloud Tasks job failed terminally, capturing in dead letter queue'
       })
