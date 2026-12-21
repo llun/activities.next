@@ -2,6 +2,7 @@ import type {
   SpacePermissionMatchOperation,
   SpaceTarget
 } from '@atproto/oauth-scopes'
+import { SpaceRef } from '@atproto/syntax'
 
 import { isPdsSpacesAllowedDid } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
@@ -72,13 +73,24 @@ export const requireSpaceSession = async (
   return session
 }
 
+// The authority a target names: a space ref's DID, or a match reference's
+// `authority` (which may be a wildcard).
+const targetAuthority = (target: SpaceTarget): string => {
+  if (typeof target === 'string') return SpaceRef.parse(target).spaceDid
+  return 'authority' in target && target.authority !== undefined
+    ? target.authority
+    : (target as { spaceDid: string }).spaceDid
+}
+
 /**
- * Refuses the call unless the session's `space:` permissions cover
- * `operation` on `target` (`InsufficientScope`, with the DPoP headers).
+ * Refuses the call unless `target` is one of the session's own spaces (only
+ * those are served: another authority, or a wildcard one, is
+ * `InsufficientScope`) and the session's `space:` permissions cover
+ * `operation` on it (`InsufficientScope`, with the DPoP headers).
  * `transition:generic` grants no space access.
  */
 export const assertPdsSpacePermission = (
-  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions'>,
+  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions' | 'did'>,
   target: SpaceTarget,
   operation: SpacePermissionMatchOperation
 ): void => {
@@ -86,6 +98,9 @@ export const assertPdsSpacePermission = (
   // else here too rather than let assertPdsPermission pass it.
   if (session.kind !== 'oauth') {
     throw new PdsInvalidTokenError('Bad token scope')
+  }
+  if (targetAuthority(target) !== session.did) {
+    throw new PdsInsufficientScopeError('Only your own spaces are served here')
   }
   assertPdsPermission(session, (permissions) =>
     permissions.assertSpace(target, operation)

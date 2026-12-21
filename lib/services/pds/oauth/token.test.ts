@@ -136,8 +136,13 @@ describe('handlePdsOAuthToken', () => {
 
   const startFlow = async ({
     clientId = LOOPBACK_CLIENT,
-    extra = {}
-  }: { clientId?: string; extra?: Record<string, string> } = {}) => {
+    extra = {},
+    accountDid = did
+  }: {
+    clientId?: string
+    extra?: Record<string, string>
+    accountDid?: string
+  } = {}) => {
     const key = await generateDpopKey()
     const proof = await makeDpopProof({
       key,
@@ -158,13 +163,13 @@ describe('handlePdsOAuthToken', () => {
     const code = `${requestId}.${crypto.randomBytes(16).toString('base64url')}`
     // What consent does: record the approval, then issue the code.
     await database.upsertPdsOAuthAuthorizedClient({
-      did,
+      did: accountDid,
       clientId,
       scope: extra.scope ?? 'atproto'
     })
     await database.authorizePdsOAuthRequest({
       id: requestId,
-      did,
+      did: accountDid,
       codeHash: hash(code),
       codeExpiresAt: Date.now() + 60_000
     })
@@ -422,6 +427,93 @@ describe('handlePdsOAuthToken', () => {
         clientId
       })
       expect(again.scope).toBe('atproto')
+    })
+
+    it('drops space: on refresh once the account is taken off allowDids', async () => {
+      const { key, code } = await flowWithSpaces([did])
+      const result = await exchange({ key, code, clientId })
+      expect(result.scope).toContain('space:')
+      setPdsOAuthEnv({
+        spaces: { enabled: true, allowDids: ['did:plc:someoneelse'] }
+      })
+      const refreshed = await refresh({
+        key,
+        refreshToken: result.refresh_token,
+        clientId
+      })
+      expect(refreshed.scope).toBe('atproto')
+    })
+
+    it('refuses a code whose scope would pass the limit once self is resolved', async () => {
+      const longDid = `did:web:${'a'.repeat(120)}.example`
+      await database.createAccount({
+        email: `longdid@${STUB_DOMAIN}`,
+        username: 'longdid',
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: STUB_DOMAIN,
+        privateKey: 'priv-longdid',
+        publicKey: 'pub-longdid'
+      })
+      const actor = await database.getActorFromUsername({
+        username: 'longdid',
+        domain: STUB_DOMAIN
+      })
+      if (!actor) throw new Error('Missing actor')
+      await database.createPdsRepo({
+        did: longDid,
+        actorId: actor.id,
+        domain: TEST_DOMAIN,
+        signingKey: 'v1:key-longdid',
+        signingKeyDid: 'did:key:zQ3shlongdid',
+        status: 'active'
+      })
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [longDid] } })
+      // Collections that bring the granted scope just under the limit.
+      const prefix = 'atproto space:com.example.big?'
+      const collections: string[] = []
+      while (
+        `${prefix}${[...collections, 'collection=com.example.c0000'].join('&')}`
+          .length <= 4096
+      ) {
+        collections.push(
+          `collection=com.example.c${String(collections.length).padStart(4, '0')}`
+        )
+      }
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        collections: collections.map(
+          (value) =>
+            value.slice('collection='.length) as `${string}.${string}.${string}`
+        )
+      })
+      const bigScope = 'atproto space:com.example.big'
+      const bigClient = `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: bigScope
+      })}`
+      const { key, requestId, code } = await startFlow({
+        clientId: bigClient,
+        extra: { scope: bigScope },
+        accountDid: longDid
+      })
+      const request = await database.getPdsOAuthRequest({ id: requestId })
+      const granted = String(request?.parameters.granted_scope)
+      expect(granted.length).toBeLessThanOrEqual(4096)
+      // What consent records: the permissions shown.
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: longDid,
+        clientId: bigClient,
+        scope: granted
+      })
+      await expect(
+        exchange({ key, code, clientId: bigClient })
+      ).rejects.toMatchObject({
+        error: 'invalid_grant',
+        message: 'This app asks for more permissions than can be granted'
+      })
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toBeNull()
     })
 
     it('drops space: for an account the domain does not allow', async () => {

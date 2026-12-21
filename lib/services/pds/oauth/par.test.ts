@@ -301,6 +301,32 @@ describe('handlePdsOAuthPar', () => {
       })
     })
 
+    it.each([
+      ['another authority', ['space:com.example.bookmarks?authority=*']],
+      [
+        'another account’s spaces',
+        ['space:com.example.bookmarks?authority=did:plc:someoneelse']
+      ],
+      [
+        'more than ten space types',
+        Array.from({ length: 11 }, (_, i) => `space:com.example.type${i}`)
+      ]
+    ])('refuses %s without loading any type', async (_label, values) => {
+      setPdsOAuthEnv({ spaces: { enabled: true } })
+      const requested = ['atproto', ...values]
+      await expect(
+        run({
+          client_id: `http://localhost?${new URLSearchParams({
+            redirect_uri: REDIRECT_URI,
+            scope: requested.join(' ')
+          })}`,
+          scope: requested.join(' ')
+        })
+      ).rejects.toMatchObject({ error: 'invalid_scope' })
+      expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+      expect(stored).toHaveLength(0)
+    })
+
     it('refuses a bare space: whose type cannot be loaded', async () => {
       setPdsOAuthEnv({ spaces: { enabled: true } })
       vi.mocked(resolvePdsSpaceType).mockRejectedValue(

@@ -10,13 +10,12 @@ import { verifyDpopProof } from './dpop'
 import { PdsOAuthError, invalidDpopProofError } from './errors'
 import { PdsLexiconError } from './permissionSets'
 import {
+  PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH,
   type PdsOAuthGrant,
+  PdsUnsupportedScopeError,
   buildPdsOAuthGrant,
   findUnsupportedPdsOAuthScope
 } from './scopes'
-
-/** The longest granted scope, once permission sets are expanded. */
-export const PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH = 4096
 
 /**
  * The fixed scopes this server advertises. Granular permissions (`repo:`,
@@ -164,7 +163,10 @@ export const handlePdsOAuthPar = async ({
   try {
     grant = await buildPdsOAuthGrant(scopes.join(' '), { spaces })
   } catch (error) {
-    if (error instanceof PdsLexiconError) {
+    if (
+      error instanceof PdsLexiconError ||
+      error instanceof PdsUnsupportedScopeError
+    ) {
       throw invalidScope(error.message)
     }
     throw error

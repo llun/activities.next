@@ -8,6 +8,7 @@ import {
 } from './permissionSets'
 import {
   PdsScopePermissions,
+  PdsUnsupportedScopeError,
   buildPdsOAuthGrant,
   buildPdsOAuthTokenScope,
   findUnsupportedPdsOAuthScope,
@@ -71,6 +72,36 @@ describe('findUnsupportedPdsOAuthScope', () => {
         spaces
       )
     ).toContain('Unknown')
+  })
+
+  it('accepts only the account’s own spaces', () => {
+    const spaces = { spaces: true }
+    expect(
+      findUnsupportedPdsOAuthScope(
+        ['atproto', 'space:com.example.forum?authority=self'],
+        spaces
+      )
+    ).toBeNull()
+    for (const authority of ['*', 'did:plc:someoneelse']) {
+      expect(
+        findUnsupportedPdsOAuthScope(
+          ['atproto', `space:com.example.forum?authority=${authority}`],
+          spaces
+        )
+      ).toBe('Only your own spaces can be granted')
+    }
+  })
+
+  it('accepts at most ten space types', () => {
+    const types = (count: number) =>
+      Array.from({ length: count }, (_, i) => `space:com.example.type${i}`)
+    const spaces = { spaces: true }
+    expect(
+      findUnsupportedPdsOAuthScope(['atproto', ...types(10), 'space:*'], spaces)
+    ).toBeNull()
+    expect(
+      findUnsupportedPdsOAuthScope(['atproto', ...types(11)], spaces)
+    ).toBe('At most 10 space types may be granted')
   })
 })
 
@@ -257,6 +288,50 @@ describe('buildPdsOAuthGrant with Spaces', () => {
   })
 })
 
+describe('buildPdsOAuthGrant with a set’s space permissions', () => {
+  beforeEach(() => {
+    vi.mocked(resolvePdsPermissionSet).mockReset()
+    vi.mocked(resolvePdsSpaceType).mockReset()
+  })
+
+  it('refuses another authority a set carries', async () => {
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: [
+        {
+          type: 'permission',
+          resource: 'space',
+          spaceType: 'app.example.list',
+          authority: '*'
+        }
+      ]
+    })
+    await expect(
+      buildPdsOAuthGrant('atproto include:app.example.authBasic', {
+        spaces: true
+      })
+    ).rejects.toBeInstanceOf(PdsUnsupportedScopeError)
+    expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+  })
+
+  it('refuses more than ten space types before looking any up', async () => {
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: Array.from({ length: 11 }, (_, i) => ({
+        type: 'permission',
+        resource: 'space',
+        spaceType: `app.example.type${i}`
+      }))
+    })
+    await expect(
+      buildPdsOAuthGrant('atproto include:app.example.authBasic', {
+        spaces: true
+      })
+    ).rejects.toThrow('At most 10 space types may be granted')
+    expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+  })
+})
+
 describe('resolvePdsOAuthTokenScope', () => {
   const DID = 'did:plc:owner'
 
@@ -269,9 +344,23 @@ describe('resolvePdsOAuthTokenScope', () => {
     ).toEqual([
       'atproto',
       'space:com.example.bookmarks?authority=did:plc:owner&collection=com.example.bookmark',
-      'space:com.example.shared?authority=did:plc:other',
+      // Another authority is never served: dropped.
       'repo:app.bsky.feed.post'
     ])
+  })
+
+  it('keeps a permission already resolved to the DID, as a refresh holds it', () => {
+    const resolved =
+      'atproto space:com.example.bookmarks?authority=did:plc:owner&collection=com.example.bookmark'
+    expect(
+      resolvePdsOAuthTokenScope(resolved, { did: DID, spaces: true })
+    ).toBe(resolved)
+    expect(
+      resolvePdsOAuthTokenScope('atproto space:*?authority=*', {
+        did: DID,
+        spaces: true
+      })
+    ).toBe('atproto')
   })
 
   it('drops every space: permission otherwise', () => {

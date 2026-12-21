@@ -2,15 +2,13 @@ import crypto from 'node:crypto'
 
 import type { PdsSessionKeys } from '@/lib/config/blueskyPds'
 import {
-  getPdsConfig,
   getPdsSessionKeys,
-  isPdsSpacesAllowedDid
+  isPdsSpacesAllowedOnDomain
 } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 import { PdsError } from '@/lib/services/pds/errors'
 import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { getPdsAudience } from '@/lib/services/pds/sessions'
-import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import {
   PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
@@ -28,7 +26,12 @@ import {
   invalidDpopProofError,
   invalidGrantError
 } from './errors'
-import { getPdsOAuthGrantedScope, resolvePdsOAuthTokenScope } from './scopes'
+import {
+  PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH,
+  getPdsOAuthGrantedScope,
+  resolvePdsOAuthTokenScope,
+  withoutPdsSpacePermissions
+} from './scopes'
 
 // The reference provider's lifetimes: a public client's session lasts at most
 // two weeks from sign-in (its refresh token until then); a confidential
@@ -88,14 +91,11 @@ const requireActiveAccount = async (
 
 // The scope a token carries for `did`: `space:` permissions only while the
 // domain serves Spaces to this account, with `authority=self` resolved.
-const tokenScopeFor = (scope: string, did: string, domain: string): string => {
-  const normalized = normalizeServedDomainChoice(domain)
-  const entry = normalized ? getPdsConfig()?.[normalized] : undefined
-  return resolvePdsOAuthTokenScope(scope, {
+const tokenScopeFor = (scope: string, did: string, domain: string): string =>
+  resolvePdsOAuthTokenScope(scope, {
     did,
-    spaces: entry ? isPdsSpacesAllowedDid(entry, did) : false
+    spaces: isPdsSpacesAllowedOnDomain(domain, did)
   })
-}
 
 const sessionLifetimes = (
   clientAuth: PdsOAuthClientAuthentication,
@@ -195,6 +195,18 @@ const exchangeAuthorizationCode = async ({
   // The permissions PAR expanded and the screen showed; a refresh keeps them.
   const grantedScope = getPdsOAuthGrantedScope(request.parameters)
   const scope = tokenScopeFor(grantedScope, request.did, domain)
+  // Resolving `self` lengthens the scope: a token past the limit would not
+  // fit a header.
+  if (scope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
+    throw invalidGrantError(
+      'This app asks for more permissions than can be granted'
+    )
+  }
+  // Consent recorded no space: permission for an account that may not use
+  // Spaces, so its approval covers the grant without them.
+  const approvedScope = isPdsSpacesAllowedOnDomain(domain, request.did)
+    ? grantedScope
+    : withoutPdsSpacePermissions(grantedScope)
 
   const sessionId = parsed.id
   const refreshToken = `${sessionId}.${crypto.randomBytes(24).toString('base64url')}`
@@ -209,7 +221,7 @@ const exchangeAuthorizationCode = async ({
     clientAuth,
     scope,
     // The approval holds what was shown, before `self` was resolved.
-    approvedScope: grantedScope,
+    approvedScope,
     dpopJkt: jkt,
     refreshTokenHash: hashOAuthToken(refreshToken),
     refreshExpiresAt,

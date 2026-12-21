@@ -17,6 +17,40 @@ import {
 /** At most this many `include:` permission sets in one request. */
 export const PDS_OAUTH_MAX_INCLUDES = 10
 
+/** At most this many space types in one request, each a lexicon lookup. */
+export const PDS_OAUTH_MAX_SPACE_TYPES = 10
+
+/** The longest granted scope: every access token carries it. */
+export const PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH = 4096
+
+/** A requested scope this server will not grant (`invalid_scope` at PAR). */
+export class PdsUnsupportedScopeError extends Error {}
+
+/** The `space:` permissions of a list of scope values, parsed. */
+const getSpacePermissions = (values: string[]): SpacePermission[] =>
+  values.flatMap((value) => SpacePermission.fromString(value) ?? [])
+
+// Why a list of `space:` permissions can't be granted, or null: only the
+// account's own spaces are served (`authority` absent, which means `self`;
+// never `*` or another DID), and only a few types, each one a lexicon
+// lookup, may be named.
+const findUnsupportedSpacePermission = (
+  permissions: SpacePermission[]
+): string | null => {
+  if (permissions.some((permission) => !permission.isSelfAuthority)) {
+    return 'Only your own spaces can be granted'
+  }
+  const types = new Set(
+    permissions
+      .map((permission) => permission.spaceType)
+      .filter((type) => type !== '*')
+  )
+  if (types.size > PDS_OAUTH_MAX_SPACE_TYPES) {
+    return `At most ${PDS_OAUTH_MAX_SPACE_TYPES} space types may be granted`
+  }
+  return null
+}
+
 /**
  * What an OAuth session may do, from its granted scope (granular permissions,
  * with `include:` sets already expanded at PAR). The transition
@@ -55,6 +89,10 @@ export const findUnsupportedPdsOAuthScope = (
       return 'Permissioned spaces are not supported'
     }
   }
+  const unsupportedSpace = findUnsupportedSpacePermission(
+    getSpacePermissions(scopes)
+  )
+  if (unsupportedSpace) return unsupportedSpace
   const includes = scopes.filter((value) => value.startsWith('include:'))
   if (includes.length > PDS_OAUTH_MAX_INCLUDES) {
     return `At most ${PDS_OAUTH_MAX_INCLUDES} permission sets may be included`
@@ -102,10 +140,6 @@ export type PdsOAuthGrant = {
    */
   spaceTitles: Record<string, string>
 }
-
-/** The `space:` permissions of a list of scope values, parsed. */
-const getSpacePermissions = (values: string[]): SpacePermission[] =>
-  values.flatMap((value) => SpacePermission.fromString(value) ?? [])
 
 /**
  * Each named space type's declaration, by NSID. A bare `space:<type>` takes
@@ -157,7 +191,9 @@ const expandSpaceCollections = (
  * every bare `space:<type>` given the collections its type's lexicon declares
  * (with the types' titles for the screen); elsewhere no `space:` permission.
  * `authority=self` stays as it is: the code exchange resolves it
- * (`resolvePdsOAuthTokenScope`). Throws `PdsLexiconError`.
+ * (`resolvePdsOAuthTokenScope`). Throws `PdsLexiconError`, or
+ * `PdsUnsupportedScopeError` for a set whose space permissions can't be
+ * granted (another authority, too many types).
  */
 export const buildPdsOAuthGrant = async (
   scope: string,
@@ -179,7 +215,12 @@ export const buildPdsOAuthGrant = async (
       spaceTitles: {}
     }
   }
-  const types = await resolveSpaceTypes(getSpacePermissions(granted))
+  // Again with the permission sets' own space permissions, before any type
+  // is looked up.
+  const permissions = getSpacePermissions(granted)
+  const unsupported = findUnsupportedSpacePermission(permissions)
+  if (unsupported) throw new PdsUnsupportedScopeError(unsupported)
+  const types = await resolveSpaceTypes(permissions)
   const spaceTitles: Record<string, string> = {}
   for (const [nsid, type] of types) {
     const title = displayClientName(type.title, '')
@@ -199,6 +240,13 @@ export const buildPdsOAuthTokenScope = async (
   options?: PdsOAuthSpacesOption
 ): Promise<string> => (await buildPdsOAuthGrant(scope, options)).scope
 
+/** A scope with every `space:` permission taken out. */
+export const withoutPdsSpacePermissions = (scope: string): string =>
+  scope
+    .split(' ')
+    .filter((value) => value && !value.startsWith('space:'))
+    .join(' ')
+
 /**
  * The scope an access token carries for `did`: every `space:` permission
  * with `authority=self` resolved to the DID, or, where the account may not
@@ -217,8 +265,14 @@ export const resolvePdsOAuthTokenScope = (
         if (!value.startsWith('space:')) return [value]
         if (!spaces) return []
         const permission = SpacePermission.fromString(value)
-        // A value PAR accepted always parses; drop anything that doesn't.
-        if (!permission) return []
+        // PAR grants only `self` (a refresh sees it resolved to the DID);
+        // drop anything else, or anything unparsable.
+        if (
+          !permission ||
+          (!permission.isSelfAuthority && permission.authority !== did)
+        ) {
+          return []
+        }
         return [
           permission
             .withResolvedAuthority(did as `did:${string}:${string}`)

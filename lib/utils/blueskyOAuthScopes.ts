@@ -173,14 +173,13 @@ const spaceLines = (
 ): BlueskyOAuthSpaceLine[] => {
   const byType = new Map<
     string,
-    { read: boolean; write: boolean; manage: Set<string>; others: boolean }
+    { read: boolean; write: boolean; manage: Set<string> }
   >()
   for (const permission of permissions) {
     const entry = byType.get(permission.spaceType) ?? {
       read: false,
       write: false,
-      manage: new Set<string>(),
-      others: false
+      manage: new Set<string>()
     }
     for (const action of permission.action) {
       if (action === 'read' || action === 'read_self') entry.read = true
@@ -188,7 +187,6 @@ const spaceLines = (
       else if (permission.hasCollections) entry.write = true
     }
     for (const op of permission.manage ?? []) entry.manage.add(op)
-    if (permission.authority !== 'self') entry.others = true
     byType.set(permission.spaceType, entry)
   }
   return [...byType].flatMap(([spaceType, entry]) => {
@@ -202,12 +200,11 @@ const spaceLines = (
       ...(entry.write ? ['change'] : [])
     ]
     if (verbs.length > 0) {
-      // Another authority's spaces (or any) are shared, not private.
-      const data = entry.others
-        ? `${every ? 'data' : `${name} data`} in your spaces and ones you belong to`
-        : every
-          ? 'all your private space data'
-          : `your private ${name} data`
+      // Only the account's own spaces are granted (PAR refuses any other
+      // authority), so every line is about private data.
+      const data = every
+        ? 'all your private space data'
+        : `your private ${name} data`
       lines.push({ text: `${capitalize(joinWords(verbs))} ${data}`, nsid })
     }
     const ops = (['create', 'update', 'delete'] as const).filter((op) =>

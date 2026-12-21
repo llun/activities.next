@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 
+import { isPdsSpacesAllowedOnDomain } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 import { PdsError } from '@/lib/services/pds/errors'
 import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
@@ -16,7 +17,7 @@ import { displayClientName } from './clientName'
 import { PdsOAuthError } from './errors'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 import { parsePdsOAuthRequestUri } from './par'
-import { getPdsOAuthGrantedScope } from './scopes'
+import { getPdsOAuthGrantedScope, withoutPdsSpacePermissions } from './scopes'
 import { hashOAuthToken } from './token'
 
 /** How long the consent code may be exchanged (60 seconds). */
@@ -70,6 +71,17 @@ const spaceTitlesParameter = (
       (entry): entry is [string, string] => typeof entry[1] === 'string'
     )
   )
+}
+
+// What the request grants: its PAR-expanded scope, without the `space:`
+// permissions unless `spaces` (the account may use Spaces now). An approval
+// recorded without them asks again once the account is allowed.
+const grantedScopeFor = (
+  request: { parameters: Record<string, unknown> },
+  spaces: boolean
+): string => {
+  const granted = getPdsOAuthGrantedScope(request.parameters)
+  return spaces ? granted : withoutPdsSpacePermissions(granted)
 }
 
 // A live, unanswered request, opened on the served domain it was made for, on
@@ -222,14 +234,21 @@ export const getPdsOAuthConsentRequest = async ({
   const request = await loadRequest(database, requestUri, servedDomain, now)
   const client = await resolveClient(request.clientId)
   const scopes = splitOAuthScopes(stringParameter(request.parameters, 'scope'))
-  const grantedScopes = splitOAuthScopes(
-    getPdsOAuthGrantedScope(request.parameters)
-  )
   const accounts = await listAccounts(
     database,
     actor,
     request.domain,
     stringParameter(request.parameters, 'login_hint')
+  )
+  // Space lines only when an account on the screen may use Spaces: Allow
+  // grants them to that account alone (see submitPdsOAuthConsent).
+  const grantedScopes = splitOAuthScopes(
+    grantedScopeFor(
+      request,
+      accounts.some((account) =>
+        isPdsSpacesAllowedOnDomain(request.domain, account.did)
+      )
+    )
   )
   const authorized =
     accounts.length === 1
@@ -321,7 +340,12 @@ export const submitPdsOAuthConsent = async ({
     const code = `${request.id}.${crypto.randomBytes(24).toString('base64url')}`
     // The approval holds the permissions granted, never a permission set's
     // name, so a set that grows later asks again.
-    const scopes = splitOAuthScopes(getPdsOAuthGrantedScope(request.parameters))
+    const scopes = splitOAuthScopes(
+      grantedScopeFor(
+        request,
+        isPdsSpacesAllowedOnDomain(request.domain, owned.did)
+      )
+    )
     const existing = await database.getPdsOAuthAuthorizedClient({
       did: owned.did,
       clientId: request.clientId

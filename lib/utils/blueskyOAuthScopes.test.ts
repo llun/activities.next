@@ -195,19 +195,19 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
     ])
   })
 
-  it('merges one type’s permissions and says when other accounts’ spaces are in', () => {
+  it('merges one type’s permissions into one data line', () => {
     expect(
       describeBlueskyOAuthScopes(
         [
           'atproto',
           'space:com.example.bookmarks?action=read',
-          'space:com.example.bookmarks?authority=*&collection=com.example.bookmark&action=create'
+          'space:com.example.bookmarks?collection=com.example.bookmark&action=create'
         ],
         { spaceTitles: titles }
       ).spaces
     ).toEqual([
       {
-        text: 'Read and change Bookmarks data in your spaces and ones you belong to',
+        text: 'Read and change your private Bookmarks data',
         nsid: 'com.example.bookmarks'
       }
     ])

@@ -299,6 +299,19 @@ export const getPdsConfig = (): BlueskyPdsConfig | null => {
   return parsed
 }
 
+/**
+ * Whether `did` may use Spaces on the served `domain` now
+ * (`isPdsSpacesAllowedDid` on the domain's entry; false without one).
+ */
+export const isPdsSpacesAllowedOnDomain = (
+  domain: string,
+  did: string
+): boolean => {
+  const normalized = normalizeServedDomainChoice(domain)
+  const entry = normalized ? getPdsConfig()?.[normalized] : undefined
+  return entry ? isPdsSpacesAllowedDid(entry, did) : false
+}
+
 export const getBlueskyPdsConfig = (): {
   blueskyPds: BlueskyPdsConfig
 } | null => {

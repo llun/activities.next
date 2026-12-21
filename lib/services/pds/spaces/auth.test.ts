@@ -61,13 +61,18 @@ const stubHandler =
   (
     access: PdsSpaceAccess,
     collection = COLLECTION,
-    spaceType = SPACE_TYPE
+    spaceType = SPACE_TYPE,
+    authority?: string
   ): PdsXrpcHandler =>
   (context) =>
     withSpaceSession(context, access, async (_database, session) => {
       assertPdsSpacePermission(
         session,
-        { spaceType, authority: session.did, skey: 'self' } as SpaceTarget,
+        {
+          spaceType,
+          authority: authority ?? session.did,
+          skey: 'self'
+        } as SpaceTarget,
         (access === 'write'
           ? { action: 'create', collection }
           : { action: 'read_self' }) as SpacePermissionMatchOperation
@@ -263,6 +268,44 @@ describe('Spaces session rule', () => {
       await oauthRequest(ownerDid, spaceScope(ownerDid))
     )
     expect(otherCollection.status).toBe(403)
+  })
+
+  it('refuses a space of another authority even with a permission that covers it', async () => {
+    // A wildcard grant PAR never issues, as a handler's guard against it.
+    const wide = `atproto space:*?authority=*&collection=*`
+    for (const authority of [otherDid, '*']) {
+      const res = await call(
+        stubHandler('read', COLLECTION, SPACE_TYPE, authority),
+        await oauthRequest(ownerDid, wide)
+      )
+      expect(res).toEqual({
+        status: 403,
+        body: {
+          error: 'InsufficientScope',
+          message: 'Only your own spaces are served here'
+        }
+      })
+    }
+    const own = await call(
+      stubHandler('read'),
+      await oauthRequest(ownerDid, wide)
+    )
+    expect(own.status).toBe(200)
+  })
+
+  it('reads the authority of a space ref string', () => {
+    const session = {
+      kind: 'oauth' as const,
+      did: ownerDid,
+      permissions: undefined
+    }
+    expect(() =>
+      assertPdsSpacePermission(
+        session,
+        `at:space/${otherDid}/${SPACE_TYPE}/self` as SpaceTarget,
+        { action: 'read_self' }
+      )
+    ).toThrow('Only your own spaces are served here')
   })
 
   it('refuses an account the domain does not list, and everyone with an empty list', async () => {
