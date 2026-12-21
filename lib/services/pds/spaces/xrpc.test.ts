@@ -1,5 +1,18 @@
 import { TID } from '@atproto/common'
 import { Secp256k1Keypair } from '@atproto/crypto'
+import { parseCid } from '@atproto/lex-data'
+import { jsonToLex } from '@atproto/lex-json'
+import {
+  COMMIT_MAC_PROFILE,
+  RECORD_MAC_PROFILE,
+  type SpaceCommit,
+  encapsulate,
+  formatMacRequest,
+  verifyCommitMac,
+  verifyRecord,
+  verifyRepoStarFull
+} from '@atproto/space'
+import { SpaceRef } from '@atproto/syntax'
 import { NextRequest } from 'next/server'
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -32,6 +45,8 @@ import { pruneDeletedPdsRepos } from '@/lib/services/pds/retention'
 import { createPdsSession } from '@/lib/services/pds/sessions'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
+import { applySpaceWrites } from './repo'
+
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
 vi.mock('@/lib/services/auth/passwordHash', async (importOriginal) => {
@@ -58,6 +73,22 @@ const COLLECTIONS = [
   'app.bsky.feed.post',
   'app.bsky.graph.follow'
 ]
+// A CID's bytes in base58btc (`z…`), a base the canonical base32 form is not.
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const toBase58btc = (bytes: Uint8Array) => {
+  let value = BigInt(`0x${Buffer.from(bytes).toString('hex')}`)
+  let out = ''
+  while (value > 0n) {
+    out = BASE58[Number(value % 58n)] + out
+    value /= 58n
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break
+    out = `1${out}`
+  }
+  return `z${out}`
+}
+
 const hash = (value: string) =>
   crypto.createHash('sha256').update(value).digest('base64url')
 
@@ -276,6 +307,12 @@ describe('atproto Spaces methods', () => {
     return res.body.space as string
   }
 
+  const kemKeyDid = async () =>
+    (await database.getPdsRepoKemKey({ did: OWNER }))!
+      .kemKeyDid as `did:key:${string}`
+
+  const toCommit = (json: unknown) => jsonToLex(json as never) as SpaceCommit
+
   // A space's stored records, as `collection/rkey` paths.
   const storedPaths = async (space: string) => {
     const row = await database.getPdsSpace({ did: OWNER, uri: space })
@@ -286,7 +323,7 @@ describe('atproto Spaces methods', () => {
   }
 
   describe('an own personal space, end to end', () => {
-    it('writes, manages and clears it', async () => {
+    it('writes, lists and serves a verified commit, record and STAR repo', async () => {
       const owner = await oauth(OWNER, fullScope(OWNER))
       const space = await createSpace(owner)
       expect(space).toMatch(new RegExp(`^at:space/${OWNER}/${TYPE}/s\\d+$`))
@@ -321,16 +358,114 @@ describe('atproto Spaces methods', () => {
         }))
       )
 
-      // The rows hold the records in path byte order and a commit rev.
-      expect(await storedPaths(space)).toEqual([
+      // listRecords: descending path order, as the reference PDS lists.
+      const list = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
+        params: { space, repo: OWNER }
+      })
+      expect(
+        (list.body.records as { collection: string }[]).map((r) => r.collection)
+      ).toEqual(['x.a.b', 'x.a.b.c', 'com.example.note'])
+
+      // getLatestCommit with a commit MAC keyed to the stored KEM key.
+      const commitMac = await encapsulate(await kemKeyDid())
+      const latest = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space, repo: OWNER },
+          headers: {
+            'accept-signature': formatMacRequest(
+              COMMIT_MAC_PROFILE,
+              commitMac.keyShare
+            )
+          }
+        }
+      )
+      expect(latest.status).toBe(200)
+      expect(latest.headers.get('vary')).toContain('Accept-Signature')
+      expect(latest.headers.get('access-control-expose-headers')).toContain(
+        'atproto-space-commit'
+      )
+      const commit = toCommit(latest.body.commit)
+      expect(commit).toMatchObject({ ver: 1, repo: OWNER, space })
+      verifyCommitMac(commit, { ...commitMac, headers: latest.headers })
+
+      // getRepo: a STAR that verifies against the commit, in path byte order.
+      const repoMac = await encapsulate(await kemKeyDid())
+      const star = await xrpc(owner, 'GET', 'com.atproto.space.getRepo', {
+        params: { space, repo: OWNER },
+        headers: {
+          'accept-signature': formatMacRequest(
+            COMMIT_MAC_PROFILE,
+            repoMac.keyShare
+          )
+        }
+      })
+      expect(star.status).toBe(200)
+      expect(star.headers.get('content-type')).toBe('application/vnd.dasl.star')
+      const verified = await verifyRepoStarFull([star.bytes], {
+        ...repoMac,
+        headers: star.headers,
+        space: space as never,
+        repo: OWNER
+      })
+      expect(verified.commit.rev).toBe(commit.rev)
+      expect(verified.records.map((r) => `${r.collection}/${r.rkey}`)).toEqual([
         'com.example.note/k1',
         'x.a.b.c/k1',
         'x.a.b/k1'
       ])
-      const first = await database.getPdsSpace({ did: OWNER, uri: space })
-      expect(first?.rev).toEqual(expect.any(String))
 
-      // putRecord updates, deleteRecord is idempotent, the op log tells it all.
+      // getRecord with a record MAC.
+      const recordMac = await encapsulate(await kemKeyDid())
+      const record = await xrpc(owner, 'GET', 'com.atproto.space.getRecord', {
+        params: { space, repo: OWNER, collection: 'x.a.b', rkey: 'k1' },
+        headers: {
+          'accept-signature': formatMacRequest(
+            RECORD_MAC_PROFILE,
+            recordMac.keyShare
+          )
+        }
+      })
+      expect(record.body).toMatchObject({
+        uri: `${space}/${OWNER}/x.a.b/k1`,
+        value: { $type: 'x.a.b', text: 'x.a.b' }
+      })
+      await verifyRecord(record.body as never, {
+        ...recordMac,
+        headers: record.headers,
+        uri: `${space}/${OWNER}/x.a.b/k1` as never
+      })
+
+      // Without a MAC request the owner gets no MAC; a bad key share is refused.
+      const plain = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space, repo: OWNER }
+        }
+      )
+      expect(plain.headers.get('signature')).toBeNull()
+      const bad = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space, repo: OWNER },
+          headers: {
+            'accept-signature': formatMacRequest(
+              COMMIT_MAC_PROFILE,
+              'did:key:zDnaeNotAKeyShareAtAll' as never
+            )
+          }
+        }
+      )
+      expect(bad.status).toBe(400)
+      expect(bad.body.error).toBe('InvalidSpaceMac')
+
+      // putRecord updates, deleteRecord is idempotent, listRepoOps tells it all.
       const put = await xrpc(owner, 'POST', 'com.atproto.space.putRecord', {
         body: {
           space,
@@ -352,11 +487,21 @@ describe('atproto Spaces methods', () => {
         )
         expect(del).toMatchObject({ status: 200, body: {} })
       }
-      const row = await database.getPdsSpace({ did: OWNER, uri: space })
-      expect(row!.rev! > first!.rev!).toBe(true)
-      const { ops } = await database.listPdsSpaceRecordOps({ spaceId: row!.id })
+      const ops = await xrpc(owner, 'GET', 'com.atproto.space.listRepoOps', {
+        params: { space, repo: OWNER, limit: 3 }
+      })
+      expect(ops.status).toBe(200)
+      expect(ops.body.ops).toHaveLength(3)
+      expect(ops.body.cursor).toEqual(expect.any(String))
+      const rest = await xrpc(owner, 'GET', 'com.atproto.space.listRepoOps', {
+        params: { space, repo: OWNER, cursor: ops.body.cursor as string }
+      })
+      const allOps = [
+        ...(ops.body.ops as Record<string, unknown>[]),
+        ...(rest.body.ops as Record<string, unknown>[])
+      ]
       expect(
-        ops.map(
+        allOps.map(
           (op) => `${op.collection} ${op.cid ? 'c' : '-'}${op.prev ? 'p' : '-'}`
         )
       ).toEqual([
@@ -366,6 +511,10 @@ describe('atproto Spaces methods', () => {
         'x.a.b cp',
         'x.a.b.c -p'
       ])
+      // Only the current value of a record is served with its op.
+      expect(allOps[0].value).toBeUndefined()
+      expect(allOps[3].value).toMatchObject({ text: 'v2' })
+      expect(allOps[2].value).toMatchObject({ text: 'com.example.note' })
 
       // getSpace and listSpaces.
       const got = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
@@ -400,7 +549,10 @@ describe('atproto Spaces methods', () => {
         }
       )
       expect(cleared.status).toBe(200)
-      expect(await storedPaths(space)).toEqual([])
+      const empty = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
+        params: { space, repo: OWNER }
+      })
+      expect(empty.body.records).toEqual([])
       const deleted = await xrpc(
         owner,
         'POST',
@@ -487,15 +639,288 @@ describe('atproto Spaces methods', () => {
         params: { space: 'at://not-a-space' }
       })
       expect(badUri.body.error).toBe('InvalidSpaceUri')
+      const noCommit = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space: await createSpace(owner), repo: OWNER }
+        }
+      )
+      expect(noCommit.body.error).toBe('RepoNotFound')
       const badCursor = await xrpc(
         owner,
         'GET',
-        'com.atproto.space.listSpaces',
+        'com.atproto.space.listRepoOps',
         {
-          params: { spaceDid: OWNER, spaceType: TYPE, cursor: 'nope' }
+          params: { space, repo: OWNER, cursor: 'nope' }
         }
       )
       expect(badCursor.body.error).toBe('InvalidCursor')
+    })
+  })
+
+  describe('reads, as the reference PDS reads them', () => {
+    // A space with three records over two commits; the first commit's rev.
+    const writtenSpace = async (owner: Credentials) => {
+      const space = await createSpace(owner)
+      const write = (writes: { collection: string; rkey: string }[]) =>
+        xrpc(owner, 'POST', 'com.atproto.space.applyWrites', {
+          body: {
+            space,
+            repo: OWNER,
+            writes: writes.map((w) => ({
+              $type: 'com.atproto.space.applyWrites#create',
+              ...w,
+              value: { text: w.rkey }
+            }))
+          }
+        })
+      expect(
+        (
+          await write([
+            { collection: 'x.a.b', rkey: 'k1' },
+            { collection: 'x.a.b', rkey: 'k2' }
+          ])
+        ).status
+      ).toBe(200)
+      const first = await database.getPdsSpace({ did: OWNER, uri: space })
+      expect(
+        (await write([{ collection: 'com.example.note', rkey: 'k3' }])).status
+      ).toBe(200)
+      return { space, firstRev: first!.rev! }
+    }
+    const get = (
+      owner: Credentials,
+      nsid: string,
+      params: Record<string, string>,
+      headers?: Record<string, string>
+    ) => xrpc(owner, 'GET', `com.atproto.space.${nsid}`, { params, headers })
+
+    it('never lists ops past the commit listRepoOps returns', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const { space } = await writtenSpace(owner)
+      const list = database.listPdsSpaceRecordOps.bind(database)
+      const spy = vi
+        .spyOn(database, 'listPdsSpaceRecordOps')
+        .mockImplementationOnce(async (params) => {
+          // A write lands after the handler read the commit.
+          await applySpaceWrites(database, {
+            did: OWNER,
+            ref: SpaceRef.parse(space),
+            writes: [
+              {
+                action: 'create',
+                collection: 'com.example.note',
+                rkey: 'late',
+                record: {}
+              }
+            ]
+          })
+          return list(params)
+        })
+      try {
+        const res = await get(owner, 'listRepoOps', { space, repo: OWNER })
+        const commit = toCommit(res.body.commit)
+        const ops = res.body.ops as { rev: string; rkey: string }[]
+        expect(ops.map((op) => op.rkey)).toEqual(['k1', 'k2', 'k3'])
+        for (const op of ops) expect(op.rev <= commit.rev).toBe(true)
+      } finally {
+        spy.mockRestore()
+      }
+      const next = await get(owner, 'listRepoOps', { space, repo: OWNER })
+      expect((next.body.ops as unknown[]).length).toBe(4)
+    })
+
+    it('filters ops by since and leaves values out when asked', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const { space, firstRev } = await writtenSpace(owner)
+      const since = await get(owner, 'listRepoOps', {
+        space,
+        repo: OWNER,
+        since: firstRev
+      })
+      expect(
+        (since.body.ops as { rkey: string }[]).map((op) => op.rkey)
+      ).toEqual(['k3'])
+      for (const [nsid, key] of [
+        ['listRepoOps', 'ops'],
+        ['listRecords', 'records']
+      ] as const) {
+        const withValues = await get(owner, nsid, { space, repo: OWNER })
+        const values = (withValues.body[key] as { value?: unknown }[]).map(
+          (item) => item.value
+        )
+        expect(values).toHaveLength(3)
+        expect(values.every(Boolean)).toBe(true)
+        const without = await get(owner, nsid, {
+          space,
+          repo: OWNER,
+          excludeValues: 'true'
+        })
+        const items = without.body[key] as { value?: unknown }[]
+        expect(items).toHaveLength(3)
+        expect(items.map((item) => item.value)).toEqual([
+          undefined,
+          undefined,
+          undefined
+        ])
+      }
+    })
+
+    it('reads an empty cursor as none and refuses a malformed one', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const { space } = await writtenSpace(owner)
+      for (const [nsid, params, key] of [
+        ['listRecords', { space, repo: OWNER }, 'records'],
+        ['listRepoOps', { space, repo: OWNER }, 'ops'],
+        ['listBlobs', { space, repo: OWNER }, 'cids'],
+        ['listSpaces', { spaceDid: OWNER, spaceType: TYPE }, 'spaces']
+      ] as const) {
+        const plain = await get(owner, nsid, params)
+        const empty = await get(owner, nsid, { ...params, cursor: '' })
+        expect({ nsid, status: empty.status, body: empty.body[key] }).toEqual({
+          nsid,
+          status: 200,
+          body: plain.body[key]
+        })
+      }
+      for (const [nsid, cursor] of [
+        ['listRecords', 'nope'],
+        ['listRecords', 'x.a.b/k1/extra'],
+        // The index is read with parseInt, as the reference reads it.
+        ['listRepoOps', 'zzz/'],
+        ['listRepoOps', 'zzz']
+      ] as const) {
+        const res = await get(owner, nsid, { space, repo: OWNER, cursor })
+        expect({ nsid, cursor, error: res.body.error }).toEqual({
+          nsid,
+          cursor,
+          error: 'InvalidCursor'
+        })
+      }
+      // An index past the 32-bit column pages on (nothing more of that rev)
+      // instead of failing the query on PostgreSQL.
+      const ops = await get(owner, 'listRepoOps', { space, repo: OWNER })
+      const lastRev = (ops.body.ops as { rev: string }[]).at(-1)?.rev
+      for (const idx of [
+        '3000000000',
+        '100000000000000000000',
+        '-3000000000'
+      ]) {
+        const res = await get(owner, 'listRepoOps', {
+          space,
+          repo: OWNER,
+          cursor: `${lastRev}/${idx}`
+        })
+        expect({ idx, status: res.status }).toEqual({ idx, status: 200 })
+      }
+    })
+
+    it('parses getBlob’s CID, in any base', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const blob = await uploadPdsBlob(database, {
+        did: OWNER,
+        bytes: Buffer.from('a blob in another base'),
+        mimeType: 'image/png'
+      })
+      const created = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            collection: 'com.example.note',
+            record: {
+              image: {
+                $type: 'blob',
+                ref: { $link: blob.cid },
+                mimeType: blob.mimeType,
+                size: blob.size
+              }
+            }
+          }
+        }
+      )
+      expect(created.status).toBe(200)
+      const malformed = await get(owner, 'getBlob', {
+        space,
+        repo: OWNER,
+        cid: 'not-a-cid'
+      })
+      expect(malformed).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidRequest' }
+      })
+      const base58 = toBase58btc(parseCid(blob.cid).bytes)
+      expect(base58).not.toBe(blob.cid)
+      const found = await get(owner, 'getBlob', {
+        space,
+        repo: OWNER,
+        cid: base58
+      })
+      expect(found.status).toBe(200)
+      expect(Buffer.from(found.bytes).toString()).toBe('a blob in another base')
+    })
+
+    it('varies on Accept-Signature in every answer of a MAC-capable method, errors included', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const badKey = {
+        'accept-signature': formatMacRequest(
+          COMMIT_MAC_PROFILE,
+          'did:key:zDnaeNotAKeyShareAtAll' as never
+        )
+      }
+      for (const [nsid, params, headers] of [
+        // No commit before the first write.
+        ['getLatestCommit', { space, repo: OWNER }, undefined],
+        ['getRepo', { space, repo: OWNER }, undefined],
+        ['listRepoOps', { space, repo: OWNER }, undefined],
+        [
+          'getRecord',
+          { space, repo: OWNER, collection: 'x.a.b', rkey: 'none' },
+          undefined
+        ],
+        ['getLatestCommit', { space, repo: OWNER }, badKey]
+      ] as const) {
+        const res = await get(owner, nsid, params, headers)
+        expect(res.status).toBe(400)
+        expect({ nsid, vary: res.headers.get('vary') }).toEqual({
+          nsid,
+          vary: expect.stringContaining('Accept-Signature')
+        })
+      }
+    })
+
+    it('refuses a MAC request from an account with no KEM key', async () => {
+      const did = 'did:plc:spacexrpcnokemnokemnokemn'
+      await createAccount('spacenokem', did)
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER, did] } })
+      const session = await oauth(did, fullScope(did))
+      expect(await database.getPdsRepoKemKey({ did })).toBeNull()
+      const mac = await encapsulate(await kemKeyDid())
+      const res = await xrpc(
+        session,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space: `at:space/${did}/${TYPE}/none`, repo: did },
+          headers: {
+            'accept-signature': formatMacRequest(
+              COMMIT_MAC_PROFILE,
+              mac.keyShare
+            )
+          }
+        }
+      )
+      expect(res).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidSpaceMac', message: 'Account has no KEM key' }
+      })
     })
   })
 
@@ -503,8 +928,8 @@ describe('atproto Spaces methods', () => {
     it('refuses an app password, a session without space:, and another type, collection or management', async () => {
       const space = await createSpace(await oauth(OWNER, fullScope(OWNER)))
       const read = (credentials: Credentials) =>
-        xrpc(credentials, 'GET', 'com.atproto.space.getSpace', {
-          params: { space }
+        xrpc(credentials, 'GET', 'com.atproto.space.listRecords', {
+          params: { space, repo: OWNER }
         })
       const password = await read(await appPassword(OWNER))
       expect(password).toMatchObject({
@@ -554,8 +979,8 @@ describe('atproto Spaces methods', () => {
       const outsider = await xrpc(
         await oauth(OTHER, fullScope(OTHER)),
         'GET',
-        'com.atproto.space.getSpace',
-        { params: { space } }
+        'com.atproto.space.listRecords',
+        { params: { space, repo: OTHER } }
       )
       expect(outsider.body).toEqual({
         error: 'InsufficientScope',
@@ -581,7 +1006,28 @@ describe('atproto Spaces methods', () => {
       expect(otherRepoWrite.headers.get('cache-control')).toBe(
         'private, no-store'
       )
+      const otherRepoRead = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.listRecords',
+        {
+          params: { space, repo: OTHER }
+        }
+      )
+      expect(otherRepoRead).toMatchObject({
+        status: 400,
+        body: { error: 'RepoNotFound' }
+      })
       const foreign = `at:space/${OTHER}/${TYPE}/s1`
+      const foreignRead = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.listRecords',
+        {
+          params: { space: foreign, repo: OWNER }
+        }
+      )
+      expect(foreignRead.status).toBe(403)
       const foreignWrite = await xrpc(
         owner,
         'POST',
@@ -612,8 +1058,8 @@ describe('atproto Spaces methods', () => {
       const space = await createSpace(owner)
       await database.updatePdsRepoStatus({ did: OWNER, status: 'deactivated' })
       try {
-        const read = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
-          params: { space }
+        const read = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
+          params: { space, repo: OWNER }
         })
         expect(read.status).toBe(200)
         const write = await xrpc(
@@ -646,11 +1092,6 @@ describe('atproto Spaces methods', () => {
         }
       )
       expect(notServed.status).toBe(501)
-      // The record, repo and blob reads have no handler yet.
-      const read = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
-        params: { space: `at:space/${OWNER}/${TYPE}/x`, repo: OWNER }
-      })
-      expect(read.status).toBe(501)
       setPdsOAuthEnv({ spaces: { enabled: false, allowDids: [OWNER] } })
       const off = await xrpc(owner, 'GET', 'com.atproto.space.listSpaces')
       expect(off.status).toBe(501)
@@ -837,6 +1278,41 @@ describe('atproto Spaces methods', () => {
       expect(updated.status).toBe(200)
     })
 
+    it('lets an update-only or delete-only grant send an empty batch and its own writes', async () => {
+      const { space } = await seededSpace()
+      for (const [action, write] of [
+        ['update', { value: { text: 'v2' } }],
+        ['delete', {}]
+      ] as const) {
+        const session = await oauth(
+          OWNER,
+          `atproto space:${TYPE}?authority=${OWNER}&collection=x.a.b&action=${action}`
+        )
+        for (const writes of [
+          [],
+          [
+            {
+              $type: `com.atproto.space.applyWrites#${action}`,
+              collection: 'x.a.b',
+              rkey: 'k1',
+              ...write
+            }
+          ]
+        ]) {
+          const res = await xrpc(
+            session,
+            'POST',
+            'com.atproto.space.applyWrites',
+            { body: { space, repo: OWNER, writes } }
+          )
+          expect({ action, writes: writes.length, status: res.status }).toEqual(
+            { action, writes: writes.length, status: 200 }
+          )
+        }
+      }
+      expect(await storedPaths(space)).toEqual(['com.example.note/k1'])
+    })
+
     it('tells a session without the grant nothing about whether the space exists, and spends nothing', async () => {
       const { space } = await seededSpace()
       const missing = `at:space/${OWNER}/${TYPE}/never`
@@ -863,9 +1339,9 @@ describe('atproto Spaces methods', () => {
         {
           writes: [
             {
-              $type: 'com.atproto.space.applyWrites#create',
-              collection: 'com.example.note',
-              rkey: 'k9',
+              $type: 'com.atproto.space.applyWrites#update',
+              collection: 'x.a.b',
+              rkey: 'k1',
               value: {}
             }
           ]
@@ -904,6 +1380,12 @@ describe('atproto Spaces methods', () => {
             error: 'InsufficientScope'
           })
           expect(answers[1]).toEqual(answers[0])
+          // A refused write names its own scope, not a catch-all one.
+          if ('writes' in body && body.writes.length > 0) {
+            expect(answers[0].message).toContain(
+              'collection=x.a.b&action=update'
+            )
+          }
         }
         expect(writeBudgetSpends(consume)).toEqual([])
       } finally {
@@ -1078,6 +1560,24 @@ describe('atproto Spaces methods', () => {
         })
       }
       expect(await publicView(blob.cid)).toEqual(before)
+
+      // The owner reads the blob through the space, and only there.
+      const listed = await xrpc(owner, 'GET', 'com.atproto.space.listBlobs', {
+        params: { space, repo: OWNER }
+      })
+      expect(listed.body.cids).toEqual([blob.cid])
+      const bytes = await xrpc(owner, 'GET', 'com.atproto.space.getBlob', {
+        params: { space, repo: OWNER, cid: blob.cid }
+      })
+      expect(bytes.status).toBe(200)
+      expect(Buffer.from(bytes.bytes).toString()).toBe('a private picture')
+      expect(bytes.headers.get('content-security-policy')).toContain('sandbox')
+      expect(bytes.headers.get('cache-control')).toBe('private, no-store')
+      const otherSpace = await createSpace(owner)
+      const elsewhere = await xrpc(owner, 'GET', 'com.atproto.space.getBlob', {
+        params: { space: otherSpace, repo: OWNER, cid: blob.cid }
+      })
+      expect(elsewhere.body.error).toBe('BlobNotFound')
     })
   })
 

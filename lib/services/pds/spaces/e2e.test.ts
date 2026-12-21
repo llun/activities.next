@@ -1,6 +1,14 @@
 import { Secp256k1Keypair } from '@atproto/crypto'
+import { jsonToLex } from '@atproto/lex-json'
 import { NodeOAuthClient, requestLocalLock } from '@atproto/oauth-client-node'
 import type { OAuthClientMetadataInput } from '@atproto/oauth-types'
+import {
+  COMMIT_MAC_PROFILE,
+  type SpaceCommit,
+  encapsulate,
+  formatMacRequest,
+  verifyRepoStarFull
+} from '@atproto/space'
 import { NextRequest } from 'next/server'
 
 import { GET as authorizeRoute } from '@/app/api/atproto-oauth/authorize/route'
@@ -218,7 +226,7 @@ describe('atproto Spaces end to end with an OAuth client', () => {
     vi.mocked(getActorFromSession).mockResolvedValue(actor as never)
   })
 
-  it('creates a space, writes and deletes it through NodeOAuthClient', async () => {
+  it('creates a space, writes, lists, syncs and deletes it through NodeOAuthClient', async () => {
     const stateStore = memoryStore<unknown>()
     const sessionStore = memoryStore<unknown>()
     const client = new NodeOAuthClient({
@@ -356,18 +364,58 @@ describe('atproto Spaces end to end with an OAuth client', () => {
     )
     expect(results).toHaveLength(2)
 
-    // The records reads answer 501 for now: the rows show the commit.
-    const stored = await database.getPdsSpace({ did: DID, uri: space })
-    expect(stored?.rev).toEqual(expect.any(String))
-    const { records } = await database.listPdsSpaceRecords({
-      spaceId: stored!.id
-    })
-    expect(records.map((record) => record.rkey)).toEqual(['one', 'two'])
-    expect(
-      await json(
-        await call('com.atproto.space.getSpace', { params: { space } })
-      )
-    ).toEqual({ space, policy: { $type: 'com.atproto.personalspace.policy' } })
+    const { records } = await json(
+      await call('com.atproto.space.listRecords', {
+        params: { space, repo: DID }
+      })
+    )
+    expect(records.map((record: { rkey: string }) => record.rkey)).toEqual([
+      'two',
+      'one'
+    ])
+
+    const latest = await json(
+      await call('com.atproto.space.getLatestCommit', {
+        params: { space, repo: DID }
+      })
+    )
+    const commit = jsonToLex(latest.commit) as SpaceCommit
+    expect(commit).toMatchObject({ ver: 1, repo: DID, space })
+
+    // getRepo with a commit MAC keyed to the account's KEM key, as a syncer
+    // asks for it: the STAR verifies against the MAC and the commit.
+    const kem = await database.getPdsRepoKemKey({ did: DID })
+    const encapsulation = await encapsulate(
+      kem!.kemKeyDid as `did:key:${string}`
+    )
+    const star = await session.fetchHandler(
+      `/xrpc/com.atproto.space.getRepo?${new URLSearchParams({ space, repo: DID })}`,
+      {
+        headers: {
+          'accept-signature': formatMacRequest(
+            COMMIT_MAC_PROFILE,
+            encapsulation.keyShare
+          )
+        }
+      }
+    )
+    expect(star.status).toBe(200)
+    const verified = await verifyRepoStarFull(
+      [new Uint8Array(await star.arrayBuffer())],
+      { ...encapsulation, headers: star.headers, space, repo: DID }
+    )
+    expect(verified.records.map((record) => record.rkey)).toEqual([
+      'one',
+      'two'
+    ])
+    expect(verified.commit.rev).toBe(commit.rev)
+
+    const { ops } = await json(
+      await call('com.atproto.space.listRepoOps', {
+        params: { space, repo: DID }
+      })
+    )
+    expect(ops).toHaveLength(2)
 
     await json(
       await call('com.atproto.space.deleteRecord', {
@@ -379,9 +427,9 @@ describe('atproto Spaces end to end with an OAuth client', () => {
     })
     // deleteSpace has no output.
     expect(deleted.status).toBe(200)
-    const gone = await call('com.atproto.space.getSpace', {
-      params: { space }
+    const gone = await call('com.atproto.space.listRecords', {
+      params: { space, repo: DID }
     })
-    expect((await gone.json()).error).toBe('SpaceNotFound')
+    expect(await gone.json()).toEqual({ records: [] })
   })
 })

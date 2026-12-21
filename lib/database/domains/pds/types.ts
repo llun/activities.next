@@ -526,6 +526,8 @@ export interface PdsSpaceRecordOp {
   /** The record's CID before the op; null for a create. */
   prev: string | null
   createdAt: number
+  /** DRISL bytes, when asked for and the record still has `cid`. */
+  value?: Buffer
 }
 
 export type CreatePdsSpaceParams = {
@@ -561,6 +563,8 @@ export type ListPdsSpaceRecordsParams = {
   limit?: number
   /** Leave `value` out of each record. */
   excludeValues?: boolean
+  /** Descending path order; `cursor` is then the page's upper bound. */
+  reverse?: boolean
 }
 
 export type ListPdsSpaceRecordOpsParams = {
@@ -570,6 +574,10 @@ export type ListPdsSpaceRecordOpsParams = {
   /** The last op of the previous page. */
   after?: { rev: string; idx: number }
   limit?: number
+  /** Add each op's record value while the record still has the op's CID. */
+  includeValues?: boolean
+  /** Only ops at or before this rev: a page never runs past a commit read first. */
+  untilRev?: string
 }
 
 /** One record change of a space commit, in commit order. */

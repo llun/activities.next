@@ -1,10 +1,19 @@
 import { TID } from '@atproto/common'
+import { parseCid, parseCidSafe } from '@atproto/lex-data'
 import { lexToJson } from '@atproto/lex-json'
 import {
   SpacePermission,
   type SpacePermissionMatchOperation
 } from '@atproto/oauth-scopes'
-import { LtHash } from '@atproto/space'
+import { cborToLexRecord } from '@atproto/repo'
+import {
+  COMMIT_MAC_PROFILE,
+  LtHash,
+  RECORD_MAC_PROFILE,
+  type SerializedRecord,
+  type SpaceCommit,
+  writeRepoStar
+} from '@atproto/space'
 import {
   type NsidString,
   type RecordKeyString,
@@ -15,11 +24,13 @@ import {
 } from '@atproto/syntax'
 import { z } from 'zod'
 
+import type { PdsSpace } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
 import {
   type PdsAccessPrincipal,
   assertPdsPermission
 } from '@/lib/services/pds/bearerAuth'
+import { resolvePdsBlobObjectStore } from '@/lib/services/pds/blobStorage'
 import {
   MAX_PDS_NSID_LENGTH,
   MAX_PDS_WRITES_PER_COMMIT
@@ -36,6 +47,8 @@ import {
 import { readBody } from '@/lib/services/pds/writeXrpc'
 import {
   withXrpcRateLimitHeaders,
+  xrpcBlobResponse,
+  xrpcCarResponse,
   xrpcEmptyResponse,
   xrpcErrorResponse,
   xrpcJsonResponse,
@@ -47,6 +60,11 @@ import {
   assertPdsSpacePermission,
   withSpaceSession
 } from './auth'
+import {
+  getPdsSpaceMacRequest,
+  varyOnPdsSpaceMac,
+  withPdsSpaceMac
+} from './mac'
 import { assertNotPdsSpacePolicyRecord } from './policy'
 import { toSpaceRef } from './ref'
 import {
@@ -54,6 +72,7 @@ import {
   type PdsSpaceWriteInput,
   type PdsSpaceWriteResult,
   applySpaceWrites,
+  buildPdsSpaceCommit,
   clearSpaceRecords,
   createPdsSpaceForAccount,
   deletePdsSpaceForAccount,
@@ -63,8 +82,10 @@ import {
 
 // The account's own atproto Spaces methods (`com.atproto.space.*`, stage 1:
 // personal spaces only), with the shapes, checks and error names of the
-// reference PDS's handlers. Every answer is private to the session. The
-// record, repo and blob reads have no handler yet, so they answer 501.
+// reference PDS's handlers. Every answer is private to the session.
+
+const STAR_CONTENT_TYPE = 'application/vnd.dasl.star'
+const STAR_PAGE_SIZE = 500
 
 const Space = z.string()
 const Did = z.string().refine(isValidDid, 'Invalid DID')
@@ -76,9 +97,16 @@ const RecordKey = z.string().refine(isValidRecordKey, 'Invalid record key')
 const RecordValue = z.record(z.string(), z.unknown())
 const Limit = (max: number, fallback: number) =>
   z.coerce.number().int().min(1).max(max).default(fallback)
+const Flag = z
+  .enum(['true', 'false'])
+  .default('false')
+  .transform((value) => value === 'true')
 
 // One Spaces method: the session (`withSpaceSession`), then `run`; every
-// answer, a refusal included, is `Cache-Control: private, no-store`.
+// answer, a refusal included, is `Cache-Control: private, no-store`, and a
+// method that can answer with a MAC varies on `Accept-Signature` in every
+// answer, an error included (the reference adds it only after its own
+// permission and repo checks).
 const spaceMethod =
   (
     access: PdsSpaceAccess,
@@ -86,7 +114,8 @@ const spaceMethod =
       database: Database,
       session: PdsAccessPrincipal,
       context: PdsXrpcHandlerContext
-    ) => Promise<Response>
+    ) => Promise<Response>,
+    { mac = false }: { mac?: boolean } = {}
   ): PdsXrpcHandler =>
   async (context) => {
     const response = await withSpaceSession(
@@ -95,8 +124,15 @@ const spaceMethod =
       (database, session) => run(database, session, context)
     )
     response.headers.set('Cache-Control', 'private, no-store')
+    if (mac) varyOnPdsSpaceMac(response)
     return response
   }
+
+// A cursor parameter; an empty one is no cursor, as the reference reads it.
+const Cursor = z
+  .string()
+  .optional()
+  .transform((value) => value || undefined)
 
 const invalidRequest = (message: string) =>
   xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400 })
@@ -189,10 +225,10 @@ const assertCreateOrUpdate = (
   assertSpace(session, ref, { action, collection })
 }
 
-// A batch needs some write grant in the space before anything is looked up
-// (`clearRecords` a delete, `applyWrites` any write, even for no writes), so
-// a session without one gets the same refusal whether or not the space
-// exists; each write's own collection is checked after.
+// A batch with no per-write check to run first needs some write grant in the
+// space before anything is looked up (`clearRecords` a delete, an empty
+// `applyWrites` any write), so a session without one gets the same refusal
+// whether or not the space exists.
 const assertSomeWrite = (
   session: PdsAccessPrincipal,
   ref: SpaceRef,
@@ -220,6 +256,8 @@ const recordResult = (result: PdsSpaceWriteResult) =>
       }
 
 const toJson = (value: unknown) => lexToJson(value as never)
+
+const recordValue = (bytes: Uint8Array) => toJson(cborToLexRecord(bytes))
 
 // --- Management ---------------------------------------------------------
 
@@ -323,7 +361,7 @@ const ListSpacesParams = z.object({
   spaceDid: Did.optional(),
   spaceType: Nsid.optional(),
   limit: Limit(100, 50),
-  cursor: z.string().optional()
+  cursor: Cursor
 })
 
 /**
@@ -541,7 +579,11 @@ export const handleApplySpaceWrites = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertOwnRepo(session, body.repo)
-    assertSomeWrite(session, ref, ['create', 'update', 'delete'])
+    // An empty batch runs no per-write check, so it needs some write grant
+    // first; a non-empty one is refused by its own write's precise scope.
+    if (body.writes.length === 0) {
+      assertSomeWrite(session, ref, ['create', 'update', 'delete'])
+    }
     const writes = body.writes.map((write): PdsSpaceWriteInput => {
       assertNotPdsSpacePolicyRecord(write.collection)
       const action = write.$type.slice(WRITE_TYPE.length + 1) as
@@ -602,5 +644,356 @@ export const handleClearSpaceRecords = spaceMethod(
         return xrpcJsonResponse({})
       }
     )
+  }
+)
+
+// --- Reads -------------------------------------------------------------
+
+const RepoParams = z.object({ space: Space, repo: z.string() })
+
+// The space a read names, in the session's own repo: another repo is
+// `RepoNotFound`, the answer an absent one gets. Null when the account holds
+// no live repo there.
+const readSpace = async (
+  database: Database,
+  session: PdsAccessPrincipal,
+  params: { space: string; repo: string }
+): Promise<{ ref: SpaceRef; space: PdsSpace | null }> => {
+  const ref = toSpaceRef(params.space)
+  if (params.repo !== session.did) {
+    throw new PdsError(
+      `Could not find repo for DID: ${params.repo}`,
+      'RepoNotFound'
+    )
+  }
+  assertSpace(session, ref, { action: 'read_self' })
+  const space = await database.getPdsSpace({
+    did: session.did,
+    uri: ref.toString()
+  })
+  return { ref, space: space && space.deletedAt === null ? space : null }
+}
+
+const requireCommit = (space: PdsSpace | null, ref: SpaceRef): SpaceCommit => {
+  const commit = space ? buildPdsSpaceCommit(space) : null
+  if (!commit) {
+    throw new PdsError(
+      `Could not find repo for space: ${ref.toString()}`,
+      'RepoNotFound'
+    )
+  }
+  return commit
+}
+
+/** `com.atproto.space.getRecord`, with a record MAC when asked. */
+export const handleGetSpaceRecord = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({ collection: Nsid, rkey: RecordKey })
+    )
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      RECORD_MAC_PROFILE
+    )
+    const uri = ref
+      .recordUri(
+        session.did as never,
+        params.collection as NsidString,
+        params.rkey as RecordKeyString
+      )
+      .toString()
+    const record = space
+      ? await database.getPdsSpaceRecord({
+          spaceId: space.id,
+          collection: params.collection,
+          rkey: params.rkey
+        })
+      : null
+    if (!record?.value) {
+      throw new PdsError(`Could not locate record: ${uri}`, 'RecordNotFound')
+    }
+    return withPdsSpaceMac(
+      xrpcJsonResponse(
+        { uri, cid: record.cid, value: recordValue(record.value) },
+        { isHead: context.isHead }
+      ),
+      RECORD_MAC_PROFILE,
+      mac,
+      { uri, cid: parseCid(record.cid, { flavor: 'cbor' }) }
+    )
+  },
+  { mac: true }
+)
+
+const cursorOrInvalid = (cursor: string | undefined, valid: boolean) => {
+  if (cursor !== undefined && !valid) {
+    throw new PdsError('Malformed cursor', 'InvalidCursor')
+  }
+  return cursor
+}
+
+/**
+ * `com.atproto.space.listRecords`: in descending path order, as the
+ * reference PDS lists them; the cursor is the last record's path.
+ */
+export const handleListSpaceRecords = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({
+        collection: Nsid.optional(),
+        limit: Limit(1000, 50),
+        cursor: Cursor,
+        excludeValues: Flag
+      })
+    )
+    if (params instanceof Response) return params
+    const { space } = await readSpace(database, session, params)
+    const [cursorCollection, cursorRkey, ...rest] = (params.cursor ?? '').split(
+      '/'
+    )
+    const cursor = cursorOrInvalid(
+      params.cursor,
+      rest.length === 0 &&
+        isValidNsid(cursorCollection) &&
+        isValidRecordKey(cursorRkey ?? '')
+    )
+    const { records, cursor: next } = space
+      ? await database.listPdsSpaceRecords({
+          spaceId: space.id,
+          collection: params.collection,
+          cursor,
+          limit: params.limit,
+          excludeValues: params.excludeValues,
+          reverse: true
+        })
+      : { records: [], cursor: undefined }
+    return xrpcJsonResponse(
+      {
+        cursor: next,
+        records: records.map((record) => ({
+          collection: record.collection,
+          rkey: record.rkey,
+          cid: record.cid,
+          value: record.value ? recordValue(record.value) : undefined
+        }))
+      },
+      { isHead: context.isHead }
+    )
+  }
+)
+
+/** `com.atproto.space.getLatestCommit`, with a commit MAC when asked. */
+export const handleGetSpaceLatestCommit = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, RepoParams)
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      COMMIT_MAC_PROFILE
+    )
+    const commit = requireCommit(space, ref)
+    return withPdsSpaceMac(
+      xrpcJsonResponse({ commit: toJson(commit) }, { isHead: context.isHead }),
+      COMMIT_MAC_PROFILE,
+      mac,
+      { commit }
+    )
+  },
+  { mac: true }
+)
+
+// The space's records in path order, a page at a time, as a STAR needs them.
+async function* streamSpaceRecords(
+  database: Database,
+  spaceId: number
+): AsyncGenerator<SerializedRecord> {
+  let cursor: string | undefined
+  do {
+    const page = await database.listPdsSpaceRecords({
+      spaceId,
+      cursor,
+      limit: STAR_PAGE_SIZE
+    })
+    for (const record of page.records) {
+      yield {
+        collection: record.collection as NsidString,
+        rkey: record.rkey as RecordKeyString,
+        bytes: record.value as Uint8Array
+      }
+    }
+    cursor = page.cursor
+  } while (cursor !== undefined)
+}
+
+/**
+ * `com.atproto.space.getRepo`: the space repo as a STAR archive, its records
+ * paged out as it streams, with a commit MAC when asked.
+ */
+export const handleGetSpaceRepo = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, RepoParams)
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      COMMIT_MAC_PROFILE
+    )
+    const commit = requireCommit(space, ref)
+    const archive = writeRepoStar(
+      commit,
+      streamSpaceRecords(database, (space as PdsSpace).id)
+    )
+    return withPdsSpaceMac(
+      await xrpcCarResponse(archive, {
+        isHead: context.isHead,
+        contentType: STAR_CONTENT_TYPE
+      }),
+      COMMIT_MAC_PROFILE,
+      mac,
+      { commit }
+    )
+  },
+  { mac: true }
+)
+
+/**
+ * `com.atproto.space.listRepoOps`: ops after `since` in commit order, each
+ * with its value while the record still has that CID, and the latest commit.
+ */
+export const handleListSpaceRepoOps = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({
+        since: z.string().optional(),
+        limit: Limit(1000, 100),
+        cursor: Cursor,
+        excludeValues: Flag
+      })
+    )
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      COMMIT_MAC_PROFILE
+    )
+    // `rev/idx`, read as the reference reads it (`parseInt` of the index).
+    const [cursorRev, cursorIdx] = (params.cursor ?? '').split('/')
+    const parsedIdx = parseInt(cursorIdx, 10)
+    cursorOrInvalid(params.cursor, !Number.isNaN(parsedIdx))
+    // The `idx` column is a 32-bit integer: clamp, so an index past either
+    // end pages as it does on the reference (no op of that rev is beyond it)
+    // instead of failing the query on PostgreSQL.
+    const idx = Math.min(Math.max(parsedIdx, -(2 ** 31)), 2 ** 31 - 1)
+    const commit = requireCommit(space, ref)
+    // Ops up to the commit read above, so a write landing since never puts
+    // ops past the commit this page returns.
+    const { ops, cursor } = await database.listPdsSpaceRecordOps({
+      spaceId: (space as PdsSpace).id,
+      since: params.since,
+      after: params.cursor ? { rev: cursorRev, idx } : undefined,
+      limit: params.limit,
+      includeValues: !params.excludeValues,
+      untilRev: commit.rev
+    })
+    return withPdsSpaceMac(
+      xrpcJsonResponse(
+        {
+          ops: ops.map((op) => ({
+            rev: op.rev,
+            collection: op.collection,
+            rkey: op.rkey,
+            cid: op.cid,
+            prev: op.prev,
+            value: op.value ? recordValue(op.value) : undefined
+          })),
+          cursor: cursor ? `${cursor.rev}/${cursor.idx}` : undefined,
+          commit: toJson(commit)
+        },
+        { isHead: context.isHead }
+      ),
+      COMMIT_MAC_PROFILE,
+      mac,
+      { commit }
+    )
+  },
+  { mac: true }
+)
+
+const blobNotFound = () => new PdsError('Blob not found', 'BlobNotFound')
+
+/**
+ * `com.atproto.space.getBlob`: the bytes only while a record of this space
+ * names the blob, so it says nothing about any other blob of the account.
+ */
+export const handleGetSpaceBlob = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, RepoParams.extend({ cid: z.string() }))
+    if (params instanceof Response) return params
+    const { space } = await readSpace(database, session, params)
+    // Parsed after the permission, as the reference does: a malformed CID is
+    // `InvalidRequest`, and one in another base finds the blob by its
+    // canonical form.
+    const cid = parseCidSafe(params.cid)
+    if (!cid) throw new PdsError('Invalid cid', 'InvalidRequest')
+    const blob = space
+      ? await database.getPdsSpaceBlob({
+          did: session.did,
+          spaceId: space.id,
+          cid: cid.toString()
+        })
+      : null
+    if (!blob) throw blobNotFound()
+    const stream = await resolvePdsBlobObjectStore().openRead(blob.storageKey)
+    if (!stream) throw blobNotFound()
+    return xrpcBlobResponse({
+      stream,
+      mimeType: blob.mimeType,
+      size: blob.size,
+      isHead: context.isHead
+    })
+  }
+)
+
+/** `com.atproto.space.listBlobs`: the blobs this space's records name. */
+export const handleListSpaceBlobs = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({
+        limit: Limit(1000, 500),
+        cursor: Cursor
+      })
+    )
+    if (params instanceof Response) return params
+    const { space } = await readSpace(database, session, params)
+    const page = space
+      ? await database.listPdsSpaceBlobs({
+          spaceId: space.id,
+          cursor: params.cursor,
+          limit: params.limit
+        })
+      : { cids: [], cursor: undefined }
+    return xrpcJsonResponse(page, { isHead: context.isHead })
   }
 )
