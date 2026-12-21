@@ -31,7 +31,9 @@ const setPdsConfig = (enabled = true) => {
       allowActors: [],
       relays: [],
       clientSignIn: false,
-      oauth: false
+      oauth: false,
+
+      spaces: { enabled: false, allowDids: [] }
     }
   })
 }

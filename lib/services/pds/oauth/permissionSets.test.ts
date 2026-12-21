@@ -11,8 +11,10 @@ import { safeImageFetch } from '@/lib/utils/safeImageDownload'
 
 import {
   PdsPermissionSetError,
+  PdsSpaceTypeError,
   resetPdsPermissionSetCacheForTests,
-  resolvePdsPermissionSet
+  resolvePdsPermissionSet,
+  resolvePdsSpaceType
 } from './permissionSets'
 
 const dns = vi.hoisted(() => ({ resolveTxt: vi.fn() }))
@@ -165,6 +167,35 @@ describe('resolvePdsPermissionSet', () => {
     await serve(await proofFor(signer, record))
     await expect(resolvePdsPermissionSet(NSID)).rejects.toBeInstanceOf(
       PdsPermissionSetError
+    )
+  })
+
+  it('loads a space type with its title and collections, verified the same way', async () => {
+    const space = {
+      type: 'space',
+      title: 'Bookmarks',
+      collections: ['app.example.bookmark', 'app.example.tag']
+    }
+    await serve(await proofFor(signer, lexicon(space)))
+    await expect(resolvePdsSpaceType(NSID)).resolves.toEqual(space)
+    // The same lexicon is no permission set, and is read once.
+    await expect(resolvePdsPermissionSet(NSID)).rejects.toBeInstanceOf(
+      PdsPermissionSetError
+    )
+    expect(safeImageFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a permission set', lexicon()],
+    [
+      'a space type whose collections are not NSIDs',
+      lexicon({ type: 'space', collections: ['not an nsid'] })
+    ],
+    ['a space type with no collections list', lexicon({ type: 'space' })]
+  ])('refuses %s as a space type', async (_label, record) => {
+    await serve(await proofFor(signer, record))
+    await expect(resolvePdsSpaceType(NSID)).rejects.toBeInstanceOf(
+      PdsSpaceTypeError
     )
   })
 

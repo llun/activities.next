@@ -114,6 +114,7 @@ describe('atproto OAuth consent', () => {
         },
         scopes: ['atproto', 'transition:generic'],
         grantedScopes: ['atproto', 'transition:generic'],
+        spaceTitles: {},
         accounts: [
           {
             did: 'did:plc:alice',
@@ -463,6 +464,127 @@ describe('atproto OAuth consent', () => {
           servedDomain: DOMAIN
         })
       ).rejects.toMatchObject({ statusCode: 403 })
+    })
+  })
+
+  describe('space: permissions', () => {
+    const GRANTED =
+      'atproto space:com.example.bookmarks?collection=com.example.bookmark'
+    const spaceRequest = request({
+      parameters: {
+        redirect_uri: REDIRECT_URI,
+        scope: 'atproto space:com.example.bookmarks',
+        granted_scope: GRANTED,
+        space_titles: { 'com.example.bookmarks': 'Bookmarks' },
+        state: 'state-1'
+      }
+    })
+    const original = process.env.ACTIVITIES_BLUESKY_PDS
+    const setSpaces = (allowDids: string[]) => {
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        [DOMAIN]: {
+          enabled: true,
+          hostname: 'pds.social.example',
+          clientSignIn: true,
+          oauth: true,
+          spaces: { enabled: true, allowDids }
+        }
+      })
+    }
+
+    afterEach(() => {
+      if (original === undefined) delete process.env.ACTIVITIES_BLUESKY_PDS
+      else process.env.ACTIVITIES_BLUESKY_PDS = original
+    })
+
+    const view = (database: Database) =>
+      getPdsOAuthConsentRequest({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN
+      })
+    const allow = (database: Database) =>
+      submitPdsOAuthConsent({
+        database,
+        actor,
+        requestUri: REQUEST_URI,
+        servedDomain: DOMAIN,
+        did: 'did:plc:alice',
+        decision: 'allow'
+      })
+
+    it('shows and records space: for an allowed account', async () => {
+      setSpaces(['did:plc:alice'])
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(spaceRequest)
+      })
+      await expect(view(database)).resolves.toMatchObject({
+        grantedScopes: GRANTED.split(' '),
+        spaceTitles: { 'com.example.bookmarks': 'Bookmarks' }
+      })
+      await allow(database)
+      expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: GRANTED
+      })
+    })
+
+    it('neither shows nor records space: for an account Spaces do not allow', async () => {
+      setSpaces(['did:plc:someoneelse'])
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(spaceRequest)
+      })
+      await expect(view(database)).resolves.toMatchObject({
+        grantedScopes: ['atproto']
+      })
+      await allow(database)
+      expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: 'atproto'
+      })
+    })
+
+    it('neither shows nor records the query spelling of space: for an account Spaces do not allow', async () => {
+      setSpaces(['did:plc:someoneelse'])
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(
+          request({
+            parameters: {
+              redirect_uri: REDIRECT_URI,
+              scope: 'atproto space?spaceType=com.example.bookmarks',
+              granted_scope:
+                'atproto space?spaceType=com.example.bookmarks&collection=com.example.bookmark',
+              state: 'state-1'
+            }
+          })
+        )
+      })
+      await expect(view(database)).resolves.toMatchObject({
+        grantedScopes: ['atproto']
+      })
+      await allow(database)
+      expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: 'atproto'
+      })
+    })
+
+    it('asks again once the account is allowed', async () => {
+      setSpaces(['did:plc:alice'])
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(spaceRequest),
+        // Approved while the account was not allowed: no space: in it.
+        getPdsOAuthAuthorizedClient: vi
+          .fn()
+          .mockResolvedValue({ scope: 'atproto' })
+      })
+      await expect(view(database)).resolves.toMatchObject({
+        autoApprove: false
+      })
     })
   })
 

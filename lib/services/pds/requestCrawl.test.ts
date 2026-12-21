@@ -114,7 +114,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       },
       'disabled.example': {
         domain: 'disabled.example',
@@ -125,7 +127,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       },
       'norelay.example': {
         domain: 'norelay.example',
@@ -136,7 +140,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: [],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
 
@@ -204,7 +210,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
 
@@ -233,7 +241,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
 
@@ -259,7 +269,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
 
@@ -309,7 +321,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
 
@@ -351,7 +365,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
     vi.mocked(safeRemoteFetch).mockResolvedValue(
@@ -391,7 +407,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
     vi.mocked(safeRemoteFetch).mockResolvedValue(
@@ -444,7 +462,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
     vi.mocked(safeRemoteFetch).mockResolvedValue(
@@ -482,7 +502,9 @@ describe('PDS requestCrawl', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+
+        spaces: { enabled: false, allowDids: [] }
       }
     }
 

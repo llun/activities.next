@@ -18,6 +18,7 @@ import type {
   AuthorizePdsOAuthRequestParams,
   CommitPdsRepoWriteParams,
   CommitPdsRepoWriteResult,
+  CreateApprovedPdsOAuthSessionParams,
   CreatePdsAppPasswordParams,
   CreatePdsBlobParams,
   CreatePdsOAuthRequestParams,
@@ -2414,7 +2415,7 @@ export const createPdsOAuthSession = async (
 
 export const createApprovedPdsOAuthSession = async (
   db: Db,
-  params: CreatePdsOAuthSessionParams
+  { approvedScope, ...params }: CreateApprovedPdsOAuthSessionParams
 ): Promise<PdsOAuthSession | null> =>
   // Touching the approval row first takes its lock: Sign out deletes that row
   // first too, so either it waits for this session and then deletes it, or
@@ -2430,7 +2431,10 @@ export const createApprovedPdsOAuthSession = async (
       .executeTakeFirst()
     if (
       !approval ||
-      !oauthScopesCover(approval.scope, splitOAuthScopes(params.scope))
+      !oauthScopesCover(
+        approval.scope,
+        splitOAuthScopes(approvedScope ?? params.scope)
+      )
     ) {
       return null
     }

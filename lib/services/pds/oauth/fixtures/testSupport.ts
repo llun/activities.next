@@ -20,19 +20,23 @@ export const setPdsOAuthEnv = ({
   enabled = true,
   oauth = true,
   clientSignIn = true,
-  keys = true
+  keys = true,
+  spaces
 }: {
   enabled?: boolean
   oauth?: boolean
   clientSignIn?: boolean
   keys?: boolean
+  /** The domain's `spaces` value; left out, Spaces are off. */
+  spaces?: unknown
 } = {}): void => {
   process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
     [TEST_DOMAIN]: {
       enabled,
       hostname: TEST_PDS_HOSTNAME,
       clientSignIn,
-      oauth
+      oauth,
+      ...(spaces === undefined ? {} : { spaces })
     }
   })
   if (keys) {

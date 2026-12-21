@@ -2990,6 +2990,36 @@ describe('PDS database domain', () => {
       for (const id of ['ses-unapproved', 'ses-wider']) {
         await expect(database.getPdsOAuthSession({ id })).resolves.toBeNull()
       }
+
+      // A session whose scope is a resolved form of what was approved: the
+      // approval must cover approvedScope, and the session keeps its scope.
+      const approved = 'atproto space:com.example.bookmarks'
+      const resolved = `atproto space:com.example.bookmarks?authority=${DID}`
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: DID,
+        clientId: CLIENT,
+        scope: approved
+      })
+      const createResolved = (id: string, approvedScope: string) =>
+        database.createApprovedPdsOAuthSession({
+          id,
+          did: DID,
+          domain: TEST_DOMAIN,
+          clientId: CLIENT,
+          clientAuth: { method: 'none' },
+          scope: resolved,
+          approvedScope,
+          dpopJkt: 'jkt',
+          refreshTokenHash: `${id}-refresh`,
+          refreshExpiresAt: now + 60_000,
+          expiresAt: now + 60_000
+        })
+      await expect(
+        createResolved('ses-resolved-wider', `${approved} transition:generic`)
+      ).resolves.toBeNull()
+      await expect(
+        createResolved('ses-resolved', approved)
+      ).resolves.toMatchObject({ id: 'ses-resolved', scope: resolved })
     })
   })
 })

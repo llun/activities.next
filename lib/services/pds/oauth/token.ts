@@ -1,11 +1,15 @@
 import crypto from 'node:crypto'
 
 import type { PdsSessionKeys } from '@/lib/config/blueskyPds'
-import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import {
+  getPdsSessionKeys,
+  isPdsSpacesAllowedOnDomain
+} from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 import { PdsError } from '@/lib/services/pds/errors'
 import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { getPdsAudience } from '@/lib/services/pds/sessions'
+import { logger } from '@/lib/utils/logger'
 
 import {
   PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
@@ -23,7 +27,12 @@ import {
   invalidDpopProofError,
   invalidGrantError
 } from './errors'
-import { getPdsOAuthGrantedScope } from './scopes'
+import {
+  PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH,
+  getPdsOAuthGrantedScope,
+  resolvePdsOAuthTokenScope,
+  withoutPdsSpacePermissions
+} from './scopes'
 
 // The reference provider's lifetimes: a public client's session lasts at most
 // two weeks from sign-in (its refresh token until then); a confidential
@@ -80,6 +89,14 @@ const requireActiveAccount = async (
   }
   if (status !== 'active') throw invalidGrantError('Account may not sign in')
 }
+
+// The scope a token carries for `did`: `space:` permissions only while the
+// domain serves Spaces to this account, with `authority=self` resolved.
+const tokenScopeFor = (scope: string, did: string, domain: string): string =>
+  resolvePdsOAuthTokenScope(scope, {
+    did,
+    spaces: isPdsSpacesAllowedOnDomain(domain, did)
+  })
 
 const sessionLifetimes = (
   clientAuth: PdsOAuthClientAuthentication,
@@ -177,27 +194,70 @@ const exchangeAuthorizationCode = async ({
     throw invalidGrantError('PKCE verification failed')
   }
   // The permissions PAR expanded and the screen showed; a refresh keeps them.
-  const scope = getPdsOAuthGrantedScope(request.parameters)
+  const grantedScope = getPdsOAuthGrantedScope(request.parameters)
+  // Consent records `space:` only for an account allowed Spaces then, so an
+  // account allowed since (within the code's minute) has an approval without
+  // them: it gets a token without them, and a fresh consent adds them. The
+  // allow flag is read once, for both. The same fallback serves a grant
+  // whose resolved `self` would pass the length limit.
+  const spaces = isPdsSpacesAllowedOnDomain(domain, request.did)
+  const withoutSpaces = withoutPdsSpacePermissions(grantedScope)
+  const approvals =
+    spaces && withoutSpaces !== grantedScope
+      ? [grantedScope, withoutSpaces]
+      : [withoutSpaces]
 
   const sessionId = parsed.id
   const refreshToken = `${sessionId}.${crypto.randomBytes(24).toString('base64url')}`
   const { expiresAt, refreshExpiresAt } = sessionLifetimes(clientAuth, now)
-  // Consent recorded the approval; Sign out removes it with the app's
-  // sessions. The session is made only while the approval still stands.
-  const session = await database.createApprovedPdsOAuthSession({
-    id: sessionId,
-    did: request.did,
-    domain,
-    clientId: client.clientId,
-    clientAuth,
-    scope,
-    dpopJkt: jkt,
-    refreshTokenHash: hashOAuthToken(refreshToken),
-    refreshExpiresAt,
-    expiresAt
-  })
-  if (!session) {
-    throw invalidGrantError('The app is no longer allowed for this account')
+  let scope = ''
+  let created = false
+  let checked = false
+  for (const approvedScope of approvals) {
+    scope = resolvePdsOAuthTokenScope(approvedScope, {
+      did: request.did,
+      spaces
+    })
+    // Resolving `self` lengthens the scope: a token past the limit would not
+    // fit a header, so that attempt is skipped.
+    if (scope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
+      // The token response's scope shows the app what it got.
+      logger.warn({
+        message:
+          'Bluesky OAuth space permissions left out: the resolved scope is too long',
+        domain,
+        clientId: client.clientId,
+        length: scope.length
+      })
+      continue
+    }
+    checked = true
+    // Consent recorded the approval; Sign out removes it with the app's
+    // sessions. The session is made only while the approval still covers
+    // what was shown (before `self` was resolved).
+    created = Boolean(
+      await database.createApprovedPdsOAuthSession({
+        id: sessionId,
+        did: request.did,
+        domain,
+        clientId: client.clientId,
+        clientAuth,
+        scope,
+        approvedScope,
+        dpopJkt: jkt,
+        refreshTokenHash: hashOAuthToken(refreshToken),
+        refreshExpiresAt,
+        expiresAt
+      })
+    )
+    if (created) break
+  }
+  if (!created) {
+    throw invalidGrantError(
+      checked
+        ? 'The app is no longer allowed for this account'
+        : 'This app asks for more permissions than can be granted'
+    )
   }
 
   return {
@@ -293,13 +353,16 @@ const refreshRefreshToken = async ({
   })
   if (!rotated) throw invalidGrantError('Refresh token was already used')
 
+  // A switch turned off, or a DID taken off the list, since the grant drops
+  // its `space:` permissions from new tokens; the stored grant keeps them.
+  const scope = tokenScopeFor(session.scope, session.did, domain)
   return {
     access_token: signOAuthAccessToken({
       keys,
       issuer,
       audience: requireAudience(domain),
       did: session.did,
-      scope: session.scope,
+      scope,
       clientId: session.clientId,
       sessionId: session.id,
       jkt,
@@ -308,7 +371,7 @@ const refreshRefreshToken = async ({
     token_type: 'DPoP',
     expires_in: PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
     refresh_token: nextRefreshToken,
-    scope: session.scope,
+    scope,
     sub: session.did
   }
 }
