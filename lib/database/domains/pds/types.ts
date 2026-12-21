@@ -821,6 +821,7 @@ export interface PdsDatabase {
   listPdsSpaceRecords(
     params: ListPdsSpaceRecordsParams
   ): Promise<{ records: PdsSpaceRecord[]; cursor?: string }>
+  listPdsSpaceCollections(params: { spaceId: number }): Promise<string[]>
   /** Applies one space commit in one transaction. */
   commitPdsSpaceWrite(
     params: CommitPdsSpaceWriteParams

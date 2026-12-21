@@ -147,9 +147,11 @@ const ApplyWritesBody = z.object({
 const invalidRequest = (message: string) =>
   xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400 })
 
-// The body as `schema` reads it, or the response that refuses it: over 2 MiB
-// is 413 before anything is parsed.
-const readBody = async <T>(
+/**
+ * The JSON body as `schema` reads it, or the response that refuses it: over
+ * 2 MiB is 413 before anything is parsed.
+ */
+export const readBody = async <T>(
   req: Request,
   schema: z.ZodType<T>
 ): Promise<T | Response> => {

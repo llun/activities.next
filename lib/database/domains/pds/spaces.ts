@@ -350,6 +350,21 @@ export const listPdsSpaceRecords = async (
   }
 }
 
+/** The distinct collections of a space's records. */
+export const listPdsSpaceCollections = async (
+  db: Db,
+  { spaceId }: { spaceId: number }
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('pds_space_records')
+    .select('collection')
+    .distinct()
+    .where('spaceId', '=', spaceId)
+    .orderBy('collection', 'asc')
+    .execute()
+  return rows.map((row) => row.collection)
+}
+
 /**
  * Applies one space commit in one transaction: the caller holds the repo lock,
  * read each op's `prev` and computed `setHash` and `rev` from the stored
@@ -672,6 +687,7 @@ export const pdsSpaceQueries = {
   deletePdsSpace,
   getPdsSpaceRecord,
   listPdsSpaceRecords,
+  listPdsSpaceCollections,
   commitPdsSpaceWrite,
   listPdsSpaceRecordOps,
   deletePdsSpaceRecordOpsBefore,
