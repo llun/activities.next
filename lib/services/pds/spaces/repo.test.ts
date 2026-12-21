@@ -406,6 +406,21 @@ describe('Spaces write engine', () => {
     ).records.map((record) => `${record.collection}/${record.rkey}`)
     // '.' (0x2e) sorts before '/' (0x2f), and '/' before 'c'.
     expect(paths).toEqual(['x.a.b.c/k', 'x.a.b/k', 'x.a.bc/k'])
+    const reversed = await database.listPdsSpaceRecords({
+      spaceId: id,
+      reverse: true,
+      limit: 2
+    })
+    expect(reversed.records.map((r) => r.collection)).toEqual([
+      'x.a.bc',
+      'x.a.b'
+    ])
+    const rest = await database.listPdsSpaceRecords({
+      spaceId: id,
+      reverse: true,
+      cursor: reversed.cursor
+    })
+    expect(rest.records.map((r) => r.collection)).toEqual(['x.a.b.c'])
   })
 
   it('creates a space once, with a KEM key, and only under the personalspace policy', async () => {

@@ -299,11 +299,30 @@ export const listPdsSpaceRecords = async (
     collection,
     cursor,
     limit,
-    excludeValues = false
+    excludeValues = false,
+    reverse = false
   }: ListPdsSpaceRecordsParams
 ): Promise<{ records: PdsSpaceRecord[]; cursor?: string }> => {
   const pageSize = clampLimit(limit, 50)
-  let query = db
+  // A cursor replaces the range's bound on its side rather than adding a
+  // second one.
+  const range = collection === undefined ? {} : collectionRange(collection)
+  let { gt: lower, lt: upper } = range as { gt?: string; lt?: string }
+  if (
+    cursor !== undefined &&
+    !reverse &&
+    (lower === undefined || cursor > lower)
+  ) {
+    lower = cursor
+  }
+  if (
+    cursor !== undefined &&
+    reverse &&
+    (upper === undefined || cursor < upper)
+  ) {
+    upper = cursor
+  }
+  const rows = await db
     .selectFrom('pds_space_records')
     .select([
       'spaceId',
@@ -316,21 +335,10 @@ export const listPdsSpaceRecords = async (
       'indexedAt'
     ])
     .where('spaceId', '=', spaceId)
-  // A cursor replaces the range's lower bound rather than adding a second one.
-  let lowerBound = cursor
-  if (collection !== undefined) {
-    const range = collectionRange(collection)
-    if (lowerBound === undefined || lowerBound < range.gt) {
-      lowerBound = range.gt
-    }
-    query = query.where('path', '<', range.lt)
-  }
-  if (lowerBound !== undefined) {
-    query = query.where('path', '>', lowerBound)
-  }
-  const rows = await query
+    .$if(lower !== undefined, (qb) => qb.where('path', '>', lower as string))
+    .$if(upper !== undefined, (qb) => qb.where('path', '<', upper as string))
     .$if(!excludeValues, (qb) => qb.select('value'))
-    .orderBy('path', 'asc')
+    .orderBy('path', reverse ? 'desc' : 'asc')
     .limit(pageSize + 1)
     .execute()
   const hasMore = rows.length > pageSize
@@ -487,7 +495,13 @@ export const commitPdsSpaceWrite = async (
 
 export const listPdsSpaceRecordOps = async (
   db: Db,
-  { spaceId, since, after, limit }: ListPdsSpaceRecordOpsParams
+  {
+    spaceId,
+    since,
+    after,
+    limit,
+    includeValues = false
+  }: ListPdsSpaceRecordOpsParams
 ): Promise<{
   ops: PdsSpaceRecordOp[]
   cursor?: { rev: string; idx: number }
@@ -495,26 +509,49 @@ export const listPdsSpaceRecordOps = async (
   const pageSize = clampLimit(limit, 100)
   let query = db
     .selectFrom('pds_space_record_oplog')
-    .selectAll()
-    .where('spaceId', '=', spaceId)
+    // The record's value only while it still has the op's CID: a later op
+    // superseded it otherwise, and its stale value is not served.
+    .leftJoin('pds_space_records', (join) =>
+      join
+        .onRef(
+          'pds_space_records.spaceId',
+          '=',
+          'pds_space_record_oplog.spaceId'
+        )
+        .on(
+          'pds_space_records.path',
+          '=',
+          sql<string>`pds_space_record_oplog.collection || '/' || pds_space_record_oplog.rkey`
+        )
+        .onRef('pds_space_records.cid', '=', 'pds_space_record_oplog.cid')
+    )
+    .selectAll('pds_space_record_oplog')
+    .$if(includeValues, (qb) => qb.select('pds_space_records.value'))
+    .where('pds_space_record_oplog.spaceId', '=', spaceId)
   if (since !== undefined) {
-    query = query.where('rev', '>', since)
+    query = query.where('pds_space_record_oplog.rev', '>', since)
   }
   if (after !== undefined) {
     query = query.where((eb) =>
       eb.or([
-        eb('rev', '>', after.rev),
-        eb.and([eb('rev', '=', after.rev), eb('idx', '>', after.idx)])
+        eb('pds_space_record_oplog.rev', '>', after.rev),
+        eb.and([
+          eb('pds_space_record_oplog.rev', '=', after.rev),
+          eb('pds_space_record_oplog.idx', '>', after.idx)
+        ])
       ])
     )
   }
   const rows = await query
-    .orderBy('rev', 'asc')
-    .orderBy('idx', 'asc')
+    .orderBy('pds_space_record_oplog.rev', 'asc')
+    .orderBy('pds_space_record_oplog.idx', 'asc')
     .limit(pageSize + 1)
     .execute()
   const hasMore = rows.length > pageSize
-  const page = (hasMore ? rows.slice(0, pageSize) : rows).map(toOp)
+  const page = (hasMore ? rows.slice(0, pageSize) : rows).map((row) => {
+    const value = (row as { value?: Uint8Array | null }).value
+    return { ...toOp(row), ...(value ? { value: toBuffer(value) } : {}) }
+  })
   const last = page[page.length - 1]
   return {
     ops: page,

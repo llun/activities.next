@@ -30,6 +30,13 @@ import {
   handleDeleteSpace,
   handleDeleteSpaceRecord,
   handleGetSpace,
+  handleGetSpaceBlob,
+  handleGetSpaceLatestCommit,
+  handleGetSpaceRecord,
+  handleGetSpaceRepo,
+  handleListSpaceBlobs,
+  handleListSpaceRecords,
+  handleListSpaceRepoOps,
   handleListSpaces,
   handlePutSpaceRecord,
   handleUpdateSpace
@@ -130,15 +137,14 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
 
 /**
  * The stage-1 Spaces methods: the owner's own personal spaces, only on a
- * domain with Spaces on. The record, repo and blob reads have no handler yet
- * and answer 501. The rest of `com.atproto.space.*` (delegation, writers,
- * notifications, export and import) and `com.atproto.memberspace.*` have no
- * entry, so they answer 501.
+ * domain with Spaces on. The rest of `com.atproto.space.*` (delegation,
+ * writers, notifications, export and import) and `com.atproto.memberspace.*`
+ * have no entry, so they answer 501.
  */
 export const PDS_SPACE_METHODS: readonly [
   PdsXrpcHttpMethod,
   string,
-  PdsXrpcHandler | null
+  PdsXrpcHandler
 ][] = [
   ['POST', 'com.atproto.space.createSpace', handleCreateSpace],
   ['POST', 'com.atproto.space.updateSpace', handleUpdateSpace],
@@ -150,13 +156,13 @@ export const PDS_SPACE_METHODS: readonly [
   ['POST', 'com.atproto.space.deleteRecord', handleDeleteSpaceRecord],
   ['POST', 'com.atproto.space.applyWrites', handleApplySpaceWrites],
   ['POST', 'com.atproto.space.clearRecords', handleClearSpaceRecords],
-  ['GET', 'com.atproto.space.getRecord', null],
-  ['GET', 'com.atproto.space.listRecords', null],
-  ['GET', 'com.atproto.space.getLatestCommit', null],
-  ['GET', 'com.atproto.space.getRepo', null],
-  ['GET', 'com.atproto.space.listRepoOps', null],
-  ['GET', 'com.atproto.space.getBlob', null],
-  ['GET', 'com.atproto.space.listBlobs', null]
+  ['GET', 'com.atproto.space.getRecord', handleGetSpaceRecord],
+  ['GET', 'com.atproto.space.listRecords', handleListSpaceRecords],
+  ['GET', 'com.atproto.space.getLatestCommit', handleGetSpaceLatestCommit],
+  ['GET', 'com.atproto.space.getRepo', handleGetSpaceRepo],
+  ['GET', 'com.atproto.space.listRepoOps', handleListSpaceRepoOps],
+  ['GET', 'com.atproto.space.getBlob', handleGetSpaceBlob],
+  ['GET', 'com.atproto.space.listBlobs', handleListSpaceBlobs]
 ]
 
 /** Every XRPC method the PDS answers, by HTTP method and NSID. */

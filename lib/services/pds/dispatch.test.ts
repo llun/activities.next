@@ -80,33 +80,12 @@ describe('PDS XRPC dispatch table', () => {
     }
   })
 
-  it('has a handler for every entry but the Spaces reads', () => {
-    expect(
-      PDS_XRPC_DISPATCH.filter(
-        (entry) => !entry.handler && entry.category !== 'space'
-      )
-    ).toEqual([])
+  it('has a handler for every entry', () => {
+    expect(PDS_XRPC_DISPATCH.filter((entry) => !entry.handler)).toEqual([])
   })
 
   it('lists every stage-1 Spaces method under space with its handler', () => {
     expect(PDS_SPACE_METHODS).toHaveLength(17)
-    // Management and writes are served; the reads answer 501 for now.
-    expect(
-      PDS_SPACE_METHODS.filter(([, , handler]) => handler).map(([, nsid]) =>
-        nsid.split('.').pop()
-      )
-    ).toEqual([
-      'createSpace',
-      'updateSpace',
-      'deleteSpace',
-      'getSpace',
-      'listSpaces',
-      'createRecord',
-      'putRecord',
-      'deleteRecord',
-      'applyWrites',
-      'clearRecords'
-    ])
     for (const [method, nsid, handler] of PDS_SPACE_METHODS) {
       const entry = getPdsXrpcDispatchEntry(method, nsid)
       expect(entry).toMatchObject({ method, nsid, category: 'space' })

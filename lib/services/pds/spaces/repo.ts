@@ -1,7 +1,7 @@
 import { TID } from '@atproto/common'
 import type { Cid, TypedBlobRef } from '@atproto/lex-data'
 import { parseCid } from '@atproto/lex-data'
-import { RepoCommit } from '@atproto/space'
+import { RepoCommit, type SpaceCommit } from '@atproto/space'
 import {
   type DidString,
   type NsidString,
@@ -118,6 +118,18 @@ const withWritableSpaceRepo = <T>(
     },
     options
   )
+
+/** The commit a space repo's stored state describes, or null before a write. */
+export const buildPdsSpaceCommit = (
+  space: Pick<PdsSpace, 'did' | 'uri' | 'setHash' | 'rev'>
+): SpaceCommit | null =>
+  space.setHash && space.rev
+    ? RepoCommit.fromState(space.setHash).toCommit({
+        space: space.uri as SpaceCommit['space'],
+        repo: space.did as DidString,
+        rev: space.rev
+      })
+    : null
 
 /** The account's live space at `ref`, or `SpaceNotFound`. */
 export const requirePdsSpace = async (

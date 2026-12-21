@@ -1,5 +1,16 @@
 import { TID } from '@atproto/common'
 import { Secp256k1Keypair } from '@atproto/crypto'
+import { jsonToLex } from '@atproto/lex-json'
+import {
+  COMMIT_MAC_PROFILE,
+  RECORD_MAC_PROFILE,
+  type SpaceCommit,
+  encapsulate,
+  formatMacRequest,
+  verifyCommitMac,
+  verifyRecord,
+  verifyRepoStarFull
+} from '@atproto/space'
 import { NextRequest } from 'next/server'
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -276,6 +287,12 @@ describe('atproto Spaces methods', () => {
     return res.body.space as string
   }
 
+  const kemKeyDid = async () =>
+    (await database.getPdsRepoKemKey({ did: OWNER }))!
+      .kemKeyDid as `did:key:${string}`
+
+  const toCommit = (json: unknown) => jsonToLex(json as never) as SpaceCommit
+
   // A space's stored records, as `collection/rkey` paths.
   const storedPaths = async (space: string) => {
     const row = await database.getPdsSpace({ did: OWNER, uri: space })
@@ -286,7 +303,7 @@ describe('atproto Spaces methods', () => {
   }
 
   describe('an own personal space, end to end', () => {
-    it('writes, manages and clears it', async () => {
+    it('writes, lists and serves a verified commit, record and STAR repo', async () => {
       const owner = await oauth(OWNER, fullScope(OWNER))
       const space = await createSpace(owner)
       expect(space).toMatch(new RegExp(`^at:space/${OWNER}/${TYPE}/s\\d+$`))
@@ -321,16 +338,114 @@ describe('atproto Spaces methods', () => {
         }))
       )
 
-      // The rows hold the records in path byte order and a commit rev.
-      expect(await storedPaths(space)).toEqual([
+      // listRecords: descending path order, as the reference PDS lists.
+      const list = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
+        params: { space, repo: OWNER }
+      })
+      expect(
+        (list.body.records as { collection: string }[]).map((r) => r.collection)
+      ).toEqual(['x.a.b', 'x.a.b.c', 'com.example.note'])
+
+      // getLatestCommit with a commit MAC keyed to the stored KEM key.
+      const commitMac = await encapsulate(await kemKeyDid())
+      const latest = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space, repo: OWNER },
+          headers: {
+            'accept-signature': formatMacRequest(
+              COMMIT_MAC_PROFILE,
+              commitMac.keyShare
+            )
+          }
+        }
+      )
+      expect(latest.status).toBe(200)
+      expect(latest.headers.get('vary')).toContain('Accept-Signature')
+      expect(latest.headers.get('access-control-expose-headers')).toContain(
+        'atproto-space-commit'
+      )
+      const commit = toCommit(latest.body.commit)
+      expect(commit).toMatchObject({ ver: 1, repo: OWNER, space })
+      verifyCommitMac(commit, { ...commitMac, headers: latest.headers })
+
+      // getRepo: a STAR that verifies against the commit, in path byte order.
+      const repoMac = await encapsulate(await kemKeyDid())
+      const star = await xrpc(owner, 'GET', 'com.atproto.space.getRepo', {
+        params: { space, repo: OWNER },
+        headers: {
+          'accept-signature': formatMacRequest(
+            COMMIT_MAC_PROFILE,
+            repoMac.keyShare
+          )
+        }
+      })
+      expect(star.status).toBe(200)
+      expect(star.headers.get('content-type')).toBe('application/vnd.dasl.star')
+      const verified = await verifyRepoStarFull([star.bytes], {
+        ...repoMac,
+        headers: star.headers,
+        space: space as never,
+        repo: OWNER
+      })
+      expect(verified.commit.rev).toBe(commit.rev)
+      expect(verified.records.map((r) => `${r.collection}/${r.rkey}`)).toEqual([
         'com.example.note/k1',
         'x.a.b.c/k1',
         'x.a.b/k1'
       ])
-      const first = await database.getPdsSpace({ did: OWNER, uri: space })
-      expect(first?.rev).toEqual(expect.any(String))
 
-      // putRecord updates, deleteRecord is idempotent, the op log tells it all.
+      // getRecord with a record MAC.
+      const recordMac = await encapsulate(await kemKeyDid())
+      const record = await xrpc(owner, 'GET', 'com.atproto.space.getRecord', {
+        params: { space, repo: OWNER, collection: 'x.a.b', rkey: 'k1' },
+        headers: {
+          'accept-signature': formatMacRequest(
+            RECORD_MAC_PROFILE,
+            recordMac.keyShare
+          )
+        }
+      })
+      expect(record.body).toMatchObject({
+        uri: `${space}/${OWNER}/x.a.b/k1`,
+        value: { $type: 'x.a.b', text: 'x.a.b' }
+      })
+      await verifyRecord(record.body as never, {
+        ...recordMac,
+        headers: record.headers,
+        uri: `${space}/${OWNER}/x.a.b/k1` as never
+      })
+
+      // Without a MAC request the owner gets no MAC; a bad key share is refused.
+      const plain = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space, repo: OWNER }
+        }
+      )
+      expect(plain.headers.get('signature')).toBeNull()
+      const bad = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space, repo: OWNER },
+          headers: {
+            'accept-signature': formatMacRequest(
+              COMMIT_MAC_PROFILE,
+              'did:key:zDnaeNotAKeyShareAtAll' as never
+            )
+          }
+        }
+      )
+      expect(bad.status).toBe(400)
+      expect(bad.body.error).toBe('InvalidSpaceMac')
+
+      // putRecord updates, deleteRecord is idempotent, listRepoOps tells it all.
       const put = await xrpc(owner, 'POST', 'com.atproto.space.putRecord', {
         body: {
           space,
@@ -352,11 +467,21 @@ describe('atproto Spaces methods', () => {
         )
         expect(del).toMatchObject({ status: 200, body: {} })
       }
-      const row = await database.getPdsSpace({ did: OWNER, uri: space })
-      expect(row!.rev! > first!.rev!).toBe(true)
-      const { ops } = await database.listPdsSpaceRecordOps({ spaceId: row!.id })
+      const ops = await xrpc(owner, 'GET', 'com.atproto.space.listRepoOps', {
+        params: { space, repo: OWNER, limit: 3 }
+      })
+      expect(ops.status).toBe(200)
+      expect(ops.body.ops).toHaveLength(3)
+      expect(ops.body.cursor).toEqual(expect.any(String))
+      const rest = await xrpc(owner, 'GET', 'com.atproto.space.listRepoOps', {
+        params: { space, repo: OWNER, cursor: ops.body.cursor as string }
+      })
+      const allOps = [
+        ...(ops.body.ops as Record<string, unknown>[]),
+        ...(rest.body.ops as Record<string, unknown>[])
+      ]
       expect(
-        ops.map(
+        allOps.map(
           (op) => `${op.collection} ${op.cid ? 'c' : '-'}${op.prev ? 'p' : '-'}`
         )
       ).toEqual([
@@ -366,6 +491,10 @@ describe('atproto Spaces methods', () => {
         'x.a.b cp',
         'x.a.b.c -p'
       ])
+      // Only the current value of a record is served with its op.
+      expect(allOps[0].value).toBeUndefined()
+      expect(allOps[3].value).toMatchObject({ text: 'v2' })
+      expect(allOps[2].value).toMatchObject({ text: 'com.example.note' })
 
       // getSpace and listSpaces.
       const got = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
@@ -400,7 +529,10 @@ describe('atproto Spaces methods', () => {
         }
       )
       expect(cleared.status).toBe(200)
-      expect(await storedPaths(space)).toEqual([])
+      const empty = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
+        params: { space, repo: OWNER }
+      })
+      expect(empty.body.records).toEqual([])
       const deleted = await xrpc(
         owner,
         'POST',
@@ -487,12 +619,21 @@ describe('atproto Spaces methods', () => {
         params: { space: 'at://not-a-space' }
       })
       expect(badUri.body.error).toBe('InvalidSpaceUri')
+      const noCommit = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        {
+          params: { space: await createSpace(owner), repo: OWNER }
+        }
+      )
+      expect(noCommit.body.error).toBe('RepoNotFound')
       const badCursor = await xrpc(
         owner,
         'GET',
-        'com.atproto.space.listSpaces',
+        'com.atproto.space.listRepoOps',
         {
-          params: { spaceDid: OWNER, spaceType: TYPE, cursor: 'nope' }
+          params: { space, repo: OWNER, cursor: 'nope' }
         }
       )
       expect(badCursor.body.error).toBe('InvalidCursor')
@@ -503,8 +644,8 @@ describe('atproto Spaces methods', () => {
     it('refuses an app password, a session without space:, and another type, collection or management', async () => {
       const space = await createSpace(await oauth(OWNER, fullScope(OWNER)))
       const read = (credentials: Credentials) =>
-        xrpc(credentials, 'GET', 'com.atproto.space.getSpace', {
-          params: { space }
+        xrpc(credentials, 'GET', 'com.atproto.space.listRecords', {
+          params: { space, repo: OWNER }
         })
       const password = await read(await appPassword(OWNER))
       expect(password).toMatchObject({
@@ -554,8 +695,8 @@ describe('atproto Spaces methods', () => {
       const outsider = await xrpc(
         await oauth(OTHER, fullScope(OTHER)),
         'GET',
-        'com.atproto.space.getSpace',
-        { params: { space } }
+        'com.atproto.space.listRecords',
+        { params: { space, repo: OTHER } }
       )
       expect(outsider.body).toEqual({
         error: 'InsufficientScope',
@@ -581,7 +722,28 @@ describe('atproto Spaces methods', () => {
       expect(otherRepoWrite.headers.get('cache-control')).toBe(
         'private, no-store'
       )
+      const otherRepoRead = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.listRecords',
+        {
+          params: { space, repo: OTHER }
+        }
+      )
+      expect(otherRepoRead).toMatchObject({
+        status: 400,
+        body: { error: 'RepoNotFound' }
+      })
       const foreign = `at:space/${OTHER}/${TYPE}/s1`
+      const foreignRead = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.listRecords',
+        {
+          params: { space: foreign, repo: OWNER }
+        }
+      )
+      expect(foreignRead.status).toBe(403)
       const foreignWrite = await xrpc(
         owner,
         'POST',
@@ -612,8 +774,8 @@ describe('atproto Spaces methods', () => {
       const space = await createSpace(owner)
       await database.updatePdsRepoStatus({ did: OWNER, status: 'deactivated' })
       try {
-        const read = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
-          params: { space }
+        const read = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
+          params: { space, repo: OWNER }
         })
         expect(read.status).toBe(200)
         const write = await xrpc(
@@ -646,11 +808,6 @@ describe('atproto Spaces methods', () => {
         }
       )
       expect(notServed.status).toBe(501)
-      // The record, repo and blob reads have no handler yet.
-      const read = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
-        params: { space: `at:space/${OWNER}/${TYPE}/x`, repo: OWNER }
-      })
-      expect(read.status).toBe(501)
       setPdsOAuthEnv({ spaces: { enabled: false, allowDids: [OWNER] } })
       const off = await xrpc(owner, 'GET', 'com.atproto.space.listSpaces')
       expect(off.status).toBe(501)
@@ -1078,6 +1235,24 @@ describe('atproto Spaces methods', () => {
         })
       }
       expect(await publicView(blob.cid)).toEqual(before)
+
+      // The owner reads the blob through the space, and only there.
+      const listed = await xrpc(owner, 'GET', 'com.atproto.space.listBlobs', {
+        params: { space, repo: OWNER }
+      })
+      expect(listed.body.cids).toEqual([blob.cid])
+      const bytes = await xrpc(owner, 'GET', 'com.atproto.space.getBlob', {
+        params: { space, repo: OWNER, cid: blob.cid }
+      })
+      expect(bytes.status).toBe(200)
+      expect(Buffer.from(bytes.bytes).toString()).toBe('a private picture')
+      expect(bytes.headers.get('content-security-policy')).toContain('sandbox')
+      expect(bytes.headers.get('cache-control')).toBe('private, no-store')
+      const otherSpace = await createSpace(owner)
+      const elsewhere = await xrpc(owner, 'GET', 'com.atproto.space.getBlob', {
+        params: { space: otherSpace, repo: OWNER, cid: blob.cid }
+      })
+      expect(elsewhere.body.error).toBe('BlobNotFound')
     })
   })
 
