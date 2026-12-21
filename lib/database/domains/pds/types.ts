@@ -458,6 +458,145 @@ export interface PdsOAuthAuthorizedClient {
   updatedAt: number
 }
 
+/**
+ * The account's P-256 KEM key (`#atproto_kem`): the encrypted private key and
+ * its `did:key`. Read only through `getPdsRepoKemKey`, never logged.
+ */
+export interface PdsRepoKemKey {
+  kemKey: string
+  kemKeyDid: string
+  /** When the key went into the DID document; null until then. */
+  kemPublishedAt: number | null
+}
+
+/**
+ * One account's repo in one permissioned space, and the space's
+ * policy when the account is its authority. Private: only the space methods
+ * read it.
+ */
+export interface PdsSpace {
+  /** The short id every other space table uses. */
+  id: number
+  did: string
+  /** `at:space/{authorityDid}/{spaceType}/{skey}`. */
+  uri: string
+  authorityDid: string
+  spaceType: string
+  skey: string
+  /** Normalised policy JSON; null when the account is not the authority. */
+  policy: string | null
+  /** LtHash state of the account's records in the space; null before a write. */
+  setHash: Buffer | null
+  rev: string | null
+  createdAt: number
+  /** Set on an owned space that was deleted (a tombstone). */
+  deletedAt: number | null
+}
+
+export interface PdsSpaceRecord {
+  spaceId: number
+  did: string
+  collection: string
+  rkey: string
+  cid: string
+  /** DRISL bytes; left out when a listing asks for no values. */
+  value?: Buffer
+  repoRev: string
+  indexedAt: number
+}
+
+export interface PdsSpaceRecordOp {
+  spaceId: number
+  rev: string
+  idx: number
+  collection: string
+  rkey: string
+  /** The record's CID after the op; null for a delete. */
+  cid: string | null
+  /** The record's CID before the op; null for a create. */
+  prev: string | null
+  createdAt: number
+}
+
+export type CreatePdsSpaceParams = {
+  did: string
+  uri: string
+  authorityDid: string
+  spaceType: string
+  skey: string
+  policy?: string | null
+  createdAt?: Date | number
+}
+
+export type CreatePdsSpaceResult =
+  /** A new row, or a tombstone brought back with no records. */
+  | { created: true; space: PdsSpace }
+  /** A live row already holds `(did, uri)`. */
+  | { created: false; space: PdsSpace }
+
+export type ListPdsSpacesParams = {
+  did: string
+  spaceType?: string
+  authorityDid?: string
+  /** The last `uri` of the previous page. */
+  cursor?: string
+  limit?: number
+}
+
+export type ListPdsSpaceRecordsParams = {
+  spaceId: number
+  collection?: string
+  /** The last `{collection}/{rkey}` path of the previous page. */
+  cursor?: string
+  limit?: number
+  /** Leave `value` out of each record. */
+  excludeValues?: boolean
+}
+
+export type ListPdsSpaceRecordOpsParams = {
+  spaceId: number
+  /** Ops of commits after this rev. */
+  since?: string
+  /** The last op of the previous page. */
+  after?: { rev: string; idx: number }
+  limit?: number
+}
+
+/** One record change of a space commit, in commit order. */
+export type PdsSpaceWriteOp = {
+  collection: string
+  rkey: string
+  /** The new CID; null deletes the record. */
+  cid: string | null
+  /** The CID before the op, as the caller read it under the repo lock. */
+  prev: string | null
+  /** DRISL bytes; required unless `cid` is null. */
+  value?: Uint8Array
+  /** The blobs the new record names (checked in `pds_blobs` by the caller). */
+  blobCids?: string[]
+}
+
+export type CommitPdsSpaceWriteParams = {
+  did: string
+  spaceId: number
+  /** Commits only while the space's `rev` still equals this. */
+  expectedRev: string | null
+  rev: string
+  /** LtHash state after the ops. */
+  setHash: Uint8Array
+  ops: PdsSpaceWriteOp[]
+  /** First delete every record, op and blob reference of the space. */
+  clear?: boolean
+  now?: Date | number
+}
+
+export type CommitPdsSpaceWriteResult = {
+  /** False when the space is missing, deleted, or its rev moved on. */
+  committed: boolean
+  /** Files of blobs that no public or space record names any more. */
+  deletedBlobStorageKeys: string[]
+}
+
 export interface PdsDatabase {
   createPdsRepo(params: CreatePdsRepoParams): Promise<PdsRepo>
   getPdsRepo(params: GetPdsRepoParams): Promise<PdsRepo | null>
@@ -480,6 +619,17 @@ export interface PdsDatabase {
     did: string
   }): Promise<void>
   getPdsRepoSigningKey(params: { did: string }): Promise<string | null>
+  /** The encrypted KEM key, or null while the account has none. */
+  getPdsRepoKemKey(params: { did: string }): Promise<PdsRepoKemKey | null>
+  /**
+   * Stores the KEM key only while the repo has none and is not deleted; false
+   * otherwise (another call stored one first).
+   */
+  setPdsRepoKemKey(params: {
+    did: string
+    kemKey: string
+    kemKeyDid: string
+  }): Promise<boolean>
   listPdsRepos(
     params?: ListPdsReposParams
   ): Promise<{ repos: PdsRepo[]; cursor?: string }>
@@ -625,6 +775,63 @@ export interface PdsDatabase {
   deletePdsRepoContent(params: {
     did: string
   }): Promise<{ blobStorageKeys: string[] }>
+
+  /**
+   * Space methods. Space data is private: none of these tables is read by a
+   * public path (`spaceTableReaders.test.ts`).
+   */
+  createPdsSpace(params: CreatePdsSpaceParams): Promise<CreatePdsSpaceResult>
+  /** The row for `(did, uri)`, a tombstone included. */
+  getPdsSpace(params: { did: string; uri: string }): Promise<PdsSpace | null>
+  /** Live spaces in `uri` order. */
+  listPdsSpaces(
+    params: ListPdsSpacesParams
+  ): Promise<{ spaces: PdsSpace[]; cursor?: string }>
+  /** Sets a live space's policy; false when there is none. */
+  updatePdsSpacePolicy(params: {
+    did: string
+    uri: string
+    policy: string
+  }): Promise<boolean>
+  /**
+   * Deletes the space's records, ops and blob references, and the blobs no
+   * record names any more, and keeps the row as a tombstone with no policy.
+   */
+  deletePdsSpace(params: {
+    did: string
+    uri: string
+    deletedAt?: Date | number
+  }): Promise<{ deleted: boolean; blobStorageKeys: string[] }>
+  getPdsSpaceRecord(params: {
+    spaceId: number
+    collection: string
+    rkey: string
+  }): Promise<PdsSpaceRecord | null>
+  /** Records in path byte order (the order of a STAR archive). */
+  listPdsSpaceRecords(
+    params: ListPdsSpaceRecordsParams
+  ): Promise<{ records: PdsSpaceRecord[]; cursor?: string }>
+  /** Applies one space commit in one transaction. */
+  commitPdsSpaceWrite(
+    params: CommitPdsSpaceWriteParams
+  ): Promise<CommitPdsSpaceWriteResult>
+  listPdsSpaceRecordOps(
+    params: ListPdsSpaceRecordOpsParams
+  ): Promise<{ ops: PdsSpaceRecordOp[]; cursor?: { rev: string; idx: number } }>
+  deletePdsSpaceRecordOpsBefore(params: {
+    before: Date | number
+  }): Promise<number>
+  /** The blob, only while a record of that space names it. */
+  getPdsSpaceBlob(params: {
+    did: string
+    spaceId: number
+    cid: string
+  }): Promise<PdsBlob | null>
+  listPdsSpaceBlobs(params: {
+    spaceId: number
+    cursor?: string
+    limit?: number
+  }): Promise<{ cids: string[]; cursor?: string }>
 
   createPdsAppPassword(
     params: CreatePdsAppPasswordParams

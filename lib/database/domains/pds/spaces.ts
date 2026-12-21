@@ -1,0 +1,680 @@
+import { type ExpressionBuilder, type Selectable, sql } from 'kysely'
+
+import type {
+  CommitPdsSpaceWriteParams,
+  CommitPdsSpaceWriteResult,
+  CreatePdsSpaceParams,
+  CreatePdsSpaceResult,
+  ListPdsSpaceRecordOpsParams,
+  ListPdsSpaceRecordsParams,
+  ListPdsSpacesParams,
+  PdsBlob,
+  PdsSpace,
+  PdsSpaceRecord,
+  PdsSpaceRecordOp
+} from '@/lib/database/domains/pds/types'
+import { type DB, type Db, inTransaction } from '@/lib/database/kysely'
+import type {
+  PdsBlobs,
+  PdsSpaceRecordOplog,
+  PdsSpaces
+} from '@/lib/database/kysely/db'
+import { timestampValue } from '@/lib/database/kysely/dialect'
+import {
+  chunkArray,
+  getInsertBatchSize,
+  getWhereInBatchSize
+} from '@/lib/database/kysely/inList'
+
+// atproto permissioned spaces. This file, `lib/services/pds/spaces/`, the
+// generated types and the migrations are the only code that names a space
+// table (`spaceTableReaders.test.ts`): space data is private, so no public
+// reader (sync, repo reads, the firehose, backlinks, native copies) may reach
+// it. `queries.ts` uses the helpers at the bottom for the blob reference split
+// and the account deletions.
+//
+// Nothing here imports `@atproto/*`: the set hash, revs and CIDs are computed
+// by `lib/services/pds/spaces/` and handed in.
+
+const MAX_LIST_LIMIT = 1000
+
+const clampLimit = (limit: number | undefined, fallback: number): number => {
+  if (limit === undefined || !Number.isFinite(limit) || limit < 1) {
+    return fallback
+  }
+  return Math.min(Math.floor(limit), MAX_LIST_LIMIT)
+}
+
+const toDate = (value: Date | number | undefined): Date => {
+  if (value === undefined) return new Date()
+  return value instanceof Date ? value : new Date(value)
+}
+
+const toBuffer = (data: Uint8Array): Buffer =>
+  Buffer.isBuffer(data)
+    ? data
+    : Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+
+/** STAR orders a space repo by the bytes of this string. */
+const recordPath = (collection: string, rkey: string) => `${collection}/${rkey}`
+
+// No NSID or rkey contains '/', so every path in `collection` lies strictly
+// between `{collection}/` and `{collection}0` ('0' is the byte after '/'), and
+// no other path does: the primary key serves the filter as a range.
+const collectionRange = (collection: string) => ({
+  gt: `${collection}/`,
+  lt: `${collection}0`
+})
+
+const toSpace = (row: Selectable<PdsSpaces>): PdsSpace => ({
+  id: Number(row.id),
+  did: row.did,
+  uri: row.uri,
+  authorityDid: row.authorityDid,
+  spaceType: row.spaceType,
+  skey: row.skey,
+  policy: row.policy ?? null,
+  setHash: row.setHash ? toBuffer(row.setHash) : null,
+  rev: row.rev ?? null,
+  createdAt: Number(row.createdAt),
+  deletedAt: row.deletedAt === null ? null : Number(row.deletedAt)
+})
+
+const toOp = (row: Selectable<PdsSpaceRecordOplog>): PdsSpaceRecordOp => ({
+  spaceId: Number(row.spaceId),
+  rev: row.rev,
+  idx: Number(row.idx),
+  collection: row.collection,
+  rkey: row.rkey,
+  cid: row.cid ?? null,
+  prev: row.prev ?? null,
+  createdAt: Number(row.createdAt)
+})
+
+const toBlob = (row: Selectable<PdsBlobs>): PdsBlob => ({
+  did: row.did,
+  cid: row.cid,
+  mimeType: row.mimeType,
+  size: Number(row.size),
+  storageKey: row.storageKey,
+  createdAt: Number(row.createdAt)
+})
+
+export const createPdsSpace = async (
+  db: Db,
+  {
+    did,
+    uri,
+    authorityDid,
+    spaceType,
+    skey,
+    policy = null,
+    createdAt
+  }: CreatePdsSpaceParams
+): Promise<CreatePdsSpaceResult> =>
+  inTransaction(db, async (trx) => {
+    const existing = await trx
+      .selectFrom('pds_spaces')
+      .selectAll()
+      .where('did', '=', did)
+      .where('uri', '=', uri)
+      .executeTakeFirst()
+    if (existing && existing.deletedAt === null) {
+      return { created: false, space: toSpace(existing) }
+    }
+    if (existing) {
+      // A deleted space comes back empty, as the reference PDS's does.
+      await deleteSpaceContent(trx, Number(existing.id))
+      const revived = await trx
+        .updateTable('pds_spaces')
+        .set({ deletedAt: null, policy, setHash: null, rev: null })
+        .where('id', '=', existing.id)
+        .returningAll()
+        .executeTakeFirstOrThrow()
+      return { created: true, space: toSpace(revived) }
+    }
+    const inserted = await trx
+      .insertInto('pds_spaces')
+      .values({
+        did,
+        uri,
+        authorityDid,
+        spaceType,
+        skey,
+        policy,
+        setHash: null,
+        rev: null,
+        createdAt: toDate(createdAt),
+        deletedAt: null
+      })
+      .onConflict((oc) => oc.columns(['did', 'uri']).doNothing())
+      .returningAll()
+      .executeTakeFirst()
+    if (inserted) {
+      return { created: true, space: toSpace(inserted) }
+    }
+    // Another call created it between the read and the insert.
+    const raced = await trx
+      .selectFrom('pds_spaces')
+      .selectAll()
+      .where('did', '=', did)
+      .where('uri', '=', uri)
+      .executeTakeFirstOrThrow()
+    return { created: false, space: toSpace(raced) }
+  })
+
+export const getPdsSpace = async (
+  db: Db,
+  { did, uri }: { did: string; uri: string }
+): Promise<PdsSpace | null> => {
+  const row = await db
+    .selectFrom('pds_spaces')
+    .selectAll()
+    .where('did', '=', did)
+    .where('uri', '=', uri)
+    .executeTakeFirst()
+  return row ? toSpace(row) : null
+}
+
+export const listPdsSpaces = async (
+  db: Db,
+  { did, spaceType, authorityDid, cursor, limit }: ListPdsSpacesParams
+): Promise<{ spaces: PdsSpace[]; cursor?: string }> => {
+  const pageSize = clampLimit(limit, 50)
+  let query = db
+    .selectFrom('pds_spaces')
+    .selectAll()
+    .where('did', '=', did)
+    .where('deletedAt', 'is', null)
+  if (spaceType !== undefined) {
+    query = query.where('spaceType', '=', spaceType)
+  }
+  if (authorityDid !== undefined) {
+    query = query.where('authorityDid', '=', authorityDid)
+  }
+  if (cursor !== undefined) {
+    query = query.where('uri', '>', cursor)
+  }
+  const rows = await query
+    .orderBy('uri', 'asc')
+    .limit(pageSize + 1)
+    .execute()
+  const hasMore = rows.length > pageSize
+  const page = hasMore ? rows.slice(0, pageSize) : rows
+  return {
+    spaces: page.map(toSpace),
+    cursor: hasMore ? page[page.length - 1]?.uri : undefined
+  }
+}
+
+export const updatePdsSpacePolicy = async (
+  db: Db,
+  { did, uri, policy }: { did: string; uri: string; policy: string }
+): Promise<boolean> => {
+  const result = await db
+    .updateTable('pds_spaces')
+    .set({ policy })
+    .where('did', '=', did)
+    .where('uri', '=', uri)
+    .where('deletedAt', 'is', null)
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows) > 0
+}
+
+export const deletePdsSpace = async (
+  db: Db,
+  {
+    did,
+    uri,
+    deletedAt
+  }: { did: string; uri: string; deletedAt?: Date | number }
+): Promise<{ deleted: boolean; blobStorageKeys: string[] }> =>
+  inTransaction(db, async (trx) => {
+    const space = await trx
+      .selectFrom('pds_spaces')
+      .select('id')
+      .where('did', '=', did)
+      .where('uri', '=', uri)
+      .where('deletedAt', 'is', null)
+      .executeTakeFirst()
+    if (!space) return { deleted: false, blobStorageKeys: [] }
+    const candidates = await deleteSpaceContent(trx, Number(space.id))
+    await trx
+      .updateTable('pds_spaces')
+      .set({
+        deletedAt: toDate(deletedAt),
+        policy: null,
+        setHash: null,
+        rev: null
+      })
+      .where('id', '=', space.id)
+      .execute()
+    const blobStorageKeys = await deleteUnreferencedPdsBlobs(trx, {
+      did,
+      cids: candidates
+    })
+    return { deleted: true, blobStorageKeys }
+  })
+
+export const getPdsSpaceRecord = async (
+  db: Db,
+  {
+    spaceId,
+    collection,
+    rkey
+  }: { spaceId: number; collection: string; rkey: string }
+): Promise<PdsSpaceRecord | null> => {
+  const row = await db
+    .selectFrom('pds_space_records')
+    .select([
+      'spaceId',
+      'did',
+      'collection',
+      'rkey',
+      'cid',
+      'value',
+      'repoRev',
+      'indexedAt'
+    ])
+    .where('spaceId', '=', spaceId)
+    .where('path', '=', recordPath(collection, rkey))
+    .executeTakeFirst()
+  if (!row) return null
+  return {
+    spaceId: Number(row.spaceId),
+    did: row.did,
+    collection: row.collection,
+    rkey: row.rkey,
+    cid: row.cid,
+    value: toBuffer(row.value),
+    repoRev: row.repoRev,
+    indexedAt: Number(row.indexedAt)
+  }
+}
+
+export const listPdsSpaceRecords = async (
+  db: Db,
+  {
+    spaceId,
+    collection,
+    cursor,
+    limit,
+    excludeValues = false
+  }: ListPdsSpaceRecordsParams
+): Promise<{ records: PdsSpaceRecord[]; cursor?: string }> => {
+  const pageSize = clampLimit(limit, 50)
+  let query = db
+    .selectFrom('pds_space_records')
+    .select([
+      'spaceId',
+      'did',
+      'path',
+      'collection',
+      'rkey',
+      'cid',
+      'repoRev',
+      'indexedAt'
+    ])
+    .where('spaceId', '=', spaceId)
+  // A cursor replaces the range's lower bound rather than adding a second one.
+  let lowerBound = cursor
+  if (collection !== undefined) {
+    const range = collectionRange(collection)
+    if (lowerBound === undefined || lowerBound < range.gt) {
+      lowerBound = range.gt
+    }
+    query = query.where('path', '<', range.lt)
+  }
+  if (lowerBound !== undefined) {
+    query = query.where('path', '>', lowerBound)
+  }
+  const rows = await query
+    .$if(!excludeValues, (qb) => qb.select('value'))
+    .orderBy('path', 'asc')
+    .limit(pageSize + 1)
+    .execute()
+  const hasMore = rows.length > pageSize
+  const page = hasMore ? rows.slice(0, pageSize) : rows
+  return {
+    records: page.map((row) => ({
+      spaceId: Number(row.spaceId),
+      did: row.did,
+      collection: row.collection,
+      rkey: row.rkey,
+      cid: row.cid,
+      ...(row.value ? { value: toBuffer(row.value) } : {}),
+      repoRev: row.repoRev,
+      indexedAt: Number(row.indexedAt)
+    })),
+    cursor: hasMore ? page[page.length - 1]?.path : undefined
+  }
+}
+
+/**
+ * Applies one space commit in one transaction: the caller holds the repo lock,
+ * read each op's `prev` and computed `setHash` and `rev` from the stored
+ * state, so this is a compare-and-set on the space's `rev`. Blobs no public or
+ * space record names any more are deleted, and their files returned.
+ */
+export const commitPdsSpaceWrite = async (
+  db: Db,
+  {
+    did,
+    spaceId,
+    expectedRev,
+    rev,
+    setHash,
+    ops,
+    clear = false,
+    now
+  }: CommitPdsSpaceWriteParams
+): Promise<CommitPdsSpaceWriteResult> => {
+  for (const op of ops) {
+    if (op.cid !== null && op.value === undefined) {
+      throw new Error('A space record write needs its value')
+    }
+  }
+  return inTransaction(db, async (trx) => {
+    const at = toDate(now)
+    let update = trx
+      .updateTable('pds_spaces')
+      .set({ setHash: toBuffer(setHash), rev })
+      .where('id', '=', spaceId)
+      .where('did', '=', did)
+      .where('deletedAt', 'is', null)
+    update =
+      expectedRev === null
+        ? update.where('rev', 'is', null)
+        : update.where('rev', '=', expectedRev)
+    const updated = await update.executeTakeFirst()
+    if (Number(updated.numUpdatedRows) === 0) {
+      return { committed: false, deletedBlobStorageKeys: [] }
+    }
+
+    const candidates = new Set<string>(
+      clear ? await deleteSpaceContent(trx, spaceId) : []
+    )
+    for (const op of ops) {
+      const path = recordPath(op.collection, op.rkey)
+      const previous = await trx
+        .deleteFrom('pds_space_record_blobs')
+        .where('spaceId', '=', spaceId)
+        .where('path', '=', path)
+        .returning('blobCid')
+        .execute()
+      for (const row of previous) candidates.add(row.blobCid)
+
+      if (op.cid === null) {
+        await trx
+          .deleteFrom('pds_space_records')
+          .where('spaceId', '=', spaceId)
+          .where('path', '=', path)
+          .execute()
+        continue
+      }
+      const record = {
+        did,
+        collection: op.collection,
+        rkey: op.rkey,
+        cid: op.cid,
+        value: toBuffer(op.value as Uint8Array),
+        repoRev: rev,
+        indexedAt: at
+      }
+      await trx
+        .insertInto('pds_space_records')
+        .values({ spaceId, path, ...record })
+        .onConflict((oc) => oc.columns(['spaceId', 'path']).doUpdateSet(record))
+        .execute()
+      const blobCids = Array.from(new Set(op.blobCids ?? []))
+      if (blobCids.length > 0) {
+        const rows = blobCids.map((blobCid) => ({
+          did,
+          spaceId,
+          path,
+          blobCid
+        }))
+        for (const chunk of chunkArray(
+          rows,
+          getInsertBatchSize(trx, rows[0])
+        )) {
+          await trx.insertInto('pds_space_record_blobs').values(chunk).execute()
+        }
+      }
+    }
+
+    const oplog = ops.map((op, idx) => ({
+      spaceId,
+      rev,
+      idx,
+      collection: op.collection,
+      rkey: op.rkey,
+      cid: op.cid,
+      prev: op.prev,
+      createdAt: at
+    }))
+    if (oplog.length > 0) {
+      for (const chunk of chunkArray(
+        oplog,
+        getInsertBatchSize(trx, oplog[0])
+      )) {
+        await trx.insertInto('pds_space_record_oplog').values(chunk).execute()
+      }
+    }
+
+    const deletedBlobStorageKeys = await deleteUnreferencedPdsBlobs(trx, {
+      did,
+      cids: Array.from(candidates)
+    })
+    return { committed: true, deletedBlobStorageKeys }
+  })
+}
+
+export const listPdsSpaceRecordOps = async (
+  db: Db,
+  { spaceId, since, after, limit }: ListPdsSpaceRecordOpsParams
+): Promise<{
+  ops: PdsSpaceRecordOp[]
+  cursor?: { rev: string; idx: number }
+}> => {
+  const pageSize = clampLimit(limit, 100)
+  let query = db
+    .selectFrom('pds_space_record_oplog')
+    .selectAll()
+    .where('spaceId', '=', spaceId)
+  if (since !== undefined) {
+    query = query.where('rev', '>', since)
+  }
+  if (after !== undefined) {
+    query = query.where((eb) =>
+      eb.or([
+        eb('rev', '>', after.rev),
+        eb.and([eb('rev', '=', after.rev), eb('idx', '>', after.idx)])
+      ])
+    )
+  }
+  const rows = await query
+    .orderBy('rev', 'asc')
+    .orderBy('idx', 'asc')
+    .limit(pageSize + 1)
+    .execute()
+  const hasMore = rows.length > pageSize
+  const page = (hasMore ? rows.slice(0, pageSize) : rows).map(toOp)
+  const last = page[page.length - 1]
+  return {
+    ops: page,
+    cursor: hasMore && last ? { rev: last.rev, idx: last.idx } : undefined
+  }
+}
+
+/** Retention: ops older than `before`, every space. */
+export const deletePdsSpaceRecordOpsBefore = async (
+  db: Db,
+  { before }: { before: Date | number }
+): Promise<number> => {
+  const result = await db
+    .deleteFrom('pds_space_record_oplog')
+    .where('createdAt', '<', timestampValue(before))
+    .executeTakeFirst()
+  return Number(result.numDeletedRows)
+}
+
+export const getPdsSpaceBlob = async (
+  db: Db,
+  { did, spaceId, cid }: { did: string; spaceId: number; cid: string }
+): Promise<PdsBlob | null> => {
+  const row = await db
+    .selectFrom('pds_blobs')
+    .selectAll()
+    .where('did', '=', did)
+    .where('cid', '=', cid)
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('pds_space_record_blobs')
+          .select(sql`1`.as('one'))
+          .where('pds_space_record_blobs.spaceId', '=', spaceId)
+          .whereRef('pds_space_record_blobs.did', '=', 'pds_blobs.did')
+          .whereRef('pds_space_record_blobs.blobCid', '=', 'pds_blobs.cid')
+      )
+    )
+    .executeTakeFirst()
+  return row ? toBlob(row) : null
+}
+
+export const listPdsSpaceBlobs = async (
+  db: Db,
+  {
+    spaceId,
+    cursor,
+    limit
+  }: { spaceId: number; cursor?: string; limit?: number }
+): Promise<{ cids: string[]; cursor?: string }> => {
+  const pageSize = clampLimit(limit, 500)
+  let query = db
+    .selectFrom('pds_space_record_blobs')
+    .select('blobCid')
+    .distinct()
+    .where('spaceId', '=', spaceId)
+  if (cursor !== undefined) {
+    query = query.where('blobCid', '>', cursor)
+  }
+  const rows = await query
+    .orderBy('blobCid', 'asc')
+    .limit(pageSize + 1)
+    .execute()
+  const hasMore = rows.length > pageSize
+  const cids = (hasMore ? rows.slice(0, pageSize) : rows).map(
+    (row) => row.blobCid
+  )
+  return { cids, cursor: hasMore ? cids[cids.length - 1] : undefined }
+}
+
+// Helpers for `queries.ts`.
+
+/**
+ * A space record names the blob. Such a blob is in use (not staged, not
+ * pruned) but not public: only `pds_record_blobs` makes a blob public.
+ */
+export const isSpaceReferencedBlob = (eb: ExpressionBuilder<DB, 'pds_blobs'>) =>
+  eb.exists(
+    eb
+      .selectFrom('pds_space_record_blobs')
+      .select(sql`1`.as('one'))
+      .whereRef('pds_space_record_blobs.did', '=', 'pds_blobs.did')
+      .whereRef('pds_space_record_blobs.blobCid', '=', 'pds_blobs.cid')
+  )
+
+/**
+ * Deletes the DID's blobs among `cids` that no public record and no space
+ * record names, and returns their storage keys. Run it in the transaction
+ * that removed the references.
+ */
+export const deleteUnreferencedPdsBlobs = async (
+  trx: Db,
+  { did, cids }: { did: string; cids: string[] }
+): Promise<string[]> => {
+  const storageKeys: string[] = []
+  const unique = Array.from(new Set(cids))
+  for (const chunk of chunkArray(unique, getWhereInBatchSize(trx, 1))) {
+    const deleted = await trx
+      .deleteFrom('pds_blobs')
+      .where('did', '=', did)
+      .where('cid', 'in', chunk)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('pds_record_blobs')
+              .select(sql`1`.as('one'))
+              .whereRef('pds_record_blobs.did', '=', 'pds_blobs.did')
+              .whereRef('pds_record_blobs.blobCid', '=', 'pds_blobs.cid')
+          )
+        )
+      )
+      .where((eb) => eb.not(isSpaceReferencedBlob(eb)))
+      .returning('storageKey')
+      .execute()
+    for (const row of deleted) storageKeys.push(row.storageKey)
+  }
+  return storageKeys
+}
+
+/** Deletes a space's records, ops and blob references; returns the blob CIDs. */
+const deleteSpaceContent = async (
+  trx: Db,
+  spaceId: number
+): Promise<string[]> => {
+  const blobs = await trx
+    .deleteFrom('pds_space_record_blobs')
+    .where('spaceId', '=', spaceId)
+    .returning('blobCid')
+    .execute()
+  await trx
+    .deleteFrom('pds_space_records')
+    .where('spaceId', '=', spaceId)
+    .execute()
+  await trx
+    .deleteFrom('pds_space_record_oplog')
+    .where('spaceId', '=', spaceId)
+    .execute()
+  return blobs.map((row) => row.blobCid)
+}
+
+/**
+ * Deletes every space row of the DID: its records, ops, blob references and
+ * spaces. For the account deletions in `queries.ts`, inside their
+ * transaction; the blob rows and files go with the account's `pds_blobs`.
+ */
+export const deletePdsSpaceRowsForDid = async (
+  trx: Db,
+  { did }: { did: string }
+): Promise<void> => {
+  await trx
+    .deleteFrom('pds_space_record_oplog')
+    .where('spaceId', 'in', (eb) =>
+      eb.selectFrom('pds_spaces').select('id').where('did', '=', did)
+    )
+    .execute()
+  await trx
+    .deleteFrom('pds_space_record_blobs')
+    .where('did', '=', did)
+    .execute()
+  await trx.deleteFrom('pds_space_records').where('did', '=', did).execute()
+  await trx.deleteFrom('pds_spaces').where('did', '=', did).execute()
+}
+
+export const pdsSpaceQueries = {
+  createPdsSpace,
+  getPdsSpace,
+  listPdsSpaces,
+  updatePdsSpacePolicy,
+  deletePdsSpace,
+  getPdsSpaceRecord,
+  listPdsSpaceRecords,
+  commitPdsSpaceWrite,
+  listPdsSpaceRecordOps,
+  deletePdsSpaceRecordOpsBefore,
+  getPdsSpaceBlob,
+  listPdsSpaceBlobs
+}

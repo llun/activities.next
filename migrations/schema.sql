@@ -1434,7 +1434,10 @@ CREATE TABLE public.pds_repos (
     "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     handle character varying(253),
     "recoveryKeyDid" character varying(255),
-    "plcOperation" text
+    "plcOperation" text,
+    "kemKey" text,
+    "kemKeyDid" character varying(255),
+    "kemPublishedAt" timestamp with time zone
 );
 
 CREATE TABLE public.pds_session_refresh_tokens (
@@ -1456,6 +1459,59 @@ CREATE TABLE public.pds_sessions (
     "refreshedAt" timestamp with time zone,
     "expiresAt" timestamp with time zone NOT NULL
 );
+
+CREATE TABLE public.pds_space_record_blobs (
+    did character varying(255) NOT NULL,
+    "spaceId" bigint NOT NULL,
+    path character varying(830) NOT NULL COLLATE pg_catalog."C",
+    "blobCid" character varying(255) NOT NULL
+);
+
+CREATE TABLE public.pds_space_record_oplog (
+    "spaceId" bigint NOT NULL,
+    rev character varying(32) NOT NULL,
+    idx integer NOT NULL,
+    collection character varying(317) NOT NULL COLLATE pg_catalog."C",
+    rkey character varying(512) NOT NULL COLLATE pg_catalog."C",
+    cid character varying(255),
+    prev character varying(255),
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.pds_space_records (
+    "spaceId" bigint NOT NULL,
+    did character varying(255) NOT NULL,
+    path character varying(830) NOT NULL COLLATE pg_catalog."C",
+    collection character varying(317) NOT NULL COLLATE pg_catalog."C",
+    rkey character varying(512) NOT NULL COLLATE pg_catalog."C",
+    cid character varying(255) NOT NULL,
+    value bytea NOT NULL,
+    "repoRev" character varying(32) NOT NULL,
+    "indexedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.pds_spaces (
+    id bigint NOT NULL,
+    did character varying(255) NOT NULL,
+    uri character varying(1400) NOT NULL COLLATE pg_catalog."C",
+    "authorityDid" character varying(512) NOT NULL,
+    "spaceType" character varying(317) NOT NULL COLLATE pg_catalog."C",
+    skey character varying(512) NOT NULL COLLATE pg_catalog."C",
+    policy text,
+    "setHash" bytea,
+    rev character varying(32),
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "deletedAt" timestamp with time zone
+);
+
+CREATE SEQUENCE public.pds_spaces_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.pds_spaces_id_seq OWNED BY public.pds_spaces.id;
 
 CREATE TABLE public.poll_answers (
     "answerId" integer NOT NULL,
@@ -1873,6 +1929,8 @@ ALTER TABLE ONLY public.endorsements ALTER COLUMN id SET DEFAULT nextval('public
 ALTER TABLE ONLY public.medias ALTER COLUMN id SET DEFAULT nextval('public.medias_id_seq'::regclass);
 
 ALTER TABLE ONLY public.pds_events ALTER COLUMN seq SET DEFAULT nextval('public.pds_events_seq_seq'::regclass);
+
+ALTER TABLE ONLY public.pds_spaces ALTER COLUMN id SET DEFAULT nextval('public.pds_spaces_id_seq'::regclass);
 
 ALTER TABLE ONLY public.poll_answers ALTER COLUMN "answerId" SET DEFAULT nextval('public."poll_answers_answerId_seq"'::regclass);
 
@@ -2346,6 +2404,21 @@ ALTER TABLE ONLY public.pds_sessions
 ALTER TABLE ONLY public.pds_sessions
     ADD CONSTRAINT pds_sessions_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.pds_space_record_blobs
+    ADD CONSTRAINT pds_space_record_blobs_pkey PRIMARY KEY ("spaceId", path, "blobCid");
+
+ALTER TABLE ONLY public.pds_space_record_oplog
+    ADD CONSTRAINT pds_space_record_oplog_pkey PRIMARY KEY ("spaceId", rev, idx);
+
+ALTER TABLE ONLY public.pds_space_records
+    ADD CONSTRAINT pds_space_records_pkey PRIMARY KEY ("spaceId", path);
+
+ALTER TABLE ONLY public.pds_spaces
+    ADD CONSTRAINT pds_spaces_did_uri_key UNIQUE (did, uri);
+
+ALTER TABLE ONLY public.pds_spaces
+    ADD CONSTRAINT pds_spaces_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.poll_answers
     ADD CONSTRAINT poll_answers_pkey PRIMARY KEY ("answerId");
 
@@ -2751,6 +2824,14 @@ CREATE INDEX pds_session_refresh_tokens_session_id_idx ON public.pds_session_ref
 CREATE INDEX pds_sessions_app_password_id_idx ON public.pds_sessions USING btree ("appPasswordId");
 
 CREATE INDEX pds_sessions_did_idx ON public.pds_sessions USING btree (did);
+
+CREATE INDEX pds_space_record_blobs_did_blob_cid_idx ON public.pds_space_record_blobs USING btree (did, "blobCid");
+
+CREATE INDEX pds_space_record_oplog_created_at_idx ON public.pds_space_record_oplog USING btree ("createdAt");
+
+CREATE INDEX pds_space_records_did_idx ON public.pds_space_records USING btree (did);
+
+CREATE INDEX pds_spaces_did_space_type_uri_idx ON public.pds_spaces USING btree (did, "spaceType", uri);
 
 CREATE INDEX poll_answers_statusid_actorid_index ON public.poll_answers USING btree ("statusId", "actorId");
 

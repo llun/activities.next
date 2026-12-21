@@ -7,6 +7,12 @@ import {
 
 import { blueskyOwnerIdOf } from '@/lib/database/domains/blueskyAccount/owner'
 import { establishHostedOwnership } from '@/lib/database/domains/blueskyAccount/ownership'
+import {
+  deletePdsSpaceRowsForDid,
+  deleteUnreferencedPdsBlobs,
+  isSpaceReferencedBlob,
+  pdsSpaceQueries
+} from '@/lib/database/domains/pds/spaces'
 import type {
   AppendPdsEventParams,
   AuthorizePdsOAuthRequestParams,
@@ -50,6 +56,7 @@ import type {
   PdsReplacedRefreshToken,
   PdsRepo,
   PdsRepoContentCounts,
+  PdsRepoKemKey,
   PdsRepoStatus,
   PdsSession,
   PutPdsBlocksParams,
@@ -260,6 +267,42 @@ export const getPdsRepoSigningKey = async (
     .where('did', '=', did)
     .executeTakeFirst()
   return row?.signingKey ?? null
+}
+
+/**
+ * The account's encrypted KEM key, read only here: like the signing key, it is
+ * not one of `PDS_REPO_COLUMNS`.
+ */
+export const getPdsRepoKemKey = async (
+  db: Db,
+  { did }: { did: string }
+): Promise<PdsRepoKemKey | null> => {
+  const row = await db
+    .selectFrom('pds_repos')
+    .select(['kemKey', 'kemKeyDid', 'kemPublishedAt'])
+    .where('did', '=', did)
+    .executeTakeFirst()
+  if (!row?.kemKey || !row.kemKeyDid) return null
+  return {
+    kemKey: row.kemKey,
+    kemKeyDid: row.kemKeyDid,
+    kemPublishedAt:
+      row.kemPublishedAt === null ? null : Number(row.kemPublishedAt)
+  }
+}
+
+export const setPdsRepoKemKey = async (
+  db: Db,
+  { did, kemKey, kemKeyDid }: { did: string; kemKey: string; kemKeyDid: string }
+): Promise<boolean> => {
+  const result = await db
+    .updateTable('pds_repos')
+    .set({ kemKey, kemKeyDid, kemPublishedAt: null })
+    .where('did', '=', did)
+    .where('kemKey', 'is', null)
+    .where('status', '!=', 'deleted')
+    .executeTakeFirst()
+  return Number(result.numUpdatedRows) > 0
 }
 
 const PDS_PENDING_ACCOUNT_COLUMNS = [
@@ -1135,6 +1178,27 @@ export const createPdsBlob = async (
   return toBlob(row)
 }
 
+/**
+ * A public record names the blob. Only this makes a blob readable through
+ * `sync.getBlob`/`sync.listBlobs` and the public read paths: a blob a space
+ * record alone names stays private.
+ */
+const isPubliclyReferencedBlob = (eb: ExpressionBuilder<DB, 'pds_blobs'>) =>
+  eb.exists(
+    eb
+      .selectFrom('pds_record_blobs')
+      .select(sql`1`.as('one'))
+      .whereRef('pds_record_blobs.did', '=', 'pds_blobs.did')
+      .whereRef('pds_record_blobs.blobCid', '=', 'pds_blobs.cid')
+  )
+
+/**
+ * A public or a space record names the blob: it is in use, so it is not
+ * staged, not pruned and not deleted as unreferenced.
+ */
+const isReferencedBlob = (eb: ExpressionBuilder<DB, 'pds_blobs'>) =>
+  eb.or([isPubliclyReferencedBlob(eb), isSpaceReferencedBlob(eb)])
+
 export const getPdsBlob = async (
   db: Db,
   {
@@ -1149,15 +1213,7 @@ export const getPdsBlob = async (
     .where('did', '=', did)
     .where('cid', '=', cid)
   if (!includeUnreferenced) {
-    query = query.where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom('pds_record_blobs')
-          .select(sql`1`.as('one'))
-          .whereRef('pds_record_blobs.did', '=', 'pds_blobs.did')
-          .whereRef('pds_record_blobs.blobCid', '=', 'pds_blobs.cid')
-      )
-    )
+    query = query.where(isPubliclyReferencedBlob)
   }
   const row = await query.executeTakeFirst()
   return row ? toBlob(row) : null
@@ -1185,15 +1241,7 @@ export const listPdsBlobs = async (
         .where('pds_records.repoRev', '>', since)
     )
   } else {
-    query = query.where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom('pds_record_blobs')
-          .select(sql`1`.as('one'))
-          .whereRef('pds_record_blobs.did', '=', 'pds_blobs.did')
-          .whereRef('pds_record_blobs.blobCid', '=', 'pds_blobs.cid')
-      )
-    )
+    query = query.where(isPubliclyReferencedBlob)
   }
   if (cursor) {
     query = query.where('cid', '>', cursor)
@@ -1222,15 +1270,6 @@ export const listPdsBlobStorageKeys = async (
     .execute()
   return rows.map((row) => row.storageKey)
 }
-
-const isReferencedBlob = (eb: ExpressionBuilder<DB, 'pds_blobs'>) =>
-  eb.exists(
-    eb
-      .selectFrom('pds_record_blobs')
-      .select(sql`1`.as('one'))
-      .whereRef('pds_record_blobs.did', '=', 'pds_blobs.did')
-      .whereRef('pds_record_blobs.blobCid', '=', 'pds_blobs.cid')
-  )
 
 export const deletePdsBlob = async (
   db: Db,
@@ -1522,6 +1561,8 @@ export const countPdsRepoContents = async (
     blocks: await count('pds_blocks'),
     records: await count('pds_records'),
     expectedBlobs: Number(expected?.count ?? 0),
+    // Also counts blobs only a space record names, so it can exceed
+    // expectedBlobs once the account uses spaces.
     importedBlobs: await count('pds_blobs')
   }
 }
@@ -1710,43 +1751,12 @@ export const commitPdsRepoWrite = async (
       }
     }
 
-    const deletedBlobStorageKeys: string[] = []
-    if (candidateRemovedBlobCids.size > 0) {
-      const candidateBlobs = Array.from(candidateRemovedBlobCids)
-      const stillReferencedBlobs = new Set<string>()
-      for (const chunk of chunkArray(
-        candidateBlobs,
-        getWhereInBatchSize(trx)
-      )) {
-        const rows = await trx
-          .selectFrom('pds_record_blobs')
-          .select('blobCid')
-          .where('did', '=', did)
-          .where('blobCid', 'in', chunk)
-          .execute()
-        for (const row of rows) {
-          stillReferencedBlobs.add(row.blobCid)
-        }
-      }
-
-      const unreferencedBlobCids = candidateBlobs.filter(
-        (cid) => !stillReferencedBlobs.has(cid)
-      )
-      for (const chunk of chunkArray(
-        unreferencedBlobCids,
-        getWhereInBatchSize(trx)
-      )) {
-        const deleted = await trx
-          .deleteFrom('pds_blobs')
-          .where('did', '=', did)
-          .where('cid', 'in', chunk)
-          .returning('storageKey')
-          .execute()
-        for (const row of deleted) {
-          deletedBlobStorageKeys.push(row.storageKey)
-        }
-      }
-    }
+    // Only blobs no public and no space record names any more: a blob a
+    // space record still uses stays, private.
+    const deletedBlobStorageKeys = await deleteUnreferencedPdsBlobs(trx, {
+      did,
+      cids: Array.from(candidateRemovedBlobCids)
+    })
 
     if (removedBlockCids && removedBlockCids.length > 0) {
       const addedCids = new Set(blocks.map((block) => block.cid))
@@ -1822,6 +1832,7 @@ export const deletePdsRepoData = async (
     await trx.deleteFrom('pds_records').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blocks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_preferences').where('did', '=', did).execute()
+    await deletePdsSpaceRowsForDid(trx, { did })
     await deletePdsCredentialsForDid(trx, { did, includeAppPasswords: true })
     await trx.deleteFrom('pds_repos').where('did', '=', did).execute()
     return { blobStorageKeys: blobs.map((blob) => blob.storageKey) }
@@ -1829,8 +1840,8 @@ export const deletePdsRepoData = async (
 
 /**
  * Removes a repo's records, blocks, blobs, record-blob references,
- * preferences, app passwords and app sessions, keeping the `pds_repos` tombstone row and its `pds_events`
- * history.
+ * preferences, space data, app passwords and app sessions, and clears its KEM
+ * key, keeping the `pds_repos` tombstone row and its `pds_events` history.
  */
 export const deletePdsRepoContent = async (
   db: Db,
@@ -1848,6 +1859,12 @@ export const deletePdsRepoContent = async (
     await trx.deleteFrom('pds_records').where('did', '=', did).execute()
     await trx.deleteFrom('pds_blocks').where('did', '=', did).execute()
     await trx.deleteFrom('pds_preferences').where('did', '=', did).execute()
+    await deletePdsSpaceRowsForDid(trx, { did })
+    await trx
+      .updateTable('pds_repos')
+      .set({ kemKey: null, kemKeyDid: null, kemPublishedAt: null })
+      .where('did', '=', did)
+      .execute()
     await deletePdsCredentialsForDid(trx, { did, includeAppPasswords: true })
     return { blobStorageKeys: blobs.map((blob) => blob.storageKey) }
   })
@@ -2586,6 +2603,8 @@ export const pdsQueries = {
   createPdsPendingAccount,
   deletePdsPendingAccount,
   getPdsRepoSigningKey,
+  getPdsRepoKemKey,
+  setPdsRepoKemKey,
   listPdsRepos,
   listDeletedPdsReposBefore,
   updatePdsRepoHead,
@@ -2658,5 +2677,6 @@ export const pdsQueries = {
   getPdsOAuthAuthorizedClient,
   upsertPdsOAuthAuthorizedClient,
   listPdsOAuthAuthorizedClients,
-  deletePdsOAuthAuthorizedClient
+  deletePdsOAuthAuthorizedClient,
+  ...pdsSpaceQueries
 }
