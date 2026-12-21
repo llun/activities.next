@@ -13,8 +13,27 @@ const RawBlueskyPdsDomainConfig = z.object({
   allowActors: z.string().array().default([]),
   relays: z.string().array().optional(),
   clientSignIn: z.boolean().default(false),
-  oauth: z.boolean().default(false)
+  oauth: z.boolean().default(false),
+  // Read on its own (parsePdsSpacesConfig): a bad value turns Spaces off for
+  // the domain and keeps the rest of the entry.
+  spaces: z.unknown().optional()
 })
+
+const RawBlueskyPdsSpacesConfig = z.object({
+  enabled: z.boolean().default(false),
+  allowDids: z.unknown().array().default([])
+})
+
+/**
+ * atproto Spaces on a domain's PDS: off unless `enabled`, and then only for
+ * the accounts whose DID is in `allowDids` (exact match; empty allows
+ * nobody).
+ */
+export const BlueskyPdsSpacesConfig = z.object({
+  enabled: z.boolean(),
+  allowDids: z.string().array()
+})
+export type BlueskyPdsSpacesConfig = z.infer<typeof BlueskyPdsSpacesConfig>
 
 export const BlueskyPdsDomainConfig = z.object({
   domain: z.string(),
@@ -25,7 +44,8 @@ export const BlueskyPdsDomainConfig = z.object({
   allowActors: z.string().array(),
   relays: z.string().array(),
   clientSignIn: z.boolean(),
-  oauth: z.boolean()
+  oauth: z.boolean(),
+  spaces: BlueskyPdsSpacesConfig
 })
 export type BlueskyPdsDomainConfig = z.infer<typeof BlueskyPdsDomainConfig>
 
@@ -63,6 +83,63 @@ export const toWebDid = (hostname: string): string =>
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// The atproto DID syntax (`@atproto/syntax`'s `isValidDid`), kept here so the
+// config module stays free of ESM-only packages.
+const DID_PATTERN = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/
+const DID_MAX_LENGTH = 2048
+
+const SPACES_OFF: BlueskyPdsSpacesConfig = { enabled: false, allowDids: [] }
+
+/**
+ * A domain entry's `spaces` value. Missing is off; a malformed value warns and
+ * is off too, without touching the rest of the entry, so a typo here never
+ * takes the public PDS down. A value in `allowDids` that is not a DID is
+ * dropped with a warning (its value is not logged).
+ */
+const parsePdsSpacesConfig = (
+  domain: string,
+  raw: unknown
+): BlueskyPdsSpacesConfig => {
+  if (raw === undefined) return SPACES_OFF
+  const result = RawBlueskyPdsSpacesConfig.safeParse(raw)
+  if (!result.success) {
+    logger.warn({
+      domain,
+      message:
+        'ACTIVITIES_BLUESKY_PDS has an invalid spaces value; Spaces are off for this domain'
+    })
+    return SPACES_OFF
+  }
+  const allowDids = result.data.allowDids.filter(
+    (value): value is string =>
+      typeof value === 'string' &&
+      value.length <= DID_MAX_LENGTH &&
+      DID_PATTERN.test(value)
+  )
+  if (allowDids.length !== result.data.allowDids.length) {
+    logger.warn({
+      domain,
+      message:
+        'ACTIVITIES_BLUESKY_PDS spaces.allowDids has a value that is not a DID; it is ignored'
+    })
+  }
+  return {
+    enabled: result.data.enabled,
+    allowDids: Array.from(new Set(allowDids))
+  }
+}
+
+/**
+ * Whether `did` may use Spaces on `pdsDomain`: the domain's `spaces` switch is
+ * on and lists the DID exactly. It does not check the domain's other gates
+ * (`oauth`, client sign-in), which the XRPC dispatch checks first.
+ */
+export const isPdsSpacesAllowedDid = (
+  pdsDomain: Pick<BlueskyPdsDomainConfig, 'spaces'>,
+  did: string
+): boolean =>
+  pdsDomain.spaces.enabled && pdsDomain.spaces.allowDids.includes(did)
 
 const parseBlueskyPdsConfig = (
   raw: string | undefined
@@ -165,7 +242,8 @@ const parseBlueskyPdsConfig = (
       ),
       relays,
       clientSignIn: entryResult.data.clientSignIn,
-      oauth: entryResult.data.oauth
+      oauth: entryResult.data.oauth,
+      spaces: parsePdsSpacesConfig(domain, entryResult.data.spaces)
     })
   }
 

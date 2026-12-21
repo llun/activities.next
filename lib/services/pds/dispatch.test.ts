@@ -1,6 +1,7 @@
 import type { Database } from '@/lib/database/types'
 
 import {
+  PDS_SPACE_METHODS,
   PDS_XRPC_DISPATCH,
   PDS_XRPC_PROXY_NSID_PREFIXES,
   type PdsXrpcCategory,
@@ -79,8 +80,49 @@ describe('PDS XRPC dispatch table', () => {
     }
   })
 
-  it('has a handler for every entry', () => {
-    expect(PDS_XRPC_DISPATCH.filter((entry) => !entry.handler)).toEqual([])
+  it('has a handler for every entry but the Spaces methods', () => {
+    expect(
+      PDS_XRPC_DISPATCH.filter(
+        (entry) => !entry.handler && entry.category !== 'space'
+      )
+    ).toEqual([])
+  })
+
+  it('lists every stage-1 Spaces method under space with no handler yet', () => {
+    expect(PDS_SPACE_METHODS).toHaveLength(17)
+    for (const [method, nsid] of PDS_SPACE_METHODS) {
+      const entry = getPdsXrpcDispatchEntry(method, nsid)
+      expect(entry).toMatchObject({ method, nsid, category: 'space' })
+      expect(entry?.handler).toBeNull()
+      // A query is never answered on POST, nor a procedure on GET.
+      expect(
+        getPdsXrpcDispatchEntry(method === 'GET' ? 'POST' : 'GET', nsid)
+      ).toBeNull()
+    }
+    expect(
+      PDS_XRPC_DISPATCH.filter((entry) => entry.category === 'space').length
+    ).toBe(PDS_SPACE_METHODS.length)
+  })
+
+  it('leaves the Spaces methods stage 1 does not serve without an entry', () => {
+    for (const nsid of [
+      'com.atproto.space.getDelegationToken',
+      'com.atproto.space.authorizeSpaceSync',
+      'com.atproto.space.listWriters',
+      'com.atproto.space.removeWriter',
+      'com.atproto.space.notifyRepoUpdate',
+      'com.atproto.space.notifySpaceUpdate',
+      'com.atproto.space.notifyCredentialsRevoked',
+      'com.atproto.space.exportSpaceMeta',
+      'com.atproto.space.importSpaceMeta',
+      'com.atproto.space.importRepo',
+      'com.atproto.space.confirmRegistration',
+      'com.atproto.memberspace.putMembers',
+      'com.atproto.memberspace.listMembers'
+    ]) {
+      expect(getPdsXrpcDispatchEntry('GET', nsid)).toBeNull()
+      expect(getPdsXrpcDispatchEntry('POST', nsid)).toBeNull()
+    }
   })
 
   it('has no duplicate method and NSID entries', () => {
@@ -181,7 +223,11 @@ describe('PDS XRPC dispatch table', () => {
           .fn()
           .mockResolvedValue({ status: 'on', blueskyClientSignIn })
       }) as unknown as Database
-    const pdsDomain = { domain: 'run.example' }
+    const pdsDomain = {
+      domain: 'run.example',
+      oauth: false,
+      spaces: { enabled: false, allowDids: [] }
+    }
     try {
       expect(
         await isPdsXrpcCategoryEnabled(publicRead, pdsDomain, () => null)
@@ -195,6 +241,67 @@ describe('PDS XRPC dispatch table', () => {
       expect(
         await isPdsXrpcCategoryEnabled(session, pdsDomain, () => rowSays(true))
       ).toBe(true)
+    } finally {
+      if (original === undefined) delete process.env.ACTIVITIES_BLUESKY_PDS
+      else process.env.ACTIVITIES_BLUESKY_PDS = original
+    }
+  })
+
+  it('enables the Spaces methods only with the spaces, oauth and client sign-in switches all on', async () => {
+    const space = getPdsXrpcDispatchEntry(
+      'POST',
+      'com.atproto.space.createSpace'
+    )!
+    const original = process.env.ACTIVITIES_BLUESKY_PDS
+    process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+      'run.example': {
+        enabled: true,
+        hostname: 'pds.run.example',
+        clientSignIn: false,
+        oauth: true,
+        spaces: { enabled: true, allowDids: ['did:plc:abc'] }
+      }
+    })
+    const getServedDomain = vi.fn()
+    const rowSays = (blueskyClientSignIn: boolean | null) => {
+      getServedDomain.mockResolvedValue({ status: 'on', blueskyClientSignIn })
+      return { getServedDomain } as unknown as Database
+    }
+    const on = { enabled: true, allowDids: ['did:plc:abc'] }
+    const off = { enabled: false, allowDids: ['did:plc:abc'] }
+    try {
+      expect(
+        await isPdsXrpcCategoryEnabled(
+          space,
+          { domain: 'run.example', oauth: true, spaces: on },
+          () => rowSays(true)
+        )
+      ).toBe(true)
+      // Client sign-in off.
+      expect(
+        await isPdsXrpcCategoryEnabled(
+          space,
+          { domain: 'run.example', oauth: true, spaces: on },
+          () => rowSays(false)
+        )
+      ).toBe(false)
+      getServedDomain.mockClear()
+      // The switch off, or OAuth off: refused before the database is read.
+      expect(
+        await isPdsXrpcCategoryEnabled(
+          space,
+          { domain: 'run.example', oauth: true, spaces: off },
+          () => rowSays(true)
+        )
+      ).toBe(false)
+      expect(
+        await isPdsXrpcCategoryEnabled(
+          space,
+          { domain: 'run.example', oauth: false, spaces: on },
+          () => rowSays(true)
+        )
+      ).toBe(false)
+      expect(getServedDomain).not.toHaveBeenCalled()
     } finally {
       if (original === undefined) delete process.env.ACTIVITIES_BLUESKY_PDS
       else process.env.ACTIVITIES_BLUESKY_PDS = original

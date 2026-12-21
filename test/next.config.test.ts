@@ -195,7 +195,19 @@ describe('next config runtime isolation', () => {
           enabled: true,
           hostname: 'pds.build-domain.example.com',
           allowEmails: ['alice@example.com'],
-          allowActors: ['alice@build-domain.example.com']
+          allowActors: ['alice@build-domain.example.com'],
+          oauth: true,
+          spaces: { enabled: true, allowDids: ['did:plc:buildspaces'] }
+        }
+      })
+    ],
+    [
+      'set with an invalid spaces value',
+      JSON.stringify({
+        'build-domain.example.com': {
+          enabled: true,
+          hostname: 'pds.build-domain.example.com',
+          spaces: 'did:plc:buildspaces'
         }
       })
     ],
@@ -222,6 +234,7 @@ describe('next config runtime isolation', () => {
         NEXT_PUBLIC_BUILD_VERSION: packageJson.version
       })
       expect(serialized).not.toContain('pds.build-domain.example.com')
+      expect(serialized).not.toContain('did:plc:buildspaces')
     }
   )
 

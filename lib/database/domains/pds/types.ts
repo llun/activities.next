@@ -440,6 +440,16 @@ export type CreatePdsOAuthSessionParams = {
   expiresAt: Date | number
 }
 
+export type CreateApprovedPdsOAuthSessionParams =
+  CreatePdsOAuthSessionParams & {
+    /**
+     * What the approval must cover, when the session's own `scope` is a form
+     * of it (a `space:` permission's `authority=self` resolved to the DID, or
+     * one dropped); `scope` otherwise.
+     */
+    approvedScope?: string
+  }
+
 export type RotatePdsOAuthSessionParams = {
   id: string
   /** Rotates only while this is still the session's refresh token hash. */
@@ -906,10 +916,11 @@ export interface PdsDatabase {
   ): Promise<PdsOAuthSession>
   /**
    * Creates the session only while the DID still approves the client for
-   * every scope in it; null otherwise (the app was signed out).
+   * every scope in it (or in `approvedScope`); null otherwise (the app was
+   * signed out).
    */
   createApprovedPdsOAuthSession(
-    params: CreatePdsOAuthSessionParams
+    params: CreateApprovedPdsOAuthSessionParams
   ): Promise<PdsOAuthSession | null>
   getPdsOAuthSession(params: { id: string }): Promise<PdsOAuthSession | null>
   getPdsOAuthSessionByRefreshTokenHash(params: {

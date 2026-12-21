@@ -25,6 +25,8 @@ export interface BlueskySignInAccount {
 export interface BlueskySignInView {
   client: { name: string; host: string }
   scopes: string[]
+  /** Space types' lexicon titles, by NSID, for the Spaces lines. */
+  spaceTitles?: Record<string, string>
   accounts: BlueskySignInAccount[]
   autoApprove: boolean
 }
@@ -168,7 +170,9 @@ export const BlueskySignInCard: FC<Props> = ({
     )
   }
 
-  const { can, cannot } = describeBlueskyOAuthScopes(view.scopes)
+  const { can, spaces, cannot } = describeBlueskyOAuthScopes(view.scopes, {
+    spaceTitles: view.spaceTitles
+  })
   return (
     <AuthCard mark={mark} title={`Sign in to ${client.name}`} description={who}>
       <AuthCardBody>
@@ -207,6 +211,16 @@ export const BlueskySignInCard: FC<Props> = ({
           <ul className="list-disc space-y-1.5 pl-5 text-sm">
             {can.map((line) => (
               <li key={line}>{line}</li>
+            ))}
+            {spaces.map((line) => (
+              <li key={`${line.text} ${line.nsid ?? ''}`}>
+                {line.text}
+                {line.nsid ? (
+                  <span className="text-muted-foreground block text-xs break-all">
+                    {line.nsid}
+                  </span>
+                ) : null}
+              </li>
             ))}
           </ul>
           <p className="text-muted-foreground text-xs">{cannot}</p>

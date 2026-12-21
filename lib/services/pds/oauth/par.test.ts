@@ -15,12 +15,15 @@ import {
 import { handlePdsOAuthPar } from './par'
 import {
   PdsPermissionSetError,
-  resolvePdsPermissionSet
+  PdsSpaceTypeError,
+  resolvePdsPermissionSet,
+  resolvePdsSpaceType
 } from './permissionSets'
 
 vi.mock('./permissionSets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./permissionSets')>()),
-  resolvePdsPermissionSet: vi.fn()
+  resolvePdsPermissionSet: vi.fn(),
+  resolvePdsSpaceType: vi.fn()
 }))
 
 const PAR_URL = `${TEST_ISSUER}/api/atproto-oauth/par`
@@ -244,6 +247,70 @@ describe('handlePdsOAuthPar', () => {
       ).rejects.toMatchObject({
         error: 'invalid_scope',
         message: 'The permission set app.example.authBasic could not be loaded'
+      })
+      expect(stored).toHaveLength(0)
+    })
+  })
+
+  describe('space: permissions', () => {
+    const SPACE = 'space:com.example.bookmarks'
+    const scopes = ['atproto', SPACE]
+    const clientId = `http://localhost?${new URLSearchParams({
+      redirect_uri: REDIRECT_URI,
+      scope: scopes.join(' ')
+    })}`
+
+    afterEach(() => {
+      vi.mocked(resolvePdsSpaceType).mockReset()
+    })
+
+    it('refuses space: while the domain has Spaces off, without loading the type', async () => {
+      await expect(
+        run({ client_id: clientId, scope: scopes.join(' ') })
+      ).rejects.toMatchObject({
+        error: 'invalid_scope',
+        message: 'Permissioned spaces are not supported'
+      })
+      expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+      expect(stored).toHaveLength(0)
+    })
+
+    it('refuses space: when the spaces value is malformed', async () => {
+      setPdsOAuthEnv({ spaces: 'yes' })
+      await expect(
+        run({ client_id: clientId, scope: scopes.join(' ') })
+      ).rejects.toMatchObject({ error: 'invalid_scope' })
+    })
+
+    it('accepts space: with Spaces on, granting the type’s collections and storing its title', async () => {
+      // On for the domain; which accounts may use it is decided later.
+      setPdsOAuthEnv({ spaces: { enabled: true } })
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        title: 'Bookmarks',
+        collections: ['com.example.bookmark']
+      })
+      await expect(
+        run({ client_id: clientId, scope: scopes.join(' ') })
+      ).resolves.toMatchObject({ requestUri: expect.any(String) })
+      expect(stored[0].parameters).toMatchObject({
+        scope: scopes.join(' '),
+        granted_scope:
+          'atproto space:com.example.bookmarks?collection=com.example.bookmark',
+        space_titles: { 'com.example.bookmarks': 'Bookmarks' }
+      })
+    })
+
+    it('refuses a bare space: whose type cannot be loaded', async () => {
+      setPdsOAuthEnv({ spaces: { enabled: true } })
+      vi.mocked(resolvePdsSpaceType).mockRejectedValue(
+        new PdsSpaceTypeError('com.example.bookmarks')
+      )
+      await expect(
+        run({ client_id: clientId, scope: scopes.join(' ') })
+      ).rejects.toMatchObject({
+        error: 'invalid_scope',
+        message: 'The space type com.example.bookmarks could not be loaded'
       })
       expect(stored).toHaveLength(0)
     })

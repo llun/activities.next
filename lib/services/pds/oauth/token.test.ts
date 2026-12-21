@@ -19,13 +19,15 @@ import {
 import { handlePdsOAuthPar, parsePdsOAuthRequestUri } from './par'
 import {
   PdsPermissionSetError,
-  resolvePdsPermissionSet
+  resolvePdsPermissionSet,
+  resolvePdsSpaceType
 } from './permissionSets'
 import { handlePdsOAuthToken } from './token'
 
 vi.mock('./permissionSets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./permissionSets')>()),
-  resolvePdsPermissionSet: vi.fn()
+  resolvePdsPermissionSet: vi.fn(),
+  resolvePdsSpaceType: vi.fn()
 }))
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({
   safeRemoteFetch: vi.fn()
@@ -370,6 +372,68 @@ describe('handlePdsOAuthToken', () => {
       clientId
     })
     expect(refreshed.scope).toBe(granted)
+  })
+
+  describe('space: permissions', () => {
+    const scope = 'atproto space:com.example.bookmarks'
+    const granted =
+      'atproto space:com.example.bookmarks?collection=com.example.bookmark'
+    const clientId = `http://localhost?${new URLSearchParams({
+      redirect_uri: REDIRECT_URI,
+      scope
+    })}`
+
+    const flowWithSpaces = async (allowDids: string[]) => {
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids } })
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        title: 'Bookmarks',
+        collections: ['com.example.bookmark']
+      })
+      const flow = await startFlow({ clientId, extra: { scope } })
+      await database.upsertPdsOAuthAuthorizedClient({
+        did,
+        clientId,
+        scope: granted
+      })
+      return flow
+    }
+
+    it('resolves authority=self to the account at the code exchange, and keeps it on refresh', async () => {
+      const { key, requestId, code } = await flowWithSpaces([did])
+      const result = await exchange({ key, code, clientId })
+      const resolved = `atproto space:com.example.bookmarks?authority=${did}&collection=com.example.bookmark`
+      expect(result.scope).toBe(resolved)
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toMatchObject({ scope: resolved })
+      const refreshed = await refresh({
+        key,
+        refreshToken: result.refresh_token,
+        clientId
+      })
+      expect(refreshed.scope).toBe(resolved)
+
+      // Spaces turned off since: new tokens carry no space: permission.
+      setPdsOAuthEnv()
+      const again = await refresh({
+        key,
+        refreshToken: refreshed.refresh_token,
+        clientId
+      })
+      expect(again.scope).toBe('atproto')
+    })
+
+    it('drops space: for an account the domain does not allow', async () => {
+      const { key, requestId, code } = await flowWithSpaces([
+        'did:plc:someoneelse'
+      ])
+      const result = await exchange({ key, code, clientId })
+      expect(result.scope).toBe('atproto')
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toMatchObject({ scope: 'atproto' })
+    })
   })
 
   it('ends the session when a code is reused', async () => {

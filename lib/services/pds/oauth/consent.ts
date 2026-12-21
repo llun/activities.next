@@ -42,6 +42,11 @@ export type PdsOAuthConsentRequestView = {
    * to the permissions it holds, which the screen describes.
    */
   grantedScopes: string[]
+  /**
+   * The lexicon titles of the space types `grantedScopes` names, by NSID, as
+   * PAR read them. A type with no title is left out.
+   */
+  spaceTitles: Record<string, string>
   accounts: PdsOAuthConsentAccount[]
   autoApprove: boolean
 }
@@ -51,6 +56,21 @@ const stringParameter = (
   key: string
 ): string | null =>
   typeof parameters[key] === 'string' ? (parameters[key] as string) : null
+
+// The space types' titles PAR stored: string values only.
+const spaceTitlesParameter = (
+  parameters: Record<string, unknown>
+): Record<string, string> => {
+  const value = parameters.space_titles
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return {}
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string'
+    )
+  )
+}
 
 // A live, unanswered request, opened on the served domain it was made for, on
 // a domain whose OAuth gate is on. A request that was already consented is
@@ -229,6 +249,7 @@ export const getPdsOAuthConsentRequest = async ({
     },
     scopes,
     grantedScopes,
+    spaceTitles: spaceTitlesParameter(request.parameters),
     accounts,
     autoApprove:
       Boolean(

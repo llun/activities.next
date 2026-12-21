@@ -1,16 +1,23 @@
+import type { SpaceTarget } from '@atproto/oauth-scopes'
+
 import {
   PdsPermissionSetError,
-  resolvePdsPermissionSet
+  PdsSpaceTypeError,
+  resolvePdsPermissionSet,
+  resolvePdsSpaceType
 } from './permissionSets'
 import {
   PdsScopePermissions,
+  buildPdsOAuthGrant,
   buildPdsOAuthTokenScope,
-  findUnsupportedPdsOAuthScope
+  findUnsupportedPdsOAuthScope,
+  resolvePdsOAuthTokenScope
 } from './scopes'
 
 vi.mock('./permissionSets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./permissionSets')>()),
-  resolvePdsPermissionSet: vi.fn()
+  resolvePdsPermissionSet: vi.fn(),
+  resolvePdsSpaceType: vi.fn()
 }))
 
 const CHAT = 'did:web:api.bsky.chat#bsky_chat'
@@ -35,6 +42,35 @@ describe('findUnsupportedPdsOAuthScope', () => {
       'spaces'
     )
     expect(findUnsupportedPdsOAuthScope(['files:all'])).toContain('Unknown')
+  })
+
+  it('accepts space: only where the domain serves Spaces, and only well formed', () => {
+    const spaces = { spaces: true }
+    expect(
+      findUnsupportedPdsOAuthScope(
+        [
+          'atproto',
+          'space:com.example.forum',
+          'space:com.example.forum?manage=create&manage=delete',
+          'space:*?action=read'
+        ],
+        spaces
+      )
+    ).toBeNull()
+    expect(
+      findUnsupportedPdsOAuthScope(['space:com.example.forum'], {
+        spaces: false
+      })
+    ).toContain('spaces')
+    expect(
+      findUnsupportedPdsOAuthScope(['space:not an nsid'], spaces)
+    ).toContain('Unknown')
+    expect(
+      findUnsupportedPdsOAuthScope(
+        ['space:com.example.forum?action=publish'],
+        spaces
+      )
+    ).toContain('Unknown')
   })
 })
 
@@ -97,6 +133,195 @@ describe('buildPdsOAuthTokenScope', () => {
     await expect(
       buildPdsOAuthTokenScope('atproto include:app.example.authBasic')
     ).rejects.toBeInstanceOf(PdsPermissionSetError)
+  })
+})
+
+describe('buildPdsOAuthGrant with Spaces', () => {
+  const spaces = { spaces: true }
+
+  beforeEach(() => {
+    vi.mocked(resolvePdsPermissionSet).mockReset()
+    vi.mocked(resolvePdsSpaceType).mockReset()
+  })
+
+  it('gives a bare space: the collections its type declares, and its title', async () => {
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      title: ' Book\u202Emarks ',
+      collections: ['com.example.bookmark', 'com.example.tag']
+    })
+    const grant = await buildPdsOAuthGrant(
+      'atproto space:com.example.bookmarks',
+      spaces
+    )
+    expect(grant.scope.split(' ')).toEqual([
+      'atproto',
+      'space:com.example.bookmarks?collection=com.example.bookmark&collection=com.example.tag'
+    ])
+    // Cleaned as an app name is: no direction-changing characters.
+    expect(grant.spaceTitles).toEqual({ 'com.example.bookmarks': 'Bookmarks' })
+    expect(resolvePdsSpaceType).toHaveBeenCalledWith('com.example.bookmarks')
+  })
+
+  it('keeps authority=self for the code exchange to resolve', async () => {
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      collections: ['com.example.bookmark']
+    })
+    const { scope } = await buildPdsOAuthGrant(
+      'atproto space:com.example.bookmarks?authority=self',
+      spaces
+    )
+    expect(scope).toBe(
+      'atproto space:com.example.bookmarks?collection=com.example.bookmark'
+    )
+  })
+
+  it('refuses a bare space: whose type cannot be loaded', async () => {
+    vi.mocked(resolvePdsSpaceType).mockRejectedValue(
+      new PdsSpaceTypeError('com.example.bookmarks')
+    )
+    await expect(
+      buildPdsOAuthGrant('atproto space:com.example.bookmarks', spaces)
+    ).rejects.toBeInstanceOf(PdsSpaceTypeError)
+  })
+
+  it('needs no type for a space: that names its collections, and names it by NSID when the type is missing', async () => {
+    vi.mocked(resolvePdsSpaceType).mockRejectedValue(
+      new PdsSpaceTypeError('com.example.bookmarks')
+    )
+    const grant = await buildPdsOAuthGrant(
+      'atproto space:com.example.bookmarks?collection=com.example.bookmark',
+      spaces
+    )
+    expect(grant).toEqual({
+      scope:
+        'atproto space:com.example.bookmarks?collection=com.example.bookmark',
+      spaceTitles: {}
+    })
+  })
+
+  it('leaves a type with no collections bare, and space:* unlooked-up', async () => {
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      title: '',
+      collections: []
+    })
+    const grant = await buildPdsOAuthGrant(
+      'atproto space:com.example.empty space:*?action=read',
+      spaces
+    )
+    expect(grant).toEqual({
+      scope: 'atproto space:com.example.empty space:*?action=read',
+      spaceTitles: {}
+    })
+    expect(resolvePdsSpaceType).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the space permissions a set carries under its own authority', async () => {
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: [
+        {
+          type: 'permission',
+          resource: 'space',
+          spaceType: 'app.example.list',
+          collection: ['app.example.item']
+        },
+        {
+          type: 'permission',
+          resource: 'space',
+          spaceType: 'com.other.list',
+          collection: ['com.other.item']
+        }
+      ]
+    })
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      title: 'Lists',
+      collections: ['app.example.item']
+    })
+    const on = await buildPdsOAuthGrant(
+      'atproto include:app.example.authBasic',
+      spaces
+    )
+    expect(on.scope).toBe(
+      'atproto space:app.example.list?collection=app.example.item'
+    )
+    expect(on.spaceTitles).toEqual({ 'app.example.list': 'Lists' })
+    const off = await buildPdsOAuthGrant(
+      'atproto include:app.example.authBasic',
+      { spaces: false }
+    )
+    expect(off).toEqual({ scope: 'atproto', spaceTitles: {} })
+  })
+})
+
+describe('resolvePdsOAuthTokenScope', () => {
+  const DID = 'did:plc:owner'
+
+  it('resolves authority=self to the DID while the account may use Spaces', () => {
+    expect(
+      resolvePdsOAuthTokenScope(
+        'atproto space:com.example.bookmarks?collection=com.example.bookmark space:com.example.shared?authority=did:plc:other repo:app.bsky.feed.post',
+        { did: DID, spaces: true }
+      ).split(' ')
+    ).toEqual([
+      'atproto',
+      'space:com.example.bookmarks?authority=did:plc:owner&collection=com.example.bookmark',
+      'space:com.example.shared?authority=did:plc:other',
+      'repo:app.bsky.feed.post'
+    ])
+  })
+
+  it('drops every space: permission otherwise', () => {
+    expect(
+      resolvePdsOAuthTokenScope(
+        'atproto space:com.example.bookmarks transition:generic',
+        { did: DID, spaces: false }
+      )
+    ).toBe('atproto transition:generic')
+  })
+
+  it('grants a resolved permission only for the account the token is for', () => {
+    const permissions = new PdsScopePermissions(
+      resolvePdsOAuthTokenScope(
+        'atproto space:com.example.bookmarks?collection=com.example.bookmark',
+        { did: DID, spaces: true }
+      )
+    )
+    const space = { spaceType: 'com.example.bookmarks', skey: 'self' }
+    expect(
+      permissions.allowsSpace({ ...space, authority: DID } as SpaceTarget, {
+        action: 'create',
+        collection: 'com.example.bookmark'
+      })
+    ).toBe(true)
+    expect(
+      permissions.allowsSpace(
+        { ...space, authority: 'did:plc:other' } as SpaceTarget,
+        { action: 'create', collection: 'com.example.bookmark' }
+      )
+    ).toBe(false)
+    expect(
+      permissions.allowsSpace({ ...space, authority: DID } as SpaceTarget, {
+        action: 'create',
+        collection: 'com.example.other'
+      })
+    ).toBe(false)
+  })
+
+  it('grants no space access to transition:generic', () => {
+    expect(
+      new PdsScopePermissions('atproto transition:generic').allowsSpace(
+        {
+          spaceType: 'com.example.bookmarks',
+          authority: DID,
+          skey: 'self'
+        },
+        { action: 'read_self' }
+      )
+    ).toBe(false)
   })
 })
 

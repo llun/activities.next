@@ -389,6 +389,7 @@ ACTIVITIES_BLUESKY_PDS='{
 - `relays` is an optional list of HTTPS relay origins to ask for a crawl at start-up (default `https://bsky.network`; `[]` disables crawl requests).
 - `clientSignIn` (default `false`) lets members sign in to Bluesky apps with app passwords while the domain has no saved setting of its own. See **Signing in from Bluesky apps** below.
 - `oauth` (default `false`) turns the domain's PDS into an atproto OAuth authorization server, so apps can sign in with OAuth instead of an app password. It needs `clientSignIn` (or the domain's switch) and `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`. See **Signing in from Bluesky apps** below.
+- `spaces` (optional, `{ "enabled": false, "allowDids": [] }` by default) is the preview switch for atproto Spaces (private, per-app data). With `enabled` on, apps may ask for `space:` permissions at OAuth sign-in, and only the accounts whose DID is listed in `allowDids` (exact match; empty allows nobody) get them. Spaces also need `oauth` and the client sign-in switch. A malformed value turns Spaces off for that domain and logs a warning, without turning the PDS off. No Spaces method is served yet: every `com.atproto.space.*` call answers `501`.
 
 Unset or blank turns the PDS off; malformed JSON or an invalid entry turns it off and logs a warning, and a hostname used twice or equal to a served domain drops only that domain. See [Environment Variables](environment-variables.md) for the full schema.
 

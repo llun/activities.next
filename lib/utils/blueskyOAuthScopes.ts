@@ -5,7 +5,8 @@ import {
   BlobPermission,
   IdentityPermission,
   RepoPermission,
-  RpcPermission
+  RpcPermission,
+  SpacePermission
 } from '@atproto/oauth-scopes'
 
 /** An OAuth `scope` string as its space-separated values. */
@@ -21,9 +22,22 @@ export const oauthScopesCover = (
   return wanted.every((value) => approved.has(value))
 }
 
+/** One line of what an app may do in atproto Spaces of one type. */
+export interface BlueskyOAuthSpaceLine {
+  /** What the app may do, in words, naming the type by its title. */
+  text: string
+  /**
+   * The type's NSID, shown in small muted text under the line, or null when
+   * the line already names it (no title) or covers every type.
+   */
+  nsid: string | null
+}
+
 export interface BlueskyOAuthScopeSummary {
   /** What the app will be able to do, one line each. */
   can: string[]
+  /** What it will be able to do in Spaces, after `can`. */
+  spaces: BlueskyOAuthSpaceLine[]
   /** The one line on what it can't. */
   cannot: string
 }
@@ -135,16 +149,93 @@ const blobLines = (permissions: BlobPermission[]): string[] => {
   return lines
 }
 
+const MANAGE_VERBS = {
+  create: 'create',
+  update: 'change',
+  delete: 'delete'
+} as const
+
+const capitalize = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1)
+
+const joinOr = (words: string[]): string =>
+  words.length < 2
+    ? (words[0] ?? '')
+    : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`
+
+// One or two lines per space type: its data ("Read and change your private
+// Bookmarks data") and its spaces ("Create, change or delete Bookmarks
+// spaces"). The type is named by its lexicon title with the NSID under it, or
+// by the NSID alone when it has no title.
+const spaceLines = (
+  permissions: SpacePermission[],
+  titles: Readonly<Record<string, string>>
+): BlueskyOAuthSpaceLine[] => {
+  const byType = new Map<
+    string,
+    { read: boolean; write: boolean; manage: Set<string>; others: boolean }
+  >()
+  for (const permission of permissions) {
+    const entry = byType.get(permission.spaceType) ?? {
+      read: false,
+      write: false,
+      manage: new Set<string>(),
+      others: false
+    }
+    for (const action of permission.action) {
+      if (action === 'read' || action === 'read_self') entry.read = true
+      // Writes reach only the collections the permission names.
+      else if (permission.hasCollections) entry.write = true
+    }
+    for (const op of permission.manage ?? []) entry.manage.add(op)
+    if (permission.authority !== 'self') entry.others = true
+    byType.set(permission.spaceType, entry)
+  }
+  return [...byType].flatMap(([spaceType, entry]) => {
+    const every = spaceType === '*'
+    const title = every ? null : (titles[spaceType] ?? null)
+    const name = title ?? spaceType
+    const nsid = !every && title ? spaceType : null
+    const lines: BlueskyOAuthSpaceLine[] = []
+    const verbs = [
+      ...(entry.read ? ['read'] : []),
+      ...(entry.write ? ['change'] : [])
+    ]
+    if (verbs.length > 0) {
+      // Another authority's spaces (or any) are shared, not private.
+      const data = entry.others
+        ? `${every ? 'data' : `${name} data`} in your spaces and ones you belong to`
+        : every
+          ? 'all your private space data'
+          : `your private ${name} data`
+      lines.push({ text: `${capitalize(joinWords(verbs))} ${data}`, nsid })
+    }
+    const ops = (['create', 'update', 'delete'] as const).filter((op) =>
+      entry.manage.has(op)
+    )
+    if (ops.length > 0) {
+      const doing = capitalize(joinOr(ops.map((op) => MANAGE_VERBS[op])))
+      lines.push({
+        text: every ? `${doing} any of your spaces` : `${doing} ${name} spaces`,
+        nsid
+      })
+    }
+    return lines
+  })
+}
+
 /**
  * Describes what a granted scope list lets an app do: the transition scopes
  * (`atproto`, `transition:generic`, `transition:chat.bsky`,
  * `transition:email`) and granular permissions (`repo:`, `rpc:`, `blob:`,
- * `account:`, `identity:`), with each `include:` already expanded to the
- * permissions it holds. Account settings never go through OAuth here, so the
- * line on what it can't always names them, and says so when the app asked.
+ * `account:`, `identity:`, `space:`), with each `include:` already expanded
+ * to the permissions it holds. `spaceTitles` names space types by their
+ * lexicon titles. Account settings never go through OAuth here, so the line
+ * on what it can't always names them, and says so when the app asked.
  */
 export const describeBlueskyOAuthScopes = (
-  scopes: string[]
+  scopes: string[],
+  { spaceTitles = {} }: { spaceTitles?: Readonly<Record<string, string>> } = {}
 ): BlueskyOAuthScopeSummary => {
   const generic = scopes.includes('transition:generic')
   // Chat only works on top of generic access (the server checks both).
@@ -158,7 +249,11 @@ export const describeBlueskyOAuthScopes = (
   const identity = scopes.flatMap(
     (value) => IdentityPermission.fromString(value) ?? []
   )
-  const granular = repo.length + rpc.length + blob.length > 0
+  const space = scopes.flatMap(
+    (value) => SpacePermission.fromString(value) ?? []
+  )
+  const spaces = spaceLines(space, spaceTitles)
+  const granular = repo.length + rpc.length + blob.length + spaces.length > 0
   const email =
     scopes.includes('transition:email') ||
     // `manage` holds `read`: either one lets the app see the address.
@@ -188,7 +283,9 @@ export const describeBlueskyOAuthScopes = (
     if (!can.includes(line)) can.push(line)
   }
   if (email) can.push('See your email address')
-  if (can.length === 0) can.push('Know which Bluesky account is yours')
+  if (can.length === 0 && spaces.length === 0) {
+    can.push('Know which Bluesky account is yours')
+  }
 
   const settings = askedForSettings
     ? ' It asked to change account settings, which stay on this website.'
@@ -197,6 +294,7 @@ export const describeBlueskyOAuthScopes = (
     const messages = can.includes('Read and send your direct messages')
     return {
       can,
+      spaces,
       cannot:
         (messages
           ? "It can't change your email or password, or move or delete your account."
@@ -206,6 +304,7 @@ export const describeBlueskyOAuthScopes = (
   }
   return {
     can,
+    spaces,
     cannot:
       (granular
         ? "It can't do anything else, change your email or password, or move or delete your account."

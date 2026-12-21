@@ -114,6 +114,7 @@ describe('atproto OAuth consent', () => {
         },
         scopes: ['atproto', 'transition:generic'],
         grantedScopes: ['atproto', 'transition:generic'],
+        spaceTitles: {},
         accounts: [
           {
             did: 'did:plc:alice',

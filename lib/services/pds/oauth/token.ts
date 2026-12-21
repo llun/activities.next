@@ -1,11 +1,16 @@
 import crypto from 'node:crypto'
 
 import type { PdsSessionKeys } from '@/lib/config/blueskyPds'
-import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import {
+  getPdsConfig,
+  getPdsSessionKeys,
+  isPdsSpacesAllowedDid
+} from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
 import { PdsError } from '@/lib/services/pds/errors'
 import { getHostedSessionPrincipal } from '@/lib/services/pds/principal'
 import { getPdsAudience } from '@/lib/services/pds/sessions'
+import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import {
   PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
@@ -23,7 +28,7 @@ import {
   invalidDpopProofError,
   invalidGrantError
 } from './errors'
-import { getPdsOAuthGrantedScope } from './scopes'
+import { getPdsOAuthGrantedScope, resolvePdsOAuthTokenScope } from './scopes'
 
 // The reference provider's lifetimes: a public client's session lasts at most
 // two weeks from sign-in (its refresh token until then); a confidential
@@ -79,6 +84,17 @@ const requireActiveAccount = async (
     throw error
   }
   if (status !== 'active') throw invalidGrantError('Account may not sign in')
+}
+
+// The scope a token carries for `did`: `space:` permissions only while the
+// domain serves Spaces to this account, with `authority=self` resolved.
+const tokenScopeFor = (scope: string, did: string, domain: string): string => {
+  const normalized = normalizeServedDomainChoice(domain)
+  const entry = normalized ? getPdsConfig()?.[normalized] : undefined
+  return resolvePdsOAuthTokenScope(scope, {
+    did,
+    spaces: entry ? isPdsSpacesAllowedDid(entry, did) : false
+  })
 }
 
 const sessionLifetimes = (
@@ -177,7 +193,8 @@ const exchangeAuthorizationCode = async ({
     throw invalidGrantError('PKCE verification failed')
   }
   // The permissions PAR expanded and the screen showed; a refresh keeps them.
-  const scope = getPdsOAuthGrantedScope(request.parameters)
+  const grantedScope = getPdsOAuthGrantedScope(request.parameters)
+  const scope = tokenScopeFor(grantedScope, request.did, domain)
 
   const sessionId = parsed.id
   const refreshToken = `${sessionId}.${crypto.randomBytes(24).toString('base64url')}`
@@ -191,6 +208,8 @@ const exchangeAuthorizationCode = async ({
     clientId: client.clientId,
     clientAuth,
     scope,
+    // The approval holds what was shown, before `self` was resolved.
+    approvedScope: grantedScope,
     dpopJkt: jkt,
     refreshTokenHash: hashOAuthToken(refreshToken),
     refreshExpiresAt,
@@ -293,13 +312,16 @@ const refreshRefreshToken = async ({
   })
   if (!rotated) throw invalidGrantError('Refresh token was already used')
 
+  // A switch turned off, or a DID taken off the list, since the grant drops
+  // its `space:` permissions from new tokens; the stored grant keeps them.
+  const scope = tokenScopeFor(session.scope, session.did, domain)
   return {
     access_token: signOAuthAccessToken({
       keys,
       issuer,
       audience: requireAudience(domain),
       did: session.did,
-      scope: session.scope,
+      scope,
       clientId: session.clientId,
       sessionId: session.id,
       jkt,
@@ -308,7 +330,7 @@ const refreshRefreshToken = async ({
     token_type: 'DPoP',
     expires_in: PDS_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
     refresh_token: nextRefreshToken,
-    scope: session.scope,
+    scope,
     sub: session.did
   }
 }

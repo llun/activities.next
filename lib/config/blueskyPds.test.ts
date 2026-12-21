@@ -83,7 +83,8 @@ describe('Bluesky PDS config', () => {
         allowActors: ['alice@example.com', 'bob@example.com'],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+        spaces: { enabled: false, allowDids: [] }
       },
       'disabled.example.com': {
         domain: 'disabled.example.com',
@@ -94,7 +95,8 @@ describe('Bluesky PDS config', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+        spaces: { enabled: false, allowDids: [] }
       }
     })
 
@@ -217,7 +219,8 @@ describe('Bluesky PDS config', () => {
         allowActors: [],
         relays: ['https://bsky.network'],
         clientSignIn: false,
-        oauth: false
+        oauth: false,
+        spaces: { enabled: false, allowDids: [] }
       }
     })
     expect(getPdsDomainForHostname('self.example.com')).toBeNull()
@@ -344,6 +347,130 @@ describe('Bluesky PDS config', () => {
     const pds = getPdsConfig()
     expect(pds?.['example.com']?.clientSignIn).toBe(false)
     expect(pds?.['signin.example.com']?.clientSignIn).toBe(true)
+  })
+
+  describe('spaces', () => {
+    const entry = (spaces?: unknown) => ({
+      enabled: true,
+      hostname: 'pds.example.com',
+      clientSignIn: true,
+      oauth: true,
+      ...(spaces === undefined ? {} : { spaces })
+    })
+
+    it('is off for nobody by default', async () => {
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        'example.com': entry(),
+        'on.example.com': {
+          ...entry({ enabled: true }),
+          hostname: 'pds.on.example.com'
+        }
+      })
+      const { logger } = await import('@/lib/utils/logger')
+      const { getPdsConfig, isPdsSpacesAllowedDid } =
+        await import('./blueskyPds')
+
+      const pds = getPdsConfig()!
+      expect(pds['example.com'].spaces).toEqual({
+        enabled: false,
+        allowDids: []
+      })
+      // On with no allowDids: nobody.
+      expect(pds['on.example.com'].spaces).toEqual({
+        enabled: true,
+        allowDids: []
+      })
+      expect(isPdsSpacesAllowedDid(pds['on.example.com'], 'did:plc:abc')).toBe(
+        false
+      )
+      expect(logger.warn).not.toHaveBeenCalled()
+    })
+
+    it('allows only the listed DIDs, exactly, while enabled', async () => {
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        'example.com': entry({
+          enabled: true,
+          allowDids: ['did:plc:abc', 'did:plc:abc', 'did:web:owner.example']
+        }),
+        'off.example.com': {
+          ...entry({ enabled: false, allowDids: ['did:plc:abc'] }),
+          hostname: 'pds.off.example.com'
+        }
+      })
+      const { getPdsConfig, isPdsSpacesAllowedDid } =
+        await import('./blueskyPds')
+
+      const pds = getPdsConfig()!
+      const on = pds['example.com']
+      expect(on.spaces.allowDids).toEqual([
+        'did:plc:abc',
+        'did:web:owner.example'
+      ])
+      expect(isPdsSpacesAllowedDid(on, 'did:plc:abc')).toBe(true)
+      expect(isPdsSpacesAllowedDid(on, 'did:plc:ABC')).toBe(false)
+      expect(isPdsSpacesAllowedDid(on, 'did:plc:ab')).toBe(false)
+      expect(isPdsSpacesAllowedDid(on, 'did:plc:abcd')).toBe(false)
+      expect(isPdsSpacesAllowedDid(pds['off.example.com'], 'did:plc:abc')).toBe(
+        false
+      )
+    })
+
+    it('drops a value that is not a DID with a warning that does not name it', async () => {
+      process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+        'example.com': entry({
+          enabled: true,
+          allowDids: [
+            'did:plc:abc',
+            'alice@example.com',
+            ' did:plc:padded',
+            42,
+            'did:plc:'
+          ]
+        })
+      })
+      const { logger } = await import('@/lib/utils/logger')
+      const { getPdsConfig } = await import('./blueskyPds')
+
+      expect(getPdsConfig()!['example.com'].spaces).toEqual({
+        enabled: true,
+        allowDids: ['did:plc:abc']
+      })
+      expect(logger.warn).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain(
+        'alice@example.com'
+      )
+    })
+
+    it.each([
+      ['a string', 'yes'],
+      ['null', null],
+      ['an array', [true]],
+      ['a non-boolean enabled', { enabled: 'true' }],
+      ['a non-array allowDids', { enabled: true, allowDids: 'did:plc:abc' }]
+    ])(
+      'turns Spaces off and keeps the rest of the entry for %s',
+      async (_label, spaces) => {
+        process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+          'example.com': entry(spaces)
+        })
+        const { logger } = await import('@/lib/utils/logger')
+        const { getPdsConfig, getPdsDomainForHostname } =
+          await import('./blueskyPds')
+
+        const pds = getPdsConfig()
+        expect(pds?.['example.com']).toMatchObject({
+          enabled: true,
+          hostname: 'pds.example.com',
+          clientSignIn: true,
+          oauth: true,
+          spaces: { enabled: false, allowDids: [] }
+        })
+        expect(getPdsDomainForHostname('pds.example.com')?.domain).toBe(
+          'example.com'
+        )
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+      }
+    )
   })
 
   it('warns and disables the whole config when any relay URL is invalid', async () => {

@@ -2133,6 +2133,16 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
       'com.atproto.moderation.createReport',
       'com.atproto.server.createAccount',
       'com.atproto.identity.updateHandle',
+      // Spaces are off on this domain: every space method, served or not.
+      'com.atproto.space.createSpace',
+      'com.atproto.space.getSpace',
+      'com.atproto.space.listSpaces',
+      'com.atproto.space.applyWrites',
+      'com.atproto.space.getRecord',
+      'com.atproto.space.getRepo',
+      'com.atproto.space.getBlob',
+      'com.atproto.space.getDelegationToken',
+      'com.atproto.memberspace.putMembers',
       'com.example.unknownMethod'
     ])(
       'answers 501 MethodNotImplemented for %s on enabled PDS host',
