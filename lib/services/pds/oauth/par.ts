@@ -1,17 +1,21 @@
 import crypto from 'node:crypto'
 
-import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import { getPdsConfig, getPdsSessionKeys } from '@/lib/config/blueskyPds'
 import type { Database } from '@/lib/database/types'
+import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import { authenticatePdsOAuthClient } from './clientAuth'
 import { resolvePdsOAuthClient } from './clientMetadata'
 import { verifyDpopProof } from './dpop'
 import { PdsOAuthError, invalidDpopProofError } from './errors'
-import { PdsPermissionSetError } from './permissionSets'
-import { buildPdsOAuthTokenScope, findUnsupportedPdsOAuthScope } from './scopes'
-
-/** The longest granted scope, once permission sets are expanded. */
-export const PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH = 4096
+import { PdsLexiconError } from './permissionSets'
+import {
+  PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH,
+  type PdsOAuthGrant,
+  PdsUnsupportedScopeError,
+  buildPdsOAuthGrant,
+  findUnsupportedPdsOAuthScope
+} from './scopes'
 
 /**
  * The fixed scopes this server advertises. Granular permissions (`repo:`,
@@ -38,6 +42,14 @@ const invalidScope = (message: string) =>
 
 const parseScopes = (value: string | null): string[] =>
   (value ?? '').split(' ').filter(Boolean)
+
+// Whether `domain` serves atproto Spaces: its `spaces.enabled` flag, read now.
+// Which accounts may use them is decided at the code exchange and per call.
+const servesSpaces = (domain: string): boolean => {
+  const normalized = normalizeServedDomainChoice(domain)
+  const entry = normalized ? getPdsConfig()?.[normalized] : undefined
+  return entry?.spaces.enabled ?? false
+}
 
 /**
  * Validates a pushed authorization request and stores it: the client is
@@ -124,7 +136,8 @@ export const handlePdsOAuthPar = async ({
   if (!scopes.includes('atproto')) {
     throw invalidScope('scope must include atproto')
   }
-  const unsupported = findUnsupportedPdsOAuthScope(scopes)
+  const spaces = servesSpaces(domain)
+  const unsupported = findUnsupportedPdsOAuthScope(scopes, { spaces })
   if (unsupported) throw invalidScope(unsupported)
   const clientScopes = parseScopes(client.metadata.scope ?? null)
   if (scopes.some((scope) => !clientScopes.includes(scope))) {
@@ -143,17 +156,22 @@ export const handlePdsOAuthPar = async ({
   if (loginHint !== null && loginHint.length > 2048) {
     throw invalidRequest('login_hint is too long')
   }
-  // Each permission set is read once, here: the screen, the approval and the
-  // session all use this, so a set changed later never widens what was shown.
-  let grantedScope: string
+  // Each permission set and space type is read once, here: the screen, the
+  // approval and the session all use this, so a lexicon changed later never
+  // widens what was shown.
+  let grant: PdsOAuthGrant
   try {
-    grantedScope = await buildPdsOAuthTokenScope(scopes.join(' '))
+    grant = await buildPdsOAuthGrant(scopes.join(' '), { spaces })
   } catch (error) {
-    if (error instanceof PdsPermissionSetError) {
+    if (
+      error instanceof PdsLexiconError ||
+      error instanceof PdsUnsupportedScopeError
+    ) {
       throw invalidScope(error.message)
     }
     throw error
   }
+  const grantedScope = grant.scope
   // Every access token carries it: a grant past this would not fit a header.
   if (grantedScope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
     throw invalidScope('This app asks for more permissions than can be granted')
@@ -173,6 +191,10 @@ export const handlePdsOAuthPar = async ({
       redirect_uri: redirectUri,
       scope: scopes.join(' '),
       granted_scope: grantedScope,
+      // The space types' titles the screen shows beside their NSIDs.
+      ...(Object.keys(grant.spaceTitles).length > 0
+        ? { space_titles: grant.spaceTitles }
+        : {}),
       state,
       ...(loginHint ? { login_hint: loginHint } : {}),
       ...(responseMode ? { response_mode: responseMode } : {}),

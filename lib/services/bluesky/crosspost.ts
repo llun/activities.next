@@ -40,6 +40,7 @@ import {
   type BlueskyAgent,
   BlueskyHostedAccountInactiveError,
   BlueskyRequestError,
+  BlueskySessionChangedError,
   BlueskySessionEndedError,
   BlueskyUnexpectedAnswerError,
   getBlueskyAgent
@@ -73,6 +74,8 @@ import {
   parseBlueskyPostView
 } from './records'
 import { buildBlueskyFacets, normalizeBlueskyMentions } from './richText'
+import { getStatsCardContent } from './statsCard'
+import { renderStatsCard } from './statsCardImage'
 import { deterministicTid } from './tid'
 import {
   isBlueskyQuoteDisabled,
@@ -341,6 +344,58 @@ export const uploadImage = async (
   }
 }
 
+/**
+ * The stats card for an activity post (statsCard.ts), uploaded to the agent's
+ * PDS, or null when the post's activity gets none or the card could not be
+ * drawn or was refused: the copy then goes without it, as it did before
+ * cards. A transient upload failure or an ended session is thrown.
+ */
+const uploadStatsCard = async (
+  agent: BlueskyAgent,
+  actor: Actor,
+  status: PostStatus
+): Promise<CrosspostImage | null> => {
+  try {
+    const content = getStatsCardContent({
+      fitness: status.fitness,
+      text: status.text,
+      createdAt: status.createdAt,
+      domain: actor.domain
+    })
+    if (!content) return null
+    const card = await renderStatsCard(content)
+    const fitted = await fitImageForBluesky(
+      card.png,
+      BLUESKY_MAX_POST_IMAGE_BYTES
+    )
+    const blob = await agent.uploadBlob(fitted.bytes, fitted.mimeType)
+    return {
+      image: blob,
+      alt: card.alt,
+      aspectRatio: { width: fitted.width, height: fitted.height }
+    }
+  } catch (error) {
+    // A blip (a 5xx, 429 or timeout) or an ended or changed session fails the
+    // whole copy, as a photo's upload does, so the job's retry brings the card
+    // back. Anything else (a card that cannot be drawn, a refused upload) is
+    // logged as an error, so a broken card (missing fonts) shows in error
+    // reporting, and the copy goes without it.
+    if (
+      isRetryableBlueskyWriteError(error) ||
+      error instanceof BlueskySessionEndedError ||
+      error instanceof BlueskySessionChangedError
+    ) {
+      throw error
+    }
+    logger.error({
+      message: 'Could not add the stats card to a Bluesky copy',
+      statusId: status.id,
+      err: toLoggableError(error)
+    })
+    return null
+  }
+}
+
 const uploadLinkPreviewThumb = async (
   agent: BlueskyAgent,
   imageUrl: string | null | undefined
@@ -561,7 +616,9 @@ const assembleRecord = async (
   replyRefs: { root: StrongRef; parent: StrongRef } | null,
   quoteRef: StrongRef | null,
   images: CrosspostImage[],
-  hasDroppedMedia: boolean
+  hasDroppedMedia: boolean,
+  // Whether `images` ends with the activity's stats card.
+  hasStatsCard = false
 ): Promise<Record<string, unknown>> => {
   const hasContentWarning = Boolean(status.summary?.trim())
   const textFields = await buildCrosspostTextFields(database, actor, status, {
@@ -601,8 +658,10 @@ const assembleRecord = async (
       : record
   }
 
+  // The label is for the post's own photos, never a stats card alone.
+  const photoCount = images.length - (hasStatsCard ? 1 : 0)
   const labels =
-    status.sensitive && images.length > 0
+    status.sensitive && photoCount > 0
       ? {
           $type: 'com.atproto.label.defs#selfLabels',
           values: [{ val: GRAPHIC_MEDIA_LABEL }]
@@ -639,13 +698,25 @@ const buildRecord = async (
   fallback: (() => Promise<Record<string, unknown>>) | null
 }> => {
   const hasContentWarning = Boolean(status.summary?.trim())
-  const { images, firstImages, hasDroppedMedia } = hasContentWarning
+  const {
+    images: photos,
+    firstImages,
+    hasDroppedMedia
+  } = hasContentWarning
     ? {
         images: [],
         firstImages: [],
         hasDroppedMedia: status.attachments.length > 0
       }
     : await uploadCrosspostImages(database, agent, actor, status.attachments)
+  // An activity's stats card goes last, while the copy has room for it: the
+  // only image of a post with no photos, else after them. A refused gallery
+  // falls back to the first four photos alone.
+  const card =
+    hasContentWarning || photos.length >= MAX_CROSSPOST_GALLERY_ITEMS
+      ? null
+      : await uploadStatsCard(agent, actor, status)
+  const images = card ? [...photos, card] : photos
   const record = await assembleRecord(
     database,
     agent,
@@ -654,7 +725,8 @@ const buildRecord = async (
     replyRefs,
     quoteRef,
     images,
-    hasDroppedMedia
+    hasDroppedMedia,
+    Boolean(card)
   )
   const fallback =
     images.length > MAX_CROSSPOST_IMAGES
@@ -667,7 +739,9 @@ const buildRecord = async (
             replyRefs,
             quoteRef,
             firstImages,
-            true
+            // Links back only when photos are left out: four photos and the
+            // card fall back to the four photos, all the post's own.
+            hasDroppedMedia || photos.length > MAX_CROSSPOST_IMAGES
           )
       : null
   return { record, fallback }

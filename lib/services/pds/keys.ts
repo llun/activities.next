@@ -1,6 +1,7 @@
-import { Secp256k1Keypair } from '@atproto/crypto'
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
 
 import {
+  PDS_KEM_KEY_HKDF_INFO,
   PDS_SIGNING_KEY_HKDF_INFO,
   decryptSecret,
   encryptSecret
@@ -66,4 +67,63 @@ export const loadPdsSigningKey = async (
   })
   const rawPrivateKey = Buffer.from(base64PrivateKey, 'base64')
   return Secp256k1Keypair.import(rawPrivateKey, { exportable })
+}
+
+const exportBase64 = async (
+  keypair: P256Keypair | Secp256k1Keypair
+): Promise<string> => {
+  const exported = await keypair.export()
+  return Buffer.from(
+    exported.buffer,
+    exported.byteOffset,
+    exported.byteLength
+  ).toString('base64')
+}
+
+/**
+ * Generates a fresh exportable P-256 KEM keypair (`#atproto_kem`): spaces use
+ * it to derive the MAC keys of their responses. It never signs and is never
+ * logged.
+ */
+export const createPdsKemKey = (): Promise<P256Keypair> =>
+  P256Keypair.create({ exportable: true })
+
+/**
+ * Encrypts a P-256 KEM private key in the same envelope as the signing key,
+ * under its own HKDF label and bound to `did` via AAD.
+ */
+export const encryptPdsKemKey = async (
+  keypair: P256Keypair,
+  did: string,
+  options: PdsSigningKeySecretOptions = {}
+): Promise<string> => {
+  if (!did) {
+    throw new Error('DID is required to encrypt a PDS KEM key')
+  }
+  return encryptSecret(await exportBase64(keypair), {
+    info: PDS_KEM_KEY_HKDF_INFO,
+    aad: did,
+    ...options
+  })
+}
+
+/**
+ * Decrypts and imports the KEM keypair stored on a `pds_repos` row, verifying
+ * that the ciphertext is bound to `did`.
+ */
+export const loadPdsKemKey = async (
+  repoRow: { did: string; kemKey: string },
+  options: PdsSigningKeySecretOptions = {}
+): Promise<P256Keypair> => {
+  if (!repoRow.did) {
+    throw new Error('DID is required to decrypt a PDS KEM key')
+  }
+  const base64PrivateKey = decryptSecret(repoRow.kemKey, {
+    info: PDS_KEM_KEY_HKDF_INFO,
+    aad: repoRow.did,
+    ...options
+  })
+  return P256Keypair.import(Buffer.from(base64PrivateKey, 'base64'), {
+    exportable: false
+  })
 }

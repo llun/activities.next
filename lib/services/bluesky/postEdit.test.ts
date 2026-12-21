@@ -1050,6 +1050,151 @@ describe('Bluesky post edit job', () => {
       })
     })
 
+    it('keeps an activity’s stats card as the last image, with its own alt text', async () => {
+      const { status, uri } = await crossposted()
+      await database.updateNote({
+        statusId: status.id,
+        text: status.text,
+        summary: null,
+        sensitive: true
+      })
+      const file = await database.createFitnessFile({
+        actorId: actor.id,
+        statusId: status.id,
+        path: `fitness/edit-${counter}.fit`,
+        fileName: 'ride.fit',
+        fileType: 'fit',
+        mimeType: 'application/vnd.ant.fit',
+        bytes: 100
+      })
+      await database.updateFitnessFileActivityData(file!.id, {
+        totalDistanceMeters: 42_712,
+        activityType: 'ride'
+      })
+      await database.updateFitnessFileProcessingStatus(file!.id, 'completed')
+      await database.createAttachment({
+        actorId: actor.id,
+        statusId: status.id,
+        mediaType: 'image/png',
+        url: `https://${TEST_DOMAIN}/files/photo-1.png`,
+        width: 4,
+        height: 2,
+        name: 'new alt 1',
+        createdAt: Date.now() + 1
+      })
+      await claim(status, uri)
+      const photo = {
+        image: { $type: 'blob', ref: { $link: cid('1') } },
+        alt: 'old alt 1',
+        aspectRatio: { width: 4, height: 2 }
+      }
+      const card = {
+        image: { $type: 'blob', ref: { $link: cid('9') } },
+        alt: 'Stats card: Ride, Original text. Distance 42.7 km.',
+        aspectRatio: { width: 1200, height: 675 }
+      }
+      answerGetRecord({
+        ...oldRecord(),
+        embed: { $type: 'app.bsky.embed.images', images: [photo, card] }
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      const record = putCalls()[0]?.[1].record
+      expect(record.embed.images).toEqual([
+        { ...photo, alt: 'new alt 1' },
+        card
+      ])
+      // No link back: the card is not a photo the copy left out.
+      expect(record.text).toBe('Edited text')
+      expect(record.labels).toEqual({
+        $type: 'com.atproto.label.defs#selfLabels',
+        values: [{ val: 'graphic-media' }]
+      })
+    })
+
+    it('adds no graphic-media label to a copy whose only image is the stats card, even with its activity file gone', async () => {
+      const { status, uri } = await crossposted()
+      await database.updateNote({
+        statusId: status.id,
+        text: status.text,
+        summary: null,
+        sensitive: true
+      })
+      await claim(status, uri)
+      const card = {
+        image: { $type: 'blob', ref: { $link: cid('9') } },
+        alt: 'Stats card: Ride. Distance 42.7 km.',
+        aspectRatio: { width: 1200, height: 675 }
+      }
+      answerGetRecord({
+        ...oldRecord(),
+        embed: { $type: 'app.bsky.embed.images', images: [card] }
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      const record = putCalls()[0]?.[1].record
+      expect(record.embed.images).toEqual([card])
+      expect(record).not.toHaveProperty('labels')
+      expect(record.text).toBe('Edited text')
+    })
+
+    it('keeps the stats card last in a gallery copy and pairs the photos’ alt text', async () => {
+      const { status, uri } = await crossposted()
+      const indexes = [1, 2, 3, 4]
+      for (const index of indexes) {
+        await database.createAttachment({
+          actorId: actor.id,
+          statusId: status.id,
+          mediaType: 'image/png',
+          url: `https://${TEST_DOMAIN}/files/photo-${index}.png`,
+          width: 4,
+          height: 2,
+          name: `new alt ${index}`,
+          createdAt: Date.now() + index
+        })
+      }
+      await claim(status, uri)
+      const item = (index: number) => ({
+        $type: 'app.bsky.embed.gallery#image',
+        image: { $type: 'blob', ref: { $link: cid(String(index)) } },
+        alt: `old alt ${index}`,
+        aspectRatio: { width: 4, height: 2 }
+      })
+      const card = {
+        $type: 'app.bsky.embed.gallery#image',
+        image: { $type: 'blob', ref: { $link: cid('9') } },
+        alt: 'Stats card: Ride. Distance 42.7 km.',
+        aspectRatio: { width: 1200, height: 675 }
+      }
+      answerGetRecord({
+        ...oldRecord(),
+        embed: {
+          $type: 'app.bsky.embed.gallery',
+          items: [...indexes.map(item), card]
+        }
+      })
+      post.mockResolvedValue({ uri, cid: NEW_CID })
+      showOnAppView(uri, NEW_CID)
+
+      await sendBlueskyPostEdit(database, uri, { sleep: noSleep })
+
+      const record = putCalls()[0]?.[1].record
+      expect(record.embed.items).toEqual([
+        ...indexes.map((index) => ({
+          ...item(index),
+          alt: `new alt ${index}`
+        })),
+        card
+      ])
+      expect(record.text).toBe('Edited text')
+    })
+
     it('keeps the alt text of a gallery copy in step', async () => {
       const { status, uri } = await crossposted()
       const indexes = [1, 2, 3, 4, 5, 6]

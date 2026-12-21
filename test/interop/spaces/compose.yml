@@ -1,0 +1,82 @@
+# The reference atproto PDS and a local PLC directory, for
+# `yarn test:interop` only (docs/setup.md, "Running the atproto Spaces
+# interop suite").
+# Images are pinned by digest; the PDS image's tag 0.4.7001 carries
+# @atproto/pds 0.7.1 (with @atproto/space 0.1.1). Secrets come from the
+# git-ignored `.env.interop` that `test/interop/globalSetup.ts` writes with
+# throwaway values on every run. Ports bind to loopback only.
+name: activities-spaces-interop
+
+services:
+  plc-db:
+    image: mirror.gcr.io/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_USER: plc
+      POSTGRES_PASSWORD: ${PLC_DB_PASSWORD:?run through yarn test:interop}
+      POSTGRES_DB: plc
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U plc -d plc']
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  plc:
+    image: ghcr.io/bluesky-social/did-method-plc:plc-f2ab7516bac5bc0f3f86842fa94e996bd1b3815b@sha256:c78a4e972c356610851078757f1ebe4f359634c24909209d740c1dbe74395b83
+    depends_on:
+      plc-db:
+        condition: service_healthy
+    environment:
+      PORT: '2582'
+      DD_TRACE_ENABLED: 'false'
+      DB_CREDS_JSON: '{"username":"plc","password":"${PLC_DB_PASSWORD}","host":"plc-db","port":"5432","database":"plc"}'
+      DB_MIGRATE_CREDS_JSON: '{"username":"plc","password":"${PLC_DB_PASSWORD}","host":"plc-db","port":"5432","database":"plc"}'
+    ports:
+      - '127.0.0.1:2582:2582'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'wget',
+          '-q',
+          '-O',
+          '/dev/null',
+          'http://127.0.0.1:2582/_health'
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  pds:
+    image: ghcr.io/bluesky-social/pds:0.4.7001@sha256:3d8625e1294ccd4642fdc9a1e23eb6f502847e582f9599262761beaac57dbdfa
+    depends_on:
+      plc:
+        condition: service_healthy
+    environment:
+      PDS_PORT: '2583'
+      PDS_HOSTNAME: localhost
+      PDS_DEV_MODE: 'true'
+      PDS_DATA_DIRECTORY: /pds
+      PDS_BLOBSTORE_DISK_LOCATION: /pds/blocks
+      PDS_DID_PLC_URL: http://plc:2582
+      PDS_SPACES_MIGRATION: enabled
+      PDS_UNSAFE_DISABLE_INVITE_CODES: 'true'
+      PDS_JWT_SECRET: ${PDS_JWT_SECRET:?run through yarn test:interop}
+      PDS_ADMIN_PASSWORD: ${PDS_ADMIN_PASSWORD:?run through yarn test:interop}
+      PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: ${PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX:?run through yarn test:interop}
+    tmpfs:
+      - /pds
+    ports:
+      - '127.0.0.1:2583:2583'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'wget',
+          '-q',
+          '-O',
+          '/dev/null',
+          'http://127.0.0.1:2583/xrpc/_health'
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 90

@@ -264,6 +264,8 @@ NODE_ENV=production ./scripts/backup/downloadProductionArchive.ts --skip-storage
 ./scripts/backup/downloadProductionArchive.ts --help
 ```
 
+The archive therefore holds the private data of atproto permissioned spaces too: the `pds_spaces` and `pds_space_*` rows, the blobs only space records name (stored under `pds-blobs/` with the rest), and each account's encrypted KEM key on `pds_repos` (useless without the instance's `ACTIVITIES_SECRET_PHASE`). Handle an archive as private data. Deleting a hosted account (`deletePdsRepoContent`, which keeps the tombstone row, or `deletePdsRepoData`) removes every space row of the DID with its blob files, and the tombstone keeps no KEM key.
+
 #### Options
 
 - `--env-file <path>` — Path to the environment configuration file to load (default: `.env.production`).

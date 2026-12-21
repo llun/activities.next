@@ -433,12 +433,16 @@ const asyncIterableToWebStream = (
   })
 }
 
+/** A streamed archive: a CAR, or a space repo's STAR given `contentType`. */
 export const xrpcCarResponse = async (
   iterable: AsyncIterable<Uint8Array>,
-  { isHead = false }: { isHead?: boolean } = {}
+  {
+    isHead = false,
+    contentType = XRPC_CAR_CONTENT_TYPE
+  }: { isHead?: boolean; contentType?: string } = {}
 ): Promise<Response> => {
   const headers = baseCorsHeaders()
-  headers.set('Content-Type', XRPC_CAR_CONTENT_TYPE)
+  headers.set('Content-Type', contentType)
 
   if (isHead) {
     await closeIterableSafely(iterable)

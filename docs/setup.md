@@ -389,6 +389,7 @@ ACTIVITIES_BLUESKY_PDS='{
 - `relays` is an optional list of HTTPS relay origins to ask for a crawl at start-up (default `https://bsky.network`; `[]` disables crawl requests).
 - `clientSignIn` (default `false`) lets members sign in to Bluesky apps with app passwords while the domain has no saved setting of its own. See **Signing in from Bluesky apps** below.
 - `oauth` (default `false`) turns the domain's PDS into an atproto OAuth authorization server, so apps can sign in with OAuth instead of an app password. It needs `clientSignIn` (or the domain's switch) and `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`. See **Signing in from Bluesky apps** below.
+- `spaces` (optional, `{ "enabled": false, "allowDids": [] }` by default) is the preview switch for atproto Spaces (private, per-app data). With `enabled` on, apps may ask for `space:` permissions at OAuth sign-in, and only the accounts whose DID is listed in `allowDids` (exact match; empty allows nobody) get them. Spaces also need `oauth` and the client sign-in switch. A malformed value turns Spaces off for that domain and logs a warning, without turning the PDS off. With it on, listed accounts can create personal spaces (owner-only data) and read and write them from an app signed in with OAuth; see "atproto Spaces" in [the Mastodon API compatibility guide](mastodon-api-compatibility.md). Space calls carry `Authorization: DPoP`, so the production gateway already sends them to the web app (Cloud Run); the read-only PDS process never serves them. Turning it off answers `501` again and keeps the stored spaces.
 
 Unset or blank turns the PDS off; malformed JSON or an invalid entry turns it off and logs a warning, and a hostname used twice or equal to a served domain drops only that domain. See [Environment Variables](environment-variables.md) for the full schema.
 
@@ -490,7 +491,7 @@ GRANT SELECT ON domains, server_settings, kysely_migration, kysely_migration_loc
 GRANT SELECT, INSERT, UPDATE, DELETE ON "rateLimit" TO pds_reader;
 ```
 
-It needs no `pds_preferences` or `pds_backlinks`: the session and write methods that read them go to the web app. On the PDS hostname the process answers `/.well-known/atproto-did` only for `<name>.<PDS hostname>` hosts (the PDS hostname itself answers 404; a PDS hostname that is also a served domain, a misconfiguration the PDS refuses, is answered as that domain, which needs the web app); a served domain's is answered by the web app, which may read `bluesky_accounts` for it, a table this role does not need. Set `ACTIVITIES_QUEUE_DATABASE_RUNNER=off` on that process: this role cannot read `queue_jobs`, so its database queue runner would only poll into `permission denied` every second, while the web app and the queue workers run jobs. The background sweeps the process starts like every runner (delayed actor deletion, the Bluesky Home sync) need more than these grants and fail harmlessly without them, logging an error each round; the web app runs them with its own access. The gateway sends the web app any XRPC request that carries an `Authorization` header (including `Authorization: DPoP`), plus `com.atproto.server.createSession`, `/api/atproto-oauth/*`, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on PDS hostnames; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
+It needs no `pds_preferences` or `pds_backlinks`: the session and write methods that read them go to the web app. Grant it nothing on `pds_spaces` or any `pds_space_*` table: permissioned spaces are private and only the web app serves them. Its `SELECT` on `pds_repos` also reads each account's encrypted KEM key, which, like the signing key, it cannot decrypt unless it runs with the web app's `ACTIVITIES_SECRET_PHASE`. On the PDS hostname the process answers `/.well-known/atproto-did` only for `<name>.<PDS hostname>` hosts (the PDS hostname itself answers 404; a PDS hostname that is also a served domain, a misconfiguration the PDS refuses, is answered as that domain, which needs the web app); a served domain's is answered by the web app, which may read `bluesky_accounts` for it, a table this role does not need. Set `ACTIVITIES_QUEUE_DATABASE_RUNNER=off` on that process: this role cannot read `queue_jobs`, so its database queue runner would only poll into `permission denied` every second, while the web app and the queue workers run jobs. The background sweeps the process starts like every runner (delayed actor deletion, the Bluesky Home sync) need more than these grants and fail harmlessly without them, logging an error each round; the web app runs them with its own access. The gateway sends the web app any XRPC request that carries an `Authorization` header (including `Authorization: DPoP`), plus `com.atproto.server.createSession`, `/api/atproto-oauth/*`, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on PDS hostnames; the public reads and `com.atproto.sync.subscribeRepos` stay on the PDS process.
 
 Set the same `ACTIVITIES_PDS_GATEWAY_SECRET` (at least 32 characters, for example `openssl rand -hex 32`; never commit or log it) on the web app, and have the gateway, on each request it forwards:
 
@@ -584,6 +585,47 @@ Read the applicable rules and review checks below before changing this subsystem
 - `yarn migrate` applies every pending migration with Kysely's migrator (`scripts/database/migrate.ts`, which prints the database it resolved before it does anything); `yarn migrate:status` lists the applied and pending migrations, the Knex handover state and a held SQLite migration lock without writing anything (it creates no table and no SQLite file); `yarn migrate:down` rolls back the last migration, never the baseline; `yarn migrate:unlock` releases the SQLite migration lock a killed run left held; `yarn migrate:make <name>` creates `migrations/<timestamp>_<name>.ts` from `migrations/migration.stub`. Always create migrations with `yarn migrate:make`, then register the new module in `migrations/index.ts` and its name in `migrations/names.ts` — the runner reads that static map, not the directory, the startup check reads the names without loading the modules, `yarn typecheck` fails when the map and the names disagree, and `lib/database/migrate/index.test.ts` fails when they and the files do. A migration exports `up(db)` (and `down(db)`) taking a `Kysely<any>`; each runs in its own transaction on both backends unless it exports `config = { transaction: false }`. The first migration, `20261014000000_baseline`, is the Knex handover (see **Keeping the reference schema dumps in sync** below and the [handover section in docs/maintenance.md](maintenance.md#upgrading-past-the-knex-handover)); the 181 Knex migrations it stands for ran in v1.192.34 and earlier releases and are not in this checkout.
 - **Local database is local-only.** For development and tests, use either **SQLite** on `localhost` (`ACTIVITIES_DATABASE_CLIENT=better-sqlite3` with a local `*.sqlite3` file, or the `ACTIVITIES_DATABASE` JSON equivalent) or the **PostgreSQL in the docker-compose stack at `activities.local`**. **Never run the dev server, migrations, or tests against a remote/shared/production database** (e.g. a non-local `ACTIVITIES_DATABASE_PG_HOST` such as `<remote-db-host>`). Verify the resolved database target is local before migrating or starting the app. When working in a git worktree, do not copy a main-checkout `.env.local` that points at a remote DB; create a worktree-local SQLite config instead.
 - **Creating test/mock users is allowed** for local verification (for example, to log in and check UI changes), but only against a local database as defined above — never against a remote/shared/production database.
+
+#### Running the atproto Spaces interop suite
+
+`yarn test:interop` checks the `com.atproto.space.*` methods against the
+reference PDS: our side in-process through the XRPC route with an OAuth DPoP
+session, the reference (`@atproto/pds` from the `ghcr.io/bluesky-social/pds`
+image, with a local PLC directory and its PostgreSQL) over HTTP with a password
+session. It needs Docker and runs on a developer's machine or a cloud dev
+container only: `yarn test` leaves `test/interop/` out (`vitest.config.ts`,
+pinned by `test/testSizes.test.ts`), and
+`.github/workflows/interop-local-only.test.ts` fails if a workflow names it.
+
+- `test/interop/globalSetup.ts` writes throwaway secrets to the git-ignored
+  `test/interop/spaces/.env.interop`, runs `docker compose up --wait` on
+  `test/interop/spaces/compose.yml` (images pinned by digest, ports on
+  loopback), and runs `docker compose down --volumes` and deletes the file
+  afterwards, whether the suite passed or not. An interrupted run can leave the
+  stack up: the next run removes it first, volumes included (to keep a
+  stack you started, set `PDS_INTEROP_URL`), or remove it with
+  `docker compose -p activities-spaces-interop down --volumes`.
+- To iterate on the suite, bring the stack up yourself (same compose file and
+  env-file variables), then run
+  `PDS_INTEROP_URL=http://localhost:2583 yarn test:interop`: with
+  `PDS_INTEROP_URL` set, globalSetup leaves the stack alone.
+  `PDS_INTEROP_PLC_URL` (default `http://localhost:2582`) is where the
+  reference account's `atproto_kem` key is read.
+- It compares record CIDs, commits, `listRecords` pages, the `getRepo` STAR
+  (its record entries byte for byte, its metadata with names taken out),
+  `listRepoOps` (revs differ, so they are compared by order of
+  appearance), commit and record MACs, and error names. Cursors are opaque and
+  differ (a record path here, an AT-URI there), so pages are compared, not
+  cursors. Known differences it asserts: a memberspace policy is
+  `400 UnsupportedPolicy` here and created there. Not reachable there: a MAC
+  request to an account with no KEM key (`400 InvalidSpaceMac` here, a `500`
+  there, where every account has one), and sessions without a grant (our
+  checks refuse them before the reference's would; the reference's password
+  session is full access).
+- To move to a newer reference, update the image tag and digest in
+  `compose.yml` (confirm the version in the image's
+  `/app/node_modules/@atproto/pds/package.json`), run the suite, and treat a
+  new mismatch as a bug here unless it is a documented difference.
 
 <a id="agents-database-backends-local-setup"></a>
 

@@ -28,12 +28,10 @@ import type { PdsXrpcHandler, PdsXrpcHandlerContext } from './dispatch'
 import {
   PdsAccountNotFoundError,
   PdsAuthenticationRequiredError,
-  PdsError,
-  PdsMoveOutPendingError
+  PdsError
 } from './errors'
 import { type PdsValidationStatus, validatePdsRecord } from './lexicons'
-import { readMoveOutSession } from './moveSession'
-import { getMovedToHost } from './moved'
+import { refusePdsWriteWhileMoving } from './moveGuard'
 import type { PdsWriteInput } from './prepare'
 import { requireActiveHostedPrincipal } from './principal'
 import {
@@ -149,9 +147,11 @@ const ApplyWritesBody = z.object({
 const invalidRequest = (message: string) =>
   xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400 })
 
-// The body as `schema` reads it, or the response that refuses it: over 2 MiB
-// is 413 before anything is parsed.
-const readBody = async <T>(
+/**
+ * The JSON body as `schema` reads it, or the response that refuses it: over
+ * 2 MiB is 413 before anything is parsed.
+ */
+export const readBody = async <T>(
   req: Request,
   schema: z.ZodType<T>
 ): Promise<T | Response> => {
@@ -203,23 +203,6 @@ const requireOwnRepo = async (
   if (row.did !== did) throw new PdsAuthenticationRequiredError()
 }
 
-// A move snapshots the repo, so no write may land while one is under way or
-// after the account switched away.
-const refuseWhileMoving = async (database: Database, did: string) => {
-  const repo = await database.getPdsRepo({ did })
-  const movedTo = repo ? getMovedToHost(repo) : null
-  if (movedTo) {
-    throw new PdsError(
-      `This Bluesky account has moved to ${movedTo}.`,
-      'AccountMoved',
-      409
-    )
-  }
-  if (await readMoveOutSession(database, did)) {
-    throw new PdsMoveOutPendingError()
-  }
-}
-
 type RepoWrite = { action: 'create' | 'update' | 'delete'; collection: string }
 
 // One write method: the live session and one call of the account's budget
@@ -244,7 +227,7 @@ const writeHandler =
           for (const write of repoWrites(body)) permissions.assertRepo(write)
         })
         await requireOwnRepo(database, body.repo, did, context.pdsDomain.domain)
-        await refuseWhileMoving(database, did)
+        await refusePdsWriteWhileMoving(database, did)
         const limit = await consumePdsWriteRateLimit(
           database,
           did,
@@ -557,7 +540,7 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     }
     const mimeType = req.headers.get('content-type')
     if (!mimeType) return respond(invalidRequest('Content-Type is required'))
-    await refuseWhileMoving(database, did)
+    await refusePdsWriteWhileMoving(database, did)
     // An empty or invalid Content-Length counts as missing: the largest blob.
     const lengthHeader = req.headers.get('content-length')?.trim() ?? ''
     const declared = Number(lengthHeader)

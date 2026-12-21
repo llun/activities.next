@@ -23,6 +23,25 @@ import {
   handleRefreshSession
 } from './sessionXrpc'
 import {
+  handleApplySpaceWrites,
+  handleClearSpaceRecords,
+  handleCreateSpace,
+  handleCreateSpaceRecord,
+  handleDeleteSpace,
+  handleDeleteSpaceRecord,
+  handleGetSpace,
+  handleGetSpaceBlob,
+  handleGetSpaceLatestCommit,
+  handleGetSpaceRecord,
+  handleGetSpaceRepo,
+  handleListSpaceBlobs,
+  handleListSpaceRecords,
+  handleListSpaceRepoOps,
+  handleListSpaces,
+  handlePutSpaceRecord,
+  handleUpdateSpace
+} from './spaces/xrpc'
+import {
   handleApplyWrites,
   handleCreateRecord,
   handleDeleteRecord,
@@ -42,9 +61,11 @@ import {
  *   `chat.bsky.*` to the chat service, `createReport` and the moderation inbox
  *   (`tools.ozone.inbox.*`) to moderation.
  * - `write`: repo and blob writes (`com.atproto.repo.*`).
+ * - `space`: atproto Spaces (`com.atproto.space.*`), only on a domain whose
+ *   `spaces` and `oauth` flags are on (see `isPdsXrpcCategoryEnabled`).
  */
 export type PdsXrpcCategory =
-  'public-read' | 'session' | 'authed-read' | 'proxy' | 'write'
+  'public-read' | 'session' | 'authed-read' | 'proxy' | 'write' | 'space'
 
 export type PdsXrpcHttpMethod = 'GET' | 'POST'
 
@@ -112,6 +133,36 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
   ['POST', 'com.atproto.identity.signPlcOperation'],
   ['POST', 'com.atproto.identity.submitPlcOperation'],
   ['GET', 'com.atproto.identity.getRecommendedDidCredentials']
+]
+
+/**
+ * The stage-1 Spaces methods: the owner's own personal spaces, only on a
+ * domain with Spaces on. The rest of `com.atproto.space.*` (delegation,
+ * writers, notifications, export and import) and `com.atproto.memberspace.*`
+ * have no entry, so they answer 501.
+ */
+export const PDS_SPACE_METHODS: readonly [
+  PdsXrpcHttpMethod,
+  string,
+  PdsXrpcHandler
+][] = [
+  ['POST', 'com.atproto.space.createSpace', handleCreateSpace],
+  ['POST', 'com.atproto.space.updateSpace', handleUpdateSpace],
+  ['POST', 'com.atproto.space.deleteSpace', handleDeleteSpace],
+  ['GET', 'com.atproto.space.getSpace', handleGetSpace],
+  ['GET', 'com.atproto.space.listSpaces', handleListSpaces],
+  ['POST', 'com.atproto.space.createRecord', handleCreateSpaceRecord],
+  ['POST', 'com.atproto.space.putRecord', handlePutSpaceRecord],
+  ['POST', 'com.atproto.space.deleteRecord', handleDeleteSpaceRecord],
+  ['POST', 'com.atproto.space.applyWrites', handleApplySpaceWrites],
+  ['POST', 'com.atproto.space.clearRecords', handleClearSpaceRecords],
+  ['GET', 'com.atproto.space.getRecord', handleGetSpaceRecord],
+  ['GET', 'com.atproto.space.listRecords', handleListSpaceRecords],
+  ['GET', 'com.atproto.space.getLatestCommit', handleGetSpaceLatestCommit],
+  ['GET', 'com.atproto.space.getRepo', handleGetSpaceRepo],
+  ['GET', 'com.atproto.space.listRepoOps', handleListSpaceRepoOps],
+  ['GET', 'com.atproto.space.getBlob', handleGetSpaceBlob],
+  ['GET', 'com.atproto.space.listBlobs', handleListSpaceBlobs]
 ]
 
 /** Every XRPC method the PDS answers, by HTTP method and NSID. */
@@ -183,7 +234,14 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
   write('com.atproto.repo.putRecord', handlePutRecord),
   write('com.atproto.repo.deleteRecord', handleDeleteRecord),
   write('com.atproto.repo.applyWrites', handleApplyWrites),
-  write('com.atproto.repo.uploadBlob', handleUploadBlob)
+  write('com.atproto.repo.uploadBlob', handleUploadBlob),
+
+  ...PDS_SPACE_METHODS.map(([method, nsid, handler]): PdsXrpcDispatchEntry => ({
+    method,
+    nsid,
+    category: 'space',
+    handler
+  }))
 ]
 
 /**
@@ -227,14 +285,22 @@ export const getPdsXrpcDispatchEntry = (
  * Whether `entry` may run on `pdsDomain`: public reads always, every other
  * category only while the domain's "Sign in from Bluesky apps" switch is on
  * (its row's value, else ACTIVITIES_BLUESKY_PDS's `clientSignIn`), read now.
+ * Spaces also need the domain's `oauth` and `spaces.enabled` flags, since
+ * only an OAuth session with a `space:` permission may call them.
  */
 export const isPdsXrpcCategoryEnabled = async (
   entry: PdsXrpcDispatchEntry,
-  pdsDomain: Pick<BlueskyPdsDomainConfig, 'domain'>,
+  pdsDomain: Pick<BlueskyPdsDomainConfig, 'domain' | 'oauth' | 'spaces'>,
   // Called only for a non-public method, so public reads never touch it.
   loadDatabase: () => Database | null
 ): Promise<boolean> => {
   if (entry.category === 'public-read') return true
+  if (
+    entry.category === 'space' &&
+    !(pdsDomain.oauth && pdsDomain.spaces.enabled)
+  ) {
+    return false
+  }
   const database = loadDatabase()
   return (
     database !== null &&

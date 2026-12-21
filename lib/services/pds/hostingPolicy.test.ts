@@ -39,7 +39,9 @@ const config = ({
     allowActors,
     relays: ['https://bsky.network'],
     clientSignIn,
-    oauth
+    oauth,
+
+    spaces: { enabled: false, allowDids: [] }
   }
 })
 

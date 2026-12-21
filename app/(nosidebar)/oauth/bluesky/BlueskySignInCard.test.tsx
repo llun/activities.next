@@ -59,6 +59,31 @@ describe('BlueskySignInCard', () => {
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
   })
 
+  it('names a space type by its title with its NSID under it, or by its NSID alone', () => {
+    show(
+      view({
+        scopes: [
+          'atproto',
+          'space:com.example.bookmarks?collection=com.example.bookmark&manage=create',
+          'space:com.example.notitle?collection=com.example.note'
+        ],
+        spaceTitles: { 'com.example.bookmarks': 'Bookmarks' }
+      })
+    )
+    const items = screen
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+    expect(items).toEqual([
+      'Read and change your private Bookmarks datacom.example.bookmarks',
+      'Create Bookmarks spacescom.example.bookmarks',
+      'Read and change your private com.example.notitle data'
+    ])
+    // The NSID is the muted line under the title, not part of it.
+    const [nsid] = screen.getAllByText('com.example.bookmarks')
+    expect(nsid).toHaveClass('text-muted-foreground', 'text-xs')
+    expect(screen.queryByText('Know which Bluesky account is yours')).toBeNull()
+  })
+
   it('allows with the only account’s did and navigates to the answer', async () => {
     const navigate = show(view())
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))

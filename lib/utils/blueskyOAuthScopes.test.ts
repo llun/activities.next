@@ -149,6 +149,93 @@ describe('describeBlueskyOAuthScopes with granular permissions', () => {
   })
 })
 
+describe('describeBlueskyOAuthScopes with space permissions', () => {
+  const titles = { 'com.example.bookmarks': 'Bookmarks' }
+
+  it('names the type by its title with the NSID under it', () => {
+    const { can, spaces, cannot } = describeBlueskyOAuthScopes(
+      [
+        'atproto',
+        'space:com.example.bookmarks?collection=com.example.bookmark&manage=create&manage=update&manage=delete'
+      ],
+      { spaceTitles: titles }
+    )
+    expect(can).toEqual([])
+    expect(spaces).toEqual([
+      {
+        text: 'Read and change your private Bookmarks data',
+        nsid: 'com.example.bookmarks'
+      },
+      {
+        text: 'Create, change or delete Bookmarks spaces',
+        nsid: 'com.example.bookmarks'
+      }
+    ])
+    expect(cannot).toContain("can't do anything else")
+  })
+
+  it('names a type with no title by its NSID alone', () => {
+    expect(
+      describeBlueskyOAuthScopes([
+        'atproto',
+        'space:com.example.notes?action=read_self'
+      ]).spaces
+    ).toEqual([
+      { text: 'Read your private com.example.notes data', nsid: null }
+    ])
+  })
+
+  it('says read only for a type that declares no collections', () => {
+    expect(
+      describeBlueskyOAuthScopes(['atproto', 'space:com.example.empty'], {
+        spaceTitles: { 'com.example.empty': 'Empty' }
+      }).spaces
+    ).toEqual([
+      { text: 'Read your private Empty data', nsid: 'com.example.empty' }
+    ])
+  })
+
+  it('merges one type’s permissions into one data line', () => {
+    expect(
+      describeBlueskyOAuthScopes(
+        [
+          'atproto',
+          'space:com.example.bookmarks?action=read',
+          'space:com.example.bookmarks?collection=com.example.bookmark&action=create'
+        ],
+        { spaceTitles: titles }
+      ).spaces
+    ).toEqual([
+      {
+        text: 'Read and change your private Bookmarks data',
+        nsid: 'com.example.bookmarks'
+      }
+    ])
+  })
+
+  it('covers every type for space:*', () => {
+    expect(
+      describeBlueskyOAuthScopes(['atproto', 'space:*?manage=delete']).spaces
+    ).toEqual([
+      { text: 'Read all your private space data', nsid: null },
+      { text: 'Delete any of your spaces', nsid: null }
+    ])
+  })
+
+  it('adds space lines beside generic access', () => {
+    const summary = describeBlueskyOAuthScopes(
+      [
+        'atproto',
+        'transition:generic',
+        'space:com.example.bookmarks?collection=com.example.bookmark'
+      ],
+      { spaceTitles: titles }
+    )
+    expect(summary.can).toHaveLength(4)
+    expect(summary.spaces).toHaveLength(1)
+  })
+})
+
 describe('oauthScopesCover', () => {
   it('holds when every wanted scope is approved', () => {
     expect(oauthScopesCover('atproto transition:generic', ['atproto'])).toBe(

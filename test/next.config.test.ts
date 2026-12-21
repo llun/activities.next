@@ -2,6 +2,10 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 
+import {
+  STATS_CARD_FONT_DIR,
+  statsCardFontFiles
+} from '@/lib/services/bluesky/statsCardFonts'
 import nextConfig from '@/next.config'
 import packageJson from '@/package.json'
 
@@ -191,7 +195,19 @@ describe('next config runtime isolation', () => {
           enabled: true,
           hostname: 'pds.build-domain.example.com',
           allowEmails: ['alice@example.com'],
-          allowActors: ['alice@build-domain.example.com']
+          allowActors: ['alice@build-domain.example.com'],
+          oauth: true,
+          spaces: { enabled: true, allowDids: ['did:plc:buildspaces'] }
+        }
+      })
+    ],
+    [
+      'set with an invalid spaces value',
+      JSON.stringify({
+        'build-domain.example.com': {
+          enabled: true,
+          hostname: 'pds.build-domain.example.com',
+          spaces: 'did:plc:buildspaces'
         }
       })
     ],
@@ -218,6 +234,7 @@ describe('next config runtime isolation', () => {
         NEXT_PUBLIC_BUILD_VERSION: packageJson.version
       })
       expect(serialized).not.toContain('pds.build-domain.example.com')
+      expect(serialized).not.toContain('did:plc:buildspaces')
     }
   )
 
@@ -382,6 +399,23 @@ describe('next config runtime isolation', () => {
         [...required].map((name) => `./node_modules/${name}/**/*`)
       )
     )
+  })
+
+  // The stats card reads its font files by a path the tracer cannot follow.
+  it('includes every font file the Bluesky stats card reads', async () => {
+    const { default: loadedNextConfig } = await loadNextConfig()
+    const includes =
+      loadedNextConfig.outputFileTracingIncludes?.['/api/v1/instance/route']
+
+    const files = statsCardFontFiles()
+    expect(files.length).toBeGreaterThan(0)
+    for (const file of files) {
+      const include = `./${STATS_CARD_FONT_DIR}/${file}`
+      expect(includes).toContain(include)
+      expect(fs.existsSync(path.join(originalCwd, include))).toBe(true)
+    }
+    // The SIL Open Font License travels with the font.
+    expect(includes).toContain('./node_modules/@fontsource/inter/LICENSE')
   })
 
   it('does not reference ACTIVITIES runtime variables in next config source', () => {

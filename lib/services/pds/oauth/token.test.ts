@@ -6,6 +6,7 @@ import {
   TEST_DOMAIN as STUB_DOMAIN,
   TEST_PASSWORD_HASH
 } from '@/lib/stub/const'
+import { logger } from '@/lib/utils/logger'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
@@ -19,13 +20,15 @@ import {
 import { handlePdsOAuthPar, parsePdsOAuthRequestUri } from './par'
 import {
   PdsPermissionSetError,
-  resolvePdsPermissionSet
+  resolvePdsPermissionSet,
+  resolvePdsSpaceType
 } from './permissionSets'
 import { handlePdsOAuthToken } from './token'
 
 vi.mock('./permissionSets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./permissionSets')>()),
-  resolvePdsPermissionSet: vi.fn()
+  resolvePdsPermissionSet: vi.fn(),
+  resolvePdsSpaceType: vi.fn()
 }))
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({
   safeRemoteFetch: vi.fn()
@@ -134,8 +137,13 @@ describe('handlePdsOAuthToken', () => {
 
   const startFlow = async ({
     clientId = LOOPBACK_CLIENT,
-    extra = {}
-  }: { clientId?: string; extra?: Record<string, string> } = {}) => {
+    extra = {},
+    accountDid = did
+  }: {
+    clientId?: string
+    extra?: Record<string, string>
+    accountDid?: string
+  } = {}) => {
     const key = await generateDpopKey()
     const proof = await makeDpopProof({
       key,
@@ -156,13 +164,13 @@ describe('handlePdsOAuthToken', () => {
     const code = `${requestId}.${crypto.randomBytes(16).toString('base64url')}`
     // What consent does: record the approval, then issue the code.
     await database.upsertPdsOAuthAuthorizedClient({
-      did,
+      did: accountDid,
       clientId,
       scope: extra.scope ?? 'atproto'
     })
     await database.authorizePdsOAuthRequest({
       id: requestId,
-      did,
+      did: accountDid,
       codeHash: hash(code),
       codeExpiresAt: Date.now() + 60_000
     })
@@ -370,6 +378,226 @@ describe('handlePdsOAuthToken', () => {
       clientId
     })
     expect(refreshed.scope).toBe(granted)
+  })
+
+  describe('space: permissions', () => {
+    const scope = 'atproto space:com.example.bookmarks'
+    const granted =
+      'atproto space:com.example.bookmarks?collection=com.example.bookmark'
+    const clientId = `http://localhost?${new URLSearchParams({
+      redirect_uri: REDIRECT_URI,
+      scope
+    })}`
+
+    const flowWithSpaces = async (allowDids: string[]) => {
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids } })
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        title: 'Bookmarks',
+        collections: ['com.example.bookmark']
+      })
+      const flow = await startFlow({ clientId, extra: { scope } })
+      await database.upsertPdsOAuthAuthorizedClient({
+        did,
+        clientId,
+        scope: granted
+      })
+      return flow
+    }
+
+    it('resolves authority=self to the account at the code exchange, and keeps it on refresh', async () => {
+      const { key, requestId, code } = await flowWithSpaces([did])
+      const result = await exchange({ key, code, clientId })
+      const resolved = `atproto space:com.example.bookmarks?authority=${did}&collection=com.example.bookmark`
+      expect(result.scope).toBe(resolved)
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toMatchObject({ scope: resolved })
+      const refreshed = await refresh({
+        key,
+        refreshToken: result.refresh_token,
+        clientId
+      })
+      expect(refreshed.scope).toBe(resolved)
+
+      // Spaces turned off since: new tokens carry no space: permission.
+      setPdsOAuthEnv()
+      const again = await refresh({
+        key,
+        refreshToken: refreshed.refresh_token,
+        clientId
+      })
+      expect(again.scope).toBe('atproto')
+    })
+
+    it('drops space: on refresh once the account is taken off allowDids', async () => {
+      const { key, code } = await flowWithSpaces([did])
+      const result = await exchange({ key, code, clientId })
+      expect(result.scope).toContain('space:')
+      setPdsOAuthEnv({
+        spaces: { enabled: true, allowDids: ['did:plc:someoneelse'] }
+      })
+      const refreshed = await refresh({
+        key,
+        refreshToken: result.refresh_token,
+        clientId
+      })
+      expect(refreshed.scope).toBe('atproto')
+    })
+
+    it.each([
+      ['issues no space: when resolving self would pass the limit', 'a', true],
+      [
+        'refuses as no longer allowed when the shorter scope is not approved either',
+        'b',
+        false
+      ]
+    ])('%s', async (_label, name, approved) => {
+      const longDid = `did:web:${name.repeat(120)}.example`
+      await database.createAccount({
+        email: `longdid${name}@${STUB_DOMAIN}`,
+        username: `longdid${name}`,
+        passwordHash: TEST_PASSWORD_HASH,
+        domain: STUB_DOMAIN,
+        privateKey: `priv-longdid${name}`,
+        publicKey: `pub-longdid${name}`
+      })
+      const actor = await database.getActorFromUsername({
+        username: `longdid${name}`,
+        domain: STUB_DOMAIN
+      })
+      if (!actor) throw new Error('Missing actor')
+      await database.createPdsRepo({
+        did: longDid,
+        actorId: actor.id,
+        domain: TEST_DOMAIN,
+        signingKey: `v1:key-longdid${name}`,
+        signingKeyDid: `did:key:zQ3shlongdid${name}`,
+        status: 'active'
+      })
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [longDid] } })
+      // Collections that bring the granted scope just under the limit.
+      const prefix = 'atproto space:com.example.big?'
+      const collections: string[] = []
+      while (
+        `${prefix}${[...collections, 'collection=com.example.c0000'].join('&')}`
+          .length <= 4096
+      ) {
+        collections.push(
+          `collection=com.example.c${String(collections.length).padStart(4, '0')}`
+        )
+      }
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        collections: collections.map(
+          (value) =>
+            value.slice('collection='.length) as `${string}.${string}.${string}`
+        )
+      })
+      const bigScope = 'atproto space:com.example.big'
+      const bigClient = `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: bigScope
+      })}`
+      const { key, requestId, code } = await startFlow({
+        clientId: bigClient,
+        extra: { scope: bigScope },
+        accountDid: longDid
+      })
+      const request = await database.getPdsOAuthRequest({ id: requestId })
+      const granted = String(request?.parameters.granted_scope)
+      expect(granted.length).toBeLessThanOrEqual(4096)
+      // What consent records: the permissions shown, or (not approved) an
+      // approval that covers neither scope.
+      await database.upsertPdsOAuthAuthorizedClient({
+        did: longDid,
+        clientId: bigClient,
+        scope: approved ? granted : 'transition:generic'
+      })
+      const warn = vi.spyOn(logger, 'warn')
+      // The resolved space: would pass the limit: the token goes without it.
+      const exchanged = exchange({ key, code, clientId: bigClient })
+      if (approved) {
+        const result = await exchanged
+        expect(result.scope).toBe('atproto')
+        await expect(
+          database.getPdsOAuthSession({ id: requestId })
+        ).resolves.toMatchObject({ scope: 'atproto' })
+      } else {
+        await expect(exchanged).rejects.toMatchObject({
+          error: 'invalid_grant',
+          message: 'The app is no longer allowed for this account'
+        })
+      }
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('space permissions left out'),
+          clientId: bigClient
+        })
+      )
+      warn.mockRestore()
+    })
+
+    it('issues no space: to an account allowed after it consented, instead of failing', async () => {
+      const { key, requestId, code } = await flowWithSpaces([
+        'did:plc:someoneelse'
+      ])
+      // What consent records for an account Spaces did not allow then.
+      await database.upsertPdsOAuthAuthorizedClient({
+        did,
+        clientId,
+        scope: 'atproto'
+      })
+      // Allowed within the code's minute.
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [did] } })
+      const result = await exchange({ key, code, clientId })
+      expect(result.scope).toBe('atproto')
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toMatchObject({ scope: 'atproto' })
+    })
+
+    it('still refuses a code whose approval misses a permission that is not space:', async () => {
+      const mixed = 'atproto repo:app.example.note space:com.example.bookmarks'
+      const mixedClient = `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: mixed
+      })}`
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [did] } })
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        collections: ['com.example.bookmark']
+      })
+      const { key, requestId, code } = await startFlow({
+        clientId: mixedClient,
+        extra: { scope: mixed }
+      })
+      await database.upsertPdsOAuthAuthorizedClient({
+        did,
+        clientId: mixedClient,
+        scope: 'atproto'
+      })
+      await expect(
+        exchange({ key, code, clientId: mixedClient })
+      ).rejects.toMatchObject({
+        error: 'invalid_grant',
+        message: 'The app is no longer allowed for this account'
+      })
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toBeNull()
+    })
+
+    it('drops space: for an account the domain does not allow', async () => {
+      const { key, requestId, code } = await flowWithSpaces([
+        'did:plc:someoneelse'
+      ])
+      const result = await exchange({ key, code, clientId })
+      expect(result.scope).toBe('atproto')
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toMatchObject({ scope: 'atproto' })
+    })
   })
 
   it('ends the session when a code is reused', async () => {

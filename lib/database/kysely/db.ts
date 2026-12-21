@@ -1395,6 +1395,9 @@ export interface PdsRepos {
   did: string
   domain: string
   handle: Nullable<string>
+  kemKey: Nullable<string>
+  kemKeyDid: Nullable<string>
+  kemPublishedAt: Nullable<Timestamp>
   plcOperation: Nullable<string>
   recoveryKeyDid: Nullable<string>
   rev: Nullable<string>
@@ -1423,6 +1426,50 @@ export interface PdsSessions {
   previousRefreshGraceExpiresAt: Nullable<Timestamp>
   previousRefreshJti: Nullable<string>
   refreshedAt: Nullable<Timestamp>
+}
+
+export interface PdsSpaceRecordBlobs {
+  blobCid: string
+  did: string
+  path: string
+  spaceId: number
+}
+
+export interface PdsSpaceRecordOplog {
+  cid: Nullable<string>
+  collection: string
+  createdAt: WithDefault<Timestamp>
+  idx: number
+  prev: Nullable<string>
+  rev: string
+  rkey: string
+  spaceId: number
+}
+
+export interface PdsSpaceRecords {
+  cid: string
+  collection: string
+  did: string
+  indexedAt: WithDefault<Timestamp>
+  path: string
+  repoRev: string
+  rkey: string
+  spaceId: number
+  value: Buffer
+}
+
+export interface PdsSpaces {
+  authorityDid: string
+  createdAt: WithDefault<Timestamp>
+  deletedAt: Nullable<Timestamp>
+  did: string
+  id: WithDefault<number>
+  policy: Nullable<string>
+  rev: Nullable<string>
+  setHash: Nullable<Buffer>
+  skey: string
+  spaceType: string
+  uri: string
 }
 
 export interface PollAnswers {
@@ -1895,6 +1942,10 @@ export interface DB {
   pds_repos: PdsRepos
   pds_session_refresh_tokens: PdsSessionRefreshTokens
   pds_sessions: PdsSessions
+  pds_space_record_blobs: PdsSpaceRecordBlobs
+  pds_space_record_oplog: PdsSpaceRecordOplog
+  pds_space_records: PdsSpaceRecords
+  pds_spaces: PdsSpaces
   poll_answers: PollAnswers
   poll_choices: PollChoices
   poll_voters: PollVoters

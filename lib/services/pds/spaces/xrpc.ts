@@ -1,0 +1,999 @@
+import { TID } from '@atproto/common'
+import { parseCid, parseCidSafe } from '@atproto/lex-data'
+import { lexToJson } from '@atproto/lex-json'
+import {
+  SpacePermission,
+  type SpacePermissionMatchOperation
+} from '@atproto/oauth-scopes'
+import { cborToLexRecord } from '@atproto/repo'
+import {
+  COMMIT_MAC_PROFILE,
+  LtHash,
+  RECORD_MAC_PROFILE,
+  type SerializedRecord,
+  type SpaceCommit,
+  writeRepoStar
+} from '@atproto/space'
+import {
+  type NsidString,
+  type RecordKeyString,
+  SpaceRef,
+  isValidDid,
+  isValidNsid,
+  isValidRecordKey
+} from '@atproto/syntax'
+import { z } from 'zod'
+
+import type { PdsSpace } from '@/lib/database/domains/pds/types'
+import type { Database } from '@/lib/database/types'
+import {
+  type PdsAccessPrincipal,
+  assertPdsPermission
+} from '@/lib/services/pds/bearerAuth'
+import { resolvePdsBlobObjectStore } from '@/lib/services/pds/blobStorage'
+import {
+  MAX_PDS_NSID_LENGTH,
+  MAX_PDS_WRITES_PER_COMMIT
+} from '@/lib/services/pds/constants'
+import type {
+  PdsXrpcHandler,
+  PdsXrpcHandlerContext
+} from '@/lib/services/pds/dispatch'
+import { PdsError } from '@/lib/services/pds/errors'
+import {
+  PDS_WRITE_POINTS,
+  consumePdsSpaceWriteRateLimit
+} from '@/lib/services/pds/rateLimit'
+import { readBody } from '@/lib/services/pds/writeXrpc'
+import {
+  withXrpcRateLimitHeaders,
+  xrpcBlobResponse,
+  xrpcCarResponse,
+  xrpcEmptyResponse,
+  xrpcErrorResponse,
+  xrpcJsonResponse,
+  xrpcRateLimitExceededResponse
+} from '@/lib/services/pds/xrpc'
+
+import {
+  type PdsSpaceAccess,
+  assertPdsSpacePermission,
+  withSpaceSession
+} from './auth'
+import {
+  getPdsSpaceMacRequest,
+  varyOnPdsSpaceMac,
+  withPdsSpaceMac
+} from './mac'
+import { assertNotPdsSpacePolicyRecord } from './policy'
+import { toSpaceRef } from './ref'
+import {
+  type PdsSpaceWriteAction,
+  type PdsSpaceWriteInput,
+  type PdsSpaceWriteResult,
+  applySpaceWrites,
+  buildPdsSpaceCommit,
+  clearSpaceRecords,
+  createPdsSpaceForAccount,
+  deletePdsSpaceForAccount,
+  requirePdsSpace,
+  updatePdsSpaceForAccount
+} from './repo'
+
+// The account's own atproto Spaces methods (`com.atproto.space.*`, stage 1:
+// personal spaces only), with the shapes, checks and error names of the
+// reference PDS's handlers. Every answer is private to the session.
+
+const STAR_CONTENT_TYPE = 'application/vnd.dasl.star'
+const STAR_PAGE_SIZE = 500
+
+const Space = z.string()
+const Did = z.string().refine(isValidDid, 'Invalid DID')
+const Nsid = z
+  .string()
+  .max(MAX_PDS_NSID_LENGTH)
+  .refine(isValidNsid, 'Invalid NSID')
+const RecordKey = z.string().refine(isValidRecordKey, 'Invalid record key')
+const RecordValue = z.record(z.string(), z.unknown())
+const Limit = (max: number, fallback: number) =>
+  z.coerce.number().int().min(1).max(max).default(fallback)
+const Flag = z
+  .enum(['true', 'false'])
+  .default('false')
+  .transform((value) => value === 'true')
+
+// One Spaces method: the session (`withSpaceSession`), then `run`; every
+// answer, a refusal included, is `Cache-Control: private, no-store`, and a
+// method that can answer with a MAC varies on `Accept-Signature` in every
+// answer, an error included (the reference adds it only after its own
+// permission and repo checks).
+const spaceMethod =
+  (
+    access: PdsSpaceAccess,
+    run: (
+      database: Database,
+      session: PdsAccessPrincipal,
+      context: PdsXrpcHandlerContext
+    ) => Promise<Response>,
+    { mac = false }: { mac?: boolean } = {}
+  ): PdsXrpcHandler =>
+  async (context) => {
+    const response = await withSpaceSession(
+      context,
+      access,
+      (database, session) => run(database, session, context)
+    )
+    response.headers.set('Cache-Control', 'private, no-store')
+    if (mac) varyOnPdsSpaceMac(response)
+    return response
+  }
+
+// A cursor parameter; an empty one is no cursor, as the reference reads it.
+const Cursor = z
+  .string()
+  .optional()
+  .transform((value) => value || undefined)
+
+const invalidRequest = (message: string) =>
+  xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400 })
+
+// The query parameters as `schema` reads them, or the answer refusing them.
+const readParams = <T>(
+  context: PdsXrpcHandlerContext,
+  schema: z.ZodType<T>
+): T | Response => {
+  const params = Object.fromEntries(context.req.nextUrl.searchParams)
+  const parsed = schema.safeParse(params)
+  if (parsed.success) return parsed.data
+  const issue = parsed.error.issues[0]
+  const path = issue?.path.join('/')
+  return invalidRequest(
+    path ? `${path}: ${issue.message}` : (issue?.message ?? 'Invalid query')
+  )
+}
+
+// A record operation's collection is an NSID the body schema checked.
+const assertSpace = (
+  session: PdsAccessPrincipal,
+  ref: SpaceRef,
+  operation:
+    | SpacePermissionMatchOperation
+    | { action: PdsSpaceWriteAction['action']; collection: string }
+) =>
+  assertPdsSpacePermission(
+    session,
+    ref,
+    operation as SpacePermissionMatchOperation
+  )
+
+// A write names the session's own repo, or is `403 Forbidden`.
+const assertOwnRepo = (session: PdsAccessPrincipal, repo: string) => {
+  if (repo !== session.did) {
+    throw new PdsError('repo must match authenticated user', 'Forbidden', 403)
+  }
+}
+
+// Management is the authority's alone (`NotAuthorized`), checked before the
+// permission so another authority's space reads as the reference PDS answers.
+const assertAuthority = (
+  session: PdsAccessPrincipal,
+  ref: SpaceRef,
+  operation: SpacePermissionMatchOperation
+) => {
+  if (ref.spaceDid !== session.did) {
+    throw new PdsError('Not the space authority', 'NotAuthorized')
+  }
+  assertSpace(session, ref, operation)
+}
+
+// Spends a write's points of the account's Spaces budget, then runs it.
+const withWriteLimit = async (
+  database: Database,
+  did: string,
+  points: number,
+  run: () => Promise<Response>
+): Promise<Response> => {
+  const limit = await consumePdsSpaceWriteRateLimit(database, did, points)
+  if (!limit.allowed) {
+    return xrpcRateLimitExceededResponse(limit.retryAfterSeconds, false, limit)
+  }
+  return withXrpcRateLimitHeaders(await run(), limit)
+}
+
+const authorizeWrites =
+  (session: PdsAccessPrincipal, ref: SpaceRef) =>
+  (actions: PdsSpaceWriteAction[]) => {
+    for (const { action, collection } of actions) {
+      assertSpace(session, ref, { action, collection })
+    }
+  }
+
+// Checked before the space is looked up or the budget spent, so a session
+// without the grant learns nothing about the space: `putRecord` needs create
+// or update on its collection (the engine then asks for the one it does).
+const assertCreateOrUpdate = (
+  session: PdsAccessPrincipal,
+  ref: SpaceRef,
+  collection: string
+) => {
+  const action = session.permissions?.allowsSpace(ref, {
+    action: 'create',
+    collection: collection as NsidString
+  })
+    ? 'create'
+    : 'update'
+  assertSpace(session, ref, { action, collection })
+}
+
+// A batch with no per-write check to run first needs some write grant in the
+// space before anything is looked up (`clearRecords` a delete, an empty
+// `applyWrites` any write), so a session without one gets the same refusal
+// whether or not the space exists.
+const assertSomeWrite = (
+  session: PdsAccessPrincipal,
+  ref: SpaceRef,
+  actions: readonly ('create' | 'update' | 'delete')[]
+) => {
+  const granted = [...(session.permissions?.scopes ?? [])].flatMap(
+    (scope) => SpacePermission.fromString(scope)?.collection ?? []
+  )
+  for (const action of actions) {
+    const collection = granted.find((candidate) =>
+      session.permissions?.allowsSpace(ref, { action, collection: candidate })
+    )
+    if (collection) return assertSpace(session, ref, { action, collection })
+  }
+  assertSpace(session, ref, { action: actions[0], collection: '*' })
+}
+
+const recordResult = (result: PdsSpaceWriteResult) =>
+  result.action === 'delete'
+    ? {}
+    : {
+        uri: result.uri,
+        cid: result.cid,
+        validationStatus: result.validationStatus
+      }
+
+const toJson = (value: unknown) => lexToJson(value as never)
+
+const recordValue = (bytes: Uint8Array) => toJson(cborToLexRecord(bytes))
+
+// --- Management ---------------------------------------------------------
+
+const CreateSpaceBody = z.object({
+  spaceType: Nsid,
+  skey: RecordKey.optional(),
+  policy: z.unknown()
+})
+
+/** `com.atproto.space.createSpace`. */
+export const handleCreateSpace = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(req, CreateSpaceBody)
+    if (body instanceof Response) return body
+    const ref = new SpaceRef(
+      session.did as never,
+      body.spaceType as NsidString,
+      (body.skey ?? TID.nextStr()) as RecordKeyString
+    )
+    assertSpace(session, ref, { manage: 'create' })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.create,
+      async () => {
+        await createPdsSpaceForAccount(database, {
+          did: session.did,
+          ref,
+          policy: body.policy
+        })
+        return xrpcJsonResponse({ space: ref.toString() })
+      }
+    )
+  }
+)
+
+const UpdateSpaceBody = z.object({ space: Space, policy: z.unknown() })
+
+/** `com.atproto.space.updateSpace`: personalspace stays the only policy. */
+export const handleUpdateSpace = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(req, UpdateSpaceBody)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertAuthority(session, ref, { manage: 'update' })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.update,
+      async () => {
+        await updatePdsSpaceForAccount(database, {
+          did: session.did,
+          ref,
+          policy: body.policy
+        })
+        return xrpcEmptyResponse()
+      }
+    )
+  }
+)
+
+/** `com.atproto.space.deleteSpace`. */
+export const handleDeleteSpace = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(req, z.object({ space: Space }))
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertAuthority(session, ref, { manage: 'delete' })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.delete,
+      async () => {
+        await deletePdsSpaceForAccount(database, { did: session.did, ref })
+        return xrpcEmptyResponse()
+      }
+    )
+  }
+)
+
+/** `com.atproto.space.getSpace`. */
+export const handleGetSpace = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, z.object({ space: Space }))
+    if (params instanceof Response) return params
+    const ref = toSpaceRef(params.space)
+    assertAuthority(session, ref, { action: 'read_self' })
+    const space = await requirePdsSpace(database, session.did, ref)
+    return xrpcJsonResponse(
+      { space: space.uri, policy: JSON.parse(space.policy ?? 'null') },
+      { isHead: context.isHead }
+    )
+  }
+)
+
+const ListSpacesParams = z.object({
+  spaceDid: Did.optional(),
+  spaceType: Nsid.optional(),
+  limit: Limit(100, 50),
+  cursor: Cursor
+})
+
+/**
+ * `com.atproto.space.listSpaces`: the account's live spaces. The filters are
+ * the permission's target, so an unfiltered listing needs a wildcard grant.
+ */
+export const handleListSpaces = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, ListSpacesParams)
+    if (params instanceof Response) return params
+    assertPdsPermission(session, (permissions) =>
+      permissions.assertSpace(
+        {
+          spaceType: params.spaceType ?? '*',
+          authority: params.spaceDid ?? '*',
+          skey: '*'
+        } as never,
+        { action: 'read_self' }
+      )
+    )
+    if (params.cursor !== undefined) {
+      try {
+        SpaceRef.parse(params.cursor)
+      } catch {
+        throw new PdsError('Malformed cursor', 'InvalidCursor')
+      }
+    }
+    const { spaces, cursor } = await database.listPdsSpaces({
+      did: session.did,
+      spaceType: params.spaceType,
+      authorityDid: params.spaceDid,
+      cursor: params.cursor,
+      limit: params.limit
+    })
+    return xrpcJsonResponse(
+      {
+        cursor,
+        spaces: spaces.map((space) => ({
+          space: space.uri,
+          repoRev: space.rev ?? undefined,
+          data: space.setHash
+            ? toJson(new LtHash(space.setHash).digest())
+            : undefined
+        }))
+      },
+      { isHead: context.isHead }
+    )
+  }
+)
+
+// --- Record writes --------------------------------------------------------
+
+const CreateRecordBody = z.object({
+  space: Space,
+  repo: z.string(),
+  collection: Nsid,
+  rkey: RecordKey.optional(),
+  validate: z.boolean().optional(),
+  record: RecordValue
+})
+
+// A single-record write: the body, the space, the account's own repo, no
+// policy collection, then `run`.
+const recordWrite = <
+  T extends { space: string; repo: string; collection: string }
+>(
+  schema: z.ZodType<T>,
+  run: (
+    database: Database,
+    session: PdsAccessPrincipal,
+    ref: SpaceRef,
+    body: T
+  ) => Promise<Response>
+) =>
+  spaceMethod('write', async (database, session, { req }) => {
+    const body = await readBody(req, schema)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertOwnRepo(session, body.repo)
+    assertNotPdsSpacePolicyRecord(body.collection)
+    return run(database, session, ref, body)
+  })
+
+/** `com.atproto.space.createRecord`. */
+export const handleCreateSpaceRecord = recordWrite(
+  CreateRecordBody,
+  async (database, session, ref, body) => {
+    assertSpace(session, ref, { action: 'create', collection: body.collection })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.create,
+      async () => {
+        const { results } = await applySpaceWrites(database, {
+          did: session.did,
+          ref,
+          validate: body.validate,
+          writes: [
+            {
+              action: 'create',
+              collection: body.collection,
+              rkey: body.rkey,
+              record: body.record
+            }
+          ]
+        })
+        return xrpcJsonResponse(recordResult(results[0]))
+      }
+    )
+  }
+)
+
+/**
+ * `com.atproto.space.putRecord`: a create or an update, whichever the record
+ * needs, and only that permission is asked for.
+ */
+export const handlePutSpaceRecord = recordWrite(
+  CreateRecordBody.extend({ rkey: RecordKey }),
+  (database, session, ref, body) => {
+    assertCreateOrUpdate(session, ref, body.collection)
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.update,
+      async () => {
+        const { results } = await applySpaceWrites(database, {
+          did: session.did,
+          ref,
+          validate: body.validate,
+          writes: [
+            {
+              action: 'put',
+              collection: body.collection,
+              rkey: body.rkey,
+              record: body.record
+            }
+          ],
+          authorize: authorizeWrites(session, ref)
+        })
+        return xrpcJsonResponse(recordResult(results[0]))
+      }
+    )
+  }
+)
+
+/** `com.atproto.space.deleteRecord`: a missing record is already deleted. */
+export const handleDeleteSpaceRecord = recordWrite(
+  z.object({
+    space: Space,
+    repo: z.string(),
+    collection: Nsid,
+    rkey: RecordKey
+  }),
+  async (database, session, ref, body) => {
+    assertSpace(session, ref, { action: 'delete', collection: body.collection })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.delete,
+      async () => {
+        await applySpaceWrites(database, {
+          did: session.did,
+          ref,
+          writes: [
+            {
+              action: 'delete',
+              collection: body.collection,
+              rkey: body.rkey,
+              ifExists: true
+            }
+          ]
+        })
+        return xrpcJsonResponse({})
+      }
+    )
+  }
+)
+
+const WRITE_TYPE = 'com.atproto.space.applyWrites'
+const ApplyWritesBody = z.object({
+  space: Space,
+  repo: z.string(),
+  validate: z.boolean().optional(),
+  writes: z
+    .array(
+      z.discriminatedUnion('$type', [
+        z.object({
+          $type: z.literal(`${WRITE_TYPE}#create`),
+          collection: Nsid,
+          rkey: RecordKey.optional(),
+          value: RecordValue
+        }),
+        z.object({
+          $type: z.literal(`${WRITE_TYPE}#update`),
+          collection: Nsid,
+          rkey: RecordKey,
+          value: RecordValue
+        }),
+        z.object({
+          $type: z.literal(`${WRITE_TYPE}#delete`),
+          collection: Nsid,
+          rkey: RecordKey
+        })
+      ])
+    )
+    .max(MAX_PDS_WRITES_PER_COMMIT)
+})
+
+/** `com.atproto.space.applyWrites`: every write in one commit. */
+export const handleApplySpaceWrites = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(req, ApplyWritesBody)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertOwnRepo(session, body.repo)
+    // An empty batch runs no per-write check, so it needs some write grant
+    // first; a non-empty one is refused by its own write's precise scope.
+    if (body.writes.length === 0) {
+      assertSomeWrite(session, ref, ['create', 'update', 'delete'])
+    }
+    const writes = body.writes.map((write): PdsSpaceWriteInput => {
+      assertNotPdsSpacePolicyRecord(write.collection)
+      const action = write.$type.slice(WRITE_TYPE.length + 1) as
+        'create' | 'update' | 'delete'
+      assertSpace(session, ref, { action, collection: write.collection })
+      return 'value' in write
+        ? {
+            action: action as 'create' | 'update',
+            collection: write.collection,
+            rkey: write.rkey,
+            record: write.value
+          }
+        : { action: 'delete', collection: write.collection, rkey: write.rkey }
+    })
+    const points = writes.reduce(
+      (sum, write) => sum + PDS_WRITE_POINTS[write.action as 'create'],
+      0
+    )
+    return withWriteLimit(database, session.did, points, async () => {
+      const { results } = await applySpaceWrites(database, {
+        did: session.did,
+        ref,
+        validate: body.validate,
+        writes
+      })
+      return xrpcJsonResponse({
+        results: results.map((result) => ({
+          $type: `${WRITE_TYPE}#${result.action}Result`,
+          ...recordResult(result)
+        }))
+      })
+    })
+  }
+)
+
+/** `com.atproto.space.clearRecords`: a delete of every stored collection. */
+export const handleClearSpaceRecords = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(
+      req,
+      z.object({ space: Space, repo: z.string() })
+    )
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertOwnRepo(session, body.repo)
+    assertSomeWrite(session, ref, ['delete'])
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.delete,
+      async () => {
+        await clearSpaceRecords(database, {
+          did: session.did,
+          ref,
+          authorize: authorizeWrites(session, ref)
+        })
+        return xrpcJsonResponse({})
+      }
+    )
+  }
+)
+
+// --- Reads -------------------------------------------------------------
+
+const RepoParams = z.object({ space: Space, repo: z.string() })
+
+// The space a read names, in the session's own repo: another repo is
+// `RepoNotFound`, the answer an absent one gets. Null when the account holds
+// no live repo there.
+const readSpace = async (
+  database: Database,
+  session: PdsAccessPrincipal,
+  params: { space: string; repo: string }
+): Promise<{ ref: SpaceRef; space: PdsSpace | null }> => {
+  const ref = toSpaceRef(params.space)
+  if (params.repo !== session.did) {
+    throw new PdsError(
+      `Could not find repo for DID: ${params.repo}`,
+      'RepoNotFound'
+    )
+  }
+  assertSpace(session, ref, { action: 'read_self' })
+  const space = await database.getPdsSpace({
+    did: session.did,
+    uri: ref.toString()
+  })
+  return { ref, space: space && space.deletedAt === null ? space : null }
+}
+
+const requireCommit = (space: PdsSpace | null, ref: SpaceRef): SpaceCommit => {
+  const commit = space ? buildPdsSpaceCommit(space) : null
+  if (!commit) {
+    throw new PdsError(
+      `Could not find repo for space: ${ref.toString()}`,
+      'RepoNotFound'
+    )
+  }
+  return commit
+}
+
+/** `com.atproto.space.getRecord`, with a record MAC when asked. */
+export const handleGetSpaceRecord = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({ collection: Nsid, rkey: RecordKey })
+    )
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      RECORD_MAC_PROFILE
+    )
+    const uri = ref
+      .recordUri(
+        session.did as never,
+        params.collection as NsidString,
+        params.rkey as RecordKeyString
+      )
+      .toString()
+    const record = space
+      ? await database.getPdsSpaceRecord({
+          spaceId: space.id,
+          collection: params.collection,
+          rkey: params.rkey
+        })
+      : null
+    if (!record?.value) {
+      throw new PdsError(`Could not locate record: ${uri}`, 'RecordNotFound')
+    }
+    return withPdsSpaceMac(
+      xrpcJsonResponse(
+        { uri, cid: record.cid, value: recordValue(record.value) },
+        { isHead: context.isHead }
+      ),
+      RECORD_MAC_PROFILE,
+      mac,
+      { uri, cid: parseCid(record.cid, { flavor: 'cbor' }) }
+    )
+  },
+  { mac: true }
+)
+
+const cursorOrInvalid = (cursor: string | undefined, valid: boolean) => {
+  if (cursor !== undefined && !valid) {
+    throw new PdsError('Malformed cursor', 'InvalidCursor')
+  }
+  return cursor
+}
+
+/**
+ * `com.atproto.space.listRecords`: in descending path order, as the
+ * reference PDS lists them; the cursor is the last record's path.
+ */
+export const handleListSpaceRecords = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({
+        collection: Nsid.optional(),
+        limit: Limit(1000, 50),
+        cursor: Cursor,
+        excludeValues: Flag
+      })
+    )
+    if (params instanceof Response) return params
+    const { space } = await readSpace(database, session, params)
+    const [cursorCollection, cursorRkey, ...rest] = (params.cursor ?? '').split(
+      '/'
+    )
+    const cursor = cursorOrInvalid(
+      params.cursor,
+      rest.length === 0 &&
+        isValidNsid(cursorCollection) &&
+        isValidRecordKey(cursorRkey ?? '')
+    )
+    const { records, cursor: next } = space
+      ? await database.listPdsSpaceRecords({
+          spaceId: space.id,
+          collection: params.collection,
+          cursor,
+          limit: params.limit,
+          excludeValues: params.excludeValues,
+          reverse: true
+        })
+      : { records: [], cursor: undefined }
+    return xrpcJsonResponse(
+      {
+        cursor: next,
+        records: records.map((record) => ({
+          collection: record.collection,
+          rkey: record.rkey,
+          cid: record.cid,
+          value: record.value ? recordValue(record.value) : undefined
+        }))
+      },
+      { isHead: context.isHead }
+    )
+  }
+)
+
+/** `com.atproto.space.getLatestCommit`, with a commit MAC when asked. */
+export const handleGetSpaceLatestCommit = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, RepoParams)
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      COMMIT_MAC_PROFILE
+    )
+    const commit = requireCommit(space, ref)
+    return withPdsSpaceMac(
+      xrpcJsonResponse({ commit: toJson(commit) }, { isHead: context.isHead }),
+      COMMIT_MAC_PROFILE,
+      mac,
+      { commit }
+    )
+  },
+  { mac: true }
+)
+
+// The space's records in path order, a page at a time, as a STAR needs them.
+async function* streamSpaceRecords(
+  database: Database,
+  spaceId: number
+): AsyncGenerator<SerializedRecord> {
+  let cursor: string | undefined
+  do {
+    const page = await database.listPdsSpaceRecords({
+      spaceId,
+      cursor,
+      limit: STAR_PAGE_SIZE
+    })
+    for (const record of page.records) {
+      yield {
+        collection: record.collection as NsidString,
+        rkey: record.rkey as RecordKeyString,
+        bytes: record.value as Uint8Array
+      }
+    }
+    cursor = page.cursor
+  } while (cursor !== undefined)
+}
+
+/**
+ * `com.atproto.space.getRepo`: the space repo as a STAR archive, its records
+ * paged out as it streams, with a commit MAC when asked.
+ */
+export const handleGetSpaceRepo = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, RepoParams)
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      COMMIT_MAC_PROFILE
+    )
+    const commit = requireCommit(space, ref)
+    const archive = writeRepoStar(
+      commit,
+      streamSpaceRecords(database, (space as PdsSpace).id)
+    )
+    return withPdsSpaceMac(
+      await xrpcCarResponse(archive, {
+        isHead: context.isHead,
+        contentType: STAR_CONTENT_TYPE
+      }),
+      COMMIT_MAC_PROFILE,
+      mac,
+      { commit }
+    )
+  },
+  { mac: true }
+)
+
+/**
+ * `com.atproto.space.listRepoOps`: ops after `since` in commit order, each
+ * with its value while the record still has that CID, and the latest commit.
+ */
+export const handleListSpaceRepoOps = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({
+        since: z.string().optional(),
+        limit: Limit(1000, 100),
+        cursor: Cursor,
+        excludeValues: Flag
+      })
+    )
+    if (params instanceof Response) return params
+    const { ref, space } = await readSpace(database, session, params)
+    const mac = await getPdsSpaceMacRequest(
+      database,
+      context.req,
+      session.did,
+      COMMIT_MAC_PROFILE
+    )
+    // `rev/idx`, read as the reference reads it (`parseInt` of the index).
+    const [cursorRev, cursorIdx] = (params.cursor ?? '').split('/')
+    const parsedIdx = parseInt(cursorIdx, 10)
+    cursorOrInvalid(params.cursor, !Number.isNaN(parsedIdx))
+    // The `idx` column is a 32-bit integer: clamp, so an index past either
+    // end pages as it does on the reference (no op of that rev is beyond it)
+    // instead of failing the query on PostgreSQL.
+    const idx = Math.min(Math.max(parsedIdx, -(2 ** 31)), 2 ** 31 - 1)
+    const commit = requireCommit(space, ref)
+    // Ops up to the commit read above, so a write landing since never puts
+    // ops past the commit this page returns.
+    const { ops, cursor } = await database.listPdsSpaceRecordOps({
+      spaceId: (space as PdsSpace).id,
+      since: params.since,
+      after: params.cursor ? { rev: cursorRev, idx } : undefined,
+      limit: params.limit,
+      includeValues: !params.excludeValues,
+      untilRev: commit.rev
+    })
+    return withPdsSpaceMac(
+      xrpcJsonResponse(
+        {
+          ops: ops.map((op) => ({
+            rev: op.rev,
+            collection: op.collection,
+            rkey: op.rkey,
+            cid: op.cid,
+            prev: op.prev,
+            value: op.value ? recordValue(op.value) : undefined
+          })),
+          cursor: cursor ? `${cursor.rev}/${cursor.idx}` : undefined,
+          commit: toJson(commit)
+        },
+        { isHead: context.isHead }
+      ),
+      COMMIT_MAC_PROFILE,
+      mac,
+      { commit }
+    )
+  },
+  { mac: true }
+)
+
+const blobNotFound = () => new PdsError('Blob not found', 'BlobNotFound')
+
+/**
+ * `com.atproto.space.getBlob`: the bytes only while a record of this space
+ * names the blob, so it says nothing about any other blob of the account.
+ */
+export const handleGetSpaceBlob = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(context, RepoParams.extend({ cid: z.string() }))
+    if (params instanceof Response) return params
+    const { space } = await readSpace(database, session, params)
+    // Parsed after the permission, as the reference does: a malformed CID is
+    // `InvalidRequest`, and one in another base finds the blob by its
+    // canonical form.
+    const cid = parseCidSafe(params.cid)
+    if (!cid) throw new PdsError('Invalid cid', 'InvalidRequest')
+    const blob = space
+      ? await database.getPdsSpaceBlob({
+          did: session.did,
+          spaceId: space.id,
+          cid: cid.toString()
+        })
+      : null
+    if (!blob) throw blobNotFound()
+    const stream = await resolvePdsBlobObjectStore().openRead(blob.storageKey)
+    if (!stream) throw blobNotFound()
+    return xrpcBlobResponse({
+      stream,
+      mimeType: blob.mimeType,
+      size: blob.size,
+      isHead: context.isHead
+    })
+  }
+)
+
+/** `com.atproto.space.listBlobs`: the blobs this space's records name. */
+export const handleListSpaceBlobs = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      RepoParams.extend({
+        limit: Limit(1000, 500),
+        cursor: Cursor
+      })
+    )
+    if (params instanceof Response) return params
+    const { space } = await readSpace(database, session, params)
+    const page = space
+      ? await database.listPdsSpaceBlobs({
+          spaceId: space.id,
+          cursor: params.cursor,
+          limit: params.limit
+        })
+      : { cids: [], cursor: undefined }
+    return xrpcJsonResponse(page, { isHead: context.isHead })
+  }
+)

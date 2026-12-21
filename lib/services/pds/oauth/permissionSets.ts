@@ -27,27 +27,66 @@ const CACHE_TTL_MS = 60 * 60_000
 const FAILURE_TTL_MS = 5 * 60_000
 const CACHE_MAX = 200
 
-/** A permission set could not be found, fetched or verified. */
-export class PdsPermissionSetError extends Error {
-  constructor(readonly nsid: string) {
-    super(`The permission set ${nsid} could not be loaded`)
+/** A lexicon an OAuth scope names could not be found, fetched or verified. */
+export class PdsLexiconError extends Error {
+  constructor(
+    readonly nsid: string,
+    message = `The lexicon ${nsid} could not be loaded`
+  ) {
+    super(message)
   }
 }
+
+/** A permission set could not be found, fetched or verified. */
+export class PdsPermissionSetError extends PdsLexiconError {
+  constructor(nsid: string) {
+    super(nsid, `The permission set ${nsid} could not be loaded`)
+  }
+}
+
+/** A space type could not be found, fetched or verified. */
+export class PdsSpaceTypeError extends PdsLexiconError {
+  constructor(nsid: string) {
+    super(nsid, `The space type ${nsid} could not be loaded`)
+  }
+}
+
+const langMap = z.record(z.string(), z.string()).optional()
 
 // Only what the scope code reads: a permission-set definition whose
 // permissions are objects naming their resource.
 const permissionSetSchema = z.object({
   type: z.literal('permission-set'),
   title: z.string().optional(),
-  'title:lang': z.record(z.string(), z.string()).optional(),
+  'title:lang': langMap,
   detail: z.string().optional(),
-  'detail:lang': z.record(z.string(), z.string()).optional(),
+  'detail:lang': langMap,
   permissions: z
     .array(
       z.looseObject({ type: z.literal('permission'), resource: z.string() })
     )
     .max(100)
 })
+
+// A space type's declaration: its title and the collections a bare
+// `space:<type>` permission grants.
+const spaceSchema = z.object({
+  type: z.literal('space'),
+  title: z.string().optional(),
+  'title:lang': langMap,
+  collections: z
+    .array(z.string().refine((value) => NSID.isValid(value)))
+    .max(100)
+})
+
+/** A space type's declaration (`"type": "space"`), as the scope code reads it. */
+export type PdsSpaceType = z.infer<typeof spaceSchema>
+
+const lexiconMainSchema = z.discriminatedUnion('type', [
+  permissionSetSchema,
+  spaceSchema
+])
+type LexiconMain = z.infer<typeof lexiconMainSchema>
 
 const lexiconRecordSchema = z.looseObject({
   $type: z.literal(LEXICON_COLLECTION),
@@ -56,12 +95,11 @@ const lexiconRecordSchema = z.looseObject({
 })
 
 type CacheEntry =
-  | { set: LexiconPermissionSet; expiresAt: number }
-  | { set: null; expiresAt: number }
+  { main: LexiconMain; expiresAt: number } | { main: null; expiresAt: number }
 
 const cache = new Map<string, CacheEntry>()
 
-/** Test helper: forget every cached permission set. */
+/** Test helper: forget every cached lexicon. */
 export const resetPdsPermissionSetCacheForTests = (): void => {
   cache.clear()
 }
@@ -145,44 +183,65 @@ const fetchVerifiedLexicon = async (
   return claim?.record ?? null
 }
 
-const loadPermissionSet = async (
-  nsid: string
-): Promise<LexiconPermissionSet> => {
+const loadLexiconMain = async (nsid: string): Promise<LexiconMain> => {
   const did = await resolveAuthorityDid(nsid)
   const record = lexiconRecordSchema.parse(
     await fetchVerifiedLexicon(did, nsid)
   )
   if (record.id !== nsid) throw new Error('The lexicon names another NSID')
-  return permissionSetSchema.parse(record.defs.main) as LexiconPermissionSet
+  return lexiconMainSchema.parse(record.defs.main)
+}
+
+// The `main` definition of the lexicon `nsid` names, as its authority
+// publishes it: `_lexicon.<authority>` names the DID, whose repo holds the
+// `com.atproto.lexicon.schema` record, verified against the repo's signed
+// commit. Every request goes through the outbound guards. Only permission
+// sets and space types are read. A definition is kept for an hour, a failure
+// for five minutes; a failure answers null.
+const resolveLexiconMain = async (
+  nsid: string,
+  now: number
+): Promise<LexiconMain | null> => {
+  const cached = cache.get(nsid)
+  if (cached && cached.expiresAt > now) return cached.main
+  try {
+    const main = await loadLexiconMain(nsid)
+    remember(nsid, { main, expiresAt: now + CACHE_TTL_MS })
+    return main
+  } catch (error) {
+    logger.warn({
+      message: 'Bluesky OAuth lexicon could not be loaded',
+      nsid,
+      err: toLoggableError(error)
+    })
+    remember(nsid, { main: null, expiresAt: now + FAILURE_TTL_MS })
+    return null
+  }
 }
 
 /**
- * The permission set an `include:` scope names, as its authority publishes
- * it: `_lexicon.<authority>` names the DID, whose repo holds the
- * `com.atproto.lexicon.schema` record, verified against the repo's signed
- * commit. Every request goes through the outbound guards. A set is kept for an
- * hour, a failure for five minutes. Throws `PdsPermissionSetError`.
+ * The permission set an `include:` scope names (see `resolveLexiconMain` for
+ * how it is loaded and kept). Throws `PdsPermissionSetError`.
  */
 export const resolvePdsPermissionSet = async (
   nsid: string,
   now = Date.now()
 ): Promise<LexiconPermissionSet> => {
-  const cached = cache.get(nsid)
-  if (cached && cached.expiresAt > now) {
-    if (cached.set) return cached.set
-    throw new PdsPermissionSetError(nsid)
-  }
-  try {
-    const set = await loadPermissionSet(nsid)
-    remember(nsid, { set, expiresAt: now + CACHE_TTL_MS })
-    return set
-  } catch (error) {
-    logger.warn({
-      message: 'Bluesky permission set could not be loaded',
-      nsid,
-      err: toLoggableError(error)
-    })
-    remember(nsid, { set: null, expiresAt: now + FAILURE_TTL_MS })
-    throw new PdsPermissionSetError(nsid)
-  }
+  const main = await resolveLexiconMain(nsid, now)
+  if (main?.type !== 'permission-set') throw new PdsPermissionSetError(nsid)
+  return main as LexiconPermissionSet
+}
+
+/**
+ * The space type a `space:` scope names: its declared collections and title
+ * (see `resolveLexiconMain` for how it is loaded and kept). Throws
+ * `PdsSpaceTypeError`.
+ */
+export const resolvePdsSpaceType = async (
+  nsid: string,
+  now = Date.now()
+): Promise<PdsSpaceType> => {
+  const main = await resolveLexiconMain(nsid, now)
+  if (main?.type !== 'space') throw new PdsSpaceTypeError(nsid)
+  return main
 }

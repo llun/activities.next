@@ -13,6 +13,7 @@ import {
   pruneExpiredPdsEvents,
   pruneExpiredPdsOAuth,
   pruneExpiredPdsSessions,
+  pruneExpiredPdsSpaceOps,
   pruneStagedPdsBlobs
 } from '@/lib/services/pds/retention'
 import { getQueue } from '@/lib/services/queue'
@@ -270,6 +271,20 @@ export const runActorDeletionSweepSteps = async (
     } catch (error) {
       logger.error({
         message: 'Expired PDS event sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const prunedSpaceOps = await pruneExpiredPdsSpaceOps(database)
+      if (prunedSpaceOps > 0) {
+        logger.info({
+          message: 'Pruned expired PDS space ops',
+          count: prunedSpaceOps
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Expired PDS space op sweep failed',
         err: toLoggableError(error)
       })
     }
