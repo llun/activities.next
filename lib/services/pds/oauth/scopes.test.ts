@@ -12,7 +12,9 @@ import {
   buildPdsOAuthGrant,
   buildPdsOAuthTokenScope,
   findUnsupportedPdsOAuthScope,
-  resolvePdsOAuthTokenScope
+  isPdsSpacePermission,
+  resolvePdsOAuthTokenScope,
+  withoutPdsSpacePermissions
 } from './scopes'
 
 vi.mock('./permissionSets', async (importOriginal) => ({
@@ -72,6 +74,23 @@ describe('findUnsupportedPdsOAuthScope', () => {
         spaces
       )
     ).toContain('Unknown')
+  })
+
+  it('treats the query spelling of space: as a space permission', () => {
+    const query = 'space?spaceType=com.example.forum'
+    expect(isPdsSpacePermission(query)).toBe(true)
+    expect(isPdsSpacePermission('space:com.example.forum')).toBe(true)
+    expect(isPdsSpacePermission('space?not-a-permission')).toBe(true)
+    expect(isPdsSpacePermission('repo:app.bsky.feed.post')).toBe(false)
+    expect(isPdsSpacePermission('spaces:com.example.forum')).toBe(false)
+    expect(findUnsupportedPdsOAuthScope(['atproto', query])).toBe(
+      'Permissioned spaces are not supported'
+    )
+    expect(
+      findUnsupportedPdsOAuthScope(['atproto', `${query}&authority=*`], {
+        spaces: true
+      })
+    ).toBe('Only your own spaces can be granted')
   })
 
   it('accepts only the account’s own spaces', () => {
@@ -157,6 +176,12 @@ describe('buildPdsOAuthTokenScope', () => {
     ).resolves.toBe('atproto')
   })
 
+  it('never grants a space permission in its query spelling', async () => {
+    await expect(
+      buildPdsOAuthTokenScope('atproto space?spaceType=com.example.forum')
+    ).resolves.toBe('atproto')
+  })
+
   it('fails when a set cannot be loaded', async () => {
     vi.mocked(resolvePdsPermissionSet).mockRejectedValue(
       new PdsPermissionSetError('app.example.authBasic')
@@ -206,6 +231,23 @@ describe('buildPdsOAuthGrant with Spaces', () => {
     expect(scope).toBe(
       'atproto space:com.example.bookmarks?collection=com.example.bookmark'
     )
+  })
+
+  it('stores every space permission in its space: spelling', async () => {
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      collections: ['com.example.bookmark']
+    })
+    const { scope } = await buildPdsOAuthGrant(
+      'atproto space?spaceType=com.example.bookmarks space?spaceType=com.example.notes&collection=com.example.note space?spaceType=*&action=read',
+      spaces
+    )
+    expect(scope.split(' ')).toEqual([
+      'atproto',
+      'space:com.example.bookmarks?collection=com.example.bookmark',
+      'space:com.example.notes?collection=com.example.note',
+      'space:*?action=read'
+    ])
   })
 
   it('refuses a bare space: whose type cannot be loaded', async () => {
@@ -364,6 +406,23 @@ describe('resolvePdsOAuthTokenScope', () => {
   })
 
   it('drops every space: permission otherwise', () => {
+    expect(
+      resolvePdsOAuthTokenScope(
+        'atproto space?spaceType=com.example.notes transition:generic',
+        { did: DID, spaces: false }
+      )
+    ).toBe('atproto transition:generic')
+    expect(
+      resolvePdsOAuthTokenScope('atproto space?spaceType=com.example.notes', {
+        did: DID,
+        spaces: true
+      })
+    ).toBe('atproto space:com.example.notes?authority=did:plc:owner')
+    expect(
+      withoutPdsSpacePermissions(
+        'atproto space?spaceType=com.example.notes space:com.example.bookmarks repo:app.bsky.feed.post'
+      )
+    ).toBe('atproto repo:app.bsky.feed.post')
     expect(
       resolvePdsOAuthTokenScope(
         'atproto space:com.example.bookmarks transition:generic',

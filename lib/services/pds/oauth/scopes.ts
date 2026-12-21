@@ -26,6 +26,16 @@ export const PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH = 4096
 /** A requested scope this server will not grant (`invalid_scope` at PAR). */
 export class PdsUnsupportedScopeError extends Error {}
 
+/**
+ * Whether a scope value is a space permission in any spelling: the library
+ * also reads the query form `space?spaceType=…`, so a prefix test on
+ * `space:` misses some. A value whose resource is `space` but that does not
+ * parse counts too, so it is never let through as something else.
+ */
+export const isPdsSpacePermission = (value: string): boolean =>
+  SpacePermission.fromString(value) !== null ||
+  value.split(/[:?#]/, 1)[0] === 'space'
+
 /** The `space:` permissions of a list of scope values, parsed. */
 const getSpacePermissions = (values: string[]): SpacePermission[] =>
   values.flatMap((value) => SpacePermission.fromString(value) ?? [])
@@ -85,7 +95,7 @@ export const findUnsupportedPdsOAuthScope = (
 ): string | null => {
   for (const value of scopes) {
     if (!isAtprotoOauthScope(value)) return `Unknown scope ${value}`
-    if (!spaces && value.startsWith('space:')) {
+    if (!spaces && isPdsSpacePermission(value)) {
       return 'Permissioned spaces are not supported'
     }
   }
@@ -170,16 +180,18 @@ const resolveSpaceTypes = async (
   return new Map(entries.filter((entry) => entry !== null))
 }
 
-// A bare `space:<type>` with the collections its type declares, as the
-// reference provider's `expandSpaceCollections`. A type that declares none
-// stays bare: it grants reads and management, and no record writes.
+// A space permission in its canonical `space:` spelling, a bare
+// `space:<type>` given the collections its type declares, as the reference
+// provider's `expandSpaceCollections`. A type that declares none stays bare:
+// it grants reads and management, and no record writes.
 const expandSpaceCollections = (
   value: string,
   types: Map<string, PdsSpaceType>
 ): string => {
   const permission = SpacePermission.fromString(value)
-  if (!permission || permission.spaceType === '*' || permission.hasCollections)
-    return value
+  if (!permission) return value
+  if (permission.spaceType === '*' || permission.hasCollections)
+    return permission.toString()
   const collections = types.get(permission.spaceType)?.collections ?? []
   return permission.withDefaultCollections(collections).toString()
 }
@@ -210,7 +222,7 @@ export const buildPdsOAuthGrant = async (
   if (!spaces) {
     return {
       scope: [
-        ...new Set(granted.filter((value) => !value.startsWith('space:')))
+        ...new Set(granted.filter((value) => !isPdsSpacePermission(value)))
       ].join(' '),
       spaceTitles: {}
     }
@@ -244,7 +256,7 @@ export const buildPdsOAuthTokenScope = async (
 export const withoutPdsSpacePermissions = (scope: string): string =>
   scope
     .split(' ')
-    .filter((value) => value && !value.startsWith('space:'))
+    .filter((value) => value && !isPdsSpacePermission(value))
     .join(' ')
 
 /**
@@ -262,7 +274,7 @@ export const resolvePdsOAuthTokenScope = (
   return [
     ...new Set(
       values.flatMap((value) => {
-        if (!value.startsWith('space:')) return [value]
+        if (!isPdsSpacePermission(value)) return [value]
         if (!spaces) return []
         const permission = SpacePermission.fromString(value)
         // PAR grants only `self` (a refresh sees it resolved to the DID);

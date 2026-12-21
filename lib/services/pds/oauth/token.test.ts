@@ -516,6 +516,25 @@ describe('handlePdsOAuthToken', () => {
       ).resolves.toBeNull()
     })
 
+    it('issues no space: to an account allowed after it consented, instead of failing', async () => {
+      const { key, requestId, code } = await flowWithSpaces([
+        'did:plc:someoneelse'
+      ])
+      // What consent records for an account Spaces did not allow then.
+      await database.upsertPdsOAuthAuthorizedClient({
+        did,
+        clientId,
+        scope: 'atproto'
+      })
+      // Allowed within the code's minute.
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [did] } })
+      const result = await exchange({ key, code, clientId })
+      expect(result.scope).toBe('atproto')
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toMatchObject({ scope: 'atproto' })
+    })
+
     it('drops space: for an account the domain does not allow', async () => {
       const { key, requestId, code } = await flowWithSpaces([
         'did:plc:someoneelse'

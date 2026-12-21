@@ -194,40 +194,55 @@ const exchangeAuthorizationCode = async ({
   }
   // The permissions PAR expanded and the screen showed; a refresh keeps them.
   const grantedScope = getPdsOAuthGrantedScope(request.parameters)
-  const scope = tokenScopeFor(grantedScope, request.did, domain)
-  // Resolving `self` lengthens the scope: a token past the limit would not
-  // fit a header.
-  if (scope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
-    throw invalidGrantError(
-      'This app asks for more permissions than can be granted'
-    )
-  }
-  // Consent recorded no space: permission for an account that may not use
-  // Spaces, so its approval covers the grant without them.
-  const approvedScope = isPdsSpacesAllowedOnDomain(domain, request.did)
-    ? grantedScope
-    : withoutPdsSpacePermissions(grantedScope)
+  // Consent records `space:` only for an account allowed Spaces then, so an
+  // account allowed since (within the code's minute) has an approval without
+  // them: it gets a token without them, and a fresh consent adds them. The
+  // allow flag is read once, for both.
+  const spaces = isPdsSpacesAllowedOnDomain(domain, request.did)
+  const withoutSpaces = withoutPdsSpacePermissions(grantedScope)
+  const approvals =
+    spaces && withoutSpaces !== grantedScope
+      ? [grantedScope, withoutSpaces]
+      : [withoutSpaces]
 
   const sessionId = parsed.id
   const refreshToken = `${sessionId}.${crypto.randomBytes(24).toString('base64url')}`
   const { expiresAt, refreshExpiresAt } = sessionLifetimes(clientAuth, now)
-  // Consent recorded the approval; Sign out removes it with the app's
-  // sessions. The session is made only while the approval still stands.
-  const session = await database.createApprovedPdsOAuthSession({
-    id: sessionId,
-    did: request.did,
-    domain,
-    clientId: client.clientId,
-    clientAuth,
-    scope,
-    // The approval holds what was shown, before `self` was resolved.
-    approvedScope,
-    dpopJkt: jkt,
-    refreshTokenHash: hashOAuthToken(refreshToken),
-    refreshExpiresAt,
-    expiresAt
-  })
-  if (!session) {
+  let scope = ''
+  let created = false
+  for (const approvedScope of approvals) {
+    scope = resolvePdsOAuthTokenScope(approvedScope, {
+      did: request.did,
+      spaces
+    })
+    // Resolving `self` lengthens the scope: a token past the limit would not
+    // fit a header.
+    if (scope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
+      throw invalidGrantError(
+        'This app asks for more permissions than can be granted'
+      )
+    }
+    // Consent recorded the approval; Sign out removes it with the app's
+    // sessions. The session is made only while the approval still covers
+    // what was shown (before `self` was resolved).
+    created = Boolean(
+      await database.createApprovedPdsOAuthSession({
+        id: sessionId,
+        did: request.did,
+        domain,
+        clientId: client.clientId,
+        clientAuth,
+        scope,
+        approvedScope,
+        dpopJkt: jkt,
+        refreshTokenHash: hashOAuthToken(refreshToken),
+        refreshExpiresAt,
+        expiresAt
+      })
+    )
+    if (created) break
+  }
+  if (!created) {
     throw invalidGrantError('The app is no longer allowed for this account')
   }
 

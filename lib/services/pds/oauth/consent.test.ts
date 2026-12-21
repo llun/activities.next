@@ -547,6 +547,32 @@ describe('atproto OAuth consent', () => {
       })
     })
 
+    it('neither shows nor records the query spelling of space: for an account Spaces do not allow', async () => {
+      setSpaces(['did:plc:someoneelse'])
+      const database = createDatabase({
+        getPdsOAuthRequest: vi.fn().mockResolvedValue(
+          request({
+            parameters: {
+              redirect_uri: REDIRECT_URI,
+              scope: 'atproto space?spaceType=com.example.bookmarks',
+              granted_scope:
+                'atproto space?spaceType=com.example.bookmarks&collection=com.example.bookmark',
+              state: 'state-1'
+            }
+          })
+        )
+      })
+      await expect(view(database)).resolves.toMatchObject({
+        grantedScopes: ['atproto']
+      })
+      await allow(database)
+      expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: 'atproto'
+      })
+    })
+
     it('asks again once the account is allowed', async () => {
       setSpaces(['did:plc:alice'])
       const database = createDatabase({

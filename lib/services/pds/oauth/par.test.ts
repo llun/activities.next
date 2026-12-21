@@ -275,6 +275,44 @@ describe('handlePdsOAuthPar', () => {
       expect(stored).toHaveLength(0)
     })
 
+    it('refuses the query spelling of space: while the domain has Spaces off', async () => {
+      const query = ['atproto', 'space?spaceType=com.example.bookmarks'].join(
+        ' '
+      )
+      const queryClient = `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: query
+      })}`
+      await expect(
+        run({ client_id: queryClient, scope: query })
+      ).rejects.toMatchObject({
+        error: 'invalid_scope',
+        message: 'Permissioned spaces are not supported'
+      })
+      expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+      expect(stored).toHaveLength(0)
+    })
+
+    it('stores the query spelling of space: in its space: spelling', async () => {
+      setPdsOAuthEnv({ spaces: { enabled: true } })
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        collections: ['com.example.bookmark']
+      })
+      const query = ['atproto', 'space?spaceType=com.example.bookmarks'].join(
+        ' '
+      )
+      const queryClient = `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: query
+      })}`
+      await run({ client_id: queryClient, scope: query })
+      expect(stored[0].parameters).toMatchObject({
+        granted_scope:
+          'atproto space:com.example.bookmarks?collection=com.example.bookmark'
+      })
+    })
+
     it('refuses space: when the spaces value is malformed', async () => {
       setPdsOAuthEnv({ spaces: 'yes' })
       await expect(
