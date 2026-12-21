@@ -27,7 +27,11 @@ const resolvePath = (relativePath: string) =>
 // `**` never descends into a dot directory in `fs.globSync`, so `.github` —
 // whose workflow guard tests must run — gets its own pattern.
 const TEST_FILES = ['**/*.test.{ts,tsx}', '.github/**/*.test.{ts,tsx}']
+// `test/interop/` runs against reference servers in Docker, only through
+// `yarn test:interop` and its own config (`test/interop/vitest.config.ts`).
+const INTEROP_DIR = 'test/interop/'
 const EXCLUDED = [
+  `${INTEROP_DIR}**`,
   '**/node_modules/**',
   '**/.next/**',
   '**/.claude/**',
@@ -90,7 +94,7 @@ const ALL_TEST_FILES = globSync(TEST_FILES, {
       (base.startsWith('.') && base !== '.github')
     )
   }
-})
+}).filter((file) => !file.startsWith(INTEROP_DIR))
 const sources = new Map(
   ALL_TEST_FILES.map((file) => [
     file,

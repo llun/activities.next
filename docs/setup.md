@@ -586,6 +586,47 @@ Read the applicable rules and review checks below before changing this subsystem
 - **Local database is local-only.** For development and tests, use either **SQLite** on `localhost` (`ACTIVITIES_DATABASE_CLIENT=better-sqlite3` with a local `*.sqlite3` file, or the `ACTIVITIES_DATABASE` JSON equivalent) or the **PostgreSQL in the docker-compose stack at `activities.local`**. **Never run the dev server, migrations, or tests against a remote/shared/production database** (e.g. a non-local `ACTIVITIES_DATABASE_PG_HOST` such as `<remote-db-host>`). Verify the resolved database target is local before migrating or starting the app. When working in a git worktree, do not copy a main-checkout `.env.local` that points at a remote DB; create a worktree-local SQLite config instead.
 - **Creating test/mock users is allowed** for local verification (for example, to log in and check UI changes), but only against a local database as defined above — never against a remote/shared/production database.
 
+#### Running the atproto Spaces interop suite
+
+`yarn test:interop` checks the `com.atproto.space.*` methods against the
+reference PDS: our side in-process through the XRPC route with an OAuth DPoP
+session, the reference (`@atproto/pds` from the `ghcr.io/bluesky-social/pds`
+image, with a local PLC directory and its PostgreSQL) over HTTP with a password
+session. It needs Docker and runs on a developer's machine or a cloud dev
+container only: `yarn test` leaves `test/interop/` out (`vitest.config.ts`,
+pinned by `test/testSizes.test.ts`), and
+`.github/workflows/interop-local-only.test.ts` fails if a workflow names it.
+
+- `test/interop/globalSetup.ts` writes throwaway secrets to the git-ignored
+  `test/interop/spaces/.env.interop`, runs `docker compose up --wait` on
+  `test/interop/spaces/compose.yml` (images pinned by digest, ports on
+  loopback), and runs `docker compose down --volumes` and deletes the file
+  afterwards, whether the suite passed or not. An interrupted run can leave the
+  stack up: the next run removes it first, volumes included (to keep a
+  stack you started, set `PDS_INTEROP_URL`), or remove it with
+  `docker compose -p activities-spaces-interop down --volumes`.
+- To iterate on the suite, bring the stack up yourself (same compose file and
+  env-file variables), then run
+  `PDS_INTEROP_URL=http://localhost:2583 yarn test:interop`: with
+  `PDS_INTEROP_URL` set, globalSetup leaves the stack alone.
+  `PDS_INTEROP_PLC_URL` (default `http://localhost:2582`) is where the
+  reference account's `atproto_kem` key is read.
+- It compares record CIDs, commits, `listRecords` pages, the `getRepo` STAR
+  (its record entries byte for byte, its metadata with names taken out),
+  `listRepoOps` (revs differ, so they are compared by order of
+  appearance), commit and record MACs, and error names. Cursors are opaque and
+  differ (a record path here, an AT-URI there), so pages are compared, not
+  cursors. Known differences it asserts: a memberspace policy is
+  `400 UnsupportedPolicy` here and created there. Not reachable there: a MAC
+  request to an account with no KEM key (`400 InvalidSpaceMac` here, a `500`
+  there, where every account has one), and sessions without a grant (our
+  checks refuse them before the reference's would; the reference's password
+  session is full access).
+- To move to a newer reference, update the image tag and digest in
+  `compose.yml` (confirm the version in the image's
+  `/app/node_modules/@atproto/pds/package.json`), run the suite, and treat a
+  new mismatch as a bug here unless it is a documented difference.
+
 <a id="agents-database-backends-local-setup"></a>
 
 ### Database Backends & Local Setup
