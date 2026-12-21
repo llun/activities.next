@@ -28,6 +28,23 @@ export const pruneExpiredPdsEvents = async (
   return database.deletePdsEventsBefore({ before: cutoff })
 }
 
+/**
+ * Prunes atproto Spaces op log rows older than the retention window (default
+ * 7 days). A syncer that missed them heals from the space repo's set hash.
+ */
+export const pruneExpiredPdsSpaceOps = async (
+  database: Database,
+  {
+    now = new Date(),
+    retentionMs = PDS_EVENT_RETENTION_MS
+  }: { now?: Date | number; retentionMs?: number } = {}
+): Promise<number> => {
+  const nowMs = now instanceof Date ? now.getTime() : now
+  return database.deletePdsSpaceRecordOpsBefore({
+    before: new Date(nowMs - retentionMs)
+  })
+}
+
 /** Deletes app sessions whose refresh token has expired. */
 export const pruneExpiredPdsSessions = (
   database: Database,

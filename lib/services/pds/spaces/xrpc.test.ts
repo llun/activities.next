@@ -1,0 +1,890 @@
+import { TID } from '@atproto/common'
+import { Secp256k1Keypair } from '@atproto/crypto'
+import { NextRequest } from 'next/server'
+import crypto from 'node:crypto'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { GET as xrpcGet, POST as xrpcPost } from '@/app/xrpc/[[...nsid]]/route'
+import { getConfig } from '@/lib/config'
+import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import { MediaStorageType } from '@/lib/config/mediaStorage'
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import type { Database } from '@/lib/database/types'
+import {
+  createAppPassword,
+  verifyAppPassword
+} from '@/lib/services/pds/appPasswords'
+import { uploadPdsBlob } from '@/lib/services/pds/blobs'
+import { signOAuthAccessToken } from '@/lib/services/pds/oauth/accessToken'
+import {
+  TEST_DOMAIN,
+  TEST_ISSUER,
+  TEST_PDS_HOSTNAME,
+  currentDpopNonce,
+  generateDpopKey,
+  makeDpopProof,
+  setPdsOAuthEnv
+} from '@/lib/services/pds/oauth/fixtures/testSupport'
+import { createPdsRepo } from '@/lib/services/pds/repo'
+import { pruneDeletedPdsRepos } from '@/lib/services/pds/retention'
+import { createPdsSession } from '@/lib/services/pds/sessions'
+import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
+
+const holder = vi.hoisted(() => ({ db: null as Database | null }))
+vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
+vi.mock('@/lib/services/auth/passwordHash', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/services/auth/passwordHash')>()
+  const bcrypt = (await import('bcrypt')).default
+  return {
+    ...actual,
+    hashPassword: (password: string) => bcrypt.hash(password, 4)
+  }
+})
+
+const CLIENT_ID = 'https://app.example/client-metadata.json'
+const AUDIENCE = `did:web:${TEST_PDS_HOSTNAME}`
+const TYPE = 'com.example.test.space'
+const OWNER = 'did:plc:spacexrpcownerownerowner'
+const OTHER = 'did:plc:spacexrpcotherotherother'
+const POLICY = { $type: 'com.atproto.personalspace.policy' }
+const PRIVATE_RKEY = TID.nextStr()
+const COLLECTIONS = [
+  'com.example.note',
+  'x.a.b',
+  'x.a.b.c',
+  'app.bsky.feed.post',
+  'app.bsky.graph.follow'
+]
+const hash = (value: string) =>
+  crypto.createHash('sha256').update(value).digest('base64url')
+
+const fullScope = (did: string, extra = '') =>
+  `atproto space:${TYPE}?authority=${did}${COLLECTIONS.map((c) => `&collection=${c}`).join('')}&manage=create&manage=update&manage=delete${extra}`
+
+type Credentials =
+  | {
+      kind: 'oauth'
+      token: string
+      key: Awaited<ReturnType<typeof generateDpopKey>>
+    }
+  | { kind: 'bearer'; token: string }
+  | { kind: 'none' }
+
+type Answer = {
+  status: number
+  headers: Headers
+  body: Record<string, unknown>
+  bytes: Uint8Array
+}
+
+describe('atproto Spaces methods', () => {
+  const testDb = createTestDatabase()
+  const { database, db } = testDb
+  const saved = {
+    pds: process.env.ACTIVITIES_BLUESKY_PDS,
+    keys: process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
+  }
+  const config = getConfig()
+  let blobDir: string
+  let skey = 0
+
+  const createAccount = async (username: string, did: string) => {
+    await database.createAccount({
+      email: `${username}@${TEST_DOMAIN}`,
+      username,
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: `priv-${username}`,
+      publicKey: `pub-${username}`
+    })
+    const actor = (await database.getActorFromUsername({
+      username,
+      domain: TEST_DOMAIN
+    }))!
+    await createPdsRepo(database, {
+      did,
+      actorId: actor.id,
+      domain: TEST_DOMAIN,
+      handle: `${username}.${TEST_PDS_HOSTNAME}`,
+      signingKey: await Secp256k1Keypair.create({ exportable: true })
+    })
+    return actor
+  }
+
+  const spacesOn = () =>
+    setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER] } })
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+    holder.db = database
+    blobDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pds-space-blobs-'))
+    vi.mocked(getConfig).mockReturnValue({
+      ...config,
+      mediaStorage: { type: MediaStorageType.LocalFile, path: blobDir }
+    } as never)
+    spacesOn()
+    await database.createServedDomain({
+      domain: TEST_DOMAIN,
+      status: 'on',
+      blueskyHostingPolicy: 'everyone',
+      blueskyClientSignIn: true
+    })
+    await createAccount('spaceowner', OWNER)
+    await createAccount('spaceother', OTHER)
+    const { setServedDomainsForTests } =
+      await import('@/lib/services/domains/servedDomainSnapshot')
+    setServedDomainsForTests([TEST_DOMAIN])
+  })
+
+  beforeEach(() => {
+    spacesOn()
+  })
+
+  afterAll(async () => {
+    vi.mocked(getConfig).mockReturnValue(config)
+    const { resetServedDomainsForTests } =
+      await import('@/lib/services/domains/servedDomainSnapshot')
+    resetServedDomainsForTests()
+    for (const [name, value] of [
+      ['ACTIVITIES_BLUESKY_PDS', saved.pds],
+      ['ACTIVITIES_BLUESKY_PDS_SESSION_KEYS', saved.keys]
+    ] as const) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    await fs.rm(blobDir, { recursive: true, force: true })
+    await testDb.destroy()
+  })
+
+  // An OAuth session granted `scope`, as the code exchange would store it.
+  const oauth = async (did: string, scope: string): Promise<Credentials> => {
+    const key = await generateDpopKey()
+    const id = `space-${crypto.randomBytes(8).toString('hex')}`
+    const expiresAt = Date.now() + 600_000
+    await database.createPdsOAuthSession({
+      id,
+      did,
+      domain: TEST_DOMAIN,
+      clientId: CLIENT_ID,
+      clientAuth: { method: 'none' },
+      scope,
+      dpopJkt: key.jkt,
+      refreshTokenHash: hash(`${id}.refresh`),
+      refreshExpiresAt: expiresAt,
+      expiresAt
+    })
+    const token = signOAuthAccessToken({
+      keys: getPdsSessionKeys()!,
+      issuer: TEST_ISSUER,
+      audience: AUDIENCE,
+      did,
+      scope,
+      clientId: CLIENT_ID,
+      sessionId: id,
+      jkt: key.jkt
+    })
+    return { kind: 'oauth', token, key }
+  }
+
+  const appPassword = async (did: string): Promise<Credentials> => {
+    const { password } = await createAppPassword({
+      database,
+      did,
+      name: `app-${crypto.randomBytes(4).toString('hex')}`,
+      privileged: true
+    })
+    const verified = await verifyAppPassword({ database, did, password })
+    const tokens = await createPdsSession({
+      database,
+      domain: TEST_DOMAIN,
+      appPassword: verified!
+    })
+    return { kind: 'bearer', token: tokens.accessJwt }
+  }
+
+  const xrpc = async (
+    credentials: Credentials,
+    method: 'GET' | 'POST',
+    nsid: string,
+    {
+      params = {},
+      body,
+      headers = {}
+    }: {
+      params?: Record<string, string | number | boolean>
+      body?: unknown
+      headers?: Record<string, string>
+    } = {}
+  ): Promise<Answer> => {
+    const url = new URL(`${TEST_ISSUER}/xrpc/${nsid}`)
+    for (const [name, value] of Object.entries(params)) {
+      url.searchParams.set(name, String(value))
+    }
+    const requestHeaders: Record<string, string> = {
+      host: TEST_PDS_HOSTNAME,
+      ...headers
+    }
+    if (credentials.kind === 'oauth') {
+      requestHeaders.authorization = `DPoP ${credentials.token}`
+      requestHeaders.dpop = await makeDpopProof({
+        key: credentials.key,
+        method,
+        url: `${TEST_ISSUER}/xrpc/${nsid}`,
+        nonce: currentDpopNonce(),
+        accessToken: credentials.token
+      })
+    } else if (credentials.kind === 'bearer') {
+      requestHeaders.authorization = `Bearer ${credentials.token}`
+    }
+    if (body !== undefined) requestHeaders['content-type'] = 'application/json'
+    const req = new NextRequest(url, {
+      method,
+      headers: requestHeaders,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    })
+    const handler = method === 'POST' ? xrpcPost : xrpcGet
+    const res = await handler(req, {
+      params: Promise.resolve({ nsid: [nsid] })
+    })
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    let parsed: Record<string, unknown> = {}
+    if (res.headers.get('content-type')?.includes('json')) {
+      parsed = JSON.parse(Buffer.from(bytes).toString('utf8'))
+    }
+    return { status: res.status, headers: res.headers, body: parsed, bytes }
+  }
+
+  const createSpace = async (owner: Credentials) => {
+    const res = await xrpc(owner, 'POST', 'com.atproto.space.createSpace', {
+      body: { spaceType: TYPE, skey: `s${++skey}`, policy: POLICY }
+    })
+    expect(res.status).toBe(200)
+    return res.body.space as string
+  }
+
+  // A space's stored records, as `collection/rkey` paths.
+  const storedPaths = async (space: string) => {
+    const row = await database.getPdsSpace({ did: OWNER, uri: space })
+    const { records } = await database.listPdsSpaceRecords({
+      spaceId: row!.id
+    })
+    return records.map((record) => `${record.collection}/${record.rkey}`)
+  }
+
+  describe('an own personal space, end to end', () => {
+    it('writes, manages and clears it', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      expect(space).toMatch(new RegExp(`^at:space/${OWNER}/${TYPE}/s\\d+$`))
+
+      const writes = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.applyWrites',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            writes: ['x.a.b', 'x.a.b.c', 'com.example.note'].map(
+              (collection) => ({
+                $type: 'com.atproto.space.applyWrites#create',
+                collection,
+                rkey: 'k1',
+                value: { text: collection }
+              })
+            )
+          }
+        }
+      )
+      expect(writes.status).toBe(200)
+      expect(writes.headers.get('cache-control')).toBe('private, no-store')
+      expect(writes.body.results).toEqual(
+        ['x.a.b', 'x.a.b.c', 'com.example.note'].map((collection) => ({
+          $type: 'com.atproto.space.applyWrites#createResult',
+          uri: `${space}/${OWNER}/${collection}/k1`,
+          cid: expect.any(String),
+          validationStatus: 'unknown'
+        }))
+      )
+
+      // The rows hold the records in path byte order and a commit rev.
+      expect(await storedPaths(space)).toEqual([
+        'com.example.note/k1',
+        'x.a.b.c/k1',
+        'x.a.b/k1'
+      ])
+      const first = await database.getPdsSpace({ did: OWNER, uri: space })
+      expect(first?.rev).toEqual(expect.any(String))
+
+      // putRecord updates, deleteRecord is idempotent, the op log tells it all.      // putRecord updates, deleteRecord is idempotent, listRepoOps tells it all.
+      const put = await xrpc(owner, 'POST', 'com.atproto.space.putRecord', {
+        body: {
+          space,
+          repo: OWNER,
+          collection: 'x.a.b',
+          rkey: 'k1',
+          record: { text: 'v2' }
+        }
+      })
+      expect(put.status).toBe(200)
+      for (let i = 0; i < 2; i++) {
+        const del = await xrpc(
+          owner,
+          'POST',
+          'com.atproto.space.deleteRecord',
+          {
+            body: { space, repo: OWNER, collection: 'x.a.b.c', rkey: 'k1' }
+          }
+        )
+        expect(del).toMatchObject({ status: 200, body: {} })
+      }
+      const row = await database.getPdsSpace({ did: OWNER, uri: space })
+      expect(row!.rev! > first!.rev!).toBe(true)
+      const { ops } = await database.listPdsSpaceRecordOps({ spaceId: row!.id })
+      expect(
+        ops.map(
+          (op) => `${op.collection} ${op.cid ? 'c' : '-'}${op.prev ? 'p' : '-'}`
+        )
+      ).toEqual([
+        'x.a.b c-',
+        'x.a.b.c c-',
+        'com.example.note c-',
+        'x.a.b cp',
+        'x.a.b.c -p'
+      ])
+
+      // getSpace and listSpaces.
+      const got = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
+        params: { space }
+      })
+      expect(got.body).toEqual({ space, policy: POLICY })
+      const spaces = await xrpc(owner, 'GET', 'com.atproto.space.listSpaces', {
+        params: { spaceDid: OWNER, spaceType: TYPE }
+      })
+      const listed = (spaces.body.spaces as { space: string }[]).find(
+        (s) => s.space === space
+      )
+      expect(listed).toMatchObject({
+        repoRev: expect.any(String),
+        data: { $bytes: expect.any(String) }
+      })
+      // An unfiltered listing needs a wildcard grant.
+      const unfiltered = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.listSpaces'
+      )
+      expect(unfiltered.status).toBe(403)
+
+      // clearRecords, then deleteSpace.
+      const cleared = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.clearRecords',
+        {
+          body: { space, repo: OWNER }
+        }
+      )
+      expect(cleared.status).toBe(200)
+      expect(await storedPaths(space)).toEqual([])
+      const deleted = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.deleteSpace',
+        {
+          body: { space }
+        }
+      )
+      expect(deleted.status).toBe(200)
+      const gone = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
+        params: { space }
+      })
+      expect(gone.body.error).toBe('SpaceNotFound')
+    })
+
+    it('answers the reference PDS’s errors for bad inputs', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const create = (collection = 'com.example.note') =>
+        xrpc(owner, 'POST', 'com.atproto.space.createRecord', {
+          body: { space, repo: OWNER, collection, rkey: 'dup', record: {} }
+        })
+      expect((await create()).status).toBe(200)
+      expect((await create()).body.error).toBe('RecordAlreadyExists')
+      const duplicate = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.createSpace',
+        {
+          body: {
+            spaceType: TYPE,
+            skey: space.split('/').pop(),
+            policy: POLICY
+          }
+        }
+      )
+      expect(duplicate.body.error).toBe('SpaceAlreadyExists')
+      const member = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.createSpace',
+        {
+          body: {
+            spaceType: TYPE,
+            policy: { $type: 'com.atproto.memberspace.policy' }
+          }
+        }
+      )
+      expect(member.body.error).toBe('UnsupportedPolicy')
+      const unknown = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: {
+            space: `at:space/${OWNER}/${TYPE}/nope`,
+            repo: OWNER,
+            collection: 'com.example.note',
+            record: {}
+          }
+        }
+      )
+      expect(unknown.body.error).toBe('SpaceNotFound')
+      const missing = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.applyWrites',
+        {
+          body: {
+            space,
+            repo: OWNER,
+            writes: [
+              {
+                $type: 'com.atproto.space.applyWrites#delete',
+                collection: 'com.example.note',
+                rkey: 'missing'
+              }
+            ]
+          }
+        }
+      )
+      expect(missing.body.error).toBe('RecordNotFound')
+      const badUri = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
+        params: { space: 'at://not-a-space' }
+      })
+      expect(badUri.body.error).toBe('InvalidSpaceUri')
+      const badCursor = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.listSpaces',
+        {
+          params: { spaceDid: OWNER, spaceType: TYPE, cursor: 'nope' }
+        }
+      )
+      expect(badCursor.body.error).toBe('InvalidCursor')
+    })
+  })
+
+  describe('who may call them', () => {
+    it('refuses an app password, a session without space:, and another type, collection or management', async () => {
+      const space = await createSpace(await oauth(OWNER, fullScope(OWNER)))
+      const read = (credentials: Credentials) =>
+        xrpc(credentials, 'GET', 'com.atproto.space.getSpace', {
+          params: { space }
+        })
+      expect((await read(await appPassword(OWNER))).body).toEqual({
+        error: 'InvalidToken',
+        message: 'Bad token scope'
+      })
+      const generic = await read(
+        await oauth(OWNER, 'atproto transition:generic')
+      )
+      expect(generic.status).toBe(403)
+      expect(generic.body.error).toBe('InsufficientScope')
+      const otherType = await read(
+        await oauth(OWNER, `atproto space:com.example.other?authority=${OWNER}`)
+      )
+      expect(otherType.status).toBe(403)
+
+      const noteOnly = await oauth(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&collection=com.example.note`
+      )
+      const write = await xrpc(
+        noteOnly,
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: { space, repo: OWNER, collection: 'x.a.b', record: {} }
+        }
+      )
+      expect(write.status).toBe(403)
+      const manage = await xrpc(
+        noteOnly,
+        'POST',
+        'com.atproto.space.deleteSpace',
+        {
+          body: { space }
+        }
+      )
+      expect(manage.status).toBe(403)
+      expect((await read(noteOnly)).status).toBe(200)
+    })
+
+    it('refuses an account Spaces is not on for, another repo and another authority', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const outsider = await xrpc(
+        await oauth(OTHER, fullScope(OTHER)),
+        'GET',
+        'com.atproto.space.getSpace',
+        { params: { space } }
+      )
+      expect(outsider.body).toEqual({
+        error: 'InsufficientScope',
+        message: 'Spaces are not enabled for this account'
+      })
+      const otherRepoWrite = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: {
+            space,
+            repo: OTHER,
+            collection: 'com.example.note',
+            record: {}
+          }
+        }
+      )
+      expect(otherRepoWrite).toMatchObject({
+        status: 403,
+        body: { error: 'Forbidden' }
+      })
+      const foreign = `at:space/${OTHER}/${TYPE}/s1`
+      const foreignWrite = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: {
+            space: foreign,
+            repo: OWNER,
+            collection: 'com.example.note',
+            record: {}
+          }
+        }
+      )
+      expect(foreignWrite.status).toBe(403)
+      const foreignManage = await xrpc(
+        owner,
+        'POST',
+        'com.atproto.space.updateSpace',
+        {
+          body: { space: foreign, policy: POLICY }
+        }
+      )
+      expect(foreignManage.body.error).toBe('NotAuthorized')
+    })
+
+    it('lets a turned-off account read its spaces but not write them', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      await database.updatePdsRepoStatus({ did: OWNER, status: 'deactivated' })
+      try {
+        const read = await xrpc(owner, 'GET', 'com.atproto.space.getSpace', {
+          params: { space }
+        })
+        expect(read.status).toBe(200)
+        const write = await xrpc(
+          owner,
+          'POST',
+          'com.atproto.space.createRecord',
+          {
+            body: {
+              space,
+              repo: OWNER,
+              collection: 'com.example.note',
+              record: {}
+            }
+          }
+        )
+        expect(write.body.error).toBe('AccountDeactivated')
+      } finally {
+        await database.updatePdsRepoStatus({ did: OWNER, status: 'active' })
+      }
+    })
+
+    it('answers 501 with the switch off and for every method stage 1 does not serve', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const notServed = await xrpc(
+        owner,
+        'GET',
+        'com.atproto.space.getDelegationToken',
+        {
+          params: { space: `at:space/${OWNER}/${TYPE}/x` }
+        }
+      )
+      expect(notServed.status).toBe(501)
+      // The record, repo and blob reads have no handler yet.
+      const read = await xrpc(owner, 'GET', 'com.atproto.space.listRecords', {
+        params: { space: `at:space/${OWNER}/${TYPE}/x`, repo: OWNER }
+      })
+      expect(read.status).toBe(501)
+      setPdsOAuthEnv({ spaces: { enabled: false, allowDids: [OWNER] } })
+      const off = await xrpc(owner, 'GET', 'com.atproto.space.listSpaces')
+      expect(off.status).toBe(501)
+    })
+
+    it('spends the account’s Spaces write budget', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const res = await xrpc(owner, 'POST', 'com.atproto.space.createRecord', {
+        body: { space, repo: OWNER, collection: 'com.example.note', record: {} }
+      })
+      expect(Number(res.headers.get('ratelimit-limit'))).toBeGreaterThan(0)
+      expect(res.headers.get('ratelimit-policy')).toBeTruthy()
+    })
+  })
+
+  describe('privacy', () => {
+    const PUBLIC_TABLES = [
+      'pds_records',
+      'pds_blocks',
+      'pds_events',
+      'pds_record_blobs',
+      'pds_backlinks',
+      'statuses',
+      'notifications',
+      'search_documents',
+      'timelines',
+      'attachments',
+      'likes',
+      'follows',
+      'bluesky_records',
+      'bluesky_crossposts',
+      'bluesky_interactions',
+      'bluesky_follows',
+      'bluesky_record_tombstones'
+    ] as const
+
+    const countRows = async () => {
+      const counts: Record<string, number> = {}
+      for (const table of [...PUBLIC_TABLES, 'pds_space_records'] as const) {
+        const row = await db
+          .selectFrom(table)
+          .select((eb) => eb.fn.countAll<number>().as('count'))
+          .executeTakeFirstOrThrow()
+        counts[table] = Number(row.count)
+      }
+      return counts
+    }
+
+    const publicView = async (cid: string) => {
+      const none: Credentials = { kind: 'none' }
+      const get = (nsid: string, params: Record<string, string>) =>
+        xrpc(none, 'GET', nsid, { params })
+      const repoCar = await get('com.atproto.sync.getRepo', { did: OWNER })
+      return {
+        repo: Buffer.from(repoCar.bytes).toString('base64'),
+        latest: (await get('com.atproto.sync.getLatestCommit', { did: OWNER }))
+          .body,
+        blobs: (await get('com.atproto.sync.listBlobs', { did: OWNER })).body,
+        blob: (await get('com.atproto.sync.getBlob', { did: OWNER, cid }))
+          .status,
+        posts: (
+          await get('com.atproto.repo.listRecords', {
+            repo: OWNER,
+            collection: 'app.bsky.feed.post'
+          })
+        ).body,
+        follows: (
+          await get('com.atproto.repo.listRecords', {
+            repo: OWNER,
+            collection: 'app.bsky.graph.follow'
+          })
+        ).body,
+        record: (
+          await get('com.atproto.repo.getRecord', {
+            repo: OWNER,
+            collection: 'app.bsky.feed.post',
+            rkey: PRIVATE_RKEY
+          })
+        ).status,
+        describe: (await get('com.atproto.repo.describeRepo', { repo: OWNER }))
+          .body
+      }
+    }
+
+    it('keeps space records and their blob out of every public table and endpoint', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const blob = await uploadPdsBlob(database, {
+        did: OWNER,
+        bytes: Buffer.from('a private picture'),
+        mimeType: 'image/png'
+      })
+      const counts = await countRows()
+      const before = await publicView(blob.cid)
+      expect(before.blob).toBeGreaterThanOrEqual(400)
+
+      const res = await xrpc(owner, 'POST', 'com.atproto.space.applyWrites', {
+        body: {
+          space,
+          repo: OWNER,
+          writes: [
+            {
+              $type: 'com.atproto.space.applyWrites#create',
+              collection: 'app.bsky.feed.post',
+              rkey: PRIVATE_RKEY,
+              value: {
+                $type: 'app.bsky.feed.post',
+                text: 'only for me',
+                createdAt: new Date().toISOString(),
+                embed: {
+                  $type: 'app.bsky.embed.images',
+                  images: [
+                    {
+                      alt: '',
+                      image: {
+                        $type: 'blob',
+                        ref: { $link: blob.cid },
+                        mimeType: blob.mimeType,
+                        size: blob.size
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              $type: 'com.atproto.space.applyWrites#create',
+              collection: 'app.bsky.graph.follow',
+              value: {
+                $type: 'app.bsky.graph.follow',
+                subject: OTHER,
+                createdAt: new Date().toISOString()
+              }
+            }
+          ]
+        }
+      })
+      expect(res.body).toMatchObject({ results: expect.any(Array) })
+
+      const after = await countRows()
+      // The space table moved, so the comparison below is live.
+      expect(after.pds_space_records).toBe(counts.pds_space_records + 2)
+      for (const table of PUBLIC_TABLES) {
+        expect({ table, count: after[table] }).toEqual({
+          table,
+          count: counts[table]
+        })
+      }
+      expect(await publicView(blob.cid)).toEqual(before)
+    })
+  })
+
+  describe('deletion', () => {
+    const putPhoto = async (
+      owner: Credentials,
+      space: string,
+      text: string
+    ) => {
+      const blob = await uploadPdsBlob(database, {
+        did: OWNER,
+        bytes: Buffer.from(text),
+        mimeType: 'image/png'
+      })
+      const res = await xrpc(owner, 'POST', 'com.atproto.space.createRecord', {
+        body: {
+          space,
+          repo: OWNER,
+          collection: 'com.example.note',
+          record: {
+            image: {
+              $type: 'blob',
+              ref: { $link: blob.cid },
+              mimeType: 'image/png',
+              size: blob.size
+            }
+          }
+        }
+      })
+      expect(res.status).toBe(200)
+      const row = await database.getPdsBlob({
+        did: OWNER,
+        cid: blob.cid,
+        includeUnreferenced: true
+      })
+      return path.join(blobDir, row!.storageKey)
+    }
+    const exists = (file: string) =>
+      fs.access(file).then(
+        () => true,
+        () => false
+      )
+
+    it('deleteSpace removes that space’s blob files and no other', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const kept = await createSpace(owner)
+      const dropped = await createSpace(owner)
+      const keptFile = await putPhoto(owner, kept, 'kept photo')
+      const droppedFile = await putPhoto(owner, dropped, 'dropped photo')
+      expect(await exists(droppedFile)).toBe(true)
+      await xrpc(owner, 'POST', 'com.atproto.space.deleteSpace', {
+        body: { space: dropped }
+      })
+      expect(await exists(droppedFile)).toBe(false)
+      expect(await exists(keptFile)).toBe(true)
+    })
+
+    it('account deletion and retention leave no space rows, blob files or KEM key', async () => {
+      const did = 'did:plc:spacexrpcleaverleaverlea'
+      const actor = await createAccount('spaceleaver', did)
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER, did] } })
+      const leaver = await oauth(did, fullScope(did))
+      const space = (
+        await xrpc(leaver, 'POST', 'com.atproto.space.createSpace', {
+          body: { spaceType: TYPE, policy: POLICY }
+        })
+      ).body.space as string
+      await xrpc(leaver, 'POST', 'com.atproto.space.createRecord', {
+        body: { space, repo: did, collection: 'com.example.note', record: {} }
+      })
+      expect(await database.getPdsRepoKemKey({ did })).not.toBeNull()
+      const { deleteHostedBlueskyAccount } =
+        await import('@/lib/services/pds/accounts')
+      await deleteHostedBlueskyAccount({
+        database,
+        actor,
+        confirmHandle: `spaceleaver.${TEST_PDS_HOSTNAME}`
+      })
+      const spaceRows = async () =>
+        (
+          await db
+            .selectFrom('pds_spaces')
+            .select('id')
+            .where('did', '=', did)
+            .execute()
+        ).length +
+        (
+          await db
+            .selectFrom('pds_space_records')
+            .select('did')
+            .where('did', '=', did)
+            .execute()
+        ).length
+      expect(await spaceRows()).toBe(0)
+      expect(await database.getPdsRepoKemKey({ did })).toBeNull()
+      await pruneDeletedPdsRepos(database, {
+        now: Date.now() + 30 * 24 * 60 * 60 * 1000
+      })
+      expect(await spaceRows()).toBe(0)
+      expect(await database.getPdsRepo({ did })).toBeNull()
+    })
+  })
+})

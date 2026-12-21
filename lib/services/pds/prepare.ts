@@ -227,20 +227,29 @@ export const extractPdsRecordBacklinks = (
   return []
 }
 
-const prepareRecordPayload = async ({
+/**
+ * A record as a write stores it: `$type` checked or filled in, normalized,
+ * DRISL-encoded (at most 1 MiB), its CID and blob refs. `uri` is the record's
+ * address, `at://{did}/{collection}/{rkey}` unless given (a space record's
+ * `at:space/…` one).
+ */
+export const preparePdsRecordPayload = async ({
   did,
   collection,
   rkey,
-  record
+  record,
+  uri: recordUri
 }: {
   did: string
   collection: string
   rkey: string
   record: Record<string, unknown>
+  uri?: string
 }): Promise<{
   uri: string
   cid: Cid
   lexRecord: LexMap
+  bytes: Uint8Array
   blobs: TypedBlobRef[]
   blobCids: string[]
   backlinks: PdsBacklinkInput[]
@@ -310,9 +319,9 @@ const prepareRecordPayload = async ({
   const blobCids = Array.from(new Set(blobs.map((blob) => blob.ref.toString())))
   const backlinks = extractPdsRecordBacklinks(lexRecord)
   const cid = await cidForCbor(encoded)
-  const uri = AtUri.make(did, collection, rkey).toString()
+  const uri = recordUri ?? AtUri.make(did, collection, rkey).toString()
 
-  return { uri, cid, lexRecord, blobs, blobCids, backlinks }
+  return { uri, cid, lexRecord, bytes: encoded, blobs, blobCids, backlinks }
 }
 
 export const preparePdsWrite = async ({
@@ -335,7 +344,7 @@ export const preparePdsWrite = async ({
       throw new PdsValidationError(`Invalid record key: ${write.rkey}`)
     }
     const rkey = write.rkey ?? TID.nextStr()
-    const prepared = await prepareRecordPayload({
+    const prepared = await preparePdsRecordPayload({
       did,
       collection,
       rkey,
@@ -358,7 +367,7 @@ export const preparePdsWrite = async ({
     if (!write.rkey || !isValidRecordKey(write.rkey)) {
       throw new PdsValidationError(`Invalid record key: ${write.rkey}`)
     }
-    const prepared = await prepareRecordPayload({
+    const prepared = await preparePdsRecordPayload({
       did,
       collection,
       rkey: write.rkey,

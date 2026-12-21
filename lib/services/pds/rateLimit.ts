@@ -454,6 +454,21 @@ export const consumePdsWriteRateLimit = (
     { name: 'day', limit: PDS_WRITE_POINTS_PER_DAY, windowMs: DAY_MS }
   ])
 
+/**
+ * Spends `points` of the account's hourly and daily atproto Spaces write
+ * budget, a bucket of its own as the reference PDS's `space-write-*` limits
+ * are, at the same prices and caps as `consumePdsWriteRateLimit`.
+ */
+export const consumePdsSpaceWriteRateLimit = (
+  database: Database,
+  did: string,
+  points: number
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-write', did, points, [
+    { name: 'hour', limit: PDS_WRITE_POINTS_PER_HOUR, windowMs: HOUR_MS },
+    { name: 'day', limit: PDS_WRITE_POINTS_PER_DAY, windowMs: DAY_MS }
+  ])
+
 /** Spends one of the account's hourly and daily blob uploads. */
 export const consumePdsBlobUploadRateLimit = (
   database: Database,

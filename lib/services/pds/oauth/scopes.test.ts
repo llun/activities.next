@@ -409,6 +409,34 @@ describe('buildPdsOAuthGrant with a set’s space permissions', () => {
     expect(resolvePdsSpaceType).toHaveBeenCalledTimes(10)
   })
 
+  it('drops a set’s 11th space type when the app asked for ten itself, without an error', async () => {
+    const direct = Array.from(
+      { length: 10 },
+      (_, i) => `space:app.example.type${i}`
+    )
+    vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
+      type: 'permission-set',
+      permissions: [
+        {
+          type: 'permission',
+          resource: 'space',
+          spaceType: 'app.example.eleventh'
+        }
+      ]
+    })
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      collections: []
+    })
+    const { scope } = await buildPdsOAuthGrant(
+      ['atproto', ...direct, 'include:app.example.authBasic'].join(' '),
+      { spaces: true }
+    )
+    expect(scope.split(' ')).toEqual(['atproto', ...direct])
+    expect(resolvePdsSpaceType).toHaveBeenCalledTimes(10)
+    expect(resolvePdsSpaceType).not.toHaveBeenCalledWith('app.example.eleventh')
+  })
+
   it('drops a bare space permission a set carries whose type cannot be loaded', async () => {
     vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
       type: 'permission-set',

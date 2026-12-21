@@ -23,6 +23,18 @@ import {
   handleRefreshSession
 } from './sessionXrpc'
 import {
+  handleApplySpaceWrites,
+  handleClearSpaceRecords,
+  handleCreateSpace,
+  handleCreateSpaceRecord,
+  handleDeleteSpace,
+  handleDeleteSpaceRecord,
+  handleGetSpace,
+  handleListSpaces,
+  handlePutSpaceRecord,
+  handleUpdateSpace
+} from './spaces/xrpc'
+import {
   handleApplyWrites,
   handleCreateRecord,
   handleDeleteRecord,
@@ -117,29 +129,34 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
 ]
 
 /**
- * The stage-1 Spaces methods: the owner's own personal spaces. Each answers
- * 501 until it has a handler, and only on a domain with Spaces on. The rest of
- * `com.atproto.space.*` (delegation, writers, notifications, export and
- * import) and `com.atproto.memberspace.*` have no entry, so they answer 501.
+ * The stage-1 Spaces methods: the owner's own personal spaces, only on a
+ * domain with Spaces on. The record, repo and blob reads have no handler yet
+ * and answer 501. The rest of `com.atproto.space.*` (delegation, writers,
+ * notifications, export and import) and `com.atproto.memberspace.*` have no
+ * entry, so they answer 501.
  */
-export const PDS_SPACE_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
-  ['POST', 'com.atproto.space.createSpace'],
-  ['POST', 'com.atproto.space.updateSpace'],
-  ['POST', 'com.atproto.space.deleteSpace'],
-  ['GET', 'com.atproto.space.getSpace'],
-  ['GET', 'com.atproto.space.listSpaces'],
-  ['POST', 'com.atproto.space.createRecord'],
-  ['POST', 'com.atproto.space.putRecord'],
-  ['POST', 'com.atproto.space.deleteRecord'],
-  ['POST', 'com.atproto.space.applyWrites'],
-  ['POST', 'com.atproto.space.clearRecords'],
-  ['GET', 'com.atproto.space.getRecord'],
-  ['GET', 'com.atproto.space.listRecords'],
-  ['GET', 'com.atproto.space.getLatestCommit'],
-  ['GET', 'com.atproto.space.getRepo'],
-  ['GET', 'com.atproto.space.listRepoOps'],
-  ['GET', 'com.atproto.space.getBlob'],
-  ['GET', 'com.atproto.space.listBlobs']
+export const PDS_SPACE_METHODS: readonly [
+  PdsXrpcHttpMethod,
+  string,
+  PdsXrpcHandler | null
+][] = [
+  ['POST', 'com.atproto.space.createSpace', handleCreateSpace],
+  ['POST', 'com.atproto.space.updateSpace', handleUpdateSpace],
+  ['POST', 'com.atproto.space.deleteSpace', handleDeleteSpace],
+  ['GET', 'com.atproto.space.getSpace', handleGetSpace],
+  ['GET', 'com.atproto.space.listSpaces', handleListSpaces],
+  ['POST', 'com.atproto.space.createRecord', handleCreateSpaceRecord],
+  ['POST', 'com.atproto.space.putRecord', handlePutSpaceRecord],
+  ['POST', 'com.atproto.space.deleteRecord', handleDeleteSpaceRecord],
+  ['POST', 'com.atproto.space.applyWrites', handleApplySpaceWrites],
+  ['POST', 'com.atproto.space.clearRecords', handleClearSpaceRecords],
+  ['GET', 'com.atproto.space.getRecord', null],
+  ['GET', 'com.atproto.space.listRecords', null],
+  ['GET', 'com.atproto.space.getLatestCommit', null],
+  ['GET', 'com.atproto.space.getRepo', null],
+  ['GET', 'com.atproto.space.listRepoOps', null],
+  ['GET', 'com.atproto.space.getBlob', null],
+  ['GET', 'com.atproto.space.listBlobs', null]
 ]
 
 /** Every XRPC method the PDS answers, by HTTP method and NSID. */
@@ -213,11 +230,11 @@ export const PDS_XRPC_DISPATCH: readonly PdsXrpcDispatchEntry[] = [
   write('com.atproto.repo.applyWrites', handleApplyWrites),
   write('com.atproto.repo.uploadBlob', handleUploadBlob),
 
-  ...PDS_SPACE_METHODS.map(([method, nsid]): PdsXrpcDispatchEntry => ({
+  ...PDS_SPACE_METHODS.map(([method, nsid, handler]): PdsXrpcDispatchEntry => ({
     method,
     nsid,
     category: 'space',
-    handler: null
+    handler
   }))
 ]
 
