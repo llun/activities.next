@@ -76,6 +76,18 @@ describe('findUnsupportedPdsOAuthScope', () => {
     ).toContain('Unknown')
   })
 
+  it('counts permission sets in every spelling', () => {
+    expect(
+      findUnsupportedPdsOAuthScope([
+        'atproto',
+        ...Array.from(
+          { length: 11 },
+          (_, i) => `include?nsid=app.example.s${i}`
+        )
+      ])
+    ).toBe('At most 10 permission sets may be included')
+  })
+
   it('treats the query spelling of space: as a space permission', () => {
     const query = 'space?spaceType=com.example.forum'
     expect(isPdsSpacePermission(query)).toBe(true)

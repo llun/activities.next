@@ -444,7 +444,7 @@ describe('handlePdsOAuthToken', () => {
       expect(refreshed.scope).toBe('atproto')
     })
 
-    it('refuses a code whose scope would pass the limit once self is resolved', async () => {
+    it('issues no space: when resolving self would pass the limit', async () => {
       const longDid = `did:web:${'a'.repeat(120)}.example`
       await database.createAccount({
         email: `longdid@${STUB_DOMAIN}`,
@@ -505,15 +505,12 @@ describe('handlePdsOAuthToken', () => {
         clientId: bigClient,
         scope: granted
       })
-      await expect(
-        exchange({ key, code, clientId: bigClient })
-      ).rejects.toMatchObject({
-        error: 'invalid_grant',
-        message: 'This app asks for more permissions than can be granted'
-      })
+      // The resolved space: would pass the limit: the token goes without it.
+      const result = await exchange({ key, code, clientId: bigClient })
+      expect(result.scope).toBe('atproto')
       await expect(
         database.getPdsOAuthSession({ id: requestId })
-      ).resolves.toBeNull()
+      ).resolves.toMatchObject({ scope: 'atproto' })
     })
 
     it('issues no space: to an account allowed after it consented, instead of failing', async () => {
@@ -533,6 +530,37 @@ describe('handlePdsOAuthToken', () => {
       await expect(
         database.getPdsOAuthSession({ id: requestId })
       ).resolves.toMatchObject({ scope: 'atproto' })
+    })
+
+    it('still refuses a code whose approval misses a permission that is not space:', async () => {
+      const mixed = 'atproto repo:app.example.note space:com.example.bookmarks'
+      const mixedClient = `http://localhost?${new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        scope: mixed
+      })}`
+      setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [did] } })
+      vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+        type: 'space',
+        collections: ['com.example.bookmark']
+      })
+      const { key, requestId, code } = await startFlow({
+        clientId: mixedClient,
+        extra: { scope: mixed }
+      })
+      await database.upsertPdsOAuthAuthorizedClient({
+        did,
+        clientId: mixedClient,
+        scope: 'atproto'
+      })
+      await expect(
+        exchange({ key, code, clientId: mixedClient })
+      ).rejects.toMatchObject({
+        error: 'invalid_grant',
+        message: 'The app is no longer allowed for this account'
+      })
+      await expect(
+        database.getPdsOAuthSession({ id: requestId })
+      ).resolves.toBeNull()
     })
 
     it('drops space: for an account the domain does not allow', async () => {

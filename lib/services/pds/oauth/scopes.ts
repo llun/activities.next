@@ -83,6 +83,10 @@ export class PdsScopePermissions extends ScopePermissionsTransition {
  */
 export type PdsOAuthSpacesOption = { spaces: boolean }
 
+/** The `include:` scopes of a list, parsed. */
+const getIncludeScopes = (scopes: string[]): IncludeScope[] =>
+  scopes.flatMap((value) => IncludeScope.fromString(value) ?? [])
+
 /**
  * Why a requested scope list can't be served, or null when it can: every
  * value must be one the atproto permission syntax fully reads, `space:` only
@@ -103,16 +107,13 @@ export const findUnsupportedPdsOAuthScope = (
     getSpacePermissions(scopes)
   )
   if (unsupportedSpace) return unsupportedSpace
-  const includes = scopes.filter((value) => value.startsWith('include:'))
+  // Parsed, not by prefix: `include?nsid=…` is an include too.
+  const includes = getIncludeScopes(scopes)
   if (includes.length > PDS_OAUTH_MAX_INCLUDES) {
     return `At most ${PDS_OAUTH_MAX_INCLUDES} permission sets may be included`
   }
   return null
 }
-
-/** The `include:` scopes of a list, parsed. */
-const getIncludeScopes = (scopes: string[]): IncludeScope[] =>
-  scopes.flatMap((value) => IncludeScope.fromString(value) ?? [])
 
 /** Each included permission set, by NSID. Throws `PdsPermissionSetError`. */
 const resolveIncludedPermissionSets = async (

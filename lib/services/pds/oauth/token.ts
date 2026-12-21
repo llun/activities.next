@@ -197,7 +197,8 @@ const exchangeAuthorizationCode = async ({
   // Consent records `space:` only for an account allowed Spaces then, so an
   // account allowed since (within the code's minute) has an approval without
   // them: it gets a token without them, and a fresh consent adds them. The
-  // allow flag is read once, for both.
+  // allow flag is read once, for both. The same fallback serves a grant
+  // whose resolved `self` would pass the length limit.
   const spaces = isPdsSpacesAllowedOnDomain(domain, request.did)
   const withoutSpaces = withoutPdsSpacePermissions(grantedScope)
   const approvals =
@@ -210,17 +211,17 @@ const exchangeAuthorizationCode = async ({
   const { expiresAt, refreshExpiresAt } = sessionLifetimes(clientAuth, now)
   let scope = ''
   let created = false
+  let tooLong = false
   for (const approvedScope of approvals) {
     scope = resolvePdsOAuthTokenScope(approvedScope, {
       did: request.did,
       spaces
     })
     // Resolving `self` lengthens the scope: a token past the limit would not
-    // fit a header.
+    // fit a header, so that attempt is skipped.
     if (scope.length > PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH) {
-      throw invalidGrantError(
-        'This app asks for more permissions than can be granted'
-      )
+      tooLong = true
+      continue
     }
     // Consent recorded the approval; Sign out removes it with the app's
     // sessions. The session is made only while the approval still covers
@@ -243,7 +244,11 @@ const exchangeAuthorizationCode = async ({
     if (created) break
   }
   if (!created) {
-    throw invalidGrantError('The app is no longer allowed for this account')
+    throw invalidGrantError(
+      tooLong
+        ? 'This app asks for more permissions than can be granted'
+        : 'The app is no longer allowed for this account'
+    )
   }
 
   return {

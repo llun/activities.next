@@ -226,10 +226,13 @@ describe('handlePdsOAuthPar', () => {
       expect(stored).toHaveLength(0)
     })
 
-    it('refuses more than ten permission sets', async () => {
+    it.each([
+      ['include:app.example.set', ''],
+      ['include?nsid=app.example.set', ' in the query spelling']
+    ])('refuses more than ten permission sets (%s…%s)', async (prefix) => {
       const scopes = [
         'atproto',
-        ...Array.from({ length: 11 }, (_, i) => `include:app.example.set${i}`)
+        ...Array.from({ length: 11 }, (_, i) => `${prefix}${i}`)
       ]
       await expect(
         run({ client_id: clientAllowing(scopes), scope: scopes.join(' ') })
