@@ -994,6 +994,41 @@ describe('atproto Spaces methods', () => {
       expect(updated.status).toBe(200)
     })
 
+    it('lets an update-only or delete-only grant send an empty batch and its own writes', async () => {
+      const { space } = await seededSpace()
+      for (const [action, write] of [
+        ['update', { value: { text: 'v2' } }],
+        ['delete', {}]
+      ] as const) {
+        const session = await oauth(
+          OWNER,
+          `atproto space:${TYPE}?authority=${OWNER}&collection=x.a.b&action=${action}`
+        )
+        for (const writes of [
+          [],
+          [
+            {
+              $type: `com.atproto.space.applyWrites#${action}`,
+              collection: 'x.a.b',
+              rkey: 'k1',
+              ...write
+            }
+          ]
+        ]) {
+          const res = await xrpc(
+            session,
+            'POST',
+            'com.atproto.space.applyWrites',
+            { body: { space, repo: OWNER, writes } }
+          )
+          expect({ action, writes: writes.length, status: res.status }).toEqual(
+            { action, writes: writes.length, status: 200 }
+          )
+        }
+      }
+      expect(await storedPaths(space)).toEqual(['com.example.note/k1'])
+    })
+
     it('tells a session without the grant nothing about whether the space exists, and spends nothing', async () => {
       const { space } = await seededSpace()
       const missing = `at:space/${OWNER}/${TYPE}/never`
@@ -1020,9 +1055,9 @@ describe('atproto Spaces methods', () => {
         {
           writes: [
             {
-              $type: 'com.atproto.space.applyWrites#create',
-              collection: 'com.example.note',
-              rkey: 'k9',
+              $type: 'com.atproto.space.applyWrites#update',
+              collection: 'x.a.b',
+              rkey: 'k1',
               value: {}
             }
           ]
@@ -1061,6 +1096,12 @@ describe('atproto Spaces methods', () => {
             error: 'InsufficientScope'
           })
           expect(answers[1]).toEqual(answers[0])
+          // A refused write names its own scope, not a catch-all one.
+          if ('writes' in body && body.writes.length > 0) {
+            expect(answers[0].message).toContain(
+              'collection=x.a.b&action=update'
+            )
+          }
         }
         expect(writeBudgetSpends(consume)).toEqual([])
       } finally {

@@ -210,10 +210,10 @@ const assertCreateOrUpdate = (
   assertSpace(session, ref, { action, collection })
 }
 
-// A batch needs some write grant in the space before anything is looked up
-// (`clearRecords` a delete, `applyWrites` any write, even for no writes), so
-// a session without one gets the same refusal whether or not the space
-// exists; each write's own collection is checked after.
+// A batch with no per-write check to run first needs some write grant in the
+// space before anything is looked up (`clearRecords` a delete, an empty
+// `applyWrites` any write), so a session without one gets the same refusal
+// whether or not the space exists.
 const assertSomeWrite = (
   session: PdsAccessPrincipal,
   ref: SpaceRef,
@@ -564,7 +564,11 @@ export const handleApplySpaceWrites = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertOwnRepo(session, body.repo)
-    assertSomeWrite(session, ref, ['create', 'update', 'delete'])
+    // An empty batch runs no per-write check, so it needs some write grant
+    // first; a non-empty one is refused by its own write's precise scope.
+    if (body.writes.length === 0) {
+      assertSomeWrite(session, ref, ['create', 'update', 'delete'])
+    }
     const writes = body.writes.map((write): PdsSpaceWriteInput => {
       assertNotPdsSpacePolicyRecord(write.collection)
       const action = write.$type.slice(WRITE_TYPE.length + 1) as
