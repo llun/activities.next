@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:interop": "vitest run --config test/interop/vitest.config.ts",
     "prettier": "prettier --write app migrations lib lint test",
     "prettier:check": "prettier --check app migrations lib lint test",
     "search:reindex": "node scripts/run.cjs scripts/maintenance/rebuildSearchIndex.ts",

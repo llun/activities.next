@@ -126,6 +126,9 @@ describe('every test file on disk is in a vitest project', () => {
   // worker thread and in a forked process), so it is the one file allowed to
   // appear twice. Must match TIME_ZONE_PIN_GUARD in vitest.config.ts.
   const IN_TWO_PROJECTS = 'test/vitest.config.test.ts'
+  // Run by `yarn test:interop` with its own config, never by `yarn test`.
+  // Must match INTEROP_DIR in vitest.config.ts.
+  const IN_NO_PROJECT = 'test/interop/'
 
   const walkTestFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -143,7 +146,7 @@ describe('every test file on disk is in a vitest project', () => {
         : []
     })
 
-  it('lists each test file in exactly one project, the UTC pin guard in two', () => {
+  it('lists each test file in exactly one project, the UTC pin guard in two and the interop suite in none', () => {
     // This config only uses inline project objects, so the cast is exact.
     type InlineProject = { test?: { include?: string[] } }
     const includes = ((config.test?.projects ?? []) as InlineProject[]).flatMap(
@@ -153,7 +156,8 @@ describe('every test file on disk is in a vitest project', () => {
     const overListed: string[] = []
     for (const file of walkTestFiles(process.cwd())) {
       const projectCount = includes.filter((include) => include === file).length
-      const expected = file === IN_TWO_PROJECTS ? 2 : 1
+      const expected =
+        file === IN_TWO_PROJECTS ? 2 : file.startsWith(IN_NO_PROJECT) ? 0 : 1
       if (projectCount < expected) unlisted.push(file)
       if (projectCount > expected) overListed.push(file)
     }
