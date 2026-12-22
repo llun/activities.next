@@ -12,6 +12,10 @@ import {
   PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
   PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
   PDS_SPACE_LOOKUP_LIMIT,
+  PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY,
+  PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST,
+  PDS_SPACE_SYNCER_CALLS_PER_HOST,
+  PDS_SPACE_SYNCER_CALLS_PER_SPACE,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
   type PdsRateLimitResult,
@@ -26,6 +30,7 @@ import {
   consumePdsServiceAuthClientLimit,
   consumePdsSpaceLookupRateLimit,
   consumePdsSpaceRevocationRateLimit,
+  consumePdsSpaceSyncerCallRateLimit,
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
 } from '@/lib/services/pds/rateLimit'
@@ -445,6 +450,76 @@ describe('Spaces limits for other servers', () => {
     consumeRateLimit.mockClear()
     await consumePdsSpaceRevocationRateLimit(testDb.database, 'did:plc:two')
     for (const key of keys()) expect(first).not.toContain(key)
+  })
+
+  describe('of calls to sync services', () => {
+    const { database } = testDb
+    let round = 0
+    // Each call is about its own space unless one is named.
+    let spaces = 0
+    const call = (
+      authority: string,
+      origin: string,
+      calls = 1,
+      space = `own-${++spaces}`
+    ) =>
+      consumePdsSpaceSyncerCallRateLimit(database, {
+        authority: `did:plc:${authority}${round}`,
+        space: `ats://did:plc:${authority}${round}/space/com.example.t/${space}`,
+        origin: `https://${origin}${round}.example`,
+        calls
+      })
+
+    beforeEach(() => {
+      round += 1
+    })
+
+    it('hold one authority to its share of a host, and all of them to the host’s', async () => {
+      const share = PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST
+      const shares = PDS_SPACE_SYNCER_CALLS_PER_HOST / share
+      expect((await call('a', 'one', share)).allowed).toBe(true)
+      expect(await call('a', 'one')).toMatchObject({
+        allowed: false,
+        retryAfterSeconds: expect.any(Number)
+      })
+      expect((await call('a', 'two')).allowed).toBe(true)
+      for (let i = 1; i < shares; i++) {
+        expect((await call(`b${i}-`, 'one', share)).allowed).toBe(true)
+      }
+      expect((await call('c', 'one')).allowed).toBe(false)
+      expect((await call('c', 'two')).allowed).toBe(true)
+    })
+
+    it('hold one authority to so many over every host', async () => {
+      const share = PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST
+      const hosts = PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY / share
+      for (let i = 0; i < hosts; i++) {
+        expect((await call('a', `h${i}-`, share)).allowed).toBe(true)
+      }
+      expect((await call('a', 'next')).allowed).toBe(false)
+      expect((await call('b', 'next')).allowed).toBe(true)
+    })
+
+    it('leave room for the authority’s other spaces when one spends its share', async () => {
+      const share = PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST
+      const hosts = PDS_SPACE_SYNCER_CALLS_PER_SPACE / share
+      for (let i = 0; i < hosts; i++) {
+        expect((await call('a', `h${i}-`, share, 'busy')).allowed).toBe(true)
+      }
+      expect((await call('a', 'next', 1, 'busy')).allowed).toBe(false)
+      expect((await call('a', 'next', share, 'quiet')).allowed).toBe(true)
+    })
+
+    it('spend nothing when one budget cannot pay for all of the calls', async () => {
+      const share = PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      expect(await call('a', 'one', share + 1)).toMatchObject({
+        allowed: false
+      })
+      expect(consume).not.toHaveBeenCalled()
+      consume.mockRestore()
+      expect((await call('a', 'one', share)).allowed).toBe(true)
+    })
   })
 })
 

@@ -25,6 +25,7 @@ import {
   createAppPassword,
   verifyAppPassword
 } from '@/lib/services/pds/appPasswords'
+import { MAX_PDS_SPACE_REGISTRATIONS } from '@/lib/services/pds/constants'
 import { signOAuthAccessToken } from '@/lib/services/pds/oauth/accessToken'
 import {
   TEST_DOMAIN,
@@ -35,6 +36,7 @@ import {
   makeDpopProof,
   setPdsOAuthEnv
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
+import { PDS_SPACE_CONFIRMATIONS_PER_SPACE } from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { createPdsSession } from '@/lib/services/pds/sessions'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -972,6 +974,7 @@ describe('Spaces hosting', () => {
       }
       for (const budget of [
         'pds-space-confirm-authority',
+        'pds-space-confirm-space',
         'pds-space-confirm-host'
       ]) {
         const consume = spendAll(budget)
@@ -982,6 +985,77 @@ describe('Spaces hosting', () => {
       }
       expect(calls()).toEqual([])
       expect(await registrations(ref)).toEqual([])
+    })
+
+    it('leaves an authority’s other spaces calls to spend', async () => {
+      const [busy, other] = [await createSpace(), await createSpace()]
+      await database.deleteRateLimits({ keyPrefix: APP_RATE_LIMIT_KEY_PREFIX })
+      mockFetch(async () => {
+        throw new Error('no answer')
+      })
+      const statuses: number[] = []
+      for (let i = 0; i <= PDS_SPACE_CONFIRMATIONS_PER_SPACE; i++) {
+        const notify = { ...NOTIFY, endpoint: `https://sync${i}.example` }
+        statuses.push((await authorize(busy, { notify })).status)
+      }
+      expect(statuses).toEqual([
+        ...Array(PDS_SPACE_CONFIRMATIONS_PER_SPACE).fill(400),
+        429
+      ])
+      mockFetch(echo)
+      expect((await authorize(other, { notify: NOTIFY })).status).toBe(200)
+      expect(calls()).toHaveLength(PDS_SPACE_CONFIRMATIONS_PER_SPACE + 1)
+      await database.deleteRateLimits({ keyPrefix: APP_RATE_LIMIT_KEY_PREFIX })
+    })
+
+    it('is refused, with no call, once the space has 200 others that have not lapsed', async () => {
+      const ref = await createSpace()
+      const spaceId = await spaceIdOf(ref)
+      mockFetch(echo)
+      await authorize(ref, { notify: NOTIFY })
+      const fill = (count: number, expiresAt: Date) =>
+        db
+          .insertInto('pds_space_notify_registrations')
+          .values(
+            Array.from({ length: count }, (_, i) => ({
+              spaceId,
+              registrationKey: `${expiresAt.getTime()}-${i}`,
+              endpoint: `https://filler${i}.example`,
+              token: 't',
+              expiresAt
+            }))
+          )
+          .execute()
+      await fill(10, new Date(Date.now() - 1))
+      await fill(MAX_PDS_SPACE_REGISTRATIONS - 2, new Date(Date.now() + 60_000))
+      const notify = (token: string) =>
+        authorize(ref, { notify: { ...NOTIFY, token } })
+
+      expect((await notify('last')).status).toBe(200)
+      expect(calls()).toHaveLength(2)
+      expect(await notify('one-more')).toMatchObject({
+        status: 400,
+        body: { error: 'TooManyRegistrations' }
+      })
+      expect(calls()).toHaveLength(2)
+      // One that is there is renewed, and a credential needs no registration.
+      expect((await notify(NOTIFY.token)).status).toBe(200)
+      expect((await authorize(ref)).status).toBe(200)
+
+      // The last place, gone while the endpoint answered.
+      await db
+        .deleteFrom('pds_space_notify_registrations')
+        .where('spaceId', '=', spaceId)
+        .where('token', '=', 'last')
+        .execute()
+      mockFetch(async (options) => {
+        await fill(1, new Date(Date.now() + 90_000))
+        return echo(options)
+      })
+      expect(await notify('raced')).toMatchObject({
+        status: 400,
+        body: { error: 'TooManyRegistrations' }
+      })
     })
 
     it('is not stored for a space or an account that went while it was confirmed', async () => {

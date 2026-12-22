@@ -461,6 +461,52 @@ const consumeWindows = async (
   return { ...tightest, reportable: true }
 }
 
+// Spends `cost` of each hourly budget, the most shared one given first, or of
+// none when one of them cannot pay: they are all asked before any is spent, so
+// a caller refused by a shared one loses none of its own share, and one past
+// its share takes nothing from the others'. Answers the refusal, or the
+// tightest budget's status.
+const consumeHourlyBudgets = async (
+  database: Database,
+  budgets: readonly { bucket: string; id: string; limit: number }[],
+  cost = 1
+): Promise<PdsRateLimitResult> => {
+  const windows = budgets.map(({ bucket, id, limit }) => ({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}${bucket}-hour:${digestClientKey(id)}`,
+    limit,
+    windowMs: HOUR_MS
+  }))
+  for (const window of windows) {
+    const left = await database.checkRateLimit(window)
+    if (left.remaining < cost) {
+      return {
+        ...left,
+        allowed: false,
+        retryAfterSeconds: Math.max(
+          1,
+          left.resetAt - Math.floor(Date.now() / 1000)
+        ),
+        reportable: true
+      }
+    }
+  }
+  const spent: RateLimitConsumeResult[] = []
+  for (const window of windows.toReversed()) {
+    const result = await database.consumeRateLimit({
+      ...window,
+      keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+      cost
+    })
+    // Another call took the rest since it was asked.
+    if (!result.allowed) return { ...result, reportable: true }
+    spent.push(result)
+  }
+  return {
+    ...spent.reduce((a, b) => (b.remaining < a.remaining ? b : a)),
+    reportable: true
+  }
+}
+
 /** Spends `points` of the account's hourly and daily write budget. */
 export const consumePdsWriteRateLimit = (
   database: Database,
@@ -569,37 +615,85 @@ export const consumePdsSpaceSyncRateLimit = (
 
 // A new notification endpoint is called once to confirm it, at an address the
 // caller chose: counted per space authority, and per host over every
-// authority, so this server cannot be made to flood anyone.
+// authority, so this server cannot be made to flood anyone. One space may use
+// no more than its share of its authority's.
+export const PDS_SPACE_CONFIRMATIONS_PER_SPACE = 20
 export const PDS_SPACE_CONFIRMATIONS_PER_AUTHORITY = 60
 export const PDS_SPACE_CONFIRMATIONS_PER_HOST = 300
 
-/** Spends one confirmation call for `authority`'s space to `origin`. */
-export const consumePdsSpaceConfirmationRateLimit = async (
+/** Spends one confirmation call for `authority`'s `space` to `origin`. */
+export const consumePdsSpaceConfirmationRateLimit = (
   database: Database,
-  { authority, origin }: { authority: string; origin: string }
-): Promise<PdsRateLimitResult> => {
-  const own = await consumeWindows(
-    database,
-    'pds-space-confirm-authority',
+  {
     authority,
-    1,
-    [
-      {
-        name: 'hour',
-        limit: PDS_SPACE_CONFIRMATIONS_PER_AUTHORITY,
-        windowMs: HOUR_MS
-      }
-    ]
-  )
-  if (!own.allowed) return own
-  return consumeWindows(database, 'pds-space-confirm-host', origin, 1, [
+    space,
+    origin
+  }: { authority: string; space: string; origin: string }
+): Promise<PdsRateLimitResult> =>
+  consumeHourlyBudgets(database, [
     {
-      name: 'hour',
-      limit: PDS_SPACE_CONFIRMATIONS_PER_HOST,
-      windowMs: HOUR_MS
+      bucket: 'pds-space-confirm-host',
+      id: origin,
+      limit: PDS_SPACE_CONFIRMATIONS_PER_HOST
+    },
+    {
+      bucket: 'pds-space-confirm-authority',
+      id: authority,
+      limit: PDS_SPACE_CONFIRMATIONS_PER_AUTHORITY
+    },
+    {
+      bucket: 'pds-space-confirm-space',
+      id: space,
+      limit: PDS_SPACE_CONFIRMATIONS_PER_SPACE
     }
   ])
-}
+
+// What registered endpoints are sent, updates and notices alike, counted the
+// same way: per host over every authority, one authority's share of a host, and
+// one authority's calls to every host, since names under one domain cost
+// nothing, with one space's share of those. Each write of a busy space goes to
+// each of its sync services.
+export const PDS_SPACE_SYNCER_CALLS_PER_HOST = 10_000
+export const PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY = 10_000
+export const PDS_SPACE_SYNCER_CALLS_PER_SPACE = 4_000
+export const PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST = 2_000
+
+/** Spends `calls` to `origin` about `authority`'s `space`, or none of them. */
+export const consumePdsSpaceSyncerCallRateLimit = (
+  database: Database,
+  {
+    authority,
+    space,
+    origin,
+    calls
+  }: { authority: string; space: string; origin: string; calls: number }
+): Promise<PdsRateLimitResult> =>
+  consumeHourlyBudgets(
+    database,
+    [
+      {
+        bucket: 'pds-space-syncer-host',
+        id: origin,
+        limit: PDS_SPACE_SYNCER_CALLS_PER_HOST
+      },
+      {
+        bucket: 'pds-space-syncer-authority',
+        id: authority,
+        limit: PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY
+      },
+      {
+        bucket: 'pds-space-syncer-space',
+        id: space,
+        limit: PDS_SPACE_SYNCER_CALLS_PER_SPACE
+      },
+      {
+        bucket: 'pds-space-syncer-share',
+        id: `${authority} ${origin}`,
+        limit: PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST
+      }
+    ],
+    calls
+  )
 
 // The reference PDS's limits on `notifyCredentialsRevoked`, per issuer: any
 // DID can be the authority of its own spaces, and a call writes up to 100 rows.
@@ -627,32 +721,22 @@ export const PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR = 300
 export const PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER = 60
 
 /** Spends one notice from `iss` to `did` about a space it holds no copy of. */
-export const consumePdsSpaceUnheldRevocationRateLimit = async (
+export const consumePdsSpaceUnheldRevocationRateLimit = (
   database: Database,
   { iss, did }: { iss: string; did: string }
-): Promise<PdsRateLimitResult> => {
-  const share = await consumeWindows(
-    database,
-    'pds-space-notify-revoked-unheld-issuer',
-    `${iss} ${did}`,
-    1,
-    [
-      {
-        name: 'hour',
-        limit: PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER,
-        windowMs: HOUR_MS
-      }
-    ]
-  )
-  if (!share.allowed) return share
-  return consumeWindows(database, 'pds-space-notify-revoked-unheld', did, 1, [
+): Promise<PdsRateLimitResult> =>
+  consumeHourlyBudgets(database, [
     {
-      name: 'hour',
-      limit: PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR,
-      windowMs: HOUR_MS
+      bucket: 'pds-space-notify-revoked-unheld',
+      id: did,
+      limit: PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR
+    },
+    {
+      bucket: 'pds-space-notify-revoked-unheld-issuer',
+      id: `${iss} ${did}`,
+      limit: PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER
     }
   ])
-}
 
 // The reference PDS's limits on `notifyRepoUpdate`, per writer. This server
 // holds its own accounts to the same before it calls another one.

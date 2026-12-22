@@ -80,18 +80,39 @@ export class ProbeError extends Error {
   name = 'ProbeError'
 }
 
-// Never another error's message, which can quote what it was handling: its
-// class, and why when one of the probe's own refusals is behind it.
-const describeError = (error: unknown): string => {
+// What an error says that is safe to print: the probe's own refusal, the kind of
+// a DOMException (`TimeoutError`), or the code an OAuth server answered with.
+const reasonOf = (error: Error): string | null => {
   if (error instanceof ProbeError) return error.message
+  if (error instanceof DOMException) return error.name
+  const { error: answered, params } = error as {
+    error?: unknown
+    params?: unknown
+  }
+  const code =
+    answered ?? (params instanceof URLSearchParams ? params.get('error') : null)
+  return typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : null
+}
+
+// Never another error's message, which can quote what it was handling: its
+// class, and the first reason found in it or behind it.
+const describeError = (error: unknown): string => {
   if (!(error instanceof Error)) return 'unknown error'
-  let cause = error.cause
-  while (cause instanceof Error && !(cause instanceof ProbeError)) {
-    cause = cause.cause
+  if (error instanceof ProbeError || error instanceof DOMException) {
+    return reasonOf(error) as string
   }
   const name = error.constructor.name
-  return cause instanceof ProbeError ? `${name}: ${cause.message}` : name
+  let cause: unknown = error
+  while (cause instanceof Error) {
+    const reason = reasonOf(cause)
+    if (reason) return `${name}: ${reason}`
+    cause = cause.cause
+  }
+  return name
 }
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export type ProbeIo = {
   fetch: typeof globalThis.fetch
@@ -171,7 +192,7 @@ const readSessionFile = (file: string, did: string): SessionFile | null => {
     // Not the parser's error, which quotes the file.
     throw new ProbeError('The session file is not valid JSON')
   }
-  if (!stored?.did || !stored.state || !stored.session) {
+  if (!stored?.did || !isObject(stored.state) || !isObject(stored.session)) {
     throw new ProbeError('The session file is not one this probe wrote')
   }
   if (stored.did !== did) {
@@ -201,7 +222,8 @@ const writeSessionFile = (file: string, content: SessionFile) => {
 const createClient = (
   io: ProbeIo,
   identity: Identity,
-  sessionFile: string
+  sessionFile: string,
+  { keepSession = false }: { keepSession?: boolean } = {}
 ): NodeOAuthClient => {
   const store = (part: 'state' | 'session') => ({
     get: async (key: string) =>
@@ -227,12 +249,22 @@ const createClient = (
       scope: SCOPE,
       redirect_uris: [REDIRECT_URI]
     }),
-    fetch: io.fetch,
+    // The library's own requests (metadata, PAR, tokens) have no time limit.
+    fetch: (input, init) => {
+      const signals = [
+        AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        input instanceof Request ? input.signal : null,
+        init?.signal
+      ].filter((signal) => signal instanceof AbortSignal)
+      return io.fetch(input, { ...init, signal: AbortSignal.any(signals) })
+    },
     // Knows the one DID, as the directory describes it.
     identityResolver: {
       resolve: async (input: string) => {
         if (input !== identity.did) {
-          throw new ProbeError('Signed in as another account')
+          throw new ProbeError(
+            'Signed in as another account. The server was asked to end that session: check Signed-in apps in that account’s settings'
+          )
         }
         return {
           did: identity.did,
@@ -252,7 +284,12 @@ const createClient = (
       }
     } as never,
     stateStore: store('state'),
-    sessionStore: store('session'),
+    sessionStore: {
+      ...store('session'),
+      // The file stays whole until the server has answered, so stopping the
+      // probe in between loses no live session.
+      ...(keepSession ? { del: async () => {} } : {})
+    },
     requestLock: requestLocalLock
   })
 }
@@ -316,8 +353,8 @@ export const signOut = async (
   const stored = readSessionFile(sessionFile, did)
   if (!stored) throw new ProbeError('There is no session file')
   if (stored.session[did]) {
-    // The client forgets the session and hides a failed revocation, so its
-    // answer is read here: the last POST's, as the first may ask for a nonce.
+    // The client hides a failed revocation, so its answer is read here: the last
+    // POST's, as the first may ask for a nonce.
     let status: number | null = null
     const fetch: ProbeIo['fetch'] = async (input, init) => {
       const post =
@@ -327,11 +364,12 @@ export const signOut = async (
       if (post) status = response.status
       return response
     }
-    await createClient({ ...io, fetch }, identity, sessionFile)
+    await createClient({ ...io, fetch }, identity, sessionFile, {
+      keepSession: true
+    })
       .revoke(did as Did)
       .catch(() => {})
     if (status !== 200) {
-      writeSessionFile(sessionFile, stored)
       throw new ProbeError(
         `The server did not end the session (${status ?? 'no answer'}). The session file is kept: run sign-out again, or end the session under Signed-in apps in the account’s settings and delete the file`
       )
@@ -469,7 +507,16 @@ const uploadBlob = async (
       body: text
     }
   )
-  return expectOk(await toAnswer(answer)).body.blob
+  const { blob } = expectOk(await toAnswer(answer)).body
+  check(
+    isObject(blob) &&
+      isObject(blob.ref) &&
+      typeof blob.ref.$link === 'string' &&
+      blob.mimeType === BLOB_TYPE &&
+      blob.size === Buffer.byteLength(text),
+    'The answer is not the blob that was sent'
+  )
+  return blob
 }
 
 // A public call, or one that authenticates in its own headers or body.

@@ -15,6 +15,7 @@ import type {
   CommitPdsSpaceWriteParams,
   PdsBlob,
   PdsSpace,
+  PdsSpaceUpdate,
   PdsSpaceWriteOp
 } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
@@ -44,6 +45,7 @@ import {
   normalizePdsSpacePolicy
 } from './policy'
 import { PdsSpaceNotFoundError, assertPdsSpaceAuthorityLength } from './ref'
+import { queuePdsSpaceNotices, queuePdsSpaceUpdate } from './syncers'
 
 // The write engine of an account's own repo in a space, whoever is the space's
 // authority: the reference PDS's `SpaceTransactor.applyWrites` on our tables.
@@ -238,6 +240,8 @@ type LockedSpaceCommit = {
   rev: string
   /** The commit another server's authority is to hear of. */
   notify: { spaceId: number; rev: string } | null
+  /** What the space's sync services are to hear, when it is hosted here. */
+  update: PdsSpaceUpdate | null
 }
 
 const commitLocked = async (
@@ -321,27 +325,32 @@ const commitLocked = async (
   })
   return {
     rev,
-    notify: authority === 'elsewhere' ? { spaceId: result.spaceId, rev } : null
+    notify: authority === 'elsewhere' ? { spaceId: result.spaceId, rev } : null,
+    update: result.update
   }
 }
 
 // Outside the repo lock: nothing a queue does may hold up the account's writes.
 const notifyCommit = async (
+  database: Database,
   did: string,
   commit: LockedSpaceCommit | null
 ): Promise<void> => {
-  if (commit?.notify) await queuePdsSpaceRepoUpdate({ did, ...commit.notify })
+  if (!commit) return
+  if (commit.notify) await queuePdsSpaceRepoUpdate({ did, ...commit.notify })
+  await queuePdsSpaceUpdate(database, commit.update)
 }
 
 /**
  * Applies `writes` to the account's own repo in the space at `ref` as one
  * commit (one `rev`, one set-hash update), under the repo lock, and tells the
- * space's authority when another server hosts it. The first commit into another
- * authority's space creates the account's copy of it. A first record there past
- * `MAX_PDS_FOREIGN_SPACES`, or past `MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY`, is
- * `TooManySpaces`. Each write sees the ones before it, so a batch may create
- * and then update a record; a create over an existing record is
- * `RecordAlreadyExists`, an update or delete of a missing one `RecordNotFound`.
+ * space's authority when another server hosts it, or its sync services when
+ * this one does. The first commit into another authority's space creates the
+ * account's copy of it. A first record there past `MAX_PDS_FOREIGN_SPACES`, or
+ * past `MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY`, is `TooManySpaces`. Each write
+ * sees the ones before it, so a batch may create and then update a record; a
+ * create over an existing record is `RecordAlreadyExists`, an update or delete
+ * of a missing one `RecordNotFound`.
  * `authorize` runs once every `put` is resolved, before anything is stored. No
  * write left (an idempotent delete of a missing record): no commit, `rev` null.
  */
@@ -441,7 +450,7 @@ export const applySpaceWrites = async (
     },
     { ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS }
   )
-  await notifyCommit(did, commit)
+  await notifyCommit(database, did, commit)
   return { rev: commit?.rev ?? null, results }
 }
 
@@ -480,7 +489,7 @@ export const clearSpaceRecords = async (
     },
     { ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS }
   )
-  await notifyCommit(did, commit)
+  await notifyCommit(database, did, commit)
   return { rev: commit?.rev ?? null }
 }
 
@@ -529,26 +538,29 @@ export const updatePdsSpaceForAccount = async (
 
 /**
  * Deletes an own space: its records, ops, blob references and the blob files
- * no other record names; the row stays as a tombstone. Deleting a deleted
- * space does nothing; one that never existed is `SpaceNotFound`.
+ * no other record names; the row stays as a tombstone. Every service
+ * registered for its updates is told. Deleting a deleted space does nothing;
+ * one that never existed is `SpaceNotFound`.
  */
 export const deletePdsSpaceForAccount = async (
   database: Database,
   { did, ref }: { did: string; ref: SpaceRef }
 ): Promise<void> => {
-  const blobStorageKeys = await withWritableSpaceRepo(
+  const { blobStorageKeys, notices } = await withWritableSpaceRepo(
     database,
     did,
     async () => {
       const space = await database.getPdsSpace({ did, uri: ref.toString() })
       if (!space) throw new PdsSpaceNotFoundError()
-      if (space.deletedAt !== null) return []
-      return (await database.deletePdsSpace({ did, uri: ref.toString() }))
-        .blobStorageKeys
+      // Changes nothing for one deleted already.
+      return database.deletePdsSpace({ did, uri: ref.toString() })
     },
     { ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS }
   )
+  // Before the notices, which are sent here and now when there is no queue: the
+  // blob rows are gone, so nothing else would find these files.
   await deletePdsBlobFilesBestEffort(blobStorageKeys, {
     context: { did, reason: 'deleted_pds_space' }
   })
+  await queuePdsSpaceNotices(notices)
 }

@@ -301,7 +301,8 @@ export const getPdsConfig = (): BlueskyPdsConfig | null => {
 
 /**
  * Whether `did` may use Spaces on the served `domain` now
- * (`isPdsSpacesAllowedDid` on the domain's entry; false without one).
+ * (`isPdsSpacesAllowedDid` on the domain's entry; false without one, or when
+ * the domain's PDS is off).
  */
 export const isPdsSpacesAllowedOnDomain = (
   domain: string,
@@ -309,7 +310,7 @@ export const isPdsSpacesAllowedOnDomain = (
 ): boolean => {
   const normalized = normalizeServedDomainChoice(domain)
   const entry = normalized ? getPdsConfig()?.[normalized] : undefined
-  return entry ? isPdsSpacesAllowedDid(entry, did) : false
+  return entry?.enabled ? isPdsSpacesAllowedDid(entry, did) : false
 }
 
 export const getBlueskyPdsConfig = (): {

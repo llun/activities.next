@@ -323,7 +323,7 @@ describe('Spaces write engine', () => {
     vi.mocked(getQueue).mockReturnValue({ publish } as never)
     const foreign = (name: string) =>
       new SpaceRef(
-        'did:plc:spaceengineelsewhereel2',
+        'did:plc:spaceengineelsewhereel22',
         'com.example.test.space' as NsidString,
         name as RecordKeyString
       )

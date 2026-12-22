@@ -172,10 +172,10 @@ const joinOr = (words: string[]): string =>
 // One to three lines per space type and authority: the account's own data
 // ("Read and change your private Bookmarks data" in its own spaces, "… your
 // Bookmarks data in spaces run by alice.example" in another's), other members'
-// data where `read` reaches it, and the spaces themselves ("Create, change or
-// delete Bookmarks spaces"). The type is named by its lexicon title with the
-// NSID under it, or by the NSID alone when it has no title; the authority by
-// its handle, or its DID.
+// data where `read` reaches it, and the account's own spaces themselves
+// ("Create, change or delete your own Bookmarks spaces"). The type is named by
+// its lexicon title with the NSID under it, or by the NSID alone when it has no
+// title; the authority by its handle, or its DID.
 const spaceLines = (
   permissions: SpacePermission[],
   {
@@ -268,16 +268,13 @@ const spaceLines = (
     const ops = (['create', 'update', 'delete'] as const).filter((op) =>
       entry.manage.has(op)
     )
-    if (ops.length > 0) {
+    // Only an authority manages its spaces: `*` reaches the account's own, and
+    // a named other authority none.
+    if (ops.length > 0 && (own || anyone)) {
       const doing = capitalize(joinOr(ops.map((op) => MANAGE_VERBS[op])))
-      // Only an authority manages its spaces, so `*` reaches the account's own.
-      if (own || anyone) {
-        texts.push(
-          every ? `${doing} any of your spaces` : `${doing} ${name} spaces`
-        )
-      } else {
-        texts.push(`${doing} ${every ? '' : `${name} `}spaces ${runBy}`)
-      }
+      texts.push(
+        `${doing} ${every ? 'any of your own spaces' : `your own ${name} spaces`}`
+      )
     }
     return texts.map((text): BlueskyOAuthSpaceLine => ({ text, nsid }))
   })

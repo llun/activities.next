@@ -10,6 +10,7 @@ import { pruneOldBlueskyPosts } from '@/lib/services/bluesky/prune'
 import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
 import {
   pruneDeletedPdsRepos,
+  pruneEmptyPdsSpaceCopies,
   pruneExpiredPdsEvents,
   pruneExpiredPdsOAuth,
   pruneExpiredPdsSessions,
@@ -286,6 +287,20 @@ export const runActorDeletionSweepSteps = async (
     } catch (error) {
       logger.error({
         message: 'Expired PDS space op sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const prunedSpaceCopies = await pruneEmptyPdsSpaceCopies(database)
+      if (prunedSpaceCopies > 0) {
+        logger.info({
+          message: 'Pruned empty copies of PDS spaces',
+          count: prunedSpaceCopies
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Empty PDS space copy sweep failed',
         err: toLoggableError(error)
       })
     }

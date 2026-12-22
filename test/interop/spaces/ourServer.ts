@@ -1,15 +1,20 @@
 import { NextRequest } from 'next/server'
 import { execFile } from 'node:child_process'
-import { createServer } from 'node:http'
+import {
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+  createServer
+} from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { Readable } from 'node:stream'
 
 import { GET as xrpcGet, POST as xrpcPost } from '@/app/xrpc/[[...nsid]]/route'
 
-// What lets the reference PDS, in its container, call our XRPC route over
-// HTTP, and lets the suite run code in that container. Test code only: the
-// server itself has no setting that lets it call, or be called at, a private
-// address.
+// What lets the reference PDS, in its container, call our XRPC route and a
+// stand-in sync service over HTTP, and lets the suite run code in that
+// container. Test code only: the server itself has no setting that lets it
+// call, or be called at, a private address.
 
 const PDS_CONTAINER = 'activities-spaces-interop-pds-1'
 // The host's name inside the container (`extra_hosts` in `compose.yml`).
@@ -55,6 +60,74 @@ export const runInReferenceContainer = async <T>(
     )
   ) as T
 
+const listen = async (server: Server, address: string) => {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, address, resolve)
+  })
+  return (server.address() as AddressInfo).port
+}
+
+const close = (server: Server) =>
+  new Promise<void>((resolve) => {
+    server.close(() => resolve())
+    server.closeAllConnections()
+  })
+
+// Serves on the address the container knows the host by. On Linux that is the
+// address of Docker's own bridge, which nothing outside this machine reaches;
+// Docker Desktop passes it on to loopback.
+const listenForContainer = async (server: Server) => {
+  const address =
+    process.platform === 'linux'
+      ? (await inReferenceContainer([], ['getent', 'hosts', HOST])).split(
+          /\s+/
+        )[0]
+      : '127.0.0.1'
+  return {
+    /** The origin, as the container reaches it. */
+    origin: `http://${HOST}:${await listen(server, address)}`,
+    close: () => close(server)
+  }
+}
+
+/**
+ * A sync service: it confirms every registration, takes every other call, and
+ * keeps what it was sent.
+ */
+export const startSyncer = async () => {
+  const calls: { nsid: string; body: Record<string, unknown> }[] = []
+  const answer = async (
+    incoming: IncomingMessage,
+    outgoing: ServerResponse
+  ) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of incoming) chunks.push(chunk as Buffer)
+    const nsid = (incoming.url ?? '').replace(/^\/xrpc\//, '')
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    calls.push({ nsid, body })
+    if (nsid !== 'com.atproto.space.confirmRegistration') {
+      outgoing.writeHead(200).end()
+      return
+    }
+    outgoing.writeHead(200, { 'content-type': 'application/json' })
+    outgoing.end(JSON.stringify({ challenge: body.challenge }))
+  }
+  // The test process may connect to loopback alone (`blockOutboundNetwork`).
+  const local = createServer(answer)
+  const localOrigin = `http://127.0.0.1:${await listen(local, '127.0.0.1')}`
+  const served = await listenForContainer(createServer(answer))
+  return {
+    origin: served.origin,
+    /** The origin, as this process reaches it. */
+    localOrigin,
+    calls,
+    close: async () => {
+      await Promise.all([served.close(), close(local)])
+    }
+  }
+}
+
 /**
  * Serves our XRPC route on the address the container knows the host by, with
  * the PDS's own name as the Host, as the gateway passes it on.
@@ -89,27 +162,9 @@ export const startOurServer = async (pdsHostname: string) => {
       outgoing.writeHead(500).end()
     }
   })
-  // On Linux that is the address of Docker's own bridge, which nothing outside
-  // this machine reaches; Docker Desktop passes it on to loopback.
-  const address =
-    process.platform === 'linux'
-      ? (await inReferenceContainer([], ['getent', 'hosts', HOST])).split(
-          /\s+/
-        )[0]
-      : '127.0.0.1'
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, address, resolve)
-  })
   return {
-    /** Our origin, as the container reaches it. */
-    origin: `http://${HOST}:${(server.address() as AddressInfo).port}`,
+    ...(await listenForContainer(server)),
     /** Every call answered, oldest first. */
-    calls,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve())
-        server.closeAllConnections()
-      })
+    calls
   }
 }

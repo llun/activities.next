@@ -147,7 +147,10 @@ export const readDidWebDocument = async (
     timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
   })
   if (isTransientStatus(response.statusCode)) {
-    throw new Error(`The did:web host answered ${response.statusCode}`)
+    throw Object.assign(
+      new Error(`The did:web host answered ${response.statusCode}`),
+      { statusCode: response.statusCode }
+    )
   }
   if (response.statusCode !== 200) return null
   const document: unknown = JSON.parse(response.body)
@@ -192,7 +195,8 @@ const readDidWebEndpoint = async (
  * answer or its timing, which services another has used. `spendLookup` is
  * asked before a directory or host is; when it refuses, its refusal is the
  * answer and nothing is asked or kept. With `isPrivate`, whom the account deals
- * with is not for the log: a failed lookup leaves a code there, not the DID.
+ * with is not for the log: a failed lookup leaves the error's name, code and
+ * HTTP status there, not the DID.
  */
 export const resolveOutsideServiceOrigin = async <
   T extends RateLimitConsumeResult
@@ -226,7 +230,12 @@ export const resolveOutsideServiceOrigin = async <
       message: 'An atproto service address could not be read',
       serviceId,
       ...(isPrivate
-        ? { code: readErrorCode(error) }
+        ? {
+            error: error instanceof Error ? error.name : 'unknown error',
+            code: readErrorCode(error),
+            statusCode:
+              (error as { statusCode?: unknown } | null)?.statusCode ?? null
+          }
         : { did, err: toLoggableError(error) })
     })
   }

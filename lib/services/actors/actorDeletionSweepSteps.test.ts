@@ -95,6 +95,18 @@ describe('runActorDeletionSweepSteps', () => {
     })
   })
 
+  it('prunes empty copies of spaces while the PDS is on', async () => {
+    vi.mocked(getPdsConfig).mockReturnValue(
+      {} as ReturnType<typeof getPdsConfig>
+    )
+    const listCopies = vi.fn().mockResolvedValue([])
+    await runActorDeletionSweepSteps({
+      ...database,
+      listEmptyPdsSpaceCopies: listCopies
+    } as unknown as Database)
+    expect(listCopies).toHaveBeenCalledTimes(1)
+  })
+
   it('prunes old unused Bluesky posts on every pass, last', async () => {
     await runActorDeletionSweepSteps(database)
 

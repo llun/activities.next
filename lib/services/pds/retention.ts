@@ -1,4 +1,5 @@
 import type { Database } from '@/lib/database/types'
+import { deterministicTid } from '@/lib/services/bluesky/tid'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -70,6 +71,49 @@ export const pruneExpiredPdsSpaceSharing = async (
     }
   )
   return credentials + registrations
+}
+
+/**
+ * Deletes up to `limit` of the accounts' copies of other authorities' spaces
+ * that have held no record for the op log's retention window: their ops are
+ * pruned by then, and no notice of their last write is still being sent. Each
+ * account's go under its repo lock, the one a commit into the copy takes; the
+ * delete re-checks that they are empty.
+ */
+export const pruneEmptyPdsSpaceCopies = async (
+  database: Database,
+  {
+    now = new Date(),
+    retentionMs = PDS_EVENT_RETENTION_MS,
+    limit = 1_000
+  }: { now?: Date | number; retentionMs?: number; limit?: number } = {}
+): Promise<number> => {
+  const nowMs = now instanceof Date ? now.getTime() : now
+  // A copy's rev is the time of its last commit, to the millisecond here.
+  const before = deterministicTid(nowMs - retentionMs, '')
+  const byDid = new Map<string, number[]>()
+  for (const { did, spaceId } of await database.listEmptyPdsSpaceCopies({
+    before,
+    limit
+  })) {
+    byDid.set(did, [...(byDid.get(did) ?? []), spaceId])
+  }
+  let deleted = 0
+  for (const [did, spaceIds] of byDid) {
+    try {
+      deleted += await withPdsRepoLock(database, did, () =>
+        database.deleteEmptyPdsSpaceCopies({ did, spaceIds, before })
+      )
+    } catch (error) {
+      // One account's failure (a held lock) must not stop the others'.
+      logger.error({
+        message: 'Could not delete empty copies of PDS spaces',
+        did,
+        err: toLoggableError(error)
+      })
+    }
+  }
+  return deleted
 }
 
 /** Deletes app sessions whose refresh token has expired. */

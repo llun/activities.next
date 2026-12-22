@@ -1235,7 +1235,7 @@ describe('Spaces reads and notices for other servers', () => {
       expect(spent).toHaveLength(2)
     })
 
-    it('gives each sender a share of that budget, spent first', async () => {
+    it('gives each sender a share of that budget, and spends neither when one is gone', async () => {
       const key = await P256Keypair.create()
       plcAnswers(() => key)
       const consume = vi.spyOn(database, 'consumeRateLimit')
@@ -1266,9 +1266,23 @@ describe('Spaces reads and notices for other servers', () => {
         status: 429,
         body: { error: 'RateLimitExceeded' }
       })
-      expect(spent().map(({ key }) => key)).toEqual([share.key])
+      expect(spent()).toEqual([])
       expect((await send(senders[1])).status).toBe(200)
       expect(spent().at(-1)!.key).toBe(total.key)
+
+      // Nor does the account's spent budget cost a sender its share.
+      const checkRateLimit = database.checkRateLimit
+      const checked = vi
+        .spyOn(database, 'checkRateLimit')
+        .mockImplementation(async (params) => ({
+          ...(await checkRateLimit(params)),
+          ...(params.key === total.key ? { remaining: 0 } : {})
+        }))
+      consume.mockClear()
+      const refused = await send(senders[1])
+      checked.mockRestore()
+      expect(refused.status).toBe(429)
+      expect(spent()).toEqual([])
     })
 
     it('takes a token whose times have a fraction of a second', async () => {
@@ -1461,6 +1475,44 @@ describe('Spaces reads and notices for other servers', () => {
       })
       return database.listPdsSpaceWriters({ spaceId: row!.id })
     }
+
+    it('tells the space’s sync services of a new write, and of no repeated one', async () => {
+      const spaceId = (await database.getPdsSpace({ did: OWNER, uri: space }))!
+        .id
+      await database.putPdsSpaceNotifyRegistration({
+        spaceId,
+        endpoint: 'https://sync.example',
+        token: 'inbound',
+        expiresAt: Date.now() + 60_000,
+        maxRegistrations: 200
+      })
+      const fetched = vi.mocked(safeRemoteFetch)
+      fetched.mockReset()
+      fetched.mockResolvedValue({ statusCode: 200 } as never)
+      const repoRev = TID.nextStr()
+      for (let i = 0; i < 2; i++) {
+        expect((await notifyWrite({ repoRev })).status).toBe(200)
+      }
+      expect(fetched.mock.calls.map(([{ url }]) => url)).toEqual([
+        'https://sync.example/xrpc/com.atproto.space.notifySpaceUpdate'
+      ])
+      expect(JSON.parse(fetched.mock.calls[0][0].body as string)).toMatchObject(
+        {
+          space,
+          token: 'inbound',
+          update: {
+            $type: 'com.atproto.space.defs#repoWrite',
+            repo: OWNER,
+            repoRev
+          }
+        }
+      )
+      await db
+        .deleteFrom('pds_space_notify_registrations')
+        .where('spaceId', '=', spaceId)
+        .execute()
+      fetched.mockReset()
+    })
 
     it('records the authority’s own write, addressed either way, and moves the space on', async () => {
       const uri = await createSpaceWithRecord(OWNER, 'noticed')

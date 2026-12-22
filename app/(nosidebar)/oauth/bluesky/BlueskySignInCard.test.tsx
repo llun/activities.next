@@ -75,7 +75,7 @@ describe('BlueskySignInCard', () => {
       .map((item) => item.textContent)
     expect(items).toEqual([
       'Read and change your private Bookmarks datacom.example.bookmarks',
-      'Create Bookmarks spacescom.example.bookmarks',
+      'Create your own Bookmarks spacescom.example.bookmarks',
       'Read and change your private com.example.notitle data'
     ])
     // The NSID is the muted line under the title, not part of it.

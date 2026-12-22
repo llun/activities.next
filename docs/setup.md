@@ -619,7 +619,8 @@ machine or a cloud dev container only: `yarn test` leaves `test/interop/` out
   `listRepoOps` (revs differ, so they are compared by order of
   appearance), commit and record MACs, the reads with a space credential,
   `notifyCredentialsRevoked`, `authorizeSpaceSync`, `listWriters`,
-  `removeWriter`, `notifyRepoUpdate`, `spaceRev`, and error names. Each side
+  `removeWriter`, `notifyRepoUpdate`, `spaceRev`, what a registered sync
+  service is sent (`notifySpaceUpdate`), and error names. Each side
   also takes what the other signed: ours a credential and a revocation notice,
   the reference a delegation token for a space of its own and a credential for
   its copy of ours.
@@ -629,20 +630,18 @@ machine or a cloud dev container only: `yarn test` leaves `test/interop/` out
   machine reaches), and our account's DID document on the local PLC directory
   names that address and the KEM key the suite publishes there. The other way,
   the suite's mock of `safeRemoteFetch` sends a public address that stands for
-  the reference to its loopback port: the server has no setting that lets it
-  call a private address. The reference must refuse our notice about a personal
+  the reference, and another for the suite's own sync service, to a loopback
+  port: the server has no setting that lets it call a private address. The reference must refuse our notice about a personal
   space as we refuse its own, list our account in a space where it may write,
   and verify a commit MAC and a STAR read from our side with its own library in
   its container.
 - Cursors are opaque and differ (a record path here, an AT-URI there), so pages
   are compared, not cursors. Known differences it asserts: a memberspace policy is
   `400 UnsupportedPolicy` here and created there, and a service token is good
-  for one call here. A confirmed notification endpoint is not compared: both
-  sides call only public https addresses. Not reachable there: a MAC
-  request to an account with no KEM key (`400 InvalidSpaceMac` here, a `500`
-  there, where every account has one), and sessions without a grant (our
-  checks refuse them before the reference's would; the reference's password
-  session is full access).
+  for one call here. Not reachable there: a MAC request to an account with no
+  KEM key (`400 InvalidSpaceMac` here, a `500` there, where every account has
+  one), and sessions without a grant (our checks refuse them before the
+  reference's would; the reference's password session is full access).
 - To move to a newer reference, update the image tag and digest in
   `compose.yml` (confirm the version in the image's
   `/app/node_modules/@atproto/pds/package.json`), run the suite, and treat a
