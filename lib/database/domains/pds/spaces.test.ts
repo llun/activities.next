@@ -8,8 +8,22 @@ const SPACE_TABLES = [
   'pds_spaces',
   'pds_space_records',
   'pds_space_record_oplog',
-  'pds_space_record_blobs'
+  'pds_space_record_blobs',
+  'pds_space_members',
+  'pds_space_writers',
+  'pds_space_notify_registrations'
 ] as const
+
+// Keyed by the space alone, with no `did` column.
+const TABLES_BY_SPACE = [
+  'pds_space_record_oplog',
+  'pds_space_members',
+  'pds_space_writers',
+  'pds_space_notify_registrations'
+] as const
+type TableBySpace = (typeof TABLES_BY_SPACE)[number]
+const isTableBySpace = (table: string): table is TableBySpace =>
+  (TABLES_BY_SPACE as readonly string[]).includes(table)
 
 const SET_HASH = new Uint8Array(2048).fill(7)
 
@@ -112,23 +126,61 @@ describe('PDS spaces database domain', () => {
   const countSpaceRows = async (did: string, spaceIds: number[]) => {
     const counts: Record<string, number> = {}
     for (const table of SPACE_TABLES) {
-      const rows =
-        table === 'pds_space_record_oplog'
-          ? spaceIds.length === 0
-            ? []
-            : await db
-                .selectFrom(table)
-                .select('spaceId')
-                .where('spaceId', 'in', spaceIds)
-                .execute()
+      const rows = isTableBySpace(table)
+        ? spaceIds.length === 0
+          ? []
           : await db
               .selectFrom(table)
-              .select('did')
-              .where('did', '=', did)
+              .select('spaceId')
+              .where('spaceId', 'in', spaceIds)
               .execute()
+        : await db
+            .selectFrom(table)
+            .select('did')
+            .where('did', '=', did)
+            .execute()
       counts[table] = rows.length
     }
     return counts
+  }
+
+  const REGISTRATION_EXPIRES_AT = Date.now() + 10 * 60 * 1000
+
+  // What the space's authority keeps about the accounts and sync services it
+  // shares the space with.
+  const seedSharing = async (spaceId: number) => {
+    await db
+      .insertInto('pds_space_members')
+      .values({
+        spaceId,
+        memberDid: 'did:plc:member',
+        canRead: true,
+        canWrite: true
+      })
+      .execute()
+    await db
+      .insertInto('pds_space_writers')
+      .values({
+        spaceId,
+        writerDid: 'did:plc:member',
+        repoRev: '3kaaaaaaaaaa2',
+        data: Buffer.alloc(32, 1),
+        spaceRev: '3kaaaaaaaaaa2'
+      })
+      .execute()
+    await db
+      .insertInto('pds_space_notify_registrations')
+      .values({
+        spaceId,
+        registrationKey: 'k'.repeat(43),
+        endpoint: 'https://sync.example',
+        token: 'token',
+        expiresAt: new Date(REGISTRATION_EXPIRES_AT),
+        pendingNotice: 'registrationExpired',
+        noticeAttempts: 3,
+        noticeUntil: new Date(REGISTRATION_EXPIRES_AT)
+      })
+      .execute()
   }
 
   describe('KEM key columns', () => {
@@ -502,6 +554,92 @@ describe('PDS spaces database domain', () => {
     })
   })
 
+  describe('space sharing rows', () => {
+    it('drops members and writers with the space and owes each syncer a deletion notice', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const other = await createSpace(did, 'com.example.space', 'other')
+      await seedSharing(space.id)
+      await seedSharing(other.id)
+
+      const deletedAt = new Date('2026-12-22T12:00:00Z')
+      await database.deletePdsSpace({ did, uri: space.uri, deletedAt })
+
+      expect(await countSpaceRows(did, [space.id])).toMatchObject({
+        pds_space_members: 0,
+        pds_space_writers: 0,
+        pds_space_notify_registrations: 1
+      })
+      const registration = (spaceId: number) =>
+        db
+          .selectFrom('pds_space_notify_registrations')
+          .selectAll()
+          .where('spaceId', '=', spaceId)
+          .executeTakeFirstOrThrow()
+      const notice = await registration(space.id)
+      expect(notice).toMatchObject({
+        endpoint: 'https://sync.example',
+        token: 'token',
+        pendingNotice: 'spaceDeleted',
+        noticeAttempts: 0
+      })
+      expect(Number(notice.noticeUntil)).toBe(
+        deletedAt.getTime() + 72 * 60 * 60 * 1000
+      )
+
+      // The account's other space keeps its own.
+      expect(await countSpaceRows(did, [other.id])).toMatchObject({
+        pds_space_members: 1,
+        pds_space_writers: 1
+      })
+      expect(await registration(other.id)).toMatchObject({
+        pendingNotice: 'registrationExpired',
+        noticeAttempts: 3
+      })
+    })
+
+    it('forgets the syncers of a deleted space when it is created again', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const other = await createSpace(did, 'com.example.space', 'other')
+      await seedSharing(space.id)
+      await seedSharing(other.id)
+      await database.deletePdsSpace({ did, uri: space.uri })
+
+      expect((await createSpace(did)).id).toBe(space.id)
+      expect(await countSpaceRows(did, [space.id])).toMatchObject({
+        pds_space_members: 0,
+        pds_space_writers: 0,
+        pds_space_notify_registrations: 0
+      })
+      expect(await countSpaceRows(did, [other.id])).toMatchObject({
+        pds_space_notify_registrations: 1
+      })
+    })
+
+    it('keeps members, writers and registrations when the records are cleared', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      await seedSharing(space.id)
+      expect(
+        await database.commitPdsSpaceWrite({
+          did,
+          spaceId: space.id,
+          expectedRev: null,
+          rev: '3kaaaaaaaaaa2',
+          setHash: SET_HASH,
+          ops: [],
+          clear: true
+        })
+      ).toMatchObject({ committed: true })
+      expect(await countSpaceRows(did, [space.id])).toMatchObject({
+        pds_space_members: 1,
+        pds_space_writers: 1,
+        pds_space_notify_registrations: 1
+      })
+    })
+  })
+
   describe('blob privacy', () => {
     it('never serves, lists, prunes or stages a blob only a space record names', async () => {
       const did = await createRepo()
@@ -725,6 +863,7 @@ describe('PDS spaces database domain', () => {
         cid: 'bafy-r',
         blobCids: [`bafy-del-${did}`]
       })
+      await seedSharing(space.id)
       // Another account's space must survive.
       const bystander = await createRepo()
       const kept = await createSpace(bystander)
@@ -734,11 +873,15 @@ describe('PDS spaces database domain', () => {
         rkey: 'r',
         cid: 'bafy-kept'
       })
+      await seedSharing(kept.id)
       expect(await countSpaceRows(did, [space.id])).toEqual({
         pds_spaces: 1,
         pds_space_records: 1,
         pds_space_record_oplog: 1,
-        pds_space_record_blobs: 1
+        pds_space_record_blobs: 1,
+        pds_space_members: 1,
+        pds_space_writers: 1,
+        pds_space_notify_registrations: 1
       })
       return { spaceId: space.id, bystander, keptId: kept.id }
     }
@@ -753,7 +896,10 @@ describe('PDS spaces database domain', () => {
         pds_spaces: 0,
         pds_space_records: 0,
         pds_space_record_oplog: 0,
-        pds_space_record_blobs: 0
+        pds_space_record_blobs: 0,
+        pds_space_members: 0,
+        pds_space_writers: 0,
+        pds_space_notify_registrations: 0
       })
       expect(await database.getPdsRepoKemKey({ did })).toBeNull()
       const row = await db
@@ -767,9 +913,12 @@ describe('PDS spaces database domain', () => {
         kemPublishedAt: null
       })
 
-      expect(
-        (await countSpaceRows(bystander, [keptId])).pds_space_records
-      ).toBe(1)
+      expect(await countSpaceRows(bystander, [keptId])).toMatchObject({
+        pds_space_records: 1,
+        pds_space_members: 1,
+        pds_space_writers: 1,
+        pds_space_notify_registrations: 1
+      })
     })
 
     it('deletePdsRepoData leaves no space rows', async () => {
@@ -782,10 +931,18 @@ describe('PDS spaces database domain', () => {
         pds_spaces: 0,
         pds_space_records: 0,
         pds_space_record_oplog: 0,
-        pds_space_record_blobs: 0
+        pds_space_record_blobs: 0,
+        pds_space_members: 0,
+        pds_space_writers: 0,
+        pds_space_notify_registrations: 0
       })
       expect(await database.getPdsRepo({ did })).toBeNull()
-      expect((await countSpaceRows(bystander, [keptId])).pds_spaces).toBe(1)
+      expect(await countSpaceRows(bystander, [keptId])).toMatchObject({
+        pds_spaces: 1,
+        pds_space_members: 1,
+        pds_space_writers: 1,
+        pds_space_notify_registrations: 1
+      })
     })
   })
 })

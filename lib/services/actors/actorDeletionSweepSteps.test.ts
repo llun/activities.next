@@ -74,6 +74,27 @@ describe('runActorDeletionSweepSteps', () => {
     expect(logger.error).not.toHaveBeenCalled()
   })
 
+  it('prunes space credential revocations and registrations while the PDS is on', async () => {
+    vi.mocked(getPdsConfig).mockReturnValue(
+      {} as ReturnType<typeof getPdsConfig>
+    )
+    const deleteCredentials = vi.fn().mockResolvedValue(1)
+    const deleteRegistrations = vi.fn().mockResolvedValue(1)
+    await runActorDeletionSweepSteps({
+      ...database,
+      deleteExpiredPdsSpaceRevokedCredentials: deleteCredentials,
+      deleteExpiredPdsSpaceNotifyRegistrations: deleteRegistrations
+    } as unknown as Database)
+
+    expect(deleteCredentials).toHaveBeenCalledTimes(1)
+    expect(deleteRegistrations).toHaveBeenCalledTimes(1)
+    expect(logger.info).toHaveBeenCalledWith({
+      message:
+        'Pruned expired PDS space credential revocations and registrations',
+      count: 2
+    })
+  })
+
   it('prunes old unused Bluesky posts on every pass, last', async () => {
     await runActorDeletionSweepSteps(database)
 

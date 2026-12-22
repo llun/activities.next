@@ -814,6 +814,8 @@ export interface PdsDatabase {
   /**
    * Deletes the space's records, ops and blob references, and the blobs no
    * record names any more, and keeps the row as a tombstone with no policy.
+   * Its members and writers go too; each notification registration stays,
+   * marked as owed a deletion notice for `PDS_SPACE_NOTICE_WINDOW_MS`.
    */
   deletePdsSpace(params: {
     did: string
@@ -839,6 +841,18 @@ export interface PdsDatabase {
   ): Promise<{ ops: PdsSpaceRecordOp[]; cursor?: { rev: string; idx: number } }>
   deletePdsSpaceRecordOpsBefore(params: {
     before: Date | number
+  }): Promise<number>
+  /** Retention: revoked credentials that expired before `before`. */
+  deleteExpiredPdsSpaceRevokedCredentials(params: {
+    before: Date | number
+  }): Promise<number>
+  /**
+   * Retention: registrations with no notice pending that lapsed before
+   * `lapsedBefore`, and ones whose notice was owed only until `noticeBefore`.
+   */
+  deleteExpiredPdsSpaceNotifyRegistrations(params: {
+    lapsedBefore: Date | number
+    noticeBefore: Date | number
   }): Promise<number>
   /** The blob, only while a record of that space names it. */
   getPdsSpaceBlob(params: {

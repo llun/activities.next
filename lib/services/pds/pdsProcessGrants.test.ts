@@ -331,5 +331,24 @@ describe('the PDS process database role in docs/setup.md', () => {
     expect(
       [...tablesRead].filter((table) => !grants.select.has(table))
     ).toEqual([])
+
+    // Permissioned spaces are private: the role needs, and is granted, nothing
+    // on any of their tables.
+    const spaceTables = (await testDb.db.introspection.getTables())
+      .map((table) => table.name)
+      .filter((name) => /^pds_space(?:s$|_)/.test(name))
+    expect(spaceTables).toEqual(
+      expect.arrayContaining([
+        'pds_spaces',
+        'pds_space_members',
+        'pds_space_writers',
+        'pds_space_notify_registrations',
+        'pds_space_revoked_credentials'
+      ])
+    )
+    for (const table of spaceTables) {
+      expect(tablesRead).not.toContain(table)
+      expect(grants.byTable.has(table), table).toBe(false)
+    }
   })
 })
