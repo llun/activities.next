@@ -53,6 +53,7 @@ describe('/api/v1/bluesky/hosted/oauth/request', () => {
       scopes: ['atproto'],
       grantedScopes: ['atproto'],
       spaceTitles: {},
+      spaceAuthorities: {},
       accounts: [],
       autoApprove: false
     })

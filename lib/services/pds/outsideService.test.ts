@@ -4,7 +4,10 @@ import {
   safeRemoteFetch
 } from '@/lib/utils/safeRemoteFetch'
 
-import { resolveOutsideServiceOrigin } from './outsideService'
+import {
+  readDidWebDocument,
+  resolveOutsideServiceOrigin
+} from './outsideService'
 
 vi.mock('@/lib/utils/safeRemoteFetch', () => {
   const safeRemoteFetch = vi.fn()
@@ -262,6 +265,26 @@ describe('resolveOutsideServiceOrigin', () => {
         serviceEndpoint,
         origin
       ])
+    }
+  })
+})
+
+describe('readDidWebDocument', () => {
+  it('tells a host that has no document from one that cannot say', async () => {
+    const did = 'did:web:document.example'
+    const answers = (statusCode: number) =>
+      vi
+        .mocked(safeRemoteFetch)
+        .mockResolvedValue({ ...didDocument(did, {}), statusCode })
+    answers(200)
+    expect(await readDidWebDocument(did)).toMatchObject({ id: did })
+    for (const status of [301, 403, 404, 410]) {
+      answers(status)
+      expect(await readDidWebDocument(did), String(status)).toBeNull()
+    }
+    for (const status of [408, 429, 500, 503]) {
+      answers(status)
+      await expect(readDidWebDocument(did), String(status)).rejects.toThrow()
     }
   })
 })

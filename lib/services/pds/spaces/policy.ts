@@ -28,6 +28,23 @@ export const normalizePdsSpacePolicy = (policy: unknown): string => {
   return JSON.stringify({ $type: PERSONALSPACE_POLICY })
 }
 
+const policyType = (policy: string | null): unknown => {
+  try {
+    return (JSON.parse(policy ?? 'null') as { $type?: unknown } | null)?.$type
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Whether a space's stored policy counts `writerDid` as a writer: a personal
+ * space has its authority alone, and any other policy nobody.
+ */
+export const mayWritePdsSpace =
+  ({ authorityDid, writerDid }: { authorityDid: string; writerDid: string }) =>
+  (policy: string | null): boolean =>
+    policyType(policy) === PERSONALSPACE_POLICY && writerDid === authorityDid
+
 /** Refuses a direct write to a collection the PDS publishes policy to. */
 export const assertNotPdsSpacePolicyRecord = (collection: string): void => {
   if (PUBLISHED_COLLECTIONS.has(collection)) {

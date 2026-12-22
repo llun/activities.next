@@ -84,6 +84,36 @@ describe('BlueskySignInCard', () => {
     expect(screen.queryByText('Know which Bluesky account is yours')).toBeNull()
   })
 
+  it('names the authority of another space, and the picked account’s own spaces as its own', () => {
+    show(
+      view({
+        accounts: [alice, bob],
+        scopes: [
+          'atproto',
+          `space:com.example.bookmarks?authority=${bob.did}&action=read_self`,
+          'space:com.example.bookmarks?authority=did:plc:club&action=read'
+        ],
+        spaceTitles: { 'com.example.bookmarks': 'Bookmarks' },
+        spaceAuthorities: { 'did:plc:club': 'club.example' }
+      })
+    )
+    const items = () =>
+      screen.getAllByRole('listitem').map((item) => item.textContent)
+    const club = [
+      'Read your Bookmarks data in spaces run by club.examplecom.example.bookmarks',
+      "Read other members' Bookmarks data in spaces run by club.examplecom.example.bookmarks"
+    ]
+    expect(items()).toEqual([
+      `Read your Bookmarks data in spaces run by ${bob.did}com.example.bookmarks`,
+      ...club
+    ])
+    fireEvent.click(screen.getAllByRole('radio')[1])
+    expect(items()).toEqual([
+      'Read your private Bookmarks datacom.example.bookmarks',
+      ...club
+    ])
+  })
+
   it('allows with the only account’s did and navigates to the answer', async () => {
     const navigate = show(view())
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }))

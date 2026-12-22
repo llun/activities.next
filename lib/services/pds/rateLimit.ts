@@ -602,6 +602,47 @@ export const consumePdsSpaceRevocationRateLimit = (
     { name: 'day', limit: PDS_SPACE_REVOCATIONS_PER_DAY, windowMs: DAY_MS }
   ])
 
+// A notice about a space the account has no copy of is stored too, and any DID
+// can send one: what they may add for one account is counted over all of them.
+export const PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR = 300
+
+/** Spends one notice to `did` about a space it holds no copy of. */
+export const consumePdsSpaceUnheldRevocationRateLimit = (
+  database: Database,
+  did: string
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-notify-revoked-unheld', did, 1, [
+    {
+      name: 'hour',
+      limit: PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR,
+      windowMs: HOUR_MS
+    }
+  ])
+
+// The reference PDS's limits on `notifyRepoUpdate`, per writer. This server
+// holds its own accounts to the same before it calls another one.
+export const PDS_SPACE_REPO_UPDATES_PER_HOUR = 1_500
+export const PDS_SPACE_REPO_UPDATES_PER_DAY = 10_000
+
+const REPO_UPDATE_WINDOWS = [
+  { name: 'hour', limit: PDS_SPACE_REPO_UPDATES_PER_HOUR, windowMs: HOUR_MS },
+  { name: 'day', limit: PDS_SPACE_REPO_UPDATES_PER_DAY, windowMs: DAY_MS }
+] as const
+
+/** Spends one write notice this server got from the writer `iss`. */
+export const consumePdsSpaceNotifyRateLimit = (
+  database: Database,
+  iss: string
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-notify', iss, 1, REPO_UPDATE_WINDOWS)
+
+/** Spends one write notice this server sends for its account `did`. */
+export const consumePdsSpaceNotifySendRateLimit = (
+  database: Database,
+  did: string
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-notify-send', did, 1, REPO_UPDATE_WINDOWS)
+
 /** Spends one of the account's hourly and daily blob uploads. */
 export const consumePdsBlobUploadRateLimit = (
   database: Database,

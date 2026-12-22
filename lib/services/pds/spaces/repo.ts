@@ -12,6 +12,7 @@ import {
 } from '@atproto/syntax'
 
 import type {
+  CommitPdsSpaceWriteParams,
   PdsBlob,
   PdsSpace,
   PdsSpaceWriteOp
@@ -21,6 +22,7 @@ import {
   PDS_BLOB_REPO_LOCK_TTL_MS,
   deletePdsBlobFilesBestEffort
 } from '@/lib/services/pds/blobStorage'
+import { MAX_PDS_FOREIGN_SPACES } from '@/lib/services/pds/constants'
 import { PdsError, PdsValidationError } from '@/lib/services/pds/errors'
 import {
   type PdsValidationStatus,
@@ -31,16 +33,19 @@ import { refusePdsWriteWhileMoving } from '@/lib/services/pds/moveGuard'
 import { preparePdsRecordPayload } from '@/lib/services/pds/prepare'
 import { assertPdsRepoAvailable } from '@/lib/services/pds/reads'
 
-import { ensurePdsKemKey } from './kem'
+import { ensurePdsKemKey, ensurePdsKemKeyLocked } from './kem'
+import { findPdsSpaceAuthority, queuePdsSpaceRepoUpdate } from './notify'
 import {
   assertNotPdsSpacePolicyRecord,
+  mayWritePdsSpace,
   normalizePdsSpacePolicy
 } from './policy'
-import { PdsSpaceNotFoundError } from './ref'
+import { PdsSpaceNotFoundError, assertPdsSpaceAuthorityLength } from './ref'
 
-// The write engine of an account's own space repos: the reference PDS's
-// `SpaceTransactor.applyWrites` on our tables. Space records never touch the
-// public repo (`pds_records`, blocks, events, backlinks, native copies).
+// The write engine of an account's own repo in a space, whoever is the space's
+// authority: the reference PDS's `SpaceTransactor.applyWrites` on our tables.
+// Space records never touch the public repo (`pds_records`, blocks, events,
+// backlinks, native copies).
 
 /** One write of a space commit, as an app asks for it. */
 export type PdsSpaceWriteInput =
@@ -131,17 +136,27 @@ export const buildPdsSpaceCommit = (
       })
     : null
 
-/** The account's live space at `ref`, or `SpaceNotFound`. */
+/** The account's live copy of the space at `ref`, or `SpaceNotFound`. */
 export const requirePdsSpace = async (
   database: Database,
   did: string,
   ref: SpaceRef
 ): Promise<PdsSpace> => {
-  // Another authority's space needs its notifications (not served yet).
-  if (ref.spaceDid !== did) throw new PdsSpaceNotFoundError()
   const space = await database.getPdsSpace({ did, uri: ref.toString() })
   if (!space || space.deletedAt !== null) throw new PdsSpaceNotFoundError()
   return space
+}
+
+// The space a write goes to. The account's own must exist; its copy of another
+// authority's is created by the first commit (null until then), and nobody asks
+// the authority whether there is such a space, as on the reference PDS.
+const findWritableSpace = async (
+  database: Database,
+  did: string,
+  ref: SpaceRef
+): Promise<PdsSpace | null> => {
+  if (ref.spaceDid === did) return requirePdsSpace(database, did, ref)
+  return database.getPdsSpace({ did, uri: ref.toString() })
 }
 
 const prepareSpaceWrite = async (
@@ -216,14 +231,21 @@ const assertStoredBlobs = async (
 export const nextPdsSpaceRev = (current: string | null): string =>
   TID.nextStr(current ?? undefined)
 
+type LockedSpaceCommit = {
+  rev: string
+  /** The commit another server's authority is to hear of. */
+  notify: { spaceId: number; rev: string } | null
+}
+
 const commitLocked = async (
   database: Database,
   did: string,
-  space: PdsSpace,
+  ref: SpaceRef,
+  space: PdsSpace | null,
   ops: PdsSpaceWriteOp[],
   { clear = false }: { clear?: boolean } = {}
-): Promise<{ rev: string }> => {
-  const commit = RepoCommit.fromState(clear ? null : space.setHash)
+): Promise<LockedSpaceCommit> => {
+  const commit = RepoCommit.fromState(clear ? null : (space?.setHash ?? null))
   for (const op of ops) {
     commit.applyOp({
       collection: op.collection as NsidString,
@@ -232,44 +254,84 @@ const commitLocked = async (
       prev: op.prev ? parseCborCid(op.prev) : null
     })
   }
-  const rev = TID.nextStr(space.rev ?? undefined)
+  const rev = TID.nextStr(space?.rev ?? undefined)
+  const authority =
+    ref.spaceDid === did
+      ? 'here'
+      : await findPdsSpaceAuthority(database, ref.spaceDid)
+  let target: CommitPdsSpaceWriteParams['space']
+  if (space) {
+    target = { id: space.id }
+  } else {
+    // A sync service reads the repo with a MAC, which this key makes.
+    await ensurePdsKemKeyLocked(database, did)
+    target = {
+      uri: ref.toString(),
+      authorityDid: ref.spaceDid,
+      spaceType: ref.spaceType,
+      skey: ref.skey,
+      maxForeignSpaces: MAX_PDS_FOREIGN_SPACES
+    }
+  }
   const result = await database.commitPdsSpaceWrite({
     did,
-    spaceId: space.id,
-    expectedRev: space.rev,
+    space: target,
+    expectedRev: space?.rev ?? null,
     rev,
     setHash: commit.setHash.state(),
     ops,
     clear,
-    // The authority hosts its own space, so it tracks its own writes as it
-    // does any other writer's.
-    ...(space.authorityDid === did
+    // This server is the authority's host too, so it tracks the write itself.
+    ...(authority === 'here'
       ? {
           writer: {
             data: commit.setHash.digest(),
-            nextSpaceRev: nextPdsSpaceRev
+            nextSpaceRev: nextPdsSpaceRev,
+            mayWrite: mayWritePdsSpace({
+              authorityDid: ref.spaceDid,
+              writerDid: did
+            })
           }
         }
       : {})
   })
-  // Every space write holds the repo lock, so the rev cannot have moved.
   if (!result.committed) {
+    if (result.reason === 'tooManySpaces') {
+      throw new PdsError(
+        `The account already has records in ${MAX_PDS_FOREIGN_SPACES} spaces of other authorities`,
+        'TooManySpaces'
+      )
+    }
+    // Every space write holds the repo lock, so the rev cannot have moved.
     throw new Error('Space repo changed during a locked write')
   }
   await deletePdsBlobFilesBestEffort(result.deletedBlobStorageKeys, {
     context: { did, reason: 'dereferenced_pds_space_blob' }
   })
-  return { rev }
+  return {
+    rev,
+    notify: authority === 'elsewhere' ? { spaceId: result.spaceId, rev } : null
+  }
+}
+
+// Outside the repo lock: nothing a queue does may hold up the account's writes.
+const notifyCommit = async (
+  did: string,
+  commit: LockedSpaceCommit | null
+): Promise<void> => {
+  if (commit?.notify) await queuePdsSpaceRepoUpdate({ did, ...commit.notify })
 }
 
 /**
- * Applies `writes` to the account's own space repo at `ref` as one commit
- * (one `rev`, one set-hash update), under the repo lock. Each write sees the
- * ones before it, so a batch may create and then update a record; a create
- * over an existing record is `RecordAlreadyExists`, an update or delete of a
- * missing one `RecordNotFound`. `authorize` runs once every `put` is
- * resolved, before anything is stored. No write left (an idempotent delete of
- * a missing record): no commit, `rev` null.
+ * Applies `writes` to the account's own repo in the space at `ref` as one
+ * commit (one `rev`, one set-hash update), under the repo lock, and tells the
+ * space's authority when another server hosts it. The first commit into another
+ * authority's space creates the account's copy of it (`TooManySpaces` past
+ * `MAX_PDS_FOREIGN_SPACES`). Each write sees the ones before it, so a batch may
+ * create and then update a record; a create over an existing record is
+ * `RecordAlreadyExists`, an update or delete of a missing one `RecordNotFound`.
+ * `authorize` runs once every `put` is resolved, before anything is stored. No
+ * write left (an idempotent delete of a missing record): no commit, `rev` null.
  */
 export const applySpaceWrites = async (
   database: Database,
@@ -287,15 +349,16 @@ export const applySpaceWrites = async (
     authorize?: (actions: PdsSpaceWriteAction[]) => void
   }
 ): Promise<{ rev: string | null; results: PdsSpaceWriteResult[] }> => {
+  assertPdsSpaceAuthorityLength(ref)
   const prepared: PreparedSpaceWrite[] = []
   for (const input of writes) {
     prepared.push(await prepareSpaceWrite(did, ref, input, validate))
   }
-  return withWritableSpaceRepo(
+  const { commit, results } = await withWritableSpaceRepo(
     database,
     did,
     async () => {
-      const space = await requirePdsSpace(database, did, ref)
+      const space = await findWritableSpace(database, did, ref)
       await assertStoredBlobs(database, did, prepared)
       const current = new Map<string, string | null>()
       const ops: PdsSpaceWriteOp[] = []
@@ -304,11 +367,13 @@ export const applySpaceWrites = async (
       for (const write of prepared) {
         const { collection, rkey, path, record, input } = write
         if (!current.has(path)) {
-          const stored = await database.getPdsSpaceRecord({
-            spaceId: space.id,
-            collection,
-            rkey
-          })
+          const stored = space
+            ? await database.getPdsSpaceRecord({
+                spaceId: space.id,
+                collection,
+                rkey
+              })
+            : null
           current.set(path, stored?.cid ?? null)
         }
         const prev = current.get(path) ?? null
@@ -356,18 +421,23 @@ export const applySpaceWrites = async (
         })
       }
       authorize?.(actions)
-      if (ops.length === 0) return { rev: null, results }
-      const { rev } = await commitLocked(database, did, space, ops)
-      return { rev, results }
+      if (ops.length === 0) return { commit: null, results }
+      return {
+        commit: await commitLocked(database, did, ref, space, ops),
+        results
+      }
     },
     { ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS }
   )
+  await notifyCommit(did, commit)
+  return { rev: commit?.rev ?? null, results }
 }
 
 /**
- * Deletes every record of the account's own space repo at `ref` in one
+ * Deletes every record of the account's own repo in the space at `ref` in one
  * commit at a new `rev`, with its op log; `authorize` sees a delete per
- * stored collection first. An empty repo is left as it is (`rev` null).
+ * stored collection first. An empty repo, or no copy of another authority's
+ * space, is left as it is (`rev` null).
  */
 export const clearSpaceRecords = async (
   database: Database,
@@ -380,23 +450,27 @@ export const clearSpaceRecords = async (
     ref: SpaceRef
     authorize?: (actions: PdsSpaceWriteAction[]) => void
   }
-): Promise<{ rev: string | null }> =>
-  withWritableSpaceRepo(
+): Promise<{ rev: string | null }> => {
+  const commit = await withWritableSpaceRepo(
     database,
     did,
     async () => {
-      const space = await requirePdsSpace(database, did, ref)
+      const space = await findWritableSpace(database, did, ref)
+      if (!space) return null
       const collections = await database.listPdsSpaceCollections({
         spaceId: space.id
       })
       authorize?.(
         collections.map((collection) => ({ action: 'delete', collection }))
       )
-      if (collections.length === 0) return { rev: null }
-      return commitLocked(database, did, space, [], { clear: true })
+      if (collections.length === 0) return null
+      return commitLocked(database, did, ref, space, [], { clear: true })
     },
     { ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS }
   )
+  await notifyCommit(did, commit)
+  return { rev: commit?.rev ?? null }
+}
 
 /**
  * Creates a space with the account as its authority, and the account's KEM

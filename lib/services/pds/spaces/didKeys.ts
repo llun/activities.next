@@ -9,9 +9,10 @@ import {
   OUTSIDE_SERVICE_TIMEOUT_MS,
   findDidDocumentEntry,
   isResolvableDid,
+  isTransientStatus,
   readDidWebDocument
 } from '@/lib/services/pds/outsideService'
-import { getPlcData } from '@/lib/services/pds/plc'
+import { PlcDirectoryError, getPlcData } from '@/lib/services/pds/plc'
 import {
   type PdsRateLimitResult,
   consumePdsSpaceLookupRateLimit
@@ -28,6 +29,10 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 const FOUND_TTL_MS = 10 * 60 * 1000
 const MISSING_TTL_MS = 60 * 1000
+// How long after it was last read a key still counts while the directory or
+// host fails: long enough for a short outage not to refuse every space
+// credential and notice, short enough that a replaced key stops soon.
+const STALE_KEY_MS = 60 * 60 * 1000
 // Entries are dropped oldest first past this.
 const MAX_CACHED_KEYS = 10_000
 
@@ -38,7 +43,10 @@ const KEY_TYPES = new Set([
 ])
 
 // shortcut: one cache per process, so each instance does its own lookups; move it to the database if lookups show up in the PLC directory's limits.
-const cache = new Map<string, { key: string | null; expiresAt: number }>()
+const cache = new Map<
+  string,
+  { key: string | null; readAt: number; expiresAt: number }
+>()
 
 /** Test helper: forget every remembered key. */
 export const resetPdsDidKeyCacheForTests = (): void => {
@@ -84,34 +92,48 @@ const readPlcKey = async (did: string): Promise<string | null> => {
   return typeof key === 'string' ? key : null
 }
 
-const readRemoteKey = async (did: string): Promise<string | null> => {
+// The directory's word that it has no such DID, or no longer.
+const isPlcRefusal = (error: unknown) =>
+  error instanceof PlcDirectoryError &&
+  error.statusCode >= 400 &&
+  !isTransientStatus(error.statusCode)
+
+// The DID's key now, null when it has none that can be used, or `undefined`
+// when nobody could say (the directory or host is down).
+const readRemoteKey = async (
+  did: string
+): Promise<string | null | undefined> => {
+  let key: string | null
   try {
-    const key = await (did.startsWith('did:web:')
-      ? readWebKey(did)
-      : readPlcKey(did))
-    // Throws for a key of a curve atproto does not sign with.
-    if (key) parseDidKey(key)
-    return key
+    key = await (did.startsWith('did:web:') ? readWebKey(did) : readPlcKey(did))
   } catch (error) {
     logger.info({
       message: 'An atproto signing key could not be read',
       did,
       err: toLoggableError(error)
     })
+    return isPlcRefusal(error) ? null : undefined
+  }
+  try {
+    // Throws for a key of a curve atproto does not sign with.
+    if (key) parseDidKey(key)
+    return key
+  } catch {
     return null
   }
 }
 
-const remember = (did: string, key: string | null) => {
+const remember = (
+  did: string,
+  key: string | null,
+  { readAt, ttlMs }: { readAt: number; ttlMs: number }
+) => {
   cache.delete(did)
   if (cache.size >= MAX_CACHED_KEYS) {
     const oldest = cache.keys().next()
     if (!oldest.done) cache.delete(oldest.value)
   }
-  cache.set(did, {
-    key,
-    expiresAt: Date.now() + (key ? FOUND_TTL_MS : MISSING_TTL_MS)
-  })
+  cache.set(did, { key, readAt, expiresAt: Date.now() + ttlMs })
 }
 
 /**
@@ -120,12 +142,14 @@ const remember = (did: string, key: string | null) => {
  * A DID hosted here answers from its own row, with no network, whether or not
  * it may use Spaces (a repo that moved out is an outside DID again). Any other
  * is read from the PLC directory (did:plc) or its own host (did:web) and
- * remembered for 10 minutes, a failure for one. `forceRefresh` reads it again,
- * for a signature the remembered key does not match (the DID may have changed
- * it); a refresh that finds no key keeps the remembered one, so nobody can
- * push a good key out with bad signatures while the directory is down. Each
- * read spends one of the lookups of the client behind `req`
- * (`PdsSpaceLookupLimitError` once they are gone).
+ * remembered for 10 minutes, a missing key for one. `forceRefresh` reads it
+ * again, for a signature the remembered key does not match (the DID may have
+ * changed it). While the directory or host fails, the last key read stays good
+ * for an hour after it was read, and is asked for again each minute, so nobody
+ * can push a good key out with bad signatures during an outage; an answer that
+ * names another key, or none, always replaces it. Each read spends one of the
+ * lookups of the client behind `req` (`PdsSpaceLookupLimitError` once they are
+ * gone).
  */
 export const resolvePdsSpaceSigningKey = async (
   database: Database,
@@ -146,17 +170,34 @@ export const resolvePdsSpaceSigningKey = async (
   if (!isResolvableDid(did)) throw unresolved()
 
   const entry = cache.get(did)
-  const cached = entry && entry.expiresAt > Date.now() ? entry : null
-  if (cached && !forceRefresh) {
-    if (!cached.key) throw unresolved()
-    return cached.key
+  if (entry && entry.expiresAt > Date.now() && !forceRefresh) {
+    if (!entry.key) throw unresolved()
+    return entry.key
   }
 
   const limit = await consumePdsSpaceLookupRateLimit(database, req)
   if (!limit.allowed) throw new PdsSpaceLookupLimitError(limit)
-  const key = await readRemoteKey(did)
-  if (!key && cached?.key) return cached.key
-  remember(did, key)
+  const read = await readRemoteKey(did)
+  const now = Date.now()
+  if (read === undefined) {
+    // Read again: another call may have got an answer since.
+    const known = cache.get(did)
+    const staleMs = known?.key ? known.readAt + STALE_KEY_MS - now : 0
+    if (known?.key && staleMs > 0) {
+      if (known.expiresAt <= now) {
+        remember(did, known.key, {
+          readAt: known.readAt,
+          ttlMs: Math.min(MISSING_TTL_MS, staleMs)
+        })
+      }
+      return known.key
+    }
+  }
+  const key = read ?? null
+  remember(did, key, {
+    readAt: now,
+    ttlMs: key ? FOUND_TTL_MS : MISSING_TTL_MS
+  })
   if (!key) throw unresolved()
   return key
 }

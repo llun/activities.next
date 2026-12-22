@@ -70,6 +70,7 @@ export const SYNC_BLUESKY_RELATION_JOB_NAME = 'SyncBlueskyRelationJob'
 export const SEND_BLUESKY_REPORT_JOB_NAME = 'SendBlueskyReportJob'
 export const SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME =
   'SyncHostedBlueskyProfileJob'
+export const NOTIFY_SPACE_REPO_UPDATE_JOB_NAME = 'NotifySpaceRepoUpdateJob'
 export const RUN_MAINTENANCE_SWEEP_JOB_NAME = 'RunMaintenanceSweepJob'
 export const NOTIFY_POLL_ENDED_JOB_NAME = 'NotifyPollEndedJob'
 export const NOTIFY_POST_ALERT_JOB_NAME = 'NotifyPostAlertJob'

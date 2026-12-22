@@ -64,6 +64,9 @@ export const PDS_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
  */
 export const PDS_SPACE_NOTICE_WINDOW_MS = 72 * 60 * 60 * 1000
 
+/** Per-DID cap on the spaces of other authorities the account has a copy of. */
+export const MAX_PDS_FOREIGN_SPACES = 1_000
+
 /** PostgreSQL LISTEN/NOTIFY channel signalled when a `pds_events` row is inserted. */
 export const PDS_EVENTS_NOTIFY_CHANNEL = 'pds_events'
 

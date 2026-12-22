@@ -16,6 +16,7 @@ import {
   type SerializedRecord,
   type SpaceCommit,
   isP256DidKey,
+  spaceHostAud,
   writeRepoStar
 } from '@atproto/space'
 import {
@@ -30,7 +31,10 @@ import {
 } from '@atproto/syntax'
 import { z } from 'zod'
 
-import { isPdsSpacesAllowedDid } from '@/lib/config/blueskyPds'
+import {
+  type BlueskyPdsDomainConfig,
+  isPdsSpacesAllowedDid
+} from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
 import type { PdsSpace } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
@@ -48,10 +52,13 @@ import type {
 import { PdsError } from '@/lib/services/pds/errors'
 import {
   PDS_WRITE_POINTS,
+  type PdsRateLimitResult,
   consumePdsServiceAuthClientLimit,
+  consumePdsSpaceNotifyRateLimit,
   consumePdsSpaceRevocationRateLimit,
   consumePdsSpaceSyncClientLimit,
   consumePdsSpaceTokenRateLimit,
+  consumePdsSpaceUnheldRevocationRateLimit,
   consumePdsSpaceWriteRateLimit
 } from '@/lib/services/pds/rateLimit'
 import { xrpcInternalErrorResponse } from '@/lib/services/pds/serviceProxy'
@@ -69,7 +76,6 @@ import {
 
 import {
   type PdsSpaceAccess,
-  assertPdsOAuthSpacePermission,
   assertPdsSpacePermission,
   withSpaceSession
 } from './auth'
@@ -91,8 +97,9 @@ import {
   varyOnPdsSpaceMac,
   withPdsSpaceMac
 } from './mac'
-import { assertNotPdsSpacePolicyRecord } from './policy'
-import { toSpaceRef } from './ref'
+import { isHostedPdsRepo } from './notify'
+import { assertNotPdsSpacePolicyRecord, mayWritePdsSpace } from './policy'
+import { PdsSpaceNotFoundError, toSpaceRef } from './ref'
 import {
   type PdsSpaceWriteAction,
   type PdsSpaceWriteInput,
@@ -102,17 +109,21 @@ import {
   clearSpaceRecords,
   createPdsSpaceForAccount,
   deletePdsSpaceForAccount,
+  nextPdsSpaceRev,
   requirePdsSpace,
   updatePdsSpaceForAccount
 } from './repo'
-import { requirePdsInboundServiceAuth } from './serviceAuth'
+import {
+  type PdsInboundServiceClaims,
+  requirePdsInboundServiceAuth
+} from './serviceAuth'
 
-// The atproto Spaces methods (`com.atproto.space.*`): the account's own
-// personal spaces for its session, the seven repo reads also for a space
-// credential, the space host's side (issuing those credentials, the space's
-// writers), and a space authority's revocation notice, with the shapes, checks
-// and error names of the reference PDS's handlers. Every answer is private to
-// its caller.
+// The atproto Spaces methods (`com.atproto.space.*`): the account's own spaces
+// and its own records in any space for its session, the seven repo reads also
+// for a space credential, the space host's side (issuing those credentials, the
+// space's writers), and the notices other servers send (a write to a space
+// hosted here, a revoked credential), with the shapes, checks and error names
+// of the reference PDS's handlers. Every answer is private to its caller.
 
 const STAR_CONTENT_TYPE = 'application/vnd.dasl.star'
 const STAR_PAGE_SIZE = 500
@@ -404,7 +415,7 @@ export const handleListSpaces = spaceMethod(
   async (database, session, context) => {
     const params = readParams(context, ListSpacesParams)
     if (params instanceof Response) return params
-    assertPdsOAuthSpacePermission(
+    assertPdsSpacePermission(
       session,
       {
         spaceType: params.spaceType ?? '*',
@@ -1051,7 +1062,7 @@ export const handleGetSpaceDelegationToken = spaceMethod(
     const params = readParams(context, z.object({ space: Space }))
     if (params instanceof Response) return params
     const ref = toSpaceRef(params.space)
-    assertPdsOAuthSpacePermission(session, ref, { action: 'read' })
+    assertPdsSpacePermission(session, ref, { action: 'read' })
     const limit = await consumePdsSpaceTokenRateLimit(database, session.did)
     if (!limit.allowed) {
       return xrpcRateLimitExceededResponse(
@@ -1250,87 +1261,175 @@ const CredentialsRevokedBody = z.object({
 
 const forbidden = (message: string) => new PdsError(message, 'Forbidden', 403)
 
+// One method another server calls about a space: `readNotice` reads the body and
+// refuses a call this server has no use for before the caller's key is looked
+// up (`requirePdsInboundServiceAuth`); once the token is verified, the caller
+// spends one of its own calls (`spend`) and `run` acts on the notice.
+const spaceNotice =
+  <T extends { iss: string }>(
+    readNotice: (
+      database: Database,
+      req: PdsXrpcHandlerContext['req'],
+      pdsDomain: BlueskyPdsDomainConfig,
+      claims: PdsInboundServiceClaims
+    ) => Promise<T | Response>,
+    spend: (database: Database, iss: string) => Promise<PdsRateLimitResult>,
+    run: (database: Database, notice: T) => Promise<PdsRateLimitResult | void>
+  ): PdsXrpcHandler =>
+  async ({ req, pdsDomain, nsid }) => {
+    const tooMany = (limit: PdsRateLimitResult) =>
+      xrpcRateLimitExceededResponse(limit.retryAfterSeconds, false, limit)
+    const database = getDatabase()
+    if (!database) return privateAnswer(xrpcInternalErrorResponse())
+    const answer = async (): Promise<Response> => {
+      const attempts = await consumePdsServiceAuthClientLimit(
+        database,
+        req,
+        pdsDomain.domain
+      )
+      if (!attempts.allowed) return tooMany(attempts)
+      const notice = await requirePdsInboundServiceAuth(
+        database,
+        req,
+        nsid,
+        (claims) => readNotice(database, req, pdsDomain, claims)
+      )
+      if (notice instanceof Response) return notice
+      const limit = await spend(database, notice.iss)
+      if (!limit.allowed) return tooMany(limit)
+      const refused = await run(database, notice)
+      if (refused && !refused.allowed) return tooMany(refused)
+      return withXrpcRateLimitHeaders(xrpcEmptyResponse(), limit)
+    }
+    try {
+      return privateAnswer(await answer())
+    } catch (error) {
+      return privateAnswer(
+        error instanceof PdsSpaceLookupLimitError
+          ? error.toResponse()
+          : xrpcErrorFromThrown(error)
+      )
+    }
+  }
+
 /**
  * `com.atproto.space.notifyCredentialsRevoked`: a space's authority names the
  * credentials (`jti`s) of that space to refuse here from now on. The call's
  * service auth must be the authority's own, for an account hosted on this
  * domain that may use Spaces (turned off or taken down included); any other
- * account is refused as one that is not here, before its key is looked up. A
- * notice about a space the account holds no copy of, not even a deleted one,
- * stores nothing (any DID may send them) and answers the same; once an account
- * can belong to a space it has not written to, being a member must count too.
+ * account is refused as one that is not here, before its key is looked up.
+ *
+ * Kept whether or not the account has a copy of another authority's space: it
+ * may write its first record there at any time, and a credential revoked before
+ * that would read it. Any DID may send such a notice, so those have a budget of
+ * the account's too. The account's own space must exist (a deleted one counts):
+ * only this server issues its credentials.
  */
-export const handleNotifySpaceCredentialsRevoked: PdsXrpcHandler = async ({
-  req,
-  pdsDomain,
-  nsid
-}) => {
-  const database = getDatabase()
-  if (!database) return privateAnswer(xrpcInternalErrorResponse())
-  const answer = async (): Promise<Response> => {
-    const attempts = await consumePdsServiceAuthClientLimit(
-      database,
-      req,
-      pdsDomain.domain
-    )
-    if (!attempts.allowed) {
-      return xrpcRateLimitExceededResponse(
-        attempts.retryAfterSeconds,
-        false,
-        attempts
+export const handleNotifySpaceCredentialsRevoked = spaceNotice(
+  async (database, req, pdsDomain, { iss, aud }) => {
+    const body = await readBody(req, CredentialsRevokedBody, MAX_JSON_BYTES)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    if (iss !== ref.spaceDid) {
+      throw forbidden('Revocation issuer is not the space authority')
+    }
+    const repo = isPdsSpacesAllowedDid(pdsDomain, aud)
+      ? await database.getPdsRepo({ did: aud })
+      : null
+    if (
+      !repo ||
+      repo.domain !== pdsDomain.domain ||
+      repo.status === 'deleted'
+    ) {
+      throw forbidden('Revocation audience does not match a repo hosted here')
+    }
+    return { iss, aud, space: ref.toString(), jtis: body.credentials }
+  },
+  consumePdsSpaceRevocationRateLimit,
+  async (database, { iss, aud, space, jtis }) => {
+    if (!(await database.getPdsSpace({ did: aud, uri: space }))) {
+      if (iss === aud) return
+      const limit = await consumePdsSpaceUnheldRevocationRateLimit(
+        database,
+        aud
       )
+      if (!limit.allowed) return limit
     }
-    const notice = await requirePdsInboundServiceAuth(
-      database,
-      req,
-      nsid,
-      async ({ iss, aud }) => {
-        const body = await readBody(req, CredentialsRevokedBody, MAX_JSON_BYTES)
-        if (body instanceof Response) return body
-        const ref = toSpaceRef(body.space)
-        if (iss !== ref.spaceDid) {
-          throw forbidden('Revocation issuer is not the space authority')
-        }
-        const repo = isPdsSpacesAllowedDid(pdsDomain, aud)
-          ? await database.getPdsRepo({ did: aud })
-          : null
-        if (
-          !repo ||
-          repo.domain !== pdsDomain.domain ||
-          repo.status === 'deleted'
-        ) {
-          throw forbidden(
-            'Revocation audience does not match a repo hosted here'
-          )
-        }
-        return { iss, aud, space: ref.toString(), jtis: body.credentials }
-      }
-    )
-    if (notice instanceof Response) return notice
-    const limit = await consumePdsSpaceRevocationRateLimit(database, notice.iss)
-    if (!limit.allowed) {
-      return xrpcRateLimitExceededResponse(
-        limit.retryAfterSeconds,
-        false,
-        limit
-      )
-    }
-    if (await database.getPdsSpace({ did: notice.aud, uri: notice.space })) {
-      await database.addPdsSpaceRevokedCredentials({
-        space: notice.space,
-        jtis: notice.jtis,
-        expiresAt: Date.now() + REVOKED_CREDENTIAL_TTL_MS
-      })
-    }
-    return withXrpcRateLimitHeaders(xrpcEmptyResponse(), limit)
+    await database.addPdsSpaceRevokedCredentials({
+      space,
+      jtis,
+      expiresAt: Date.now() + REVOKED_CREDENTIAL_TTL_MS
+    })
   }
-  try {
-    return privateAnswer(await answer())
-  } catch (error) {
-    return privateAnswer(
-      error instanceof PdsSpaceLookupLimitError
-        ? error.toResponse()
-        : xrpcErrorFromThrown(error)
-    )
+)
+
+// The digest of a set hash (`LtHash`), as the lexicon's JSON spells bytes.
+const SET_HASH_DIGEST_BYTES = 32
+const SetHashDigest = z
+  .object({ $bytes: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Not base64') })
+  .transform(({ $bytes }) => Buffer.from($bytes, 'base64'))
+  .refine(
+    (data) => data.length === SET_HASH_DIGEST_BYTES,
+    `Expected ${SET_HASH_DIGEST_BYTES} bytes`
+  )
+
+const RepoUpdateBody = z.object({
+  space: Space,
+  repo: Did.max(MAX_PDS_SPACE_DID_LENGTH),
+  repoRev: z.string().refine(isValidTid, 'Invalid TID'),
+  data: SetHashDigest
+})
+
+// How far a commit's rev may be ahead of this server's clock.
+const MAX_REV_AHEAD_MS = 5 * 60 * 1000
+
+/**
+ * `com.atproto.space.notifyRepoUpdate`: a writer's server tells the space's
+ * authority, hosted here, where the writer's repo now stands. The service auth
+ * must be the writer's own, for the authority. An authority that is not here,
+ * or that `spaces.allowDids` does not list, is `SpaceNotFound` before the
+ * writer's key is looked up; one turned off or taken down still tracks its
+ * writers. A writer the space's policy refuses, which is every one but the
+ * authority of a personal space, is `403 Forbidden`, and so it is about a space
+ * that does not exist (the reference answers `SpaceNotFound` there), so it
+ * learns nothing about the space.
+ */
+export const handleNotifySpaceRepoUpdate = spaceNotice(
+  async (database, req, pdsDomain, { iss, aud }) => {
+    const body = await readBody(req, RepoUpdateBody, MAX_JSON_BYTES)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    if (iss !== body.repo) {
+      throw forbidden('Notification iss does not match the repo')
+    }
+    if (aud !== ref.spaceDid && aud !== spaceHostAud(ref.spaceDid)) {
+      throw forbidden('Notification aud does not match the space authority')
+    }
+    const host = isPdsSpacesAllowedDid(pdsDomain, ref.spaceDid)
+      ? await database.getPdsRepo({ did: ref.spaceDid })
+      : null
+    if (!isHostedPdsRepo(host) || host.domain !== pdsDomain.domain) {
+      throw new PdsSpaceNotFoundError()
+    }
+    return { iss, ref, repoRev: body.repoRev, data: body.data }
+  },
+  consumePdsSpaceNotifyRateLimit,
+  async (database, { iss, ref, repoRev, data }) => {
+    if (TID.fromStr(repoRev).timestamp() / 1000 > Date.now() + MAX_REV_AHEAD_MS)
+      throw new PdsError('Repo revision is in the future', 'FutureRev')
+    const outcome = await database.recordPdsSpaceWriter({
+      authorityDid: ref.spaceDid,
+      uri: ref.toString(),
+      writerDid: iss,
+      repoRev,
+      data,
+      nextSpaceRev: nextPdsSpaceRev,
+      mayWrite: mayWritePdsSpace({ authorityDid: ref.spaceDid, writerDid: iss })
+    })
+    if (outcome === 'recorded') return
+    if (outcome === 'notFound' && iss === ref.spaceDid) {
+      throw new PdsSpaceNotFoundError()
+    }
+    throw forbidden('Repo is not authorized to write to the space')
   }
-}
+)

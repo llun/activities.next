@@ -42,6 +42,7 @@ import {
   handleListSpaceWriters,
   handleListSpaces,
   handleNotifySpaceCredentialsRevoked,
+  handleNotifySpaceRepoUpdate,
   handlePutSpaceRecord,
   handleRemoveSpaceWriter,
   handleUpdateSpace
@@ -142,10 +143,11 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
 
 /**
  * The Spaces methods, only on a domain with Spaces on: the owner's own
- * personal spaces, the repo reads a space credential may make too, issuing
- * those credentials, the spaces' writers, and a space authority's revocation
- * notice. The rest of `com.atproto.space.*` (the other notices, export and
- * import) and `com.atproto.memberspace.*` have no entry, so they answer 501.
+ * personal spaces and their records in any space, the repo reads a space
+ * credential may make too, issuing those credentials, the spaces' writers, and
+ * the notices of a revoked credential and of a write from another server. The
+ * rest of `com.atproto.space.*` (a sync service's notices, export and import)
+ * and `com.atproto.memberspace.*` have no entry, so they answer 501.
  */
 export const PDS_SPACE_METHODS: readonly [
   PdsXrpcHttpMethod,
@@ -181,7 +183,8 @@ export const PDS_SPACE_METHODS: readonly [
     'POST',
     'com.atproto.space.notifyCredentialsRevoked',
     handleNotifySpaceCredentialsRevoked
-  ]
+  ],
+  ['POST', 'com.atproto.space.notifyRepoUpdate', handleNotifySpaceRepoUpdate]
 ]
 
 /** Every XRPC method the PDS answers, by HTTP method and NSID. */

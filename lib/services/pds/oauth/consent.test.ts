@@ -8,6 +8,7 @@ import type { Actor } from '@/lib/types/domain/actor'
 import { resolvePdsOAuthClient } from './clientMetadata'
 import { getPdsOAuthConsentRequest, submitPdsOAuthConsent } from './consent'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
+import { resolvePdsSpaceAuthorityHandles } from './spaceAuthorities'
 
 vi.mock('./clientMetadata', () => ({ resolvePdsOAuthClient: vi.fn() }))
 vi.mock('./gate', () => ({
@@ -16,6 +17,9 @@ vi.mock('./gate', () => ({
 }))
 vi.mock('../principal', () => ({ getHostedSessionPrincipal: vi.fn() }))
 vi.mock('../sessionXrpc', () => ({ requireHostingStillAllowed: vi.fn() }))
+vi.mock('./spaceAuthorities', () => ({
+  resolvePdsSpaceAuthorityHandles: vi.fn()
+}))
 vi.mock('../rateLimit', () => ({ consumeHostedBlueskyRateLimit: vi.fn() }))
 
 const DOMAIN = 'social.example'
@@ -84,6 +88,7 @@ describe('atproto OAuth consent', () => {
       status: 'active'
     } as never)
     vi.mocked(consumeHostedBlueskyRateLimit).mockResolvedValue(undefined)
+    vi.mocked(resolvePdsSpaceAuthorityHandles).mockResolvedValue({})
     vi.mocked(resolvePdsOAuthClient).mockResolvedValue({
       clientId: CLIENT_ID,
       metadata: {
@@ -115,6 +120,7 @@ describe('atproto OAuth consent', () => {
         scopes: ['atproto', 'transition:generic'],
         grantedScopes: ['atproto', 'transition:generic'],
         spaceTitles: {},
+        spaceAuthorities: {},
         accounts: [
           {
             did: 'did:plc:alice',
@@ -529,6 +535,76 @@ describe('atproto OAuth consent', () => {
         clientId: CLIENT_ID,
         scope: GRANTED
       })
+    })
+
+    // A grant for the spaces of another authority, and an approval that holds
+    // the permission `held` instead.
+    const OTHERS = 'space:com.example.bookmarks?authority=did:plc:club'
+    const othersView = (held: string | null, granted = OTHERS) =>
+      view(
+        createDatabase({
+          getPdsOAuthRequest: vi.fn().mockResolvedValue(
+            request({
+              parameters: {
+                ...spaceRequest.parameters,
+                granted_scope: `atproto ${granted}`
+              }
+            })
+          ),
+          getPdsOAuthAuthorizedClient: vi
+            .fn()
+            .mockResolvedValue(held ? { scope: `atproto ${held}` } : null)
+        })
+      )
+
+    it('names the authorities asked for, looked up for the account that signs in', async () => {
+      setSpaces(['did:plc:alice'])
+      vi.mocked(resolvePdsSpaceAuthorityHandles).mockResolvedValue({
+        'did:plc:club': 'club.example'
+      })
+      await expect(othersView(null)).resolves.toMatchObject({
+        spaceAuthorities: { 'did:plc:club': 'club.example' },
+        autoApprove: false
+      })
+      expect(resolvePdsSpaceAuthorityHandles).toHaveBeenCalledWith(
+        expect.anything(),
+        { account: 'did:plc:alice', authorities: ['did:plc:club'] }
+      )
+    })
+
+    it('looks no authority up for a request that skips the screen, or an account without Spaces', async () => {
+      setSpaces(['did:plc:alice'])
+      await expect(othersView(OTHERS)).resolves.toMatchObject({
+        spaceAuthorities: {},
+        autoApprove: true
+      })
+      expect(resolvePdsSpaceAuthorityHandles).not.toHaveBeenCalled()
+
+      setSpaces([])
+      await othersView(null)
+      expect(resolvePdsSpaceAuthorityHandles).toHaveBeenCalledWith(
+        expect.anything(),
+        { account: 'did:plc:alice', authorities: [] }
+      )
+    })
+
+    it('shows the screen again for another authority or action than was approved', async () => {
+      setSpaces(['did:plc:alice'])
+      const type = 'space:com.example.bookmarks'
+      for (const [held, granted] of [
+        [type, OTHERS],
+        [type, `${type}?authority=*`],
+        [OTHERS, `${type}?authority=*`],
+        [OTHERS, `${type}?authority=did:plc:other`],
+        [
+          `${type}?authority=*&action=read_self`,
+          `${type}?authority=*&action=read`
+        ]
+      ]) {
+        await expect(othersView(held, granted), granted).resolves.toMatchObject(
+          { autoApprove: false }
+        )
+      }
     })
 
     it('neither shows nor records space: for an account Spaces do not allow', async () => {

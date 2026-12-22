@@ -325,7 +325,7 @@ describe('handlePdsOAuthPar', () => {
             type: 'permission',
             resource: 'space',
             spaceType: 'app.example.list',
-            authority: '*'
+            authority: 'did:plc:someoneelse'
           },
           {
             type: 'permission',
@@ -383,10 +383,16 @@ describe('handlePdsOAuthPar', () => {
     })
 
     it.each([
-      ['another authority', ['space:com.example.bookmarks?authority=*']],
       [
-        'another account’s spaces',
-        ['space:com.example.bookmarks?authority=did:plc:someoneelse']
+        'more than ten named authorities',
+        Array.from(
+          { length: 11 },
+          (_, i) => `space:com.example.bookmarks?authority=did:plc:a${i}`
+        )
+      ],
+      [
+        'an authority DID over 512 characters',
+        [`space:*?authority=${'did:web:'.padEnd(513, 'a')}`]
       ],
       [
         'more than ten space types',

@@ -18,7 +18,6 @@ import type {
   PdsSpaceNotifyEndpoint
 } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
-import { MAX_PDS_SPACE_DID_LENGTH } from '@/lib/services/pds/constants'
 import {
   PdsError,
   PdsRepoNotFoundError,
@@ -39,7 +38,7 @@ import { loadPdsRepoKeypair } from '@/lib/services/pds/serviceProxy'
 import { xrpcRateLimitExceededResponse } from '@/lib/services/pds/xrpc'
 import { logger } from '@/lib/utils/logger'
 
-import { PdsSpaceNotFoundError } from './ref'
+import { PdsSpaceNotFoundError, assertPdsSpaceAuthorityLength } from './ref'
 import { nextPdsSpaceRev, requirePdsSpace, withWritableSpaceRepo } from './repo'
 
 // The space host: what an account's PDS does for the spaces the account is the
@@ -62,9 +61,7 @@ export const createPdsSpaceDelegationToken = async (
   database: Database,
   { did, ref }: { did: string; ref: SpaceRef }
 ): Promise<string> => {
-  if (ref.spaceDid.length > MAX_PDS_SPACE_DID_LENGTH) {
-    throw new PdsError('Space authority DID is too long', 'InvalidRequest')
-  }
+  assertPdsSpaceAuthorityLength(ref)
   return createDelegationToken({
     iss: did as DidString,
     sub: ref.toString(),

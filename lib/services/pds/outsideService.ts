@@ -116,9 +116,15 @@ const getDidWebHost = (did: string): string | null => {
 export const isResolvableDid = (did: string): boolean =>
   PLC_DID_PATTERN.test(did) || getDidWebHost(did) !== null
 
+/** Whether an HTTP status says nothing but "not now". */
+export const isTransientStatus = (statusCode: number): boolean =>
+  statusCode === 408 || statusCode === 429 || statusCode >= 500
+
 /**
  * The document a did:web's own host serves for it, or null when the DID names
  * no public host, the answer is not a 200, or the document is another DID's.
+ * Throws when the host gave no answer about the DID: it could not be reached,
+ * is failing (`isTransientStatus`) or sent something other than JSON.
  */
 export const readDidWebDocument = async (
   did: string
@@ -134,6 +140,9 @@ export const readDidWebDocument = async (
     maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
     timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
   })
+  if (isTransientStatus(response.statusCode)) {
+    throw new Error(`The did:web host answered ${response.statusCode}`)
+  }
   if (response.statusCode !== 200) return null
   const document: unknown = JSON.parse(response.body)
   // The document must be the one this DID names, not one the host handed over.

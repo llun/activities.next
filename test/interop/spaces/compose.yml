@@ -65,6 +65,9 @@ services:
       PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: ${PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX:?run through yarn test:interop}
     tmpfs:
       - /pds
+    # Where the suite serves our side (`ourServer.ts`) for this one to call.
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     ports:
       - '127.0.0.1:2583:2583'
     healthcheck:

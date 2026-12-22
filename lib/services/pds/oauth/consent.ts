@@ -17,7 +17,12 @@ import { displayClientName } from './clientName'
 import { PdsOAuthError } from './errors'
 import { getPdsOAuthIssuer, isPdsOAuthEnabled } from './gate'
 import { parsePdsOAuthRequestUri } from './par'
-import { getPdsOAuthGrantedScope, withoutPdsSpacePermissions } from './scopes'
+import {
+  getPdsOAuthGrantedScope,
+  getPdsOAuthSpaceAuthorities,
+  withoutPdsSpacePermissions
+} from './scopes'
+import { resolvePdsSpaceAuthorityHandles } from './spaceAuthorities'
 import { hashOAuthToken } from './token'
 
 /** How long the consent code may be exchanged (60 seconds). */
@@ -48,6 +53,11 @@ export type PdsOAuthConsentRequestView = {
    * PAR read them. A type with no title is left out.
    */
   spaceTitles: Record<string, string>
+  /**
+   * The handles of the space authorities `grantedScopes` names, by DID. One
+   * whose handle could not be checked is left out.
+   */
+  spaceAuthorities: Record<string, string>
   accounts: PdsOAuthConsentAccount[]
   autoApprove: boolean
 }
@@ -257,6 +267,9 @@ export const getPdsOAuthConsentRequest = async ({
           clientId: request.clientId
         })
       : null
+  const autoApprove =
+    Boolean(authorized && oauthScopesCover(authorized.scope, grantedScopes)) &&
+    mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
   const host = new URL(request.clientId).hostname
   return {
     client: {
@@ -269,11 +282,16 @@ export const getPdsOAuthConsentRequest = async ({
     scopes,
     grantedScopes,
     spaceTitles: spaceTitlesParameter(request.parameters),
+    // Nobody reads the lines of a request that skips the screen.
+    spaceAuthorities:
+      autoApprove || accounts.length === 0
+        ? {}
+        : await resolvePdsSpaceAuthorityHandles(database, {
+            account: accounts[0].did,
+            authorities: getPdsOAuthSpaceAuthorities(grantedScopes)
+          }),
     accounts,
-    autoApprove:
-      Boolean(
-        authorized && oauthScopesCover(authorized.scope, grantedScopes)
-      ) && mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
+    autoApprove
   }
 }
 

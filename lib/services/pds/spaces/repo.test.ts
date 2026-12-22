@@ -8,8 +8,10 @@ import {
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { writeStoredBlueskySession } from '@/lib/services/bluesky/client'
+import { MAX_PDS_FOREIGN_SPACES } from '@/lib/services/pds/constants'
 import { deleteMoveOutSession } from '@/lib/services/pds/moveSession'
 import { pruneExpiredPdsSpaceOps } from '@/lib/services/pds/retention'
+import { getQueue } from '@/lib/services/queue'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 import {
@@ -20,6 +22,8 @@ import {
   deletePdsSpaceForAccount,
   updatePdsSpaceForAccount
 } from './repo'
+
+vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
 
 const DID = 'did:plc:spaceengineengineengine'
 const OTHER = 'did:plc:spaceengineotherotherot'
@@ -270,7 +274,7 @@ describe('Spaces write engine', () => {
     expect(await storedRows((await getSpace(ref)).id)).toHaveLength(1)
   })
 
-  it('refuses the policy collections, another authority’s space and a missing or deleted one', async () => {
+  it('refuses the policy collections and a missing or deleted own space', async () => {
     const ref = await newSpace()
     for (const collection of [
       'com.atproto.space.policy',
@@ -289,10 +293,6 @@ describe('Spaces write engine', () => {
       collection: 'com.example.note',
       record: {}
     }
-    const foreign = new SpaceRef(OTHER, ref.spaceType, ref.skey)
-    await expect(
-      applySpaceWrites(database, { did: DID, ref: foreign, writes: [write] })
-    ).rejects.toMatchObject({ code: 'SpaceNotFound' })
     const missing = new SpaceRef(
       DID,
       ref.spaceType,
@@ -312,6 +312,101 @@ describe('Spaces write engine', () => {
     await expect(
       deletePdsSpaceForAccount(database, { did: DID, ref: missing })
     ).rejects.toMatchObject({ code: 'SpaceNotFound' })
+  })
+
+  it('creates the copy of another authority’s space, and the KEM key, with the first commit alone', async () => {
+    const publish = vi.fn(async (_message: unknown) => {})
+    vi.mocked(getQueue).mockReturnValue({ publish } as never)
+    const foreign = (name: string) =>
+      new SpaceRef(
+        'did:plc:spaceengineelsewhereel2',
+        'com.example.test.space' as NsidString,
+        name as RecordKeyString
+      )
+    const collection = 'com.example.note'
+    const create = (name: string, rkey = 'one') =>
+      applySpaceWrites(database, {
+        did: OTHER,
+        ref: foreign(name),
+        writes: [{ action: 'create', collection, rkey, record: {} }]
+      })
+    const copy = (name: string) =>
+      database.getPdsSpace({ did: OTHER, uri: foreign(name).toString() })
+
+    // Nothing is stored for a write that commits nothing.
+    const ref = foreign('first')
+    await expect(
+      applySpaceWrites(database, {
+        did: OTHER,
+        ref,
+        writes: [{ action: 'update', collection, rkey: 'one', record: {} }]
+      })
+    ).rejects.toMatchObject({ code: 'RecordNotFound' })
+    await expect(
+      applySpaceWrites(database, {
+        did: OTHER,
+        ref,
+        writes: [{ action: 'delete', collection, rkey: 'one', ifExists: true }]
+      })
+    ).resolves.toMatchObject({ rev: null })
+    await expect(
+      applySpaceWrites(database, {
+        did: OTHER,
+        ref,
+        writes: [{ action: 'create', collection, record: {} }],
+        authorize: () => {
+          throw new Error('refused')
+        }
+      })
+    ).rejects.toThrow('refused')
+    await expect(
+      clearSpaceRecords(database, { did: OTHER, ref })
+    ).resolves.toEqual({ rev: null })
+    expect(await copy('first')).toBeNull()
+    expect(await database.getPdsRepoKemKey({ did: OTHER })).toBeNull()
+    expect(publish).not.toHaveBeenCalled()
+
+    const { rev } = await create('first')
+    const created = (await copy('first'))!
+    expect(created).toMatchObject({
+      rev,
+      authorityDid: ref.spaceDid,
+      policy: null
+    })
+    const kemKey = await database.getPdsRepoKemKey({ did: OTHER })
+    expect(kemKey).not.toBeNull()
+    // The next writes, sent at once, go to the same copy.
+    await Promise.all([create('first', 'two'), create('first', 'three')])
+    expect((await copy('first'))!.id).toBe(created.id)
+    expect(await storedRows(created.id)).toHaveLength(3)
+    expect(await database.getPdsRepoKemKey({ did: OTHER })).toEqual(kemKey)
+    expect(await database.listPdsSpaceWriters({ spaceId: created.id })).toEqual(
+      []
+    )
+    expect(publish).toHaveBeenCalledTimes(3)
+
+    // The cap counts copies: a held one still takes writes, a new one does not.
+    await db
+      .insertInto('pds_spaces')
+      .values(
+        Array.from({ length: MAX_PDS_FOREIGN_SPACES - 1 }, (_, index) => ({
+          did: OTHER,
+          uri: foreign(`filler${index}`).toString(),
+          authorityDid: ref.spaceDid,
+          spaceType: ref.spaceType,
+          skey: `filler${index}`,
+          createdAt: new Date()
+        }))
+      )
+      .execute()
+    await expect(create('over')).rejects.toMatchObject({
+      code: 'TooManySpaces',
+      statusCode: 400
+    })
+    expect(await copy('over')).toBeNull()
+    await expect(create('first', 'four')).resolves.toMatchObject({
+      rev: expect.any(String)
+    })
   })
 
   it('accepts a blob the account stored with the type and size the record claims, and no other', async () => {

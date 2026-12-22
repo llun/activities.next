@@ -1,0 +1,253 @@
+import { TID } from '@atproto/common'
+import { lexToJson } from '@atproto/lex-json'
+import { LtHash, spaceHostAud } from '@atproto/space'
+import type { DidString } from '@atproto/syntax'
+
+import { isPdsSpacesAllowedOnDomain } from '@/lib/config/blueskyPds'
+import type { PdsRepo, PdsSpace } from '@/lib/database/domains/pds/types'
+import type { Database } from '@/lib/database/types'
+import { NOTIFY_SPACE_REPO_UPDATE_JOB_NAME } from '@/lib/jobs/names'
+import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import { getMovedToHost } from '@/lib/services/pds/moved'
+import {
+  outsideServiceFetch,
+  resolveOutsideServiceOrigin
+} from '@/lib/services/pds/outsideService'
+import {
+  consumePdsOutsideLookupRateLimit,
+  consumePdsSpaceNotifySendRateLimit
+} from '@/lib/services/pds/rateLimit'
+import { fetchAtprotoService } from '@/lib/services/pds/serviceAuth'
+import { loadPdsRepoKeypair } from '@/lib/services/pds/serviceProxy'
+import { getQueue } from '@/lib/services/queue'
+import { getHashFromString } from '@/lib/utils/getHashFromString'
+import { logger } from '@/lib/utils/logger'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
+
+// Telling a space's authority, on another server, that an account hosted here
+// wrote to its own repo in the space (`com.atproto.space.notifyRepoUpdate`).
+// The space's URI, the authority's address and the token are never queued or
+// logged.
+
+const NOTIFY_METHOD = 'com.atproto.space.notifyRepoUpdate'
+const NOTIFY_TIMEOUT_MS = 10_000
+// An accepted notice has no answer body, a refused one a short error.
+const NOTIFY_MAX_BODY_BYTES = 16 * 1024
+
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
+const RETRY_WINDOW_MS = 24 * HOUR_MS
+
+export type PdsSpaceRepoUpdateJob = {
+  spaceId: number
+  did: string
+  /** When the commit was made, in milliseconds; a retry keeps it. */
+  firstAttemptAt: number
+}
+
+/** Whether the repo is this server's: not deleted, nor moved to another. */
+export const isHostedPdsRepo = (repo: PdsRepo | null): repo is PdsRepo =>
+  repo !== null && repo.status !== 'deleted' && getMovedToHost(repo) === null
+
+/**
+ * Where a space's authority is: `here` when this server hosts its spaces,
+ * `elsewhere` when another server is to be told of a write, and `unserved` for
+ * an account hosted here that may not use Spaces, which hears of nothing.
+ */
+export const findPdsSpaceAuthority = async (
+  database: Database,
+  authorityDid: string
+): Promise<'here' | 'unserved' | 'elsewhere'> => {
+  const repo = await database.getPdsRepo({ did: authorityDid })
+  if (!isHostedPdsRepo(repo)) return 'elsewhere'
+  return isPdsSpacesAllowedOnDomain(repo.domain, authorityDid)
+    ? 'here'
+    : 'unserved'
+}
+
+const publish = async (job: PdsSpaceRepoUpdateJob, delaySeconds = 0) => {
+  // One id for each minute a job is due in, so a queue that knows ids runs a
+  // retry published twice once.
+  const due = Math.floor((Date.now() + delaySeconds * 1000) / MINUTE_MS)
+  await getQueue().publish({
+    id: getHashFromString(
+      `${job.did}#space-repo-update/${job.spaceId}/${job.firstAttemptAt}/${due}`
+    ),
+    name: NOTIFY_SPACE_REPO_UPDATE_JOB_NAME,
+    data: job,
+    ...(delaySeconds > 0 ? { delaySeconds } : {})
+  })
+}
+
+const revTimeMs = (rev: string) =>
+  Math.ceil(TID.fromStr(rev).timestamp() / 1000)
+
+/**
+ * Queues the notice of the commit `rev` to the space's authority. The commit
+ * stands, so a queue that refuses the job fails nothing; the authority then
+ * hears of the account's next write.
+ */
+export const queuePdsSpaceRepoUpdate = async ({
+  did,
+  spaceId,
+  rev
+}: {
+  did: string
+  spaceId: number
+  rev: string
+}): Promise<void> => {
+  try {
+    // Never before the rev's own time, which can run ahead of the clock:
+    // `isSuperseded` compares the two.
+    const firstAttemptAt = Math.max(Date.now(), revTimeMs(rev))
+    await publish({ spaceId, did, firstAttemptAt })
+  } catch (error) {
+    logger.error({
+      message: 'Could not queue a Spaces write notice',
+      did,
+      spaceId,
+      err: toLoggableError(error)
+    })
+  }
+}
+
+// A commit made after this job's has a job of its own, which sends the same
+// state: only the newest write's job goes on, so an authority that is down
+// costs one chain of retries per space and not one per write.
+const isSuperseded = (space: PdsSpace, firstAttemptAt: number) =>
+  revTimeMs(space.rev as string) > firstAttemptAt
+
+// 1 minute, 10 minutes, then every hour after the commit; null once the next
+// try would be a day after it. The first two are told apart by the time gone,
+// with room for a queue that runs a job a little early.
+const nextDelaySeconds = (firstAttemptAt: number): number | null => {
+  const elapsed = Date.now() - firstAttemptAt
+  let delay = HOUR_MS
+  if (elapsed < MINUTE_MS / 2) delay = MINUTE_MS
+  else if (elapsed < 5 * MINUTE_MS) delay = 10 * MINUTE_MS
+  return elapsed + delay >= RETRY_WINDOW_MS ? null : delay / 1000
+}
+
+type Attempt = { done: true } | { done: false; reason: string }
+
+const retry = (reason: string): Attempt => ({ done: false, reason })
+
+// One try. Everything but an answer that settles the notice is retried.
+const send = async (
+  database: Database,
+  space: PdsSpace,
+  repo: PdsRepo
+): Promise<Attempt> => {
+  const { did, authorityDid } = space
+  // The commit is told once the account is back.
+  if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
+    return retry('account inactive')
+  }
+  if (!(await consumePdsSpaceNotifySendRateLimit(database, did)).allowed) {
+    return retry('send budget spent')
+  }
+  const origin = await resolveOutsideServiceOrigin(
+    authorityDid,
+    'atproto_pds',
+    did,
+    () => consumePdsOutsideLookupRateLimit(database, did)
+  )
+  if (origin === null) return retry('no address')
+  if (typeof origin !== 'string') return retry('lookup budget spent')
+
+  const keypair = await loadPdsRepoKeypair(database, did)
+  let statusCode: number
+  try {
+    const answer = await fetchAtprotoService({
+      origin,
+      path: `/xrpc/${NOTIFY_METHOD}`,
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        space: space.uri,
+        repo: did,
+        repoRev: space.rev,
+        data: lexToJson(new LtHash(space.setHash as Buffer).digest())
+      }),
+      auth: {
+        keypair,
+        iss: did,
+        aud: spaceHostAud(authorityDid as DidString),
+        lxm: NOTIFY_METHOD
+      },
+      maxBodyBytes: NOTIFY_MAX_BODY_BYTES,
+      timeoutInMilliseconds: NOTIFY_TIMEOUT_MS,
+      signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
+      fetch: outsideServiceFetch
+    })
+    statusCode = answer.statusCode
+  } catch (error) {
+    // Only a code: the message can name the authority's host.
+    const code = (error as { code?: unknown } | null)?.code
+    return retry(typeof code === 'string' ? code : 'request failed')
+  }
+  if (statusCode >= 200 && statusCode < 300) return { done: true }
+  if (statusCode >= 400 && statusCode < 500 && statusCode !== 429) {
+    // The authority's answer about this account and space, a personal space's
+    // refusal of a foreign writer for one: asking again changes nothing.
+    logger.info({
+      message: 'A Spaces write notice was refused',
+      did,
+      spaceId: space.id,
+      statusCode
+    })
+    return { done: true }
+  }
+  return retry(`status ${statusCode}`)
+}
+
+/**
+ * Sends the space authority the account's current rev and set hash, and queues
+ * the next try when that fails. Nothing is sent once a newer commit has its
+ * own job, or the account, its copy of the space or its access to Spaces is
+ * gone. A database failure is thrown, for the queue to run the job again.
+ */
+export const deliverPdsSpaceRepoUpdate = async (
+  database: Database,
+  job: PdsSpaceRepoUpdateJob
+): Promise<void> => {
+  const { spaceId, did, firstAttemptAt } = job
+  const space = await database.getPdsSpaceById({ spaceId })
+  if (
+    !space ||
+    space.did !== did ||
+    space.deletedAt !== null ||
+    !space.rev ||
+    !space.setHash ||
+    isSuperseded(space, firstAttemptAt)
+  ) {
+    return
+  }
+  const repo = await database.getPdsRepo({ did })
+  if (!isHostedPdsRepo(repo) || !isPdsSpacesAllowedOnDomain(repo.domain, did)) {
+    return
+  }
+  // An authority hosted here since the commit is never called over the network.
+  if (
+    (await findPdsSpaceAuthority(database, space.authorityDid)) !== 'elsewhere'
+  ) {
+    return
+  }
+
+  const attempt = await send(database, space, repo)
+  if (attempt.done) return
+  const delaySeconds = nextDelaySeconds(firstAttemptAt)
+  logger.info({
+    message:
+      delaySeconds === null
+        ? 'A Spaces write notice could not be delivered'
+        : 'A Spaces write notice will be sent again',
+    did,
+    spaceId,
+    reason: attempt.reason
+  })
+  if (delaySeconds !== null) await publish(job, delaySeconds)
+}

@@ -216,6 +216,7 @@ export const fetchAtprotoService = async ({
   auth,
   maxBodyBytes,
   timeoutInMilliseconds,
+  signal,
   fetch = safeRemoteFetch
 }: {
   origin: string
@@ -232,6 +233,8 @@ export const fetchAtprotoService = async ({
   }
   maxBodyBytes: number
   timeoutInMilliseconds: number
+  /** One deadline for the whole call: the timeout above is per phase. */
+  signal?: AbortSignal
   /** `safeRemoteFetch`, unless the host is one an app chose. */
   fetch?: SafeRemoteFetch
 }): Promise<SafeRemoteFetchResult> => {
@@ -247,6 +250,7 @@ export const fetchAtprotoService = async ({
     maxBodyBytes,
     // A configured service; `outsideServiceFetch` never reuses a connection.
     reuseConnections: true,
-    timeoutInMilliseconds
+    timeoutInMilliseconds,
+    ...(signal ? { signal } : {})
   })
 }
