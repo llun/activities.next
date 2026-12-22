@@ -13,10 +13,12 @@ import {
   COMMIT_MAC_PROFILE,
   RECORD_MAC_PROFILE,
   type SpaceCommit,
+  createDelegationToken,
   createSpaceCredential,
   createSpaceSigHeaders,
   encapsulate,
   formatMacRequest,
+  spaceHostAud,
   verifyCommit,
   verifyRecord,
   verifyRepoStarFull
@@ -39,6 +41,7 @@ import {
   makeDpopProof,
   setPdsOAuthEnv
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
+import { createGenesisOperation } from '@/lib/services/pds/plc'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { createServiceAuthToken } from '@/lib/services/pds/serviceAuth'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -88,7 +91,9 @@ const POLICY_COLLECTION = 'com.atproto.space.policy'
 // and collection-then-rkey order differ.
 const COLLECTIONS = [NOTE, AB, ABC, POLICY_COLLECTION]
 const LINKED_CID = 'bafyreifefhk25rzf2wzcbno5umgo5rw2gooedskscbrqjgn6fvqtvla47y'
-const OWNER = 'did:plc:spacesinteropowner234567'
+// Our account's DID, created on the stack's PLC directory (`ourSide`), so the
+// reference can look its signing key up.
+let OWNER = ''
 const CLIENT_ID = 'https://app.example/client-metadata.json'
 
 type Answer = {
@@ -113,8 +118,6 @@ type Side = {
   xrpc: (method: 'GET' | 'POST', nsid: string, call?: Call) => Promise<Answer>
   /** A call with no session: only the headers it is given. */
   send: (method: 'GET' | 'POST', nsid: string, call?: Call) => Promise<Answer>
-  /** A space credential of `space`, for `keyId`, by the account's own key. */
-  mint: (space: string, keyId: string) => Promise<string>
   /** Service auth the account signs for `aud` and `lxm`. */
   serviceAuth: (aud: string, lxm: string) => Promise<string>
 }
@@ -310,7 +313,30 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
   const spacesOn = () =>
     setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER] } })
 
+  // Our account, on the stack's PLC directory as `accounts.ts` puts one on the
+  // real one.
+  const registerOwner = async (signingKey: Secp256k1Keypair) => {
+    const rotationKeypair = await Secp256k1Keypair.create()
+    const { did, operation } = await createGenesisOperation({
+      rotationKeys: [rotationKeypair.did()],
+      signingKeyDid: signingKey.did(),
+      handle: `owner.${TEST_PDS_HOSTNAME}`,
+      pdsEndpoint: TEST_ISSUER,
+      rotationKeypair
+    })
+    const response = await fetch(`${PLC_URL}/${did}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(operation)
+    })
+    expect(response.status, await response.text()).toBe(200)
+    return did
+  }
+
   const ourSide = async (): Promise<Side> => {
+    const signingKey = await Secp256k1Keypair.create({ exportable: true })
+    OWNER = await registerOwner(signingKey)
+    spacesOn()
     await database.createServedDomain({
       domain: TEST_DOMAIN,
       status: 'on',
@@ -329,7 +355,6 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       username: 'owner',
       domain: TEST_DOMAIN
     }))!
-    const signingKey = await Secp256k1Keypair.create({ exportable: true })
     await createPdsRepo(database, {
       did: OWNER,
       actorId: actor.id,
@@ -373,7 +398,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     // @atproto/oauth-scopes, so the session asks for it, and for every
     // collection the scenario writes: as close to the reference's password
     // session as an OAuth grant gets.
-    const scope = `atproto space:${TYPE}?authority=${OWNER}${COLLECTIONS.map((c) => `&collection=${c}`).join('')}&manage=create&manage=update&manage=delete`
+    const scope = `atproto space:${TYPE}?authority=*${COLLECTIONS.map((c) => `&collection=${c}`).join('')}&manage=create&manage=update&manage=delete`
     const key = await generateDpopKey()
     const id = `interop-${crypto.randomBytes(8).toString('hex')}`
     const expiresAt = Date.now() + 3_600_000
@@ -425,14 +450,6 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
             }),
             ...headers
           }
-        }),
-      // Issuing credentials is not served here yet: signed as it will be.
-      mint: (space, keyId) =>
-        createSpaceCredential({
-          iss: OWNER,
-          sub: space as never,
-          keyId: keyId as `did:key:${string}`,
-          keypair: signingKey
         }),
       serviceAuth: (aud, lxm) =>
         createServiceAuthToken({ keypair: signingKey, iss: OWNER, aud, lxm })
@@ -497,26 +514,6 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       },
       send,
       xrpc,
-      mint: async (space, keyId) => {
-        const delegation = await xrpc(
-          'GET',
-          'com.atproto.space.getDelegationToken',
-          { params: { space } }
-        )
-        const answer = await send(
-          'POST',
-          'com.atproto.space.authorizeSpaceSync',
-          {
-            body: {
-              space,
-              credentialKey: keyId,
-              delegationToken: delegation.body.token
-            }
-          }
-        )
-        expect(answer.status, JSON.stringify(answer.body)).toBe(200)
-        return answer.body.credential as string
-      },
       serviceAuth: async (aud, lxm) => {
         const answer = await xrpc('GET', 'com.atproto.server.getServiceAuth', {
           params: { aud, lxm }
@@ -545,6 +542,33 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     reference: await run(sides.reference)
   })
 
+  // A delegation token of the side's account for `space`.
+  const delegate = async (side: Side, space = side.space) => {
+    const answer = await side.xrpc(
+      'GET',
+      'com.atproto.space.getDelegationToken',
+      { params: { space } }
+    )
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+    return answer.body.token as string
+  }
+
+  const authorize = (side: Side, body: Record<string, unknown>) =>
+    side.send('POST', 'com.atproto.space.authorizeSpaceSync', {
+      body: { space: side.space, credentialKey: reader.did(), ...body }
+    })
+
+  /** A space credential of the side's own `space`, for `keyId`. */
+  const mint = async (side: Side, space: string, keyId: string) => {
+    const answer = await authorize(side, {
+      space,
+      credentialKey: keyId,
+      delegationToken: await delegate(side, space)
+    })
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+    return answer.body.credential as string
+  }
+
   const latestCommit = (side: Side) =>
     side.xrpc('GET', 'com.atproto.space.getLatestCommit', {
       params: { space: side.space, repo: side.did }
@@ -554,7 +578,6 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     await testDb.prepare()
     await database.migrate()
     holder.db = database
-    spacesOn()
     sides.ours = await ourSide()
     sides.reference = await referenceSide()
 
@@ -1061,7 +1084,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     }: CredentialRead = {}
   ) => {
     const { headers: signed } = await createSpaceSigHeaders({
-      authorization: `Atproto-Space-Credential ${credential ?? (await side.mint(space, reader.did()))}`,
+      authorization: `Atproto-Space-Credential ${credential ?? (await mint(side, space, reader.did()))}`,
       audience: audience as `did:plc:${string}`,
       keypair: signWith
     })
@@ -1155,7 +1178,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       {
         description: 'a credential for another space',
         input: async (side) => ({
-          credential: await side.mint(side.space, reader.did()),
+          credential: await mint(side, side.space, reader.did()),
           space: `at:space/${side.did}/${TYPE}/another`
         }),
         expected: { status: 400, error: 'InvalidCredential' }
@@ -1229,7 +1252,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
 
     it('takes a credential the reference issued, for our copy of its space', async () => {
       const space = await holdReferenceSpace()
-      const credential = await sides.reference.mint(space, reader.did())
+      const credential = await mint(sides.reference, space, reader.did())
       const { answer } = await readAs(sides.ours, 'listRecords', {
         space,
         credential
@@ -1255,7 +1278,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
 
     it('revokes a credential on both sides', async () => {
       const results = await both(async (side) => {
-        const credential = await side.mint(side.space, reader.did())
+        const credential = await mint(side, side.space, reader.did())
         const before = await readAs(side, 'listRecords', { credential })
         const notice = await notify(
           side,
@@ -1279,7 +1302,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
 
     it('takes the reference’s notice about its own space', async () => {
       const space = await holdReferenceSpace()
-      const credential = await sides.reference.mint(space, reader.did())
+      const credential = await mint(sides.reference, space, reader.did())
       const token = await sides.reference.serviceAuth(OWNER, NOTIFY)
       const read = () =>
         readAs(sides.ours, 'listRecords', { space, credential })
@@ -1353,5 +1376,329 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
         expect(errors.ours, 'ours').toEqual(expected)
       }
     )
+  })
+
+  describe('check 8: a space’s host', () => {
+    const newSpace = async (side: Side, skey: string) => {
+      const created = await side.xrpc('POST', 'com.atproto.space.createSpace', {
+        body: { spaceType: TYPE, skey, policy: PERSONAL }
+      })
+      expect(created.status).toBe(200)
+      return created.body.space as string
+    }
+    const removeWriter = (side: Side, body: Record<string, unknown>) =>
+      side.xrpc('POST', 'com.atproto.space.removeWriter', {
+        body: { space: side.space, repo: side.did, ...body }
+      })
+    const writers = async (
+      side: Side,
+      read: CredentialRead = {}
+    ): Promise<Answer> => (await readAs(side, 'listWriters', read)).answer
+
+    it('tracks the authority’s writes, removals and spaceRev the same', async () => {
+      const results = await both(async (side) => {
+        const normalize = normalizer(side)
+        const listed = async () => {
+          const { body } = await side.xrpc(
+            'GET',
+            'com.atproto.space.listSpaces',
+            { params: { spaceDid: side.did, spaceType: TYPE } }
+          )
+          return (body.spaces as Record<string, unknown>[]).find(
+            ({ space }) => space === side.space
+          )!
+        }
+        const snapshot = async () => {
+          const page = await writers(side)
+          expect(page.status, JSON.stringify(page.body)).toBe(200)
+          const space = await listed()
+          const authorized = await authorize(side, {
+            delegationToken: await delegate(side)
+          })
+          // One revision, wherever it is read.
+          expect(space.spaceRev).toBe(page.body.cursor)
+          expect(authorized.body.spaceRev).toBe(page.body.cursor)
+          const { rev, data } = (await latestCommit(side)).body.commit as {
+            rev: string
+            data: unknown
+          }
+          const [writer] = page.body.repos as Record<string, unknown>[]
+          return {
+            keys: Object.keys(authorized.body).sort(),
+            atCommit:
+              writer.repoRev === rev &&
+              JSON.stringify(writer.data) === JSON.stringify(data),
+            page: normalize({
+              ...page.body,
+              cursor: undefined,
+              repos: (page.body.repos as object[]).map((repo) => ({
+                ...repo,
+                spaceRev: undefined,
+                repoRev: undefined
+              }))
+            })
+          }
+        }
+        const written = await snapshot()
+        const cursor = (await writers(side)).body.cursor as string
+        const rest = await writers(side, { params: { cursor } })
+        const removed = await removeWriter(side, {})
+        const afterRemoval = await snapshot()
+        const newer = (await writers(side, { params: { cursor } })).body
+        const again = await removeWriter(side, {})
+        return {
+          written,
+          rest: rest.body,
+          removed: [removed.status, removed.bytes.length],
+          afterRemoval,
+          newer: [
+            (newer.repos as unknown[]).length,
+            (newer.cursor as string) > cursor
+          ],
+          again: again.status,
+          unmoved: (await writers(side)).body.cursor === newer.cursor,
+          stranger: (
+            await removeWriter(side, {
+              repo: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'
+            })
+          ).status
+        }
+      })
+      expect(results.reference).toMatchObject({
+        written: { keys: ['credential', 'spaceRev'], atCommit: true },
+        rest: { repos: [] },
+        removed: [200, 0],
+        afterRemoval: { atCommit: false },
+        newer: [1, true],
+        again: 200,
+        unmoved: true,
+        stranger: 200
+      })
+      expect(results.ours).toEqual(results.reference)
+    })
+
+    it.each<{
+      description: string
+      body: (side: Side) => Promise<Record<string, unknown>>
+      error: string
+    }>([
+      {
+        description: 'a replayed delegation token',
+        body: async (side) => {
+          const delegationToken = await delegate(side)
+          expect((await authorize(side, { delegationToken })).status).toBe(200)
+          return { delegationToken }
+        },
+        error: 'InvalidDelegationToken'
+      },
+      {
+        description: 'a delegation token for another space',
+        body: async (side) => ({
+          delegationToken: await delegate(side, `${side.space}-other`)
+        }),
+        error: 'InvalidDelegationToken'
+      },
+      {
+        description: 'a delegation token for another authority',
+        body: async (side) => ({
+          delegationToken: await delegate(
+            side,
+            `at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/${TYPE}/x`
+          )
+        }),
+        error: 'InvalidDelegationToken'
+      },
+      {
+        description: 'a delegation token another key signed',
+        body: async (side) => ({
+          delegationToken: await createDelegationToken({
+            iss: side.did as `did:plc:${string}`,
+            sub: side.space as never,
+            aud: spaceHostAud(side.did as `did:plc:${string}`),
+            keypair: await Secp256k1Keypair.create()
+          })
+        }),
+        error: 'InvalidDelegationToken'
+      },
+      {
+        description: 'no delegation token',
+        body: async () => ({}),
+        error: 'SpaceNotFound'
+      },
+      {
+        description: 'a space nobody made',
+        body: async (side) => ({
+          space: `${side.space}-absent`,
+          delegationToken: await delegate(side, `${side.space}-absent`)
+        }),
+        error: 'SpaceNotFound'
+      },
+      {
+        description: 'a space of an authority that is not there',
+        body: async () => ({
+          space: `at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/${TYPE}/x`
+        }),
+        error: 'SpaceNotFound'
+      },
+      {
+        description: 'a key that is not P-256',
+        body: async (side) => ({
+          credentialKey: (await Secp256k1Keypair.create()).did(),
+          delegationToken: await delegate(side)
+        }),
+        error: 'InvalidRequest'
+      },
+      {
+        description: 'an endpoint that does not confirm',
+        body: async (side) => ({
+          delegationToken: await delegate(side),
+          notify: { endpoint: 'https://sync.invalid', token: 'token' }
+        }),
+        error: 'RegistrationNotConfirmed'
+      },
+      {
+        description: 'a token over 512 bytes to notify with',
+        body: async (side) => ({
+          delegationToken: await delegate(side),
+          notify: { endpoint: 'https://sync.invalid', token: 'x'.repeat(513) }
+        }),
+        error: 'InvalidRequest'
+      }
+    ])(
+      'refuses authorizeSpaceSync with $description as the reference does',
+      async ({ body, error }) => {
+        const errors = await both(async (side) =>
+          errorOf(await authorize(side, await body(side)))
+        )
+        expect(errors.reference, 'the reference').toEqual({
+          status: 400,
+          error
+        })
+        expect(errors.ours, 'ours').toEqual(errors.reference)
+      }
+    )
+
+    it('refuses listWriters and removeWriter as the reference does', async () => {
+      const errors = await both(async (side) => ({
+        audience: errorOf(
+          await writers(side, { audience: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa' })
+        ),
+        otherSpace: errorOf(
+          await writers(side, {
+            space: `${side.space}-other`,
+            credential: await mint(side, side.space, reader.did())
+          })
+        ),
+        signature: errorOf(
+          await writers(side, { signWith: await P256Keypair.create() })
+        ),
+        limit: errorOf(await writers(side, { params: { limit: 1001 } })),
+        unknown: errorOf(
+          await removeWriter(side, { space: `${side.space}-absent` })
+        ),
+        otherAuthority: errorOf(
+          await removeWriter(side, {
+            space: `at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/${TYPE}/x`
+          })
+        ),
+        noDid: errorOf(await removeWriter(side, { repo: 'nobody' }))
+      }))
+      expect(errors.reference).toEqual({
+        audience: { status: 401, error: 'BadSpaceAudience' },
+        otherSpace: { status: 400, error: 'InvalidCredential' },
+        signature: { status: 401, error: 'BadSpaceSignature' },
+        limit: { status: 400, error: 'InvalidRequest' },
+        unknown: { status: 400, error: 'SpaceNotFound' },
+        otherAuthority: { status: 400, error: 'NotAuthorized' },
+        noDid: { status: 400, error: 'InvalidRequest' }
+      })
+      expect(errors.ours).toEqual(errors.reference)
+    })
+
+    it('says a deleted space is deleted, to anyone', async () => {
+      const errors = await both(async (side) => {
+        const space = await newSpace(side, 'gone')
+        const credential = await mint(side, space, reader.did())
+        await side.xrpc('POST', 'com.atproto.space.deleteSpace', {
+          body: { space }
+        })
+        return {
+          authorize: errorOf(await authorize(side, { space })),
+          writers: errorOf(await writers(side, { space, credential }))
+        }
+      })
+      expect(errors.reference).toEqual({
+        authorize: { status: 400, error: 'SpaceDeleted' },
+        writers: { status: 400, error: 'SpaceNotFound' }
+      })
+      expect(errors.ours).toEqual(errors.reference)
+    })
+
+    it('issues a delegation token the reference takes for a space of its own', async () => {
+      const { reference, ours } = sides
+      const { body } = await reference.xrpc(
+        'POST',
+        'com.atproto.space.createSpace',
+        { body: { spaceType: TYPE, skey: 'shared', policy: MEMBER } }
+      )
+      const space = body.space as string
+      const attempt = async (forged = false) =>
+        authorize(reference, {
+          space,
+          delegationToken: forged
+            ? await createDelegationToken({
+                iss: OWNER as `did:plc:${string}`,
+                sub: space as never,
+                aud: spaceHostAud(reference.did as `did:plc:${string}`),
+                keypair: await Secp256k1Keypair.create()
+              })
+            : await delegate(ours, space)
+        })
+      // Verified, but no member yet; one with another signature is not.
+      expect(errorOf(await attempt())).toEqual({
+        status: 400,
+        error: 'SpaceNotFound'
+      })
+      expect(errorOf(await attempt(true))).toEqual({
+        status: 400,
+        error: 'InvalidDelegationToken'
+      })
+      const added = await reference.xrpc(
+        'POST',
+        'com.atproto.memberspace.putMembers',
+        { body: { space, members: [{ did: OWNER, read: true, write: true }] } }
+      )
+      expect(added.status, JSON.stringify(added.body)).toBe(200)
+      const authorized = await attempt()
+      expect(authorized.status, JSON.stringify(authorized.body)).toBe(200)
+      expect(authorized.body.credential).toEqual(expect.any(String))
+    })
+
+    it('issues a credential the reference reads its copy of our space for', async () => {
+      const { reference, ours } = sides
+      const written = await reference.xrpc(
+        'POST',
+        'com.atproto.space.createRecord',
+        {
+          body: {
+            space: ours.space,
+            repo: reference.did,
+            collection: NOTE,
+            rkey: 'theirs',
+            record: { $type: NOTE, text: 'in our space' }
+          }
+        }
+      )
+      expect(written.status, JSON.stringify(written.body)).toBe(200)
+      const credential = await mint(ours, ours.space, reader.did())
+      const { answer } = await readAs(reference, 'listRecords', {
+        space: ours.space,
+        credential
+      })
+      expect(answer).toMatchObject({
+        status: 200,
+        body: { records: [{ rkey: 'theirs', value: { text: 'in our space' } }] }
+      })
+    })
   })
 })

@@ -1081,15 +1081,13 @@ describe('atproto Spaces methods', () => {
       }
     })
 
-    it('answers 501 with the switch off and for every method stage 1 does not serve', async () => {
+    it('answers 501 with the switch off and for every method it does not serve', async () => {
       const owner = await oauth(OWNER, fullScope(OWNER))
       const notServed = await xrpc(
         owner,
-        'GET',
-        'com.atproto.space.getDelegationToken',
-        {
-          params: { space: `at:space/${OWNER}/${TYPE}/x` }
-        }
+        'POST',
+        'com.atproto.space.notifyRepoUpdate',
+        { body: { space: `at:space/${OWNER}/${TYPE}/x` } }
       )
       expect(notServed.status).toBe(501)
       setPdsOAuthEnv({ spaces: { enabled: false, allowDids: [OWNER] } })

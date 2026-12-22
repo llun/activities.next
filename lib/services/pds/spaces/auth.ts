@@ -26,9 +26,10 @@ import { xrpcInternalErrorResponse } from '@/lib/services/pds/serviceProxy'
 /**
  * What a Spaces call does with the account's data: `read` its own spaces
  * (allowed while the account is turned off or taken down, so it can still
- * export them) or `write` them (only while active and not moving out).
+ * export them), `delegate` its access to a space (only while active) or
+ * `write` its own (only while active and not moving out).
  */
-export type PdsSpaceAccess = 'read' | 'write'
+export type PdsSpaceAccess = 'read' | 'delegate' | 'write'
 
 /**
  * The session a Spaces method runs for, checked in this order:
@@ -40,7 +41,8 @@ export type PdsSpaceAccess = 'read' | 'write'
  *    here to allow);
  * 3. an account the domain's `spaces.allowDids` lists, else
  *    `403 InsufficientScope`;
- * 4. for a write, an active hosted account that is not moving out.
+ * 4. for a write or a delegation, an active hosted account, and for a write
+ *    one that is not moving out.
  *
  * The `space:` permission for the call is the handler's to check, with
  * `assertPdsSpacePermission`, once it knows the space and the operation.
@@ -63,11 +65,13 @@ export const requireSpaceSession = async (
       'Spaces are not enabled for this account'
     )
   }
-  if (access === 'write') {
+  if (access !== 'read') {
     await requireActiveHostedPrincipal(database, {
       did: session.did,
       domain: pdsDomain.domain
     })
+  }
+  if (access === 'write') {
     await refusePdsWriteWhileMoving(database, session.did)
   }
   return session
@@ -83,14 +87,12 @@ const targetAuthority = (target: SpaceTarget): string => {
 }
 
 /**
- * Refuses the call unless `target` is one of the session's own spaces (only
- * those are served: another authority, or a wildcard one, is
- * `InsufficientScope`) and the session's `space:` permissions cover
- * `operation` on it (`InsufficientScope`, with the DPoP headers).
- * `transition:generic` grants no space access.
+ * Refuses the call unless this is an OAuth session whose `space:` permissions
+ * cover `operation` on `target`, whoever's space it is (`InsufficientScope`,
+ * with the DPoP headers). `transition:generic` grants no space access.
  */
-export const assertPdsSpacePermission = (
-  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions' | 'did'>,
+export const assertPdsOAuthSpacePermission = (
+  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions'>,
   target: SpaceTarget,
   operation: SpacePermissionMatchOperation
 ): void => {
@@ -99,12 +101,26 @@ export const assertPdsSpacePermission = (
   if (session.kind !== 'oauth') {
     throw new PdsInvalidTokenError('Bad token scope')
   }
-  if (targetAuthority(target) !== session.did) {
-    throw new PdsInsufficientScopeError('Only your own spaces are served here')
-  }
   assertPdsPermission(session, (permissions) =>
     permissions.assertSpace(target, operation)
   )
+}
+
+/**
+ * Refuses the call unless `target` is one of the session's own spaces (only
+ * those are served: another authority, or a wildcard one, is
+ * `InsufficientScope`) and the session's `space:` permissions cover
+ * `operation` on it (`assertPdsOAuthSpacePermission`).
+ */
+export const assertPdsSpacePermission = (
+  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions' | 'did'>,
+  target: SpaceTarget,
+  operation: SpacePermissionMatchOperation
+): void => {
+  if (targetAuthority(target) !== session.did) {
+    throw new PdsInsufficientScopeError('Only your own spaces are served here')
+  }
+  assertPdsOAuthSpacePermission(session, target, operation)
 }
 
 /**

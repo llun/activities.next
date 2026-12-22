@@ -503,6 +503,31 @@ export interface PdsSpace {
   deletedAt: number | null
 }
 
+/** A listed space with its newest `spaceRev` (null before its first write). */
+export type PdsListedSpace = PdsSpace & { spaceRev: string | null }
+
+/** An account that wrote to a space, as the space's authority tracks it. */
+export interface PdsSpaceWriter {
+  writerDid: string
+  /** The account's latest commit in the space. */
+  repoRev: string
+  /** That commit's set hash (the 32-byte digest). */
+  data: Buffer
+  /** Where the write, or the removal, stands in the space's own order. */
+  spaceRev: string
+  /** Set once the authority removed the writer. */
+  removedAt: number | null
+}
+
+/** The next `spaceRev` after the space's current one (null before any). */
+export type NextPdsSpaceRev = (current: string | null) => string
+
+/**
+ * Where a sync service hears of a space's updates (stored as an https origin),
+ * and its token for them.
+ */
+export type PdsSpaceNotifyEndpoint = { endpoint: string; token: string }
+
 export interface PdsSpaceRecord {
   spaceId: number
   did: string
@@ -605,6 +630,11 @@ export type CommitPdsSpaceWriteParams = {
   ops: PdsSpaceWriteOp[]
   /** First delete every record, op and blob reference of the space. */
   clear?: boolean
+  /**
+   * For an authority's write into its own space: `did` is a writer of it at
+   * this commit, whose set hash digest is `data`.
+   */
+  writer?: { data: Uint8Array; nextSpaceRev: NextPdsSpaceRev }
   now?: Date | number
 }
 
@@ -804,7 +834,7 @@ export interface PdsDatabase {
   /** Live spaces in `uri` order. */
   listPdsSpaces(
     params: ListPdsSpacesParams
-  ): Promise<{ spaces: PdsSpace[]; cursor?: string }>
+  ): Promise<{ spaces: PdsListedSpace[]; cursor?: string }>
   /** Sets a live space's policy; false when there is none. */
   updatePdsSpacePolicy(params: {
     did: string
@@ -839,6 +869,37 @@ export interface PdsDatabase {
   listPdsSpaceRecordOps(
     params: ListPdsSpaceRecordOpsParams
   ): Promise<{ ops: PdsSpaceRecordOp[]; cursor?: { rev: string; idx: number } }>
+  /** The space's newest `spaceRev`; null before its first write. */
+  getPdsSpaceRev(params: { spaceId: number }): Promise<string | null>
+  /**
+   * Marks a writer as removed at the space's next `spaceRev`; false when the
+   * space is gone or the account is not one of its writers.
+   */
+  removePdsSpaceWriter(params: {
+    spaceId: number
+    writerDid: string
+    nextSpaceRev: NextPdsSpaceRev
+  }): Promise<boolean>
+  /** Writers after `cursor` (a `spaceRev`), removed ones too, in that order. */
+  listPdsSpaceWriters(params: {
+    spaceId: number
+    cursor?: string
+    limit?: number
+  }): Promise<PdsSpaceWriter[]>
+  /** Whether this endpoint and token are registered and have not lapsed. */
+  hasPdsSpaceNotifyRegistration(
+    params: { spaceId: number } & PdsSpaceNotifyEndpoint
+  ): Promise<boolean>
+  /**
+   * Registers or renews an endpoint until `expiresAt`, with no notice owed;
+   * false when the space is gone.
+   */
+  putPdsSpaceNotifyRegistration(
+    params: {
+      spaceId: number
+      expiresAt: Date | number
+    } & PdsSpaceNotifyEndpoint
+  ): Promise<boolean>
   deletePdsSpaceRecordOpsBefore(params: {
     before: Date | number
   }): Promise<number>

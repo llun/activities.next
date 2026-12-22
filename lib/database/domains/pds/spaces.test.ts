@@ -617,6 +617,25 @@ describe('PDS spaces database domain', () => {
       })
     })
 
+    it('creates a deleted space again once for calls made at once', async () => {
+      const did = await createRepo()
+      const uri = `at:space/${did}/com.example.space/again`
+      const create = () =>
+        database.createPdsSpace({
+          did,
+          uri,
+          authorityDid: did,
+          spaceType: 'com.example.space',
+          skey: 'again'
+        })
+      await create()
+      for (let i = 0; i < 5; i++) {
+        await database.deletePdsSpace({ did, uri })
+        const results = await Promise.all([create(), create(), create()])
+        expect(results.filter(({ created }) => created)).toHaveLength(1)
+      }
+    })
+
     it('keeps members, writers and registrations when the records are cleared', async () => {
       const did = await createRepo()
       const space = await createSpace(did)
@@ -637,6 +656,293 @@ describe('PDS spaces database domain', () => {
         pds_space_writers: 1,
         pds_space_notify_registrations: 1
       })
+    })
+  })
+
+  describe('writers and spaceRev', () => {
+    const DATA = new Uint8Array(32).fill(3)
+    // Counts up from the current one, so two callers that read the same
+    // current rev would both store the same next one.
+    const nextSpaceRev = (current: string | null) =>
+      String(Number(current ?? '0') + 1).padStart(4, '0')
+
+    const commit = (
+      did: string,
+      spaceId: number,
+      expectedRev: string | null,
+      rev: string,
+      data = DATA
+    ) =>
+      database.commitPdsSpaceWrite({
+        did,
+        spaceId,
+        expectedRev,
+        rev,
+        setHash: SET_HASH,
+        ops: [],
+        writer: { data, nextSpaceRev }
+      })
+
+    // A writer from another server, as its notice will record it.
+    const addWriter = (spaceId: number, writerDid: string, spaceRev: string) =>
+      db
+        .insertInto('pds_space_writers')
+        .values({
+          spaceId,
+          writerDid,
+          repoRev: '3kaaaaaaaaaa2',
+          data: Buffer.from(DATA),
+          spaceRev
+        })
+        .execute()
+
+    it('records the authority with its commit, in the same transaction', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      expect(await database.getPdsSpaceRev({ spaceId: space.id })).toBeNull()
+      expect((await database.listPdsSpaces({ did })).spaces).toMatchObject([
+        { spaceRev: null }
+      ])
+
+      await commit(did, space.id, null, '3kaaaaaaaaaa2')
+      const second = new Uint8Array(32).fill(4)
+      await commit(did, space.id, '3kaaaaaaaaaa2', '3kaaaaaaaaaa3', second)
+      expect(await database.listPdsSpaceWriters({ spaceId: space.id })).toEqual(
+        [
+          {
+            writerDid: did,
+            repoRev: '3kaaaaaaaaaa3',
+            data: Buffer.from(second),
+            spaceRev: '0002',
+            removedAt: null
+          }
+        ]
+      )
+      expect(await database.getPdsSpaceRev({ spaceId: space.id })).toBe('0002')
+      expect((await database.listPdsSpaces({ did })).spaces).toMatchObject([
+        { spaceRev: '0002' }
+      ])
+
+      // A commit that is refused records nothing, and one whose writer row
+      // cannot be stored is not kept.
+      expect(
+        (await commit(did, space.id, '3kaaaaaaaaaa2', '3kaaaaaaaaaa4'))
+          .committed
+      ).toBe(false)
+      await expect(
+        database.commitPdsSpaceWrite({
+          did,
+          spaceId: space.id,
+          expectedRev: '3kaaaaaaaaaa3',
+          rev: '3kaaaaaaaaaa4',
+          setHash: SET_HASH,
+          ops: [],
+          writer: {
+            data: DATA,
+            nextSpaceRev: () => {
+              throw new Error('no rev')
+            }
+          }
+        })
+      ).rejects.toThrow('no rev')
+      expect((await database.getPdsSpace({ did, uri: space.uri }))?.rev).toBe(
+        '3kaaaaaaaaaa3'
+      )
+      expect(await database.getPdsSpaceRev({ spaceId: space.id })).toBe('0002')
+    })
+
+    it('removes a writer once, at a new spaceRev, until it writes again', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      await commit(did, space.id, null, '3kaaaaaaaaaa2')
+      await addWriter(space.id, 'did:plc:friend', '0002')
+      const remove = (writerDid: string, spaceId = space.id) =>
+        database.removePdsSpaceWriter({ spaceId, writerDid, nextSpaceRev })
+
+      expect(await remove(did)).toBe(true)
+      expect(await remove(did)).toBe(false)
+      expect(await remove('did:plc:never')).toBe(false)
+      const writers = await database.listPdsSpaceWriters({ spaceId: space.id })
+      expect(writers).toMatchObject([
+        { writerDid: 'did:plc:friend', spaceRev: '0002', removedAt: null },
+        { writerDid: did, spaceRev: '0003', removedAt: expect.any(Number) }
+      ])
+
+      await commit(did, space.id, '3kaaaaaaaaaa2', '3kaaaaaaaaaa3')
+      expect(
+        (await database.listPdsSpaceWriters({ spaceId: space.id }))[1]
+      ).toMatchObject({ writerDid: did, spaceRev: '0004', removedAt: null })
+
+      await database.deletePdsSpace({ did, uri: space.uri })
+      expect(await remove('did:plc:friend')).toBe(false)
+    })
+
+    it('pages writers in spaceRev order from a cursor', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      for (const [name, spaceRev] of [
+        ['c', '0003'],
+        ['a', '0001'],
+        ['b', '0002']
+      ]) {
+        await addWriter(space.id, `did:plc:${name}`, spaceRev)
+      }
+      const page = async (cursor?: string, limit?: number) =>
+        (
+          await database.listPdsSpaceWriters({
+            spaceId: space.id,
+            cursor,
+            limit
+          })
+        ).map((writer) => writer.writerDid)
+      expect(await page()).toEqual(['did:plc:a', 'did:plc:b', 'did:plc:c'])
+      expect(await page(undefined, 2)).toEqual(['did:plc:a', 'did:plc:b'])
+      expect(await page('0002')).toEqual(['did:plc:c'])
+      expect(await page('0003')).toEqual([])
+    })
+
+    it('never gives two changes made at once the same spaceRev', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const friends = Array.from({ length: 6 }, (_, i) => `did:plc:f${i}`)
+      for (const [i, friend] of friends.entries()) {
+        await addWriter(space.id, friend, nextSpaceRev(String(i)))
+      }
+      await Promise.all([
+        commit(did, space.id, null, '3kaaaaaaaaaa2'),
+        ...friends.map((writerDid) =>
+          database.removePdsSpaceWriter({
+            spaceId: space.id,
+            writerDid,
+            nextSpaceRev
+          })
+        )
+      ])
+      const revs = (
+        await database.listPdsSpaceWriters({ spaceId: space.id })
+      ).map((writer) => writer.spaceRev)
+      expect(revs).toEqual(
+        Array.from({ length: 7 }, (_, i) => nextSpaceRev(String(i + 6)))
+      )
+    })
+  })
+
+  describe('notification registrations', () => {
+    const NOTIFY = { endpoint: 'https://sync.example', token: 'token-a' }
+    const EXPIRES_AT = Date.now() + 600_000
+
+    const registrations = (spaceId: number) =>
+      db
+        .selectFrom('pds_space_notify_registrations')
+        .selectAll()
+        .where('spaceId', '=', spaceId)
+        .orderBy('id', 'asc')
+        .execute()
+
+    it('stores an endpoint and token once per space, and renews it with no notice owed', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const other = await createSpace(did, 'com.example.space', 'other')
+      const known = (spaceId = space.id, notify = NOTIFY) =>
+        database.hasPdsSpaceNotifyRegistration({ spaceId, ...notify })
+      expect(await known()).toBe(false)
+      expect(
+        await database.putPdsSpaceNotifyRegistration({
+          spaceId: space.id,
+          ...NOTIFY,
+          expiresAt: EXPIRES_AT - 60_000
+        })
+      ).toBe(true)
+      expect(await known()).toBe(true)
+      expect(await known(other.id)).toBe(false)
+      expect(await known(space.id, { ...NOTIFY, token: 'token-b' })).toBe(false)
+
+      // Lapsed, with its expiry notice sent and one more owed.
+      await db
+        .updateTable('pds_space_notify_registrations')
+        .set({
+          expiryNotified: true,
+          pendingNotice: 'registrationExpired',
+          noticeAttempts: 4,
+          noticeUntil: new Date(EXPIRES_AT)
+        })
+        .where('spaceId', '=', space.id)
+        .execute()
+      await database.putPdsSpaceNotifyRegistration({
+        spaceId: space.id,
+        ...NOTIFY,
+        expiresAt: EXPIRES_AT
+      })
+      const [row, ...rest] = await registrations(space.id)
+      expect(rest).toEqual([])
+      expect({
+        ...row,
+        expiresAt: Number(row.expiresAt),
+        expiryNotified: Boolean(row.expiryNotified)
+      }).toMatchObject({
+        ...NOTIFY,
+        registrationKey: expect.stringMatching(/^[\w-]{43}$/),
+        expiresAt: EXPIRES_AT,
+        expiryNotified: false,
+        pendingNotice: null,
+        noticeAttempts: 0,
+        noticeUntil: null
+      })
+
+      await database.putPdsSpaceNotifyRegistration({
+        spaceId: space.id,
+        ...NOTIFY,
+        expiresAt: Date.now() - 1_000
+      })
+      expect(await known()).toBe(false)
+    })
+
+    it('stores nothing for a space that is gone, however the two are timed', async () => {
+      const did = await createRepo()
+      const put = (spaceId: number, token: string) =>
+        database.putPdsSpaceNotifyRegistration({
+          spaceId,
+          endpoint: NOTIFY.endpoint,
+          token,
+          expiresAt: EXPIRES_AT
+        })
+      expect(await put(999_999_999, 'nowhere')).toBe(false)
+      for (let i = 0; i < 5; i++) {
+        const space = await createSpace(did, 'com.example.space', `gone${i}`)
+        const stored = await Promise.all([
+          put(space.id, 'a'),
+          put(space.id, 'b'),
+          database.deletePdsSpace({ did, uri: space.uri }),
+          put(space.id, 'c')
+        ])
+        // Whatever was stored got in before the deletion, which marked it.
+        const rows = await registrations(space.id)
+        expect(rows).toHaveLength(
+          [stored[0], stored[1], stored[3]].filter(Boolean).length
+        )
+        for (const row of rows) {
+          expect(row.pendingNotice).toBe('spaceDeleted')
+        }
+        expect(await put(space.id, 'late')).toBe(false)
+      }
+
+      // The same when the whole account goes: no row outlives its space, however
+      // far the deletion is when one is stored.
+      for (let i = 0; i < 4; i++) {
+        const owner = await createRepo()
+        const space = await createSpace(owner)
+        let deleted = false
+        const keepPutting = async (name: string) => {
+          for (let n = 0; !deleted; n++) await put(space.id, `${name}${n}`)
+        }
+        await Promise.all([
+          database.deletePdsRepoContent({ did: owner }).then(() => {
+            deleted = true
+          }),
+          ...['a', 'b', 'c'].map(keepPutting)
+        ])
+        expect(await registrations(space.id)).toEqual([])
+      }
     })
   })
 

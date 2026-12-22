@@ -494,6 +494,95 @@ export const consumePdsSpaceLookupRateLimit = async (
   return { ...result, reportable: Boolean(clientKey) }
 }
 
+export const PDS_SPACE_TOKEN_LIMIT = 300
+export const PDS_SPACE_TOKEN_WINDOW_MS = 5 * 60_000
+
+/** Spends one Spaces delegation token of the account. */
+export const consumePdsSpaceTokenRateLimit = (
+  database: Database,
+  did: string
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-token', did, 1, [
+    {
+      name: '5min',
+      limit: PDS_SPACE_TOKEN_LIMIT,
+      windowMs: PDS_SPACE_TOKEN_WINDOW_MS
+    }
+  ])
+
+// `authorizeSpaceSync` has no session: it is counted per client address before
+// anything is read, with a shared circuit breaker when there is no address.
+// Only an authorised call spends its space's own budget, so nobody else can
+// use it up. A sync service asks for each space about every 10 minutes.
+export const PDS_SPACE_SYNC_CLIENT_LIMIT = 1_000
+export const PDS_SPACE_SYNC_ANONYMOUS_LIMIT = 5_000
+export const PDS_SPACE_SYNC_SPACE_LIMIT = 300
+export const PDS_SPACE_SYNC_WINDOW_MS = 5 * 60_000
+
+/** Spends one `authorizeSpaceSync` call of the request's client. */
+export const consumePdsSpaceSyncClientLimit = async (
+  database: Database,
+  req: NextRequest | Request
+): Promise<PdsRateLimitResult> => {
+  const clientKey = getPdsClientRateLimitKey(req)
+  const result = await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-space-sync-client:${clientKey ? digestClientKey(clientKey) : 'anonymous'}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: clientKey
+      ? PDS_SPACE_SYNC_CLIENT_LIMIT
+      : PDS_SPACE_SYNC_ANONYMOUS_LIMIT,
+    windowMs: PDS_SPACE_SYNC_WINDOW_MS
+  })
+  return { ...result, reportable: Boolean(clientKey) }
+}
+
+/** Spends one authorised `authorizeSpaceSync` of `space`. */
+export const consumePdsSpaceSyncRateLimit = (
+  database: Database,
+  space: string
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-sync', space, 1, [
+    {
+      name: '5min',
+      limit: PDS_SPACE_SYNC_SPACE_LIMIT,
+      windowMs: PDS_SPACE_SYNC_WINDOW_MS
+    }
+  ])
+
+// A new notification endpoint is called once to confirm it, at an address the
+// caller chose: counted per space authority, and per host over every
+// authority, so this server cannot be made to flood anyone.
+export const PDS_SPACE_CONFIRMATIONS_PER_AUTHORITY = 60
+export const PDS_SPACE_CONFIRMATIONS_PER_HOST = 300
+
+/** Spends one confirmation call for `authority`'s space to `origin`. */
+export const consumePdsSpaceConfirmationRateLimit = async (
+  database: Database,
+  { authority, origin }: { authority: string; origin: string }
+): Promise<PdsRateLimitResult> => {
+  const own = await consumeWindows(
+    database,
+    'pds-space-confirm-authority',
+    authority,
+    1,
+    [
+      {
+        name: 'hour',
+        limit: PDS_SPACE_CONFIRMATIONS_PER_AUTHORITY,
+        windowMs: HOUR_MS
+      }
+    ]
+  )
+  if (!own.allowed) return own
+  return consumeWindows(database, 'pds-space-confirm-host', origin, 1, [
+    {
+      name: 'hour',
+      limit: PDS_SPACE_CONFIRMATIONS_PER_HOST,
+      windowMs: HOUR_MS
+    }
+  ])
+}
+
 // The reference PDS's limits on `notifyCredentialsRevoked`, per issuer: any
 // DID can be the authority of its own spaces, and a call writes up to 100 rows.
 export const PDS_SPACE_REVOCATIONS_PER_HOUR = 1_500
