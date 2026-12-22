@@ -38,6 +38,7 @@ import {
   handleListSpaceRecords,
   handleListSpaceRepoOps,
   handleListSpaces,
+  handleNotifySpaceCredentialsRevoked,
   handlePutSpaceRecord,
   handleUpdateSpace
 } from './spaces/xrpc'
@@ -136,10 +137,11 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
 ]
 
 /**
- * The stage-1 Spaces methods: the owner's own personal spaces, only on a
- * domain with Spaces on. The rest of `com.atproto.space.*` (delegation,
- * writers, notifications, export and import) and `com.atproto.memberspace.*`
- * have no entry, so they answer 501.
+ * The Spaces methods, only on a domain with Spaces on: the owner's own
+ * personal spaces, the repo reads a space credential may make too, and a
+ * space authority's revocation notice. The rest of `com.atproto.space.*`
+ * (delegation, issuing credentials, writers, the other notices, export and
+ * import) and `com.atproto.memberspace.*` have no entry, so they answer 501.
  */
 export const PDS_SPACE_METHODS: readonly [
   PdsXrpcHttpMethod,
@@ -162,7 +164,12 @@ export const PDS_SPACE_METHODS: readonly [
   ['GET', 'com.atproto.space.getRepo', handleGetSpaceRepo],
   ['GET', 'com.atproto.space.listRepoOps', handleListSpaceRepoOps],
   ['GET', 'com.atproto.space.getBlob', handleGetSpaceBlob],
-  ['GET', 'com.atproto.space.listBlobs', handleListSpaceBlobs]
+  ['GET', 'com.atproto.space.listBlobs', handleListSpaceBlobs],
+  [
+    'POST',
+    'com.atproto.space.notifyCredentialsRevoked',
+    handleNotifySpaceCredentialsRevoked
+  ]
 ]
 
 /** Every XRPC method the PDS answers, by HTTP method and NSID. */
@@ -285,8 +292,7 @@ export const getPdsXrpcDispatchEntry = (
  * Whether `entry` may run on `pdsDomain`: public reads always, every other
  * category only while the domain's "Sign in from Bluesky apps" switch is on
  * (its row's value, else ACTIVITIES_BLUESKY_PDS's `clientSignIn`), read now.
- * Spaces also need the domain's `oauth` and `spaces.enabled` flags, since
- * only an OAuth session with a `space:` permission may call them.
+ * Spaces also need the domain's `oauth` and `spaces.enabled` flags.
  */
 export const isPdsXrpcCategoryEnabled = async (
   entry: PdsXrpcDispatchEntry,

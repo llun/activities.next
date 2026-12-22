@@ -89,11 +89,25 @@ const toServiceOrigin = (endpoint: unknown): string | null => {
     : null
 }
 
-const readDidWebEndpoint = async (
-  did: string,
-  host: string,
-  serviceId: string
-): Promise<unknown> => {
+// The host of a did:web that names a public host alone, or null.
+const getDidWebHost = (did: string): string | null => {
+  const host = did.startsWith('did:web:') ? did.slice('did:web:'.length) : ''
+  return PUBLIC_HOST_PATTERN.test(host) ? host : null
+}
+
+/** Whether a directory or host is ever asked about `did`. */
+export const isResolvableDid = (did: string): boolean =>
+  PLC_DID_PATTERN.test(did) || getDidWebHost(did) !== null
+
+/**
+ * The document a did:web's own host serves for it, or null when the DID names
+ * no public host, the answer is not a 200, or the document is another DID's.
+ */
+export const readDidWebDocument = async (
+  did: string
+): Promise<Record<string, unknown> | null> => {
+  const host = getDidWebHost(did)
+  if (!host) return null
   const response = await outsideServiceFetch({
     url: `https://${host}/.well-known/did.json`,
     method: 'GET',
@@ -106,14 +120,33 @@ const readDidWebEndpoint = async (
   if (response.statusCode !== 200) return null
   const document: unknown = JSON.parse(response.body)
   // The document must be the one this DID names, not one the host handed over.
-  if (!isRecord(document) || document.id !== did) return null
-  const services = Array.isArray(document.service) ? document.service : []
-  const found = services.find(
-    (service) =>
-      isRecord(service) &&
-      (service.id === `#${serviceId}` || service.id === `${did}#${serviceId}`)
+  return isRecord(document) && document.id === did ? document : null
+}
+
+/** The entry of a DID document's list whose id is `#<id>` or `<did>#<id>`. */
+export const findDidDocumentEntry = (
+  document: Record<string, unknown>,
+  list: 'service' | 'verificationMethod',
+  id: string
+): Record<string, unknown> | null => {
+  const entries = document[list]
+  if (!Array.isArray(entries)) return null
+  const found: unknown = entries.find(
+    (entry) =>
+      isRecord(entry) &&
+      (entry.id === `#${id}` || entry.id === `${document.id}#${id}`)
   )
-  return isRecord(found) ? found.serviceEndpoint : null
+  return isRecord(found) ? found : null
+}
+
+const readDidWebEndpoint = async (
+  did: string,
+  serviceId: string
+): Promise<unknown> => {
+  const document = await readDidWebDocument(did)
+  return document
+    ? findDidDocumentEntry(document, 'service', serviceId)?.serviceEndpoint
+    : null
 }
 
 /**
@@ -136,17 +169,8 @@ export const resolveOutsideServiceOrigin = async <
   account: string,
   spendLookup: () => Promise<T>
 ): Promise<string | null | T> => {
-  const webHost = did.startsWith('did:web:')
-    ? did.slice('did:web:'.length)
-    : null
   // No lookup, and nothing remembered, for a DID no directory is asked about.
-  if (
-    webHost === null
-      ? !PLC_DID_PATTERN.test(did)
-      : !PUBLIC_HOST_PATTERN.test(webHost)
-  ) {
-    return null
-  }
+  if (!isResolvableDid(did)) return null
 
   const key = `${account} ${did}#${serviceId}`
   const now = Date.now()
@@ -159,9 +183,9 @@ export const resolveOutsideServiceOrigin = async <
   let origin: string | null = null
   try {
     origin = toServiceOrigin(
-      webHost === null
+      PLC_DID_PATTERN.test(did)
         ? (await getPlcData(did)).services[serviceId]?.endpoint
-        : await readDidWebEndpoint(did, webHost, serviceId)
+        : await readDidWebEndpoint(did, serviceId)
     )
   } catch (error) {
     logger.info({

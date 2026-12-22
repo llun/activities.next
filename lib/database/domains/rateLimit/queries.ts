@@ -45,7 +45,9 @@ const consumeStatement = (
   db: Db,
   { key, limit, windowMs, cost = 1, now = Date.now() }: ConsumeRateLimitParams
 ) => {
-  const windowEnd = now + windowMs
+  // Whole milliseconds: the column is a bigint, and a window computed from a
+  // token's `exp` may have a fraction.
+  const windowEnd = Math.ceil(now + windowMs)
   return db
     .insertInto('rateLimit')
     .values({ id: randomUUID(), key, count: cost, lastRequest: windowEnd })

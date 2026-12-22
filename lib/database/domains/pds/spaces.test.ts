@@ -945,4 +945,80 @@ describe('PDS spaces database domain', () => {
       })
     })
   })
+
+  describe('revoked credentials', () => {
+    const space = 'at:space/did:plc:revoker/com.example.space/self'
+    const now = Date.UTC(2026, 11, 20)
+
+    it('are revoked in their own space until their expiry, a duplicate or repeat included', async () => {
+      const isRevoked = (jti: string, at: number, uri = space) =>
+        database.isPdsSpaceCredentialRevoked({ space: uri, jti, now: at })
+
+      await database.addPdsSpaceRevokedCredentials({
+        space,
+        jtis: ['a', 'b', 'a', 'a'],
+        expiresAt: now + 1000
+      })
+      expect(await isRevoked('a', now + 999)).toBe(true)
+      expect(await isRevoked('b', now)).toBe(true)
+      expect(await isRevoked('a', now + 1000)).toBe(false)
+      expect(await isRevoked('c', now)).toBe(false)
+      expect(await isRevoked('a', now, `${space}2`)).toBe(false)
+
+      // Told again, with another: the later expiry holds.
+      await database.addPdsSpaceRevokedCredentials({
+        space,
+        jtis: ['c', 'a'],
+        expiresAt: now + 5000
+      })
+      expect(await isRevoked('a', now + 4999)).toBe(true)
+      expect(await isRevoked('c', now + 4999)).toBe(true)
+      expect(await isRevoked('b', now + 4999)).toBe(false)
+    })
+
+    it('takes none, and more than one statement holds', async () => {
+      const count = async () =>
+        (
+          await db
+            .selectFrom('pds_space_revoked_credentials')
+            .select('credentialKey')
+            .execute()
+        ).length
+      const before = await count()
+      await database.addPdsSpaceRevokedCredentials({
+        space,
+        jtis: [],
+        expiresAt: now
+      })
+      expect(await count()).toBe(before)
+      // A name of any length: only its digest is stored.
+      const jtis = Array.from({ length: 1200 }, (_, i) => `${i}`.repeat(300))
+      await database.addPdsSpaceRevokedCredentials({
+        space,
+        jtis,
+        expiresAt: now + 1000
+      })
+      expect(await count()).toBe(before + jtis.length)
+    })
+
+    it('two calls naming the same credentials in opposite orders both finish', async () => {
+      const jtis = Array.from({ length: 100 }, (_, i) => `race-${i}`)
+      await Promise.all(
+        [jtis, [...jtis].reverse(), jtis, [...jtis].reverse()].map((named) =>
+          database.addPdsSpaceRevokedCredentials({
+            space,
+            jtis: named,
+            expiresAt: now + 1000
+          })
+        )
+      )
+      expect(
+        await database.isPdsSpaceCredentialRevoked({
+          space,
+          jti: 'race-99',
+          now
+        })
+      ).toBe(true)
+    })
+  })
 })

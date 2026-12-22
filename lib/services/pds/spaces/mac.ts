@@ -28,20 +28,26 @@ const invalidMac = (message: string, cause?: unknown) =>
 /**
  * The MAC the request asks for under `profile`, with the shared secret to
  * answer it, or undefined when it asks for none. A malformed request, a bad
- * key share or an account with no KEM key is `400 InvalidSpaceMac`.
+ * key share, an account with no KEM key or, when `required` (a space
+ * credential's read), no request at all is `400 InvalidSpaceMac`. It never
+ * creates a key.
  */
 export const getPdsSpaceMacRequest = async (
   database: Database,
   req: Request,
   did: string,
-  profile: MacProfile
+  profile: MacProfile,
+  { required = false }: { required?: boolean } = {}
 ): Promise<CreateMacParams | undefined> => {
   try {
     const request = parseMacRequest(
       req.headers.get('accept-signature') ?? undefined,
       profile
     )
-    if (!request) return undefined
+    if (!request) {
+      if (!required) return undefined
+      throw invalidMac(`A MAC must be requested with tag "${profile}"`)
+    }
     const stored = await database.getPdsRepoKemKey({ did })
     if (!stored) throw invalidMac('Account has no KEM key')
     const keypair = await loadPdsKemKey({ did, kemKey: stored.kemKey })

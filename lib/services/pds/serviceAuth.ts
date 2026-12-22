@@ -63,7 +63,8 @@ export const SERVICE_AUTH_CLOCK_SKEW_SECONDS = 30
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
-const decodeJwtJson = (part: string | undefined) => {
+/** A JWT part's JSON object, or null when it is not one. */
+export const decodeJwtJson = (part: string | undefined) => {
   if (!part || !BASE64URL.test(part)) return null
   try {
     const value: unknown = JSON.parse(
@@ -158,28 +159,44 @@ export const parseServiceAuthToken = (
 }
 
 /**
- * Whether a parsed token is signed by the public did:key `didKey` (the repo's
- * stored key, never one from a DID document). Throws 401 `InvalidToken`.
+ * Whether `signature` is `didKey`'s over a token's `signingInput`, with the
+ * `alg` its header names (which must be the key's own). `allowMalleable` takes
+ * a high-S signature too, as the reference PDS does for another service's
+ * token; only for one whose `jti` is spent.
  */
-export const verifyServiceAuthSignature = async (
-  { signingInput, signature }: ParsedServiceAuthToken,
-  didKey: string
-): Promise<void> => {
-  let valid: boolean
+export const isServiceAuthSignedBy = async (
+  { signingInput, signature }: { signingInput: string; signature: string },
+  didKey: string,
+  { alg, allowMalleable = false }: { alg: string; allowMalleable?: boolean }
+): Promise<boolean> => {
   try {
-    valid =
+    return (
       BASE64URL.test(signature) &&
       (await verifySignature(
         didKey,
         Buffer.from(signingInput, 'utf8'),
         Buffer.from(signature, 'base64url'),
-        { jwtAlg: 'ES256K' }
+        { jwtAlg: alg, allowMalleableSig: allowMalleable }
       ))
+    )
   } catch {
-    // A stored key or signature verifySignature cannot read is a bad token.
-    valid = false
+    // A key or signature verifySignature cannot read is a bad token.
+    return false
   }
-  if (!valid) throw invalidServiceToken(INVALID_SERVICE_TOKEN)
+}
+
+/**
+ * Refuses a parsed token that the public did:key `didKey` did not sign (the
+ * repo's stored key, never one from a DID document). Throws 401
+ * `InvalidToken`.
+ */
+export const verifyServiceAuthSignature = async (
+  parsed: ParsedServiceAuthToken,
+  didKey: string
+): Promise<void> => {
+  if (!(await isServiceAuthSignedBy(parsed, didKey, { alg: 'ES256K' }))) {
+    throw invalidServiceToken(INVALID_SERVICE_TOKEN)
+  }
 }
 
 /**

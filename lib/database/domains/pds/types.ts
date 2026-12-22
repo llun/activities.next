@@ -842,6 +842,17 @@ export interface PdsDatabase {
   deletePdsSpaceRecordOpsBefore(params: {
     before: Date | number
   }): Promise<number>
+  /** Records space credentials as revoked until `expiresAt`. */
+  addPdsSpaceRevokedCredentials(params: {
+    space: string
+    jtis: string[]
+    expiresAt: Date | number
+  }): Promise<void>
+  isPdsSpaceCredentialRevoked(params: {
+    space: string
+    jti: string
+    now?: Date | number
+  }): Promise<boolean>
   /** Retention: revoked credentials that expired before `before`. */
   deleteExpiredPdsSpaceRevokedCredentials(params: {
     before: Date | number

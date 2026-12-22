@@ -10,6 +10,8 @@ import {
   PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
   PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
   PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
+  PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
+  PDS_SPACE_LOOKUP_LIMIT,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
   type PdsRateLimitResult,
@@ -22,6 +24,8 @@ import {
   consumePdsOutsideLookupRateLimit,
   consumePdsResolveHandleForwardLimit,
   consumePdsServiceAuthClientLimit,
+  consumePdsSpaceLookupRateLimit,
+  consumePdsSpaceRevocationRateLimit,
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
 } from '@/lib/services/pds/rateLimit'
@@ -376,13 +380,71 @@ describe('consumePdsServiceAuthClientLimit', () => {
       expect(
         warn.mock.calls.filter(([entry]) =>
           String((entry as { message?: string }).message).includes(
-            'video uploads have no trusted client IP'
+            'Spaces notices) have no trusted client IP'
           )
         )
       ).toHaveLength(1)
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('Spaces limits for other servers', () => {
+  const testDb = createTestDatabase()
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await testDb.database.migrate()
+  })
+
+  afterAll(async () => {
+    delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    await testDb.destroy()
+  })
+
+  it('gives each client address 300 DID lookups in 5 minutes', async () => {
+    process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    const from = (ip: string) =>
+      consumePdsSpaceLookupRateLimit(
+        testDb.database,
+        new NextRequest('https://pds.example/xrpc/x', {
+          headers: { 'x-forwarded-for': ip }
+        })
+      )
+    expect(PDS_SPACE_LOOKUP_LIMIT).toBe(300)
+    expect(PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT).toBe(1_500)
+    for (let i = 0; i < PDS_SPACE_LOOKUP_LIMIT; i++) {
+      expect((await from('198.51.100.20')).allowed).toBe(true)
+    }
+    expect(await from('198.51.100.20')).toMatchObject({
+      allowed: false,
+      reportable: true
+    })
+    expect((await from('198.51.100.21')).allowed).toBe(true)
+  })
+
+  it('gives each space authority 1,500 revocation notices an hour and 10,000 a day', async () => {
+    const consumeRateLimit = vi.spyOn(testDb.database, 'consumeRateLimit')
+    await consumePdsSpaceRevocationRateLimit(testDb.database, 'did:plc:one')
+    expect(
+      consumeRateLimit.mock.calls.map(([{ limit, windowMs }]) => [
+        limit,
+        windowMs / 3_600_000
+      ])
+    ).toEqual(
+      expect.arrayContaining([
+        [1_500, 1],
+        [10_000, 24]
+      ])
+    )
+    const keys = () => consumeRateLimit.mock.calls.map(([{ key }]) => key)
+    const first = keys()
+    consumeRateLimit.mockClear()
+    await consumePdsSpaceRevocationRateLimit(testDb.database, 'did:plc:two')
+    for (const key of keys()) expect(first).not.toContain(key)
   })
 })
 
@@ -405,7 +467,7 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
     }
   })
 
-  it('keys both on the client IP the gateway passes, without trusted proxy headers', async () => {
+  it('keys them on the client IP the gateway passes, without trusted proxy headers', async () => {
     const consumeRateLimit = vi.fn().mockResolvedValue({
       allowed: true,
       retryAfterSeconds: 0,
@@ -434,15 +496,17 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
       // The account limits are scoped to this key.
       expect(clientKey).toBe(ip)
       await consumePdsServiceAuthClientLimit(database, req, 'example.test')
+      await consumePdsSpaceLookupRateLimit(database, req)
       return consumeRateLimit.mock.calls.map(([{ key }]) => key as string)
     }
 
     const first = await keysFor('203.0.113.70')
     const second = await keysFor('203.0.113.71')
-    expect(first).toHaveLength(2)
+    expect(first).toHaveLength(3)
     for (const key of first) expect(key).not.toContain('anonymous')
     expect(second[0]).not.toBe(first[0])
     expect(second[1]).not.toBe(first[1])
+    expect(second[2]).not.toBe(first[2])
   })
 
   it('reports the login client limit as reportable only with a trusted client key', async () => {

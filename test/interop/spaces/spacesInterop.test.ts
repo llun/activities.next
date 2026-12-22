@@ -3,15 +3,18 @@
 // (`@atproto/pds` in `compose.yml`): the same calls on both sides, ours
 // in-process through the XRPC route with an OAuth DPoP session, the
 // reference over HTTP with a password session, which it treats as full
-// access. Run with `yarn test:interop` (docs/setup.md, "Running the atproto
+// access; then both with a space credential and as a space's authority. Run
+// with `yarn test:interop` (docs/setup.md, "Running the atproto
 // Spaces interop suite"); `yarn test` leaves this directory out, and CI never
 // runs it.
-import { Secp256k1Keypair } from '@atproto/crypto'
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
 import { jsonToLex } from '@atproto/lex-json'
 import {
   COMMIT_MAC_PROFILE,
   RECORD_MAC_PROFILE,
   type SpaceCommit,
+  createSpaceCredential,
+  createSpaceSigHeaders,
   encapsulate,
   formatMacRequest,
   verifyCommit,
@@ -37,10 +40,34 @@ import {
   setPdsOAuthEnv
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
 import { createPdsRepo } from '@/lib/services/pds/repo'
+import { createServiceAuthToken } from '@/lib/services/pds/serviceAuth'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
+// Our side's outbound lookups are https to public hosts only: the PLC
+// directory's are answered by the stack's own, and nothing else is.
+vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
+  const safeRemoteFetch = async ({ url }: { url: string }) => {
+    const { origin, pathname } = new URL(url)
+    if (origin !== 'https://plc.directory') throw new Error(`No ${origin} here`)
+    const response = await fetch(
+      `${process.env.PDS_INTEROP_PLC_URL ?? 'http://localhost:2582'}${pathname}`
+    )
+    return {
+      body: await response.text(),
+      bodyTruncated: false,
+      headers: {},
+      statusCode: response.status,
+      url
+    }
+  }
+  return {
+    ...(await importOriginal<typeof import('@/lib/utils/safeRemoteFetch')>()),
+    safeRemoteFetch,
+    createSafeRemoteFetch: () => safeRemoteFetch
+  }
+})
 
 const PDS_URL = process.env.PDS_INTEROP_URL ?? ''
 const PLC_URL = process.env.PDS_INTEROP_PLC_URL ?? 'http://localhost:2582'
@@ -55,12 +82,13 @@ const MEMBER = {
 const NOTE = 'com.example.interop.note'
 const AB = 'x.a.b'
 const ABC = 'x.a.b.c'
+const NOTIFY = 'com.atproto.space.notifyCredentialsRevoked'
 const POLICY_COLLECTION = 'com.atproto.space.policy'
 // A collection set that crosses `x.a.b` / `x.a.b.c`, where path byte order
 // and collection-then-rkey order differ.
 const COLLECTIONS = [NOTE, AB, ABC, POLICY_COLLECTION]
 const LINKED_CID = 'bafyreifefhk25rzf2wzcbno5umgo5rw2gooedskscbrqjgn6fvqtvla47y'
-const OWNER = 'did:plc:spacesinteropowner2345'
+const OWNER = 'did:plc:spacesinteropowner234567'
 const CLIENT_ID = 'https://app.example/client-metadata.json'
 
 type Answer = {
@@ -81,7 +109,14 @@ type Side = {
   did: string
   space: string
   kemKeyDid: () => Promise<`did:key:${string}`>
+  /** A call as the account, on its session. */
   xrpc: (method: 'GET' | 'POST', nsid: string, call?: Call) => Promise<Answer>
+  /** A call with no session: only the headers it is given. */
+  send: (method: 'GET' | 'POST', nsid: string, call?: Call) => Promise<Answer>
+  /** A space credential of `space`, for `keyId`, by the account's own key. */
+  mint: (space: string, keyId: string) => Promise<string>
+  /** Service auth the account signs for `aud` and `lxm`. */
+  serviceAuth: (aud: string, lxm: string) => Promise<string>
 }
 
 const create = (collection: string, rkey: string, value: object) => ({
@@ -294,16 +329,45 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       username: 'owner',
       domain: TEST_DOMAIN
     }))!
+    const signingKey = await Secp256k1Keypair.create({ exportable: true })
     await createPdsRepo(database, {
       did: OWNER,
       actorId: actor.id,
       domain: TEST_DOMAIN,
       handle: `owner.${TEST_PDS_HOSTNAME}`,
-      signingKey: await Secp256k1Keypair.create({ exportable: true })
+      signingKey
     })
     const { setServedDomainsForTests } =
       await import('@/lib/services/domains/servedDomainSnapshot')
     setServedDomainsForTests([TEST_DOMAIN])
+
+    const send: Side['send'] = async (
+      method,
+      nsid,
+      { params = {}, body, headers = {} } = {}
+    ) => {
+      const url = new URL(`${TEST_ISSUER}/xrpc/${nsid}`)
+      for (const [name, value] of Object.entries(params)) {
+        url.searchParams.set(name, String(value))
+      }
+      const handler = method === 'POST' ? xrpcPost : xrpcGet
+      return answerOf(
+        await handler(
+          new NextRequest(url, {
+            method,
+            headers: {
+              host: TEST_PDS_HOSTNAME,
+              ...headers,
+              ...(body === undefined
+                ? {}
+                : { 'content-type': 'application/json' })
+            },
+            body: body === undefined ? undefined : JSON.stringify(body)
+          }),
+          { params: Promise.resolve({ nsid: [nsid] }) }
+        )
+      )
+    }
 
     // A bare `space:<type>` grants no management under
     // @atproto/oauth-scopes, so the session asks for it, and for every
@@ -346,38 +410,32 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       kemKeyDid: async () =>
         (await database.getPdsRepoKemKey({ did: OWNER }))!
           .kemKeyDid as `did:key:${string}`,
-      xrpc: async (method, nsid, { params = {}, body, headers = {} } = {}) => {
-        const url = new URL(`${TEST_ISSUER}/xrpc/${nsid}`)
-        for (const [name, value] of Object.entries(params)) {
-          url.searchParams.set(name, String(value))
-        }
-        const requestHeaders: Record<string, string> = {
-          host: TEST_PDS_HOSTNAME,
-          authorization: `DPoP ${token}`,
-          dpop: await makeDpopProof({
-            key,
-            method,
-            url: `${TEST_ISSUER}/xrpc/${nsid}`,
-            nonce: currentDpopNonce(),
-            accessToken: token
-          }),
-          ...headers
-        }
-        if (body !== undefined) {
-          requestHeaders['content-type'] = 'application/json'
-        }
-        const handler = method === 'POST' ? xrpcPost : xrpcGet
-        return answerOf(
-          await handler(
-            new NextRequest(url, {
+      send,
+      xrpc: async (method, nsid, { headers = {}, ...call } = {}) =>
+        send(method, nsid, {
+          ...call,
+          headers: {
+            authorization: `DPoP ${token}`,
+            dpop: await makeDpopProof({
+              key,
               method,
-              headers: requestHeaders,
-              body: body === undefined ? undefined : JSON.stringify(body)
+              url: `${TEST_ISSUER}/xrpc/${nsid}`,
+              nonce: currentDpopNonce(),
+              accessToken: token
             }),
-            { params: Promise.resolve({ nsid: [nsid] }) }
-          )
-        )
-      }
+            ...headers
+          }
+        }),
+      // Issuing credentials is not served here yet: signed as it will be.
+      mint: (space, keyId) =>
+        createSpaceCredential({
+          iss: OWNER,
+          sub: space as never,
+          keyId: keyId as `did:key:${string}`,
+          keypair: signingKey
+        }),
+      serviceAuth: (aud, lxm) =>
+        createServiceAuthToken({ keypair: signingKey, iss: OWNER, aud, lxm })
     }
   }
 
@@ -398,6 +456,33 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     expect(account.status, JSON.stringify(account.body)).toBe(200)
     const did = account.body.did as string
     const token = account.body.accessJwt as string
+    const send: Side['send'] = async (
+      method,
+      nsid,
+      { params = {}, body, headers = {} } = {}
+    ) => {
+      const url = new URL(`${PDS_URL}/xrpc/${nsid}`)
+      for (const [name, value] of Object.entries(params)) {
+        url.searchParams.set(name, String(value))
+      }
+      return answerOf(
+        await fetch(url, {
+          method,
+          headers: {
+            ...(body === undefined
+              ? {}
+              : { 'content-type': 'application/json' }),
+            ...headers
+          },
+          body: body === undefined ? undefined : JSON.stringify(body)
+        })
+      )
+    }
+    const xrpc: Side['xrpc'] = (method, nsid, { headers = {}, ...call } = {}) =>
+      send(method, nsid, {
+        ...call,
+        headers: { authorization: `Bearer ${token}`, ...headers }
+      })
     return {
       name: 'reference',
       did,
@@ -410,26 +495,49 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
         }
         return data.verificationMethods.atproto_kem as `did:key:${string}`
       },
-      xrpc: async (method, nsid, { params = {}, body, headers = {} } = {}) => {
-        const url = new URL(`${PDS_URL}/xrpc/${nsid}`)
-        for (const [name, value] of Object.entries(params)) {
-          url.searchParams.set(name, String(value))
-        }
-        return answerOf(
-          await fetch(url, {
-            method,
-            headers: {
-              authorization: `Bearer ${token}`,
-              ...(body === undefined
-                ? {}
-                : { 'content-type': 'application/json' }),
-              ...headers
-            },
-            body: body === undefined ? undefined : JSON.stringify(body)
-          })
+      send,
+      xrpc,
+      mint: async (space, keyId) => {
+        const delegation = await xrpc(
+          'GET',
+          'com.atproto.space.getDelegationToken',
+          { params: { space } }
         )
+        const answer = await send(
+          'POST',
+          'com.atproto.space.authorizeSpaceSync',
+          {
+            body: {
+              space,
+              credentialKey: keyId,
+              delegationToken: delegation.body.token
+            }
+          }
+        )
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+        return answer.body.credential as string
+      },
+      serviceAuth: async (aud, lxm) => {
+        const answer = await xrpc('GET', 'com.atproto.server.getServiceAuth', {
+          params: { aud, lxm }
+        })
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+        return answer.body.token as string
       }
     }
+  }
+
+  /** Gives OWNER, here, an empty copy of the reference account's space. */
+  const holdReferenceSpace = async () => {
+    const { space, did } = sides.reference
+    await database.createPdsSpace({
+      did: OWNER,
+      uri: space,
+      authorityDid: did,
+      spaceType: TYPE,
+      skey: SKEY
+    })
+    return space
   }
 
   const both = async <T>(run: (side: Side) => Promise<T>) => ({
@@ -915,5 +1023,335 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       expect(errors.reference).toEqual({ status: 200, error: undefined })
       expect(errors.ours).toEqual({ status: 400, error: 'UnsupportedPolicy' })
     })
+  })
+
+  // Reads with a space credential, as a sync service makes them: no session,
+  // the credential bound to a key of the reader's, and that key's signature.
+  type CredentialRead = {
+    space?: string
+    credential?: string
+    audience?: string
+    signWith?: P256Keypair
+    mac?: boolean
+    drop?: string
+    params?: Record<string, string | number>
+  }
+  let reader: P256Keypair
+  const PROFILES: Record<
+    string,
+    typeof COMMIT_MAC_PROFILE | typeof RECORD_MAC_PROFILE | undefined
+  > = {
+    getRecord: RECORD_MAC_PROFILE,
+    getLatestCommit: COMMIT_MAC_PROFILE,
+    getRepo: COMMIT_MAC_PROFILE,
+    listRepoOps: COMMIT_MAC_PROFILE
+  }
+
+  const readAs = async (
+    side: Side,
+    method: string,
+    {
+      space = side.space,
+      credential,
+      audience = side.did,
+      signWith = reader,
+      mac = true,
+      drop,
+      params = {}
+    }: CredentialRead = {}
+  ) => {
+    const { headers: signed } = await createSpaceSigHeaders({
+      authorization: `Atproto-Space-Credential ${credential ?? (await side.mint(space, reader.did()))}`,
+      audience: audience as `did:plc:${string}`,
+      keypair: signWith
+    })
+    const headers: Record<string, string> = { ...signed }
+    if (drop) delete headers[drop]
+    const profile = mac ? PROFILES[method] : undefined
+    const encapsulation = await encapsulate(await side.kemKeyDid())
+    if (profile) {
+      headers['accept-signature'] = formatMacRequest(
+        profile,
+        encapsulation.keyShare
+      )
+    }
+    const answer = await side.send('GET', `com.atproto.space.${method}`, {
+      params: { space, repo: side.did, ...params },
+      headers
+    })
+    return { answer, encapsulation }
+  }
+
+  const RECORD = { collection: ABC, rkey: 'k3' }
+
+  describe('check 6: reads with a space credential', () => {
+    beforeAll(async () => {
+      reader = await P256Keypair.create()
+    })
+
+    it('answers the same as the reference, with MACs that verify', async () => {
+      const answers = await both(async (side) => {
+        const normalize = normalizer(side)
+        const out: Record<string, unknown> = {}
+        for (const [method, params] of [
+          ['getRecord', RECORD],
+          ['listRecords', { limit: 100 }],
+          ['getLatestCommit', {}],
+          ['listRepoOps', { limit: 100 }],
+          ['listBlobs', {}]
+        ] as const) {
+          const { answer, encapsulation } = await readAs(side, method, {
+            params
+          })
+          expect(
+            answer.status,
+            `${side.name} ${method} ${JSON.stringify(answer.body)}`
+          ).toBe(200)
+          out[method] = normalize({ ...answer.body, cursor: undefined })
+          const mac = { ...encapsulation, headers: answer.headers }
+          if (method === 'getRecord') {
+            await verifyRecord(jsonToLex(answer.body as never) as never, {
+              ...mac,
+              uri: `${side.space}/${side.did}/${ABC}/k3` as never
+            })
+          } else if (PROFILES[method]) {
+            verifyCommit(
+              jsonToLex(answer.body.commit as never) as SpaceCommit,
+              { ...mac, space: side.space as never, repo: side.did as never }
+            )
+          }
+        }
+        const { answer: star, encapsulation } = await readAs(side, 'getRepo')
+        const verified = await verifyRepoStarFull([star.bytes], {
+          ...encapsulation,
+          headers: star.headers,
+          space: side.space as never,
+          repo: side.did as never
+        })
+        out.getRepo = verified.records.map(({ cid }) => cid.toString())
+        return out
+      })
+      expect(answers.ours.getRepo).toHaveLength(5)
+      expect(answers.ours).toEqual(answers.reference)
+    })
+
+    it.each<{
+      description: string
+      method?: string
+      input: (side: Side) => CredentialRead | Promise<CredentialRead>
+      expected: { status: number; error: string }
+    }>([
+      ...['getRecord', 'getLatestCommit', 'getRepo', 'listRepoOps'].map(
+        (method) => ({
+          description: `${method} without a MAC request`,
+          method,
+          input: () => ({
+            mac: false,
+            params: method === 'getRecord' ? RECORD : {}
+          }),
+          expected: { status: 400, error: 'InvalidSpaceMac' }
+        })
+      ),
+      {
+        description: 'a credential for another space',
+        input: async (side) => ({
+          credential: await side.mint(side.space, reader.did()),
+          space: `at:space/${side.did}/${TYPE}/another`
+        }),
+        expected: { status: 400, error: 'InvalidCredential' }
+      },
+      {
+        description: 'a request signed for another account',
+        input: () => ({ audience: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa' }),
+        expected: { status: 401, error: 'BadSpaceAudience' }
+      },
+      {
+        description: 'a request signed by another key',
+        input: async () => ({ signWith: await P256Keypair.create() }),
+        expected: { status: 401, error: 'BadSpaceSignature' }
+      },
+      {
+        description: 'a request with no signature',
+        input: () => ({ drop: 'signature' }),
+        expected: { status: 401, error: 'BadSpaceSignature' }
+      },
+      {
+        description: 'a request with no audience',
+        input: () => ({ drop: 'atproto-space-audience' }),
+        expected: { status: 401, error: 'BadSpaceSignature' }
+      },
+      {
+        description: 'a credential another key signed',
+        input: async (side) => ({
+          credential: await createSpaceCredential({
+            iss: side.did as never,
+            sub: side.space as never,
+            keyId: reader.did() as never,
+            keypair: await Secp256k1Keypair.create()
+          })
+        }),
+        expected: { status: 401, error: 'BadJwtSignature' }
+      },
+      {
+        description: 'a credential that is not the authority’s',
+        input: async (side) => ({
+          credential: await createSpaceCredential({
+            iss: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
+            sub: side.space as never,
+            keyId: reader.did() as never,
+            keypair: await Secp256k1Keypair.create()
+          })
+        }),
+        expected: { status: 401, error: 'BadJwtIss' }
+      },
+      {
+        description: 'a credential that is no token',
+        input: () => ({ credential: 'junk' }),
+        expected: { status: 401, error: 'BadJwt' }
+      },
+      {
+        description: 'service auth in place of a credential',
+        input: async (side) => ({
+          credential: await side.serviceAuth(side.did, NOTIFY)
+        }),
+        expected: { status: 401, error: 'BadJwtType' }
+      }
+    ])(
+      'refuses $description as the reference does',
+      async ({ method = 'listRecords', input, expected }) => {
+        const errors = await both(async (side) =>
+          errorOf((await readAs(side, method, await input(side))).answer)
+        )
+        expect(errors.reference, 'the reference').toEqual(expected)
+        expect(errors.ours, 'ours').toEqual(expected)
+      }
+    )
+
+    it('takes a credential the reference issued, for our copy of its space', async () => {
+      const space = await holdReferenceSpace()
+      const credential = await sides.reference.mint(space, reader.did())
+      const { answer } = await readAs(sides.ours, 'listRecords', {
+        space,
+        credential
+      })
+      expect(answer).toMatchObject({ status: 200, body: { records: [] } })
+    })
+  })
+
+  describe('check 7: notifyCredentialsRevoked', () => {
+    const jtiOf = (jwt: string) =>
+      JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'))
+        .jti as string
+    const notify = (
+      side: Side,
+      token: string | null,
+      credentials: string[],
+      space = side.space
+    ) =>
+      side.send('POST', NOTIFY, {
+        headers: token === null ? {} : { authorization: `Bearer ${token}` },
+        body: { space, credentials }
+      })
+
+    it('revokes a credential on both sides', async () => {
+      const results = await both(async (side) => {
+        const credential = await side.mint(side.space, reader.did())
+        const before = await readAs(side, 'listRecords', { credential })
+        const notice = await notify(
+          side,
+          await side.serviceAuth(side.did, NOTIFY),
+          [jtiOf(credential), jtiOf(credential)]
+        )
+        const after = await readAs(side, 'listRecords', { credential })
+        return {
+          before: before.answer.status,
+          notice: [notice.status, notice.bytes.length],
+          after: errorOf(after.answer)
+        }
+      })
+      expect(results.reference).toEqual({
+        before: 200,
+        notice: [200, 0],
+        after: { status: 401, error: 'CredentialRevoked' }
+      })
+      expect(results.ours).toEqual(results.reference)
+    })
+
+    it('takes the reference’s notice about its own space', async () => {
+      const space = await holdReferenceSpace()
+      const credential = await sides.reference.mint(space, reader.did())
+      const token = await sides.reference.serviceAuth(OWNER, NOTIFY)
+      const read = () =>
+        readAs(sides.ours, 'listRecords', { space, credential })
+      expect((await read()).answer.status).toBe(200)
+      const notice = await notify(sides.ours, token, [jtiOf(credential)], space)
+      expect(notice.status, JSON.stringify(notice.body)).toBe(200)
+      expect(errorOf((await read()).answer)).toEqual({
+        status: 401,
+        error: 'CredentialRevoked'
+      })
+      // Good for one call here (the reference takes it again until it expires).
+      expect(
+        errorOf(await notify(sides.ours, token, ['another'], space))
+      ).toEqual({ status: 401, error: 'JwtReplayed' })
+    })
+
+    it.each<{
+      description: string
+      token: (side: Side) => Promise<string | null>
+      space?: string
+      credentials?: string[]
+      expected: { status: number; error: string }
+    }>([
+      {
+        description: 'a space of another authority',
+        token: (side) => side.serviceAuth(side.did, NOTIFY),
+        space: `at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/${TYPE}/x`,
+        expected: { status: 403, error: 'Forbidden' }
+      },
+      {
+        description: 'an account hosted elsewhere',
+        token: (side) =>
+          side.serviceAuth('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', NOTIFY),
+        expected: { status: 403, error: 'Forbidden' }
+      },
+      {
+        description: 'a token for another method',
+        token: (side) =>
+          side.serviceAuth(side.did, 'com.atproto.space.notifyRepoUpdate'),
+        expected: { status: 401, error: 'BadJwtLexiconMethod' }
+      },
+      {
+        description: 'no token',
+        token: async () => null,
+        expected: { status: 401, error: 'MissingJwt' }
+      },
+      {
+        description: 'a token another key signed',
+        token: async (side) =>
+          createServiceAuthToken({
+            keypair: await Secp256k1Keypair.create(),
+            iss: side.did,
+            aud: side.did,
+            lxm: NOTIFY
+          }),
+        expected: { status: 401, error: 'BadJwtSignature' }
+      },
+      {
+        description: 'over 100 credentials',
+        token: (side) => side.serviceAuth(side.did, NOTIFY),
+        credentials: Array.from({ length: 101 }, (_, i) => `jti-${i}`),
+        expected: { status: 400, error: 'InvalidRequest' }
+      }
+    ])(
+      'refuses $description as the reference does',
+      async ({ token, space, credentials = ['jti'], expected }) => {
+        const errors = await both(async (side) =>
+          errorOf(await notify(side, await token(side), credentials, space))
+        )
+        expect(errors.reference, 'the reference').toEqual(expected)
+        expect(errors.ours, 'ours').toEqual(expected)
+      }
+    )
   })
 })

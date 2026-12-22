@@ -1,10 +1,4 @@
 import { DidResolverCommon } from '@atproto-labs/did-resolver'
-import {
-  P256_JWT_ALG,
-  SECP256K1_JWT_ALG,
-  formatDidKey,
-  multibaseToBytes
-} from '@atproto/crypto'
 import { extractAtprotoData, isAtprotoDid } from '@atproto/did'
 import type { LexiconPermissionSet } from '@atproto/oauth-scopes'
 import { verifyRecords } from '@atproto/repo'
@@ -14,6 +8,7 @@ import { z } from 'zod'
 
 import { getPlcDirectoryUrl } from '@/lib/config/blueskyPds'
 import { blueskyFetch } from '@/lib/services/bluesky/fetch'
+import { toDidKey } from '@/lib/services/pds/keys'
 import { logger } from '@/lib/utils/logger'
 import { safeImageFetch } from '@/lib/utils/safeImageDownload'
 import { readResponseArrayBufferWithLimit } from '@/lib/utils/streamLimit'
@@ -126,17 +121,6 @@ const resolveAuthorityDid = async (nsid: string): Promise<string> => {
     throw new Error('The authority names no single atproto DID')
   }
   return dids[0]
-}
-
-const toDidKey = (key: { type: string; publicKeyMultibase: string }) => {
-  if (key.type === 'Multikey') return `did:key:${key.publicKeyMultibase}`
-  const bytes = multibaseToBytes(key.publicKeyMultibase)
-  return formatDidKey(
-    key.type === 'EcdsaSecp256r1VerificationKey2019'
-      ? P256_JWT_ALG
-      : SECP256K1_JWT_ALG,
-    bytes
-  )
 }
 
 // The record from the authority's repo, checked against the commit its own
