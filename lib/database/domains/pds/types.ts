@@ -522,7 +522,10 @@ export interface PdsSpaceWriter {
 /** The next `spaceRev` after the space's current one (null before any). */
 export type NextPdsSpaceRev = (current: string | null) => string
 
-/** Where a sync service hears of a space's updates, and its token for them. */
+/**
+ * Where a sync service hears of a space's updates (stored as an https origin),
+ * and its token for them.
+ */
 export type PdsSpaceNotifyEndpoint = { endpoint: string; token: string }
 
 export interface PdsSpaceRecord {
@@ -883,7 +886,7 @@ export interface PdsDatabase {
     cursor?: string
     limit?: number
   }): Promise<PdsSpaceWriter[]>
-  /** Whether the space knows this endpoint and token, a lapsed one included. */
+  /** Whether this endpoint and token are registered and have not lapsed. */
   hasPdsSpaceNotifyRegistration(
     params: { spaceId: number } & PdsSpaceNotifyEndpoint
   ): Promise<boolean>

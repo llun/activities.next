@@ -767,6 +767,7 @@ describe('Spaces hosting', () => {
       await write(ref, 'first')
       vi.mocked(safeRemoteFetch).mockImplementation(echo)
       const notify = { ...NOTIFY, endpoint: 'https://sync.example/a?b=c' }
+      const stored = { ...notify, endpoint: 'https://sync.example' }
       const authorized = await authorize(ref, { notify })
       expect(authorized.status).toBe(200)
 
@@ -794,7 +795,7 @@ describe('Spaces hosting', () => {
       ).payload
       const [row, ...rest] = await registrations(ref)
       expect(rest).toEqual([])
-      expect(row).toMatchObject(notify)
+      expect(row).toMatchObject(stored)
       expect(Number(row.expiresAt)).toBe(exp * 1000)
     })
 
@@ -805,7 +806,7 @@ describe('Spaces hosting', () => {
       await db
         .updateTable('pds_space_notify_registrations')
         .set({
-          expiresAt: new Date(Date.now() - 60_000),
+          expiresAt: new Date(Date.now() + 60_000),
           expiryNotified: true,
           pendingNotice: 'registrationExpired',
           noticeAttempts: 2,
@@ -813,7 +814,14 @@ describe('Spaces hosting', () => {
         })
         .where('spaceId', '=', await spaceIdOf(ref))
         .execute()
-      expect((await authorize(ref, { notify: NOTIFY })).status).toBe(200)
+      // However the same origin is written.
+      for (const endpoint of [
+        NOTIFY.endpoint,
+        'https://SYNC.example:443/another/path?q#f'
+      ]) {
+        const notify = { ...NOTIFY, endpoint }
+        expect((await authorize(ref, { notify })).status).toBe(200)
+      }
       expect(calls()).toHaveLength(1)
       const [row, ...rest] = await registrations(ref)
       expect(rest).toEqual([])
@@ -829,6 +837,36 @@ describe('Spaces hosting', () => {
       await authorize(ref, { notify: { ...NOTIFY, token: 'second' } })
       expect(calls()).toHaveLength(2)
       expect(await registrations(ref)).toHaveLength(2)
+    })
+
+    it('is confirmed again once it has lapsed', async () => {
+      const ref = await createSpace()
+      mockFetch(echo)
+      await authorize(ref, { notify: NOTIFY })
+      const lapsed = Date.now() - 1_000
+      await db
+        .updateTable('pds_space_notify_registrations')
+        .set({ expiresAt: new Date(lapsed) })
+        .where('spaceId', '=', await spaceIdOf(ref))
+        .execute()
+
+      mockFetch(async () => {
+        throw new Error('gone')
+      })
+      expect(await authorize(ref, { notify: NOTIFY })).toMatchObject({
+        status: 400,
+        body: { error: 'RegistrationNotConfirmed' }
+      })
+      expect(calls()).toHaveLength(2)
+      const [refused] = await registrations(ref)
+      expect(Number(refused.expiresAt)).toBe(lapsed)
+
+      mockFetch(echo)
+      expect((await authorize(ref, { notify: NOTIFY })).status).toBe(200)
+      expect(calls()).toHaveLength(3)
+      const [row, ...rest] = await registrations(ref)
+      expect(rest).toEqual([])
+      expect(Number(row.expiresAt)).toBeGreaterThan(Date.now())
     })
 
     it('is refused, with no credential, unless the endpoint echoes the challenge', async () => {

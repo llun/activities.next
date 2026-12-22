@@ -750,7 +750,7 @@ export const listPdsSpaceWriters = async (
 const registrationKeyOf = ({ endpoint, token }: PdsSpaceNotifyEndpoint) =>
   createHash('sha256').update(`${endpoint}\n${token}`).digest('base64url')
 
-/** Whether the space knows the endpoint and token, a lapsed one included. */
+/** Whether the endpoint and token are registered and have not lapsed. */
 export const hasPdsSpaceNotifyRegistration = async (
   db: Db,
   { spaceId, ...registration }: { spaceId: number } & PdsSpaceNotifyEndpoint
@@ -760,6 +760,7 @@ export const hasPdsSpaceNotifyRegistration = async (
     .select('id')
     .where('spaceId', '=', spaceId)
     .where('registrationKey', '=', registrationKeyOf(registration))
+    .where('expiresAt', '>', timestampValue(new Date()))
     .executeTakeFirst()
   return row !== undefined
 }

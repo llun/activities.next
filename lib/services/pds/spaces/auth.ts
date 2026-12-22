@@ -87,14 +87,12 @@ const targetAuthority = (target: SpaceTarget): string => {
 }
 
 /**
- * Refuses the call unless `target` is one of the session's own spaces (only
- * those are served: another authority, or a wildcard one, is
- * `InsufficientScope`) and the session's `space:` permissions cover
- * `operation` on it (`InsufficientScope`, with the DPoP headers).
- * `transition:generic` grants no space access.
+ * Refuses the call unless this is an OAuth session whose `space:` permissions
+ * cover `operation` on `target`, whoever's space it is (`InsufficientScope`,
+ * with the DPoP headers). `transition:generic` grants no space access.
  */
-export const assertPdsSpacePermission = (
-  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions' | 'did'>,
+export const assertPdsOAuthSpacePermission = (
+  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions'>,
   target: SpaceTarget,
   operation: SpacePermissionMatchOperation
 ): void => {
@@ -103,12 +101,26 @@ export const assertPdsSpacePermission = (
   if (session.kind !== 'oauth') {
     throw new PdsInvalidTokenError('Bad token scope')
   }
-  if (targetAuthority(target) !== session.did) {
-    throw new PdsInsufficientScopeError('Only your own spaces are served here')
-  }
   assertPdsPermission(session, (permissions) =>
     permissions.assertSpace(target, operation)
   )
+}
+
+/**
+ * Refuses the call unless `target` is one of the session's own spaces (only
+ * those are served: another authority, or a wildcard one, is
+ * `InsufficientScope`) and the session's `space:` permissions cover
+ * `operation` on it (`assertPdsOAuthSpacePermission`).
+ */
+export const assertPdsSpacePermission = (
+  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions' | 'did'>,
+  target: SpaceTarget,
+  operation: SpacePermissionMatchOperation
+): void => {
+  if (targetAuthority(target) !== session.did) {
+    throw new PdsInsufficientScopeError('Only your own spaces are served here')
+  }
+  assertPdsOAuthSpacePermission(session, target, operation)
 }
 
 /**

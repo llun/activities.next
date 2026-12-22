@@ -583,7 +583,7 @@ Run it before and after the `migrate_hosted_bluesky_ownership` migration and `di
 
 ## Spaces Probe
 
-`scripts/maintenance/spacesProbe.ts` checks [atproto Spaces](mastodon-api-compatibility.md#embedded-bluesky-pds-preview) on a live server from outside, as an app and a sync service: it creates a space, writes to it, trades a delegation token for a space credential, reads the space back with it, checks the MACs with the KEM key in the PLC directory, and deletes the space. **It writes to the account it signs in to, so use a test account.** Its DID must be in the server's `spaces.allowDids`.
+`scripts/maintenance/spacesProbe.ts` checks [atproto Spaces](mastodon-api-compatibility.md#embedded-bluesky-pds-preview) on a live server from outside, as an app and a sync service: it creates a space, writes to it, trades a delegation token for a space credential, reads the space back with it, checks the MACs with the KEM key in the PLC directory, and deletes the space. A blob goes into the space too, to check that the public repo and its blob list stay as they were. **It writes to the account it signs in to, so use a test account.** Its DID must be in the server's `spaces.allowDids`.
 
 ```bash
 node scripts/maintenance/spacesProbe.ts sign-in --did <did> --session-file <path>
@@ -593,7 +593,7 @@ node scripts/maintenance/spacesProbe.ts run --did <did> --session-file <path>
 node scripts/maintenance/spacesProbe.ts sign-out --did <did> --session-file <path>
 ```
 
-Run it with Node itself: `scripts/run.cjs` cannot load the atproto packages, which are ESM only. The first `sign-in` prints the account's handle and stops; the second, with that handle, prints a link. The account's owner opens it and approves, and `finish` reads the `http://127.0.0.1/…` address the browser ends on (the page itself does not load). The sign-in asks for the space type `dev.llun.spacestest.space` and nothing else, every call is limited to spaces of that account and type whose key starts with `probe-`, and nothing secret is printed. The session file is created with mode `0600` and holds a live session: end it with `sign-out`.
+Run it with Node itself: `scripts/run.cjs` cannot load the atproto packages, which are ESM only. The first `sign-in` prints the account's handle and stops; the second, with that handle, prints a link. The account's owner opens it within 5 minutes and approves, and within 1 minute of that `finish` reads the `http://127.0.0.1/…` address the browser ends on (the page itself does not load); run `sign-in` again if either expired. Behind a proxy, set `NODE_USE_ENV_PROXY=1`. The sign-in asks for the space type `dev.llun.spacestest.space` and for `text/plain` blobs, every space call is limited to spaces of that account and type whose key starts with `probe-`, and nothing secret is printed. The session file is created with mode `0600` and holds a live session: keep it in a directory only its owner can write, and end the session with `sign-out`. When the server does not confirm that the session ended, `sign-out` exits with 1 and keeps the file: run it again, or end the session under Signed-in apps in the account's settings and delete the file.
 
 ## Semantic search (optional)
 

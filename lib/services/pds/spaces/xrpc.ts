@@ -34,10 +34,7 @@ import { isPdsSpacesAllowedDid } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
 import type { PdsSpace } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
-import {
-  type PdsAccessPrincipal,
-  assertPdsPermission
-} from '@/lib/services/pds/bearerAuth'
+import type { PdsAccessPrincipal } from '@/lib/services/pds/bearerAuth'
 import { resolvePdsBlobObjectStore } from '@/lib/services/pds/blobStorage'
 import {
   MAX_PDS_NSID_LENGTH,
@@ -72,6 +69,7 @@ import {
 
 import {
   type PdsSpaceAccess,
+  assertPdsOAuthSpacePermission,
   assertPdsSpacePermission,
   withSpaceSession
 } from './auth'
@@ -406,15 +404,14 @@ export const handleListSpaces = spaceMethod(
   async (database, session, context) => {
     const params = readParams(context, ListSpacesParams)
     if (params instanceof Response) return params
-    assertPdsPermission(session, (permissions) =>
-      permissions.assertSpace(
-        {
-          spaceType: params.spaceType ?? '*',
-          authority: params.spaceDid ?? '*',
-          skey: '*'
-        } as never,
-        { action: 'read_self' }
-      )
+    assertPdsOAuthSpacePermission(
+      session,
+      {
+        spaceType: params.spaceType ?? '*',
+        authority: params.spaceDid ?? '*',
+        skey: '*'
+      } as never,
+      { action: 'read_self' }
     )
     if (params.cursor !== undefined) {
       try {
@@ -1054,9 +1051,7 @@ export const handleGetSpaceDelegationToken = spaceMethod(
     const params = readParams(context, z.object({ space: Space }))
     if (params instanceof Response) return params
     const ref = toSpaceRef(params.space)
-    assertPdsPermission(session, (permissions) =>
-      permissions.assertSpace(ref, { action: 'read' })
-    )
+    assertPdsOAuthSpacePermission(session, ref, { action: 'read' })
     const limit = await consumePdsSpaceTokenRateLimit(database, session.did)
     if (!limit.allowed) {
       return xrpcRateLimitExceededResponse(

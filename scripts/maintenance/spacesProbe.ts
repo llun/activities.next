@@ -10,13 +10,15 @@
  *     that handle is given back with `--handle`;
  *   - the session file belongs to one DID; every command must name it, and a
  *     sign-in as another account is refused and revoked;
- *   - the sign-in asks for one space type (SPACE_TYPE) and nothing else, and
- *     every call is checked before it is sent: only the methods below, only a
- *     space of that DID and type whose key starts with `probe-`.
+ *   - the sign-in asks for one space type (SPACE_TYPE) and plain-text blobs
+ *     (one goes into the space), and every space call is checked before it is
+ *     sent: only the methods below, only a space of that DID and type whose key
+ *     starts with `probe-`.
  *
  * It prints step names, statuses and error names, never a token, credential,
  * key or record. The session file holds a live session: it is created with mode
- * 0600 and refused when others can read it. `sign-out` ends the session.
+ * 0600 and refused when others can read it, so keep it in a directory only you
+ * can write. `sign-out` ends the session.
  *
  * Usage (Node runs it as it is: `scripts/run.cjs` cannot load the ESM-only
  * atproto packages):
@@ -25,9 +27,10 @@
  *   node scripts/maintenance/spacesProbe.ts run --did <did> --session-file <path>
  *   node scripts/maintenance/spacesProbe.ts sign-out --did <did> --session-file <path>
  *
- * `sign-in` prints a link. The account's owner opens it, approves, and hands
- * back the `http://127.0.0.1/...` address the browser ends on (the page itself
- * does not load); `finish` reads it from standard input within a minute.
+ * `sign-in` prints a link, good for 5 minutes. The account's owner opens it,
+ * approves, and hands back the `http://127.0.0.1/...` address the browser ends
+ * on (the page itself does not load); `finish` reads it from standard input
+ * within a minute. If either expired, run `sign-in` again.
  * Behind a proxy set NODE_USE_ENV_PROXY=1.
  */
 import { P256Keypair } from '@atproto/crypto'
@@ -60,10 +63,11 @@ const PLC_DIRECTORY = 'https://plc.directory'
 export const SPACE_TYPE = 'dev.llun.spacestest.space'
 const COLLECTION = 'dev.llun.spacestest.record'
 const SKEY_PREFIX = 'probe-'
+const BLOB_TYPE = 'text/plain'
 const REDIRECT_URI = 'http://127.0.0.1/callback'
 // The collection and each `manage` are named: a bare `space:` permission takes
 // its collections from the type's published lexicon and grants no management.
-const SCOPE = `atproto space:${SPACE_TYPE}?collection=${COLLECTION}&manage=create&manage=update&manage=delete`
+const SCOPE = `atproto blob:${BLOB_TYPE} space:${SPACE_TYPE}?collection=${COLLECTION}&manage=create&manage=update&manage=delete`
 const POLICY = { $type: 'com.atproto.personalspace.policy' }
 const REQUEST_TIMEOUT_MS = 30_000
 
@@ -74,6 +78,19 @@ type Json = Record<string, unknown>
 /** A refusal or a failed check, whose message is safe to print. */
 export class ProbeError extends Error {
   name = 'ProbeError'
+}
+
+// Never another error's message, which can quote what it was handling: its
+// class, and why when one of the probe's own refusals is behind it.
+const describeError = (error: unknown): string => {
+  if (error instanceof ProbeError) return error.message
+  if (!(error instanceof Error)) return 'unknown error'
+  let cause = error.cause
+  while (cause instanceof Error && !(cause instanceof ProbeError)) {
+    cause = cause.cause
+  }
+  const name = error.constructor.name
+  return cause instanceof ProbeError ? `${name}: ${cause.message}` : name
 }
 
 export type ProbeIo = {
@@ -147,12 +164,15 @@ const readSessionFile = (file: string, did: string): SessionFile | null => {
   if (!stat.isFile() || (stat.mode & 0o077) !== 0) {
     throw new ProbeError('The session file must be a file only you can read')
   }
-  let stored: SessionFile
+  let stored: SessionFile | null
   try {
     stored = JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch {
     // Not the parser's error, which quotes the file.
     throw new ProbeError('The session file is not valid JSON')
+  }
+  if (!stored?.did || !stored.state || !stored.session) {
+    throw new ProbeError('The session file is not one this probe wrote')
   }
   if (stored.did !== did) {
     throw new ProbeError('The session file belongs to another DID')
@@ -258,7 +278,9 @@ export const signIn = async (
   const url = await createClient(io, identity, sessionFile).authorize(did, {
     scope: SCOPE
   })
-  io.print('Open this link, approve, and give `finish` the address it ends on:')
+  io.print(
+    'Open this link within 5 minutes and approve, then give `finish` the address it ends on within 1 minute. If either expired, run sign-in again.'
+  )
   io.print(url.toString())
 }
 
@@ -280,11 +302,9 @@ export const finishSignIn = async (
     throw new ProbeError(`The address does not start with ${REDIRECT_URI}`)
   }
   const client = createClient(io, identity, sessionFile)
-  const { session } = await client.callback(address.searchParams)
-  if (session.did !== did) {
-    await session.signOut()
-    throw new ProbeError('Signed in as another account')
-  }
+  // Another account's session is refused, and ended, by the client: its
+  // identity resolver knows only this DID.
+  await client.callback(address.searchParams)
   io.print(`Signed in as ${identity.handle ?? did}`)
 }
 
@@ -293,8 +313,30 @@ export const signOut = async (
   { did, sessionFile }: ProbeOptions
 ): Promise<void> => {
   const identity = await readIdentity(io, did)
-  if (!readSessionFile(sessionFile, did)) return
-  await createClient(io, identity, sessionFile).revoke(did as Did)
+  const stored = readSessionFile(sessionFile, did)
+  if (!stored) throw new ProbeError('There is no session file')
+  if (stored.session[did]) {
+    // The client forgets the session and hides a failed revocation, so its
+    // answer is read here: the last POST's, as the first may ask for a nonce.
+    let status: number | null = null
+    const fetch: ProbeIo['fetch'] = async (input, init) => {
+      const post =
+        (input instanceof Request ? input.method : init?.method) === 'POST'
+      if (post) status = null
+      const response = await io.fetch(input, init)
+      if (post) status = response.status
+      return response
+    }
+    await createClient({ ...io, fetch }, identity, sessionFile)
+      .revoke(did as Did)
+      .catch(() => {})
+    if (status !== 200) {
+      writeSessionFile(sessionFile, stored)
+      throw new ProbeError(
+        `The server did not end the session (${status ?? 'no answer'}). The session file is kept: run sign-out again, or end the session under Signed-in apps in the account’s settings and delete the file`
+      )
+    }
+  }
   fs.rmSync(sessionFile, { force: true })
   io.print('Signed out')
 }
@@ -412,6 +454,24 @@ const callAsApp = async (
   )
 }
 
+// A blob of no space or record until a record names it. Its text is this run's
+// own, so no public record has the same blob.
+const uploadBlob = async (
+  session: OAuthSession,
+  text: string
+): Promise<unknown> => {
+  const answer = await session.fetchHandler(
+    '/xrpc/com.atproto.repo.uploadBlob',
+    {
+      method: 'POST',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: { 'content-type': BLOB_TYPE },
+      body: text
+    }
+  )
+  return expectOk(await toAnswer(answer)).body.blob
+}
+
 // A public call, or one that authenticates in its own headers or body.
 const callPds = async (
   io: ProbeIo,
@@ -449,11 +509,8 @@ export const runProbe = async (
   const session = await createClient(io, identity, sessionFile).restore(
     did as Did
   )
-  if (session.did !== did) throw new ProbeError('Signed in as another account')
 
   let failures = 0
-  // A step's error is named, never quoted: a library's message can hold what it
-  // was checking.
   const step = async <T>(
     name: string,
     run: () => Promise<T>
@@ -464,13 +521,7 @@ export const runProbe = async (
       return result
     } catch (error) {
       failures += 1
-      const reason =
-        error instanceof ProbeError
-          ? error.message
-          : error instanceof Error
-            ? error.name
-            : 'failed'
-      io.print(`FAIL  ${name}: ${reason}`)
+      io.print(`FAIL  ${name}: ${describeError(error)}`)
       return null
     }
   }
@@ -519,8 +570,9 @@ export const runProbe = async (
   const delegate = async () =>
     expectOk(await asApp('getDelegationToken', { space })).body.token as string
 
+  let created: boolean | null = false
   const probe = async () => {
-    const created = await step('createSpace', async () => {
+    created = await step('createSpace', async () => {
       const { body } = expectOk(
         await asApp('createSpace', {
           spaceType: SPACE_TYPE,
@@ -533,6 +585,7 @@ export const runProbe = async (
     })
     if (!created) return
 
+    const blob = await step('uploadBlob', () => uploadBlob(session, skey))
     await step('applyWrites', async () => {
       expectOk(
         await asApp('applyWrites', {
@@ -543,7 +596,7 @@ export const runProbe = async (
             $type: 'com.atproto.space.applyWrites#create',
             collection: COLLECTION,
             rkey,
-            value: { $type: COLLECTION, text: rkey }
+            value: { $type: COLLECTION, text: rkey, ...(blob ? { blob } : {}) }
           }))
         })
       )
@@ -669,9 +722,11 @@ export const runProbe = async (
     // An earlier run that was cut short may have left one behind.
     await step('delete the probe’s spaces', deleteProbeSpaces)
   }
-  await step('the deleted space says so', async () =>
-    expectError(await authorize(), 'SpaceDeleted')
-  )
+  if (created) {
+    await step('the deleted space says so', async () =>
+      expectError(await authorize(), 'SpaceDeleted')
+    )
+  }
   io.print(failures === 0 ? 'All steps passed' : `${failures} step(s) failed`)
   return failures
 }
@@ -717,11 +772,10 @@ export const main = async (io: ProbeIo, args: string[]): Promise<number> => {
     })
     return failures ? 1 : 0
   } catch (error) {
-    // The OAuth client's messages can quote an answer; its class cannot.
     io.print(
       error instanceof ProbeError
         ? error.message
-        : `Failed: ${error instanceof Error ? error.name : 'unknown error'}`
+        : `Failed: ${describeError(error)}`
     )
     return 1
   }

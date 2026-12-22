@@ -29,7 +29,10 @@ import { SPACE_TYPE, assertProbeSpace, main } from './spacesProbe'
 // The probe against this server's own route handlers and a stand-in PLC
 // directory: no test here reaches a network.
 
-const holder = vi.hoisted(() => ({ db: null as Database | null }))
+const holder = vi.hoisted(() => ({
+  db: null as Database | null,
+  blobs: ''
+}))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
 vi.mock('@/lib/config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -37,7 +40,8 @@ vi.mock('@/lib/config', async (importOriginal) => ({
     ({
       host: 'social.example',
       trustedHosts: [],
-      secretPhase: 'test-secret-phase'
+      secretPhase: 'test-secret-phase',
+      mediaStorage: { type: 'fs', path: holder.blobs }
     }) as never,
   getBaseURL: () => 'https://social.example'
 }))
@@ -70,7 +74,7 @@ const routes: Record<string, Handler> = {
 
 describe('spacesProbe', () => {
   const testDb = createTestDatabase()
-  const { database } = testDb
+  const { database, db } = testDb
   const saved = {
     pds: process.env.ACTIVITIES_BLUESKY_PDS,
     keys: process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
@@ -82,6 +86,8 @@ describe('spacesProbe', () => {
   let publishKem: boolean
   let printed: string[]
   let requested: { url: URL; body: string | undefined }[]
+  // Answers in a route's place, when set.
+  let respond: (path: string) => Promise<Response> | null
 
   // A real PLC `/data` answer for DID; the KEM key once it is "published".
   const plcData = async (did: string) => ({
@@ -129,8 +135,20 @@ describe('spacesProbe', () => {
     }
     const handler = routes[url.pathname]
     if (!handler) return new Response('Not Found', { status: 404 })
-    return handler(nextRequest, { params: Promise.resolve({}) })
+    return (
+      respond(url.pathname) ??
+      handler(nextRequest, { params: Promise.resolve({}) })
+    )
   }
+
+  const oauthSessions = async () =>
+    (
+      await db
+        .selectFrom('pds_oauth_sessions')
+        .select('id')
+        .where('did', '=', DID)
+        .execute()
+    ).length
 
   const probe = (command: string, extra: string[] = [], input = '') => {
     printed = []
@@ -177,6 +195,7 @@ describe('spacesProbe', () => {
     const address = await approve(printed.at(-1)!)
     expect(await probe('finish', [], `${address}\n`)).toBe(0)
     expect(printed).toEqual([`Signed in as ${HANDLE}`])
+    expect(await oauthSessions()).toBe(1)
     return address
   }
 
@@ -222,13 +241,16 @@ describe('spacesProbe', () => {
     publishKem = true
     printed = []
     requested = []
+    respond = () => null
+    holder.blobs = path.join(directory, 'blobs')
     vi.mocked(getServerAuthSession).mockResolvedValue({
       user: { email: `probe@${TEST_DOMAIN}` }
     } as never)
     vi.mocked(getActorFromSession).mockResolvedValue(actor as never)
   })
 
-  afterEach(() => {
+  afterEach(async () => {
+    await db.deleteFrom('pds_oauth_sessions').execute()
     fs.rmSync(directory, { recursive: true, force: true })
   })
 
@@ -259,6 +281,7 @@ describe('spacesProbe', () => {
     expect(printed).toEqual([
       'ok    read the public repo',
       'ok    createSpace',
+      'ok    uploadBlob',
       'ok    applyWrites',
       'ok    getDelegationToken',
       'ok    authorizeSpaceSync',
@@ -293,6 +316,8 @@ describe('spacesProbe', () => {
     }
 
     expect(await probe('sign-out')).toBe(0)
+    expect(printed).toEqual(['Signed out'])
+    expect(await oauthSessions()).toBe(0)
     expect(fs.existsSync(sessionFile)).toBe(false)
     expect(await probe('run')).toBe(1)
     expect(printed).toEqual(['Sign in first'])
@@ -325,6 +350,89 @@ describe('spacesProbe', () => {
     ).toHaveLength(3)
   })
 
+  it('keeps the session file, and says so, until the server ends the session', async () => {
+    await signIn()
+    const stored = fs.readFileSync(sessionFile, 'utf8')
+    for (const [reply, status] of [
+      [async () => new Response('{}', { status: 503 }), '503'],
+      [
+        async () => {
+          throw new TypeError('no network')
+        },
+        'no answer'
+      ]
+    ] as const) {
+      respond = (path) => (path.endsWith('/revoke') ? reply() : null)
+      expect(await probe('sign-out')).toBe(1)
+      expect(printed).toEqual([
+        expect.stringMatching(
+          `^The server did not end the session \\(${status}\\)\\. .*Signed-in apps`
+        )
+      ])
+      expect(await oauthSessions()).toBe(1)
+      expect(fs.readFileSync(sessionFile, 'utf8')).toBe(stored)
+      expect(fs.statSync(sessionFile).mode & 0o777).toBe(0o600)
+    }
+    // Only the last answer counts: a server may ask for a DPoP nonce first.
+    let asked = false
+    respond = (path) => {
+      if (asked || !path.endsWith('/revoke')) return null
+      asked = true
+      return Promise.resolve(
+        Response.json(
+          { error: 'use_dpop_nonce' },
+          { status: 400, headers: { 'dpop-nonce': 'fresh' } }
+        )
+      )
+    }
+    expect(await probe('sign-out')).toBe(0)
+    expect(asked).toBe(true)
+    expect(await oauthSessions()).toBe(0)
+    expect(await probe('sign-out')).toBe(1)
+    expect(printed).toEqual(['There is no session file'])
+  })
+
+  it('refuses a sign-in as another account, and ends it', async () => {
+    await probe('sign-in', ['--handle', HANDLE])
+    expect(printed.at(-2)).toMatch(/within 5 minutes.*within 1 minute/)
+    const address = await approve(printed.at(-1)!)
+    expect(await oauthSessions()).toBe(0)
+    let issued = 0
+    const token = routes['/api/atproto-oauth/token']
+    routes['/api/atproto-oauth/token'] = async (req, context) => {
+      const response = await token(req, context)
+      if (!response.ok) return response
+      issued = await oauthSessions()
+      return Response.json({ ...(await response.json()), sub: OTHER })
+    }
+    try {
+      expect(await probe('finish', [], address)).toBe(1)
+    } finally {
+      routes['/api/atproto-oauth/token'] = token
+    }
+    expect(printed).toEqual([
+      'Failed: OAuthCallbackError: Signed in as another account'
+    ])
+    expect(issued).toBe(1)
+    expect(await oauthSessions()).toBe(0)
+    expect(JSON.parse(fs.readFileSync(sessionFile, 'utf8')).session).toEqual({})
+  })
+
+  it('does not ask after a space it could not create', async () => {
+    await signIn()
+    const create = vi
+      .spyOn(database, 'createPdsSpace')
+      .mockRejectedValue(new Error('no'))
+    expect(await probe('run')).toBe(1)
+    create.mockRestore()
+    expect(printed).toEqual([
+      'ok    read the public repo',
+      expect.stringMatching(/^FAIL {2}createSpace: 500/),
+      'ok    delete the probe’s spaces',
+      '1 step(s) failed'
+    ])
+  })
+
   it('sends nothing until the account’s own handle is given back', async () => {
     expect(await probe('sign-in')).toBe(1)
     expect(printed).toContain(`Handle:  ${HANDLE}`)
@@ -350,6 +458,11 @@ describe('spacesProbe', () => {
       expect(printed).toEqual(['The session file belongs to another DID'])
     }
     expect(await probe('sign-in', ['--handle', HANDLE])).toBe(1)
+    for (const content of [null, [], { did: DID }]) {
+      file(content)
+      expect(await probe('run')).toBe(1)
+      expect(printed).toEqual(['The session file is not one this probe wrote'])
+    }
     file({ did: DID, state: {}, session: {} }, 0o644)
     expect(await probe('run')).toBe(1)
     expect(printed).toEqual([
@@ -385,7 +498,7 @@ describe('spacesProbe', () => {
     expect(await probe('finish', [], 'http://127.0.0.1/callback?code=x')).toBe(
       1
     )
-    expect(printed[0]).toMatch(/^Failed: /)
+    expect(printed).toEqual(['Failed: OAuthCallbackError'])
     expect(await probe('delete-everything')).toBe(1)
     expect(printed[0]).toMatch(/^Usage/)
   })

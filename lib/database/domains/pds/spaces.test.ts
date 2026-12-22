@@ -617,6 +617,25 @@ describe('PDS spaces database domain', () => {
       })
     })
 
+    it('creates a deleted space again once for calls made at once', async () => {
+      const did = await createRepo()
+      const uri = `at:space/${did}/com.example.space/again`
+      const create = () =>
+        database.createPdsSpace({
+          did,
+          uri,
+          authorityDid: did,
+          spaceType: 'com.example.space',
+          skey: 'again'
+        })
+      await create()
+      for (let i = 0; i < 5; i++) {
+        await database.deletePdsSpace({ did, uri })
+        const results = await Promise.all([create(), create(), create()])
+        expect(results.filter(({ created }) => created)).toHaveLength(1)
+      }
+    })
+
     it('keeps members, writers and registrations when the records are cleared', async () => {
       const did = await createRepo()
       const space = await createSpace(did)
@@ -809,7 +828,7 @@ describe('PDS spaces database domain', () => {
   })
 
   describe('notification registrations', () => {
-    const NOTIFY = { endpoint: 'https://sync.example/a', token: 'token-a' }
+    const NOTIFY = { endpoint: 'https://sync.example', token: 'token-a' }
     const EXPIRES_AT = Date.now() + 600_000
 
     const registrations = (spaceId: number) =>
@@ -869,6 +888,13 @@ describe('PDS spaces database domain', () => {
         noticeAttempts: 0,
         noticeUntil: null
       })
+
+      await database.putPdsSpaceNotifyRegistration({
+        spaceId: space.id,
+        ...NOTIFY,
+        expiresAt: Date.now() - 1_000
+      })
+      expect(await known()).toBe(false)
     })
 
     it('stores nothing for a space that is gone, however the two are timed', async () => {

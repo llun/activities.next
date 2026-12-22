@@ -166,30 +166,41 @@ const readChallenge = (body: string): unknown => {
   }
 }
 
+// Only a code, never the error: its message can name the endpoint's host.
+const notConfirmed = (reason: string) => {
+  logger.info({
+    message: 'A Spaces notification endpoint was not confirmed',
+    reason
+  })
+  return new PdsError(
+    'Notify endpoint did not confirm the registration',
+    'RegistrationNotConfirmed'
+  )
+}
+
+// The registration as it is confirmed, stored and later called: by its origin,
+// so two spellings of one address are one registration. No call is ever made
+// for an address that is not public https.
+const toRegistration = ({
+  endpoint,
+  token
+}: PdsSpaceNotifyEndpoint): PdsSpaceNotifyEndpoint => {
+  const origin = toPublicHttpsOrigin(endpoint)
+  if (!origin) throw notConfirmed('unsupported address')
+  return { endpoint: origin, token }
+}
+
 /**
  * Asks the endpoint whether it issued the token for this space: it must echo a
  * random challenge, so nobody can register an address that does not want the
- * notices. One https call to a public address, with no redirect, or none at all
- * for any other address. A 429 is the answer once the budget is spent.
+ * notices. One call, with no redirect. A 429 is the answer once the budget is
+ * spent.
  */
 const confirmRegistration = async (
   database: Database,
   ref: SpaceRef,
-  { endpoint, token }: PdsSpaceNotifyEndpoint
+  { endpoint: origin, token }: PdsSpaceNotifyEndpoint
 ): Promise<Response | null> => {
-  // Only a code, never the error: its message can name the endpoint's host.
-  const notConfirmed = (reason: string) => {
-    logger.info({
-      message: 'A Spaces notification endpoint was not confirmed',
-      reason
-    })
-    return new PdsError(
-      'Notify endpoint did not confirm the registration',
-      'RegistrationNotConfirmed'
-    )
-  }
-  const origin = toPublicHttpsOrigin(endpoint)
-  if (!origin) throw notConfirmed('unsupported address')
   const limit = await consumePdsSpaceConfirmationRateLimit(database, {
     authority: ref.spaceDid,
     origin
@@ -236,8 +247,8 @@ export type PdsSpaceSyncAuthorization = {
  * and, with `notify`, a registration for the space's updates until that
  * credential expires. The caller has no session, so everything that costs
  * nothing is checked first; only an authorised call spends the space's budget,
- * is written, or makes this server call the endpoint, and only for one the
- * space does not know yet. A `Response` is a spent budget's 429.
+ * is written, or makes this server call the endpoint, and only for one that is
+ * not registered or has lapsed. A `Response` is a spent budget's 429.
  *
  * The reference also withdraws a refused request's registration. Not here: the
  * one account a personal space allows cannot lose access, and anyone may send a
@@ -273,14 +284,15 @@ export const authorizePdsSpaceSync = async (
   const limit = await consumePdsSpaceSyncRateLimit(database, space.uri)
   if (!limit.allowed) return tooMany(limit)
 
+  const registration = notify && toRegistration(notify)
   if (
-    notify &&
+    registration &&
     !(await database.hasPdsSpaceNotifyRegistration({
       spaceId: space.id,
-      ...notify
+      ...registration
     }))
   ) {
-    const refusal = await confirmRegistration(database, ref, notify)
+    const refusal = await confirmRegistration(database, ref, registration)
     if (refusal) return refusal
     // The call above can take seconds: the account may be gone since.
     await requirePdsSpaceHost(database, pdsDomain, ref)
@@ -292,11 +304,11 @@ export const authorizePdsSpaceSync = async (
     keyId: credentialKey,
     keypair: await loadPdsRepoKeypair(database, ref.spaceDid)
   })
-  if (notify) {
+  if (registration) {
     const { exp } = parseSpaceToken('credential', credential).payload
     const registered = await database.putPdsSpaceNotifyRegistration({
       spaceId: space.id,
-      ...notify,
+      ...registration,
       expiresAt: exp * 1000
     })
     if (!registered) throw deleted()
