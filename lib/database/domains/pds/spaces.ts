@@ -124,8 +124,14 @@ export const createPdsSpace = async (
       return { created: false, space: toSpace(existing) }
     }
     if (existing) {
-      // A deleted space comes back empty, as the reference PDS's does.
+      // A deleted space comes back empty, as the reference PDS's does. It keeps
+      // its id, so the old space's syncers go too, with the deletion notice
+      // still owed to them: they must not hear about the new one.
       await deleteSpaceContent(trx, Number(existing.id))
+      await trx
+        .deleteFrom('pds_space_notify_registrations')
+        .where('spaceId', '=', existing.id)
+        .execute()
       const revived = await trx
         .updateTable('pds_spaces')
         .set({ deletedAt: null, policy, setHash: null, rev: null })

@@ -598,6 +598,25 @@ describe('PDS spaces database domain', () => {
       })
     })
 
+    it('forgets the syncers of a deleted space when it is created again', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const other = await createSpace(did, 'com.example.space', 'other')
+      await seedSharing(space.id)
+      await seedSharing(other.id)
+      await database.deletePdsSpace({ did, uri: space.uri })
+
+      expect((await createSpace(did)).id).toBe(space.id)
+      expect(await countSpaceRows(did, [space.id])).toMatchObject({
+        pds_space_members: 0,
+        pds_space_writers: 0,
+        pds_space_notify_registrations: 0
+      })
+      expect(await countSpaceRows(did, [other.id])).toMatchObject({
+        pds_space_notify_registrations: 1
+      })
+    })
+
     it('keeps members, writers and registrations when the records are cleared', async () => {
       const did = await createRepo()
       const space = await createSpace(did)

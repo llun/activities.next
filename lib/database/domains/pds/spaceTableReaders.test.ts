@@ -6,8 +6,9 @@ import path from 'path'
 // the app's native copies of hosted posts, the VM's read-only role) can serve
 // them by missing a filter. This keeps it that way: only the space domain
 // module, the space services and the generated DB types may name a space table.
-// Anything else reads space data through those, never by table name. Tests are not readers and are
-// left out; migrations and the schema dumps are outside the scanned roots.
+// Anything else reads space data through those, never by table name. Tests are
+// not readers and are left out; migrations and the schema dumps are outside the
+// scanned roots.
 
 const SOURCE_ROOTS = ['app', 'lib', 'scripts']
 
