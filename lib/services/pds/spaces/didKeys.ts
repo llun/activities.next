@@ -22,10 +22,10 @@ import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 // The `#atproto` signing key of any DID, to check what a space's authority
-// signed (a space credential, a service-auth token). The only network this
-// module's callers use: every lookup goes through `safeRemoteFetch` (https,
-// public addresses, no redirects, a body cap and a deadline) and is counted
-// against the calling client.
+// or a member signed (a space credential, a delegation token, a service-auth
+// token). Every lookup goes through `safeRemoteFetch` (https, public addresses,
+// no redirects, a body cap and a deadline) and is counted against the calling
+// client and the account the call is about.
 
 const FOUND_TTL_MS = 10 * 60 * 1000
 const MISSING_TTL_MS = 60 * 1000
@@ -53,7 +53,7 @@ export const resetPdsDidKeyCacheForTests = (): void => {
   cache.clear()
 }
 
-/** The client has spent its DID lookups; answered as a 429. */
+/** The key lookups a call may cause are spent; answered as a 429. */
 export class PdsSpaceLookupLimitError extends PdsError {
   constructor(readonly limit: PdsRateLimitResult) {
     super('Rate limit exceeded', 'RateLimitExceeded', 429)
@@ -148,14 +148,14 @@ const remember = (
  * for an hour after it was read, and is asked for again each minute, so nobody
  * can push a good key out with bad signatures during an outage; an answer that
  * names another key, or none, always replaces it. Each read spends one of the
- * lookups of the client behind `req` (`PdsSpaceLookupLimitError` once they are
- * gone).
+ * lookups of the client behind `req`, and of the hosted account the call is
+ * `about` (`PdsSpaceLookupLimitError` once either's are gone).
  */
 export const resolvePdsSpaceSigningKey = async (
   database: Database,
   req: Request,
   did: string,
-  forceRefresh = false
+  { about, forceRefresh = false }: { about: string; forceRefresh?: boolean }
 ): Promise<string> => {
   const unresolved = () =>
     new PdsError(`could not resolve DID: ${did}`, 'BadJwtIss', 401)
@@ -175,7 +175,7 @@ export const resolvePdsSpaceSigningKey = async (
     return entry.key
   }
 
-  const limit = await consumePdsSpaceLookupRateLimit(database, req)
+  const limit = await consumePdsSpaceLookupRateLimit(database, req, about)
   if (!limit.allowed) throw new PdsSpaceLookupLimitError(limit)
   const read = await readRemoteKey(did)
   const now = Date.now()

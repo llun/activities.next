@@ -107,6 +107,18 @@ describe('runActorDeletionSweepSteps', () => {
     expect(listCopies).toHaveBeenCalledTimes(1)
   })
 
+  it('looks for space notices that were never queued while the PDS is on', async () => {
+    vi.mocked(getPdsConfig).mockReturnValue(
+      {} as ReturnType<typeof getPdsConfig>
+    )
+    const listNotices = vi.fn().mockResolvedValue([])
+    await runActorDeletionSweepSteps({
+      ...database,
+      listUntriedPdsSpaceNotices: listNotices
+    } as unknown as Database)
+    expect(listNotices).toHaveBeenCalledTimes(1)
+  })
+
   it('prunes old unused Bluesky posts on every pass, last', async () => {
     await runActorDeletionSweepSteps(database)
 

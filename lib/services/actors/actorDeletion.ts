@@ -18,6 +18,7 @@ import {
   pruneExpiredPdsSpaceSharing,
   pruneStagedPdsBlobs
 } from '@/lib/services/pds/retention'
+import { requeueLostPdsSpaceNotices } from '@/lib/services/pds/spaces/noticeQueue'
 import { getQueue } from '@/lib/services/queue'
 import { purgeExpiredQueueJobs } from '@/lib/services/queue/retention'
 import { logger } from '@/lib/utils/logger'
@@ -317,6 +318,20 @@ export const runActorDeletionSweepSteps = async (
       logger.error({
         message:
           'Expired PDS space credential revocation and registration sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const requeuedNotices = await requeueLostPdsSpaceNotices(database)
+      if (requeuedNotices > 0) {
+        logger.info({
+          message: 'Queued lost PDS space notices again',
+          count: requeuedNotices
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message: 'Lost PDS space notice sweep failed',
         err: toLoggableError(error)
       })
     }

@@ -1,5 +1,7 @@
 import {
+  currentOAuthApproval,
   describeBlueskyOAuthScopes,
+  mergeOAuthApproval,
   oauthScopesCover,
   splitOAuthScopes
 } from './blueskyOAuthScopes'
@@ -167,7 +169,15 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
         nsid: 'com.example.bookmarks'
       },
       {
+        text: "Read other members' Bookmarks data in your own spaces",
+        nsid: 'com.example.bookmarks'
+      },
+      {
         text: 'Create, change or delete your own Bookmarks spaces',
+        nsid: 'com.example.bookmarks'
+      },
+      {
+        text: 'Choose who else can read and write in your own Bookmarks spaces, even everyone',
         nsid: 'com.example.bookmarks'
       }
     ])
@@ -191,7 +201,11 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
         spaceTitles: { 'com.example.empty': 'Empty' }
       }).spaces
     ).toEqual([
-      { text: 'Read your private Empty data', nsid: 'com.example.empty' }
+      { text: 'Read your private Empty data', nsid: 'com.example.empty' },
+      {
+        text: "Read other members' Empty data in your own spaces",
+        nsid: 'com.example.empty'
+      }
     ])
   })
 
@@ -209,6 +223,10 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
       {
         text: 'Read and change your private Bookmarks data',
         nsid: 'com.example.bookmarks'
+      },
+      {
+        text: "Read other members' Bookmarks data in your own spaces",
+        nsid: 'com.example.bookmarks'
       }
     ])
   })
@@ -218,6 +236,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
       describeBlueskyOAuthScopes(['atproto', 'space:*?manage=delete']).spaces
     ).toEqual([
       { text: 'Read all your private space data', nsid: null },
+      { text: "Read other members' data in your own spaces", nsid: null },
       { text: 'Delete any of your own spaces', nsid: null }
     ])
   })
@@ -255,11 +274,11 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
     )
   })
 
-  it('says nothing of other members for read_self, or for the account’s own spaces', () => {
+  it('says nothing of other members for read_self', () => {
     expect(
       linesFor([
         'space:com.example.bookmarks?authority=did:plc:club&action=read_self',
-        'space:com.example.bookmarks?action=read'
+        'space:com.example.bookmarks?action=read_self'
       ]).map(({ text }) => text)
     ).toEqual([
       'Read your Bookmarks data in spaces run by club.example',
@@ -276,7 +295,8 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
     ).toEqual([
       'Read and change your Bookmarks data in any space, whoever runs it',
       "Read other members' Bookmarks data in any space you belong to",
-      'Create your own Bookmarks spaces'
+      'Create your own Bookmarks spaces',
+      'Choose who else can read and write in your own Bookmarks spaces, even everyone'
     ])
     expect(texts('space:*?authority=*&collection=*&manage=delete')).toEqual([
       'Read and change all your data in any space, whoever runs it',
@@ -304,6 +324,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
     ).toEqual([
       'Read your Bookmarks data in any space, whoever runs it',
       'Create your own Bookmarks spaces',
+      'Choose who else can read and write in your own Bookmarks spaces, even everyone',
       'Read your private Bookmarks data'
     ])
   })
@@ -342,7 +363,34 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
       { spaceTitles: titles }
     )
     expect(summary.can).toHaveLength(4)
-    expect(summary.spaces).toHaveLength(1)
+    expect(summary.spaces).toHaveLength(2)
+  })
+})
+
+describe('approvals of space permissions', () => {
+  const SPACE = 'space:com.example.bookmarks?action=read'
+
+  it('stand only when given under the words that name other members', () => {
+    const old = `atproto transition:generic ${SPACE} space?spaceType=a.b.c`
+    expect(currentOAuthApproval(old)).toEqual(['atproto', 'transition:generic'])
+    expect(currentOAuthApproval(null)).toEqual([])
+    const approval = mergeOAuthApproval(null, ['atproto', SPACE])
+    expect(currentOAuthApproval(approval)).toEqual(
+      expect.arrayContaining(['atproto', SPACE])
+    )
+  })
+
+  it('are not brought back by approving something else', () => {
+    // Under the old words, then again for a permission that is no space's.
+    const old = `atproto ${SPACE}`
+    expect(mergeOAuthApproval(old, ['atproto', 'transition:email'])).toBe(
+      'atproto transition:email'
+    )
+    // Nor by approving another space permission.
+    const other = 'space:com.example.notes'
+    expect(
+      currentOAuthApproval(mergeOAuthApproval(old, ['atproto', other]))
+    ).not.toContain(SPACE)
   })
 })
 

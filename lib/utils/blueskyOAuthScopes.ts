@@ -28,6 +28,40 @@ export const oauthScopesCover = (
   return wanted.every((value) => approved.has(value))
 }
 
+// Marks an approval's `scope` string as given under the words below for space
+// permissions. No client can ask for it, and nothing but these two functions
+// reads it. Change it when those words come to cover more than they said.
+const SPACE_WORDING = 'approved-space-wording:members'
+
+const isSpaceScope = (value: string) => value.split(/[:?]/, 1)[0] === 'space'
+
+/**
+ * What an approval still stands for: one given when a space permission was
+ * described as reaching the account's own data alone holds none of them, so
+ * they are asked for again.
+ */
+export const currentOAuthApproval = (
+  scope: string | null | undefined
+): string[] => {
+  const held = splitOAuthScopes(scope)
+  return held.includes(SPACE_WORDING)
+    ? held
+    : held.filter((value) => !isSpaceScope(value))
+}
+
+/** The approval that `existing` becomes once `granted` was allowed too. */
+export const mergeOAuthApproval = (
+  existing: string | null | undefined,
+  granted: string[]
+): string =>
+  [
+    ...new Set([
+      ...currentOAuthApproval(existing),
+      ...granted,
+      ...(granted.some(isSpaceScope) ? [SPACE_WORDING] : [])
+    ])
+  ].join(' ')
+
 /** One line of what an app may do in atproto Spaces of one type. */
 export interface BlueskyOAuthSpaceLine {
   /** What the app may do, in words, naming the type by its title. */
@@ -169,11 +203,12 @@ const joinOr = (words: string[]): string =>
     ? (words[0] ?? '')
     : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`
 
-// One to three lines per space type and authority: the account's own data
+// One to four lines per space type and authority: the account's own data
 // ("Read and change your private Bookmarks data" in its own spaces, "… your
 // Bookmarks data in spaces run by alice.example" in another's), other members'
-// data where `read` reaches it, and the account's own spaces themselves
-// ("Create, change or delete your own Bookmarks spaces"). The type is named by
+// data where `read` reaches it, the account's own spaces themselves ("Create,
+// change or delete your own Bookmarks spaces") and, for an app that may set
+// their policy, who gets into them. The type is named by
 // its lexicon title with the NSID under it, or by the NSID alone when it has no
 // title; the authority by its handle, or its DID.
 const spaceLines = (
@@ -215,9 +250,8 @@ const spaceLines = (
     for (const action of permission.action) {
       if (action === 'read' || action === 'read_self') {
         entry.read = true
-        // The account is the only member of its own spaces: every space here
-        // is a personal space.
-        if (action === 'read' && authority !== 'self') entry.readOthers = true
+        // Its own spaces can have members too, now or later.
+        if (action === 'read') entry.readOthers = true
       }
       // Writes reach only the collections the permission names.
       else if (permission.hasCollections) entry.write = true
@@ -261,7 +295,11 @@ const spaceLines = (
     if (entry.readOthers) {
       texts.push(
         `Read other members' ${every ? 'data' : `${name} data`} in ${
-          anyone ? 'any space you belong to' : `spaces ${runBy}`
+          own
+            ? 'your own spaces'
+            : anyone
+              ? 'any space you belong to'
+              : `spaces ${runBy}`
         }`
       )
     }
@@ -275,6 +313,11 @@ const spaceLines = (
       texts.push(
         `${doing} ${every ? 'any of your own spaces' : `your own ${name} spaces`}`
       )
+      if (entry.manage.has('create') || entry.manage.has('update')) {
+        texts.push(
+          `Choose who else can read and write in ${every ? 'your own spaces' : `your own ${name} spaces`}, even everyone`
+        )
+      }
     }
     return texts.map((text): BlueskyOAuthSpaceLine => ({ text, nsid }))
   })

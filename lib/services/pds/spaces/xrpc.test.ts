@@ -598,18 +598,18 @@ describe('atproto Spaces methods', () => {
         }
       )
       expect(duplicate.body.error).toBe('SpaceAlreadyExists')
-      const member = await xrpc(
+      const managed = await xrpc(
         owner,
         'POST',
         'com.atproto.space.createSpace',
         {
           body: {
             spaceType: TYPE,
-            policy: { $type: 'com.atproto.memberspace.policy' }
+            policy: { $type: 'com.atproto.managedspace.policy' }
           }
         }
       )
-      expect(member.body.error).toBe('UnsupportedPolicy')
+      expect(managed.body.error).toBe('UnsupportedPolicy')
       const unknown = await xrpc(
         owner,
         'POST',

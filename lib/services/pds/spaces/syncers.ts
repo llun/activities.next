@@ -1,23 +1,17 @@
 import { lexToJson } from '@atproto/lex-json'
 
-import { isPdsSpacesAllowedOnDomain } from '@/lib/config/blueskyPds'
 import type {
   PdsSpace,
-  PdsSpaceNotices,
   PdsSpaceNotifyRegistration,
   PdsSpaceUpdate,
   PdsSpaceWriter
 } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
-import {
-  DELIVER_SPACE_NOTICES_JOB_NAME,
-  DELIVER_SPACE_UPDATE_JOB_NAME
-} from '@/lib/jobs/names'
+import { DELIVER_SPACE_UPDATE_JOB_NAME } from '@/lib/jobs/names'
 import {
   MAX_PDS_SPACE_REGISTRATIONS,
   PDS_SPACE_NOTICE_WINDOW_MS
 } from '@/lib/services/pds/constants'
-import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import {
   isTransientStatus,
   outsideServiceFetch,
@@ -28,9 +22,14 @@ import { consumePdsSpaceSyncerCallRateLimit } from '@/lib/services/pds/rateLimit
 import { getQueue } from '@/lib/services/queue'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
-import { toLoggableError } from '@/lib/utils/toLoggableError'
 
-import { isHostedPdsRepo } from './notify'
+import {
+  type PdsSpaceNoticesJob,
+  logUnqueuedPdsSpaceCall,
+  publishPdsSpaceNotices,
+  queuePdsSpaceNotices,
+  readPdsSpaceAuthorityState
+} from './noticeQueue'
 
 // Telling the sync services registered for a space hosted here
 // (`authorizeSpaceSync`) about it, with `com.atproto.space.notifySpaceUpdate`:
@@ -65,32 +64,6 @@ const NOTICE_RETRY_DELAYS_SECONDS = [
   12 * HOUR_SECONDS
 ]
 
-export type PdsSpaceNoticesJob = PdsSpaceNotices & {
-  /** How many times these notices have been tried. */
-  attempt: number
-}
-
-const publishNotices = (
-  job: PdsSpaceNoticesJob,
-  { after = 0, delaySeconds = 0 } = {}
-) =>
-  getQueue().publish({
-    // `after` tells the runs of one attempt apart.
-    id: getHashFromString(
-      `${job.spaceId}#space-notices/${job.noticeUntil}/${job.attempt}/${after}`
-    ),
-    name: DELIVER_SPACE_NOTICES_JOB_NAME,
-    data: job,
-    ...(delaySeconds > 0 ? { delaySeconds } : {})
-  })
-
-const logUnqueued = (spaceId: number, error: unknown) =>
-  logger.error({
-    message: 'Could not queue a call to the services that sync a space',
-    spaceId,
-    err: toLoggableError(error)
-  })
-
 /**
  * Queues an update for the space's sync services, when it has any. The change
  * stands, so nothing here fails the call that made it.
@@ -111,34 +84,8 @@ export const queuePdsSpaceUpdate = async (
       data: update
     })
   } catch (error) {
-    logUnqueued(spaceId, error)
+    logUnqueuedPdsSpaceCall(spaceId, error)
   }
-}
-
-/** Queues the first try of notices stored on a space's registrations. */
-export const queuePdsSpaceNotices = async (
-  notices: PdsSpaceNotices | null
-): Promise<void> => {
-  if (!notices) return
-  try {
-    await publishNotices({ ...notices, attempt: 0 })
-  } catch (error) {
-    logUnqueued(notices.spaceId, error)
-  }
-}
-
-// `suspended` while the authority is turned off, taken down or not allowed
-// Spaces: its spaces are too, and may come back. `gone` once it is not here.
-const readAuthorityState = async (
-  database: Database,
-  did: string
-): Promise<'active' | 'suspended' | 'gone'> => {
-  const repo = await database.getPdsRepo({ did })
-  if (!isHostedPdsRepo(repo)) return 'gone'
-  return isPdsSpacesAllowedOnDomain(repo.domain, did) &&
-    (await getEffectivePdsRepoStatus(database, repo)) === 'active'
-    ? 'active'
-    : 'suspended'
 }
 
 type Outcome =
@@ -276,7 +223,10 @@ export const deliverPdsSpaceUpdate = async (
   if (!space || space.deletedAt !== null) return
   const writer = await database.getPdsSpaceWriterAt({ spaceId, spaceRev })
   if (!writer) return
-  if ((await readAuthorityState(database, space.authorityDid)) !== 'active') {
+  if (
+    (await readPdsSpaceAuthorityState(database, space.authorityDid)) !==
+    'active'
+  ) {
     return
   }
 
@@ -346,7 +296,10 @@ const queueNextTry = async (
     spaceId,
     ...about
   })
-  await publishNotices({ ...job, attempt: attempt + 1 }, { delaySeconds })
+  await publishPdsSpaceNotices(
+    { ...job, attempt: attempt + 1 },
+    { delaySeconds }
+  )
 }
 
 /**
@@ -373,7 +326,7 @@ export const deliverPdsSpaceNotices = async (
       attempt: tried,
       limit
     })
-  const state = await readAuthorityState(database, space.authorityDid)
+  const state = await readPdsSpaceAuthorityState(database, space.authorityDid)
   if (state === 'gone') return
   if (state === 'suspended') {
     if ((await listOwed(attempt, 1)).length > 0) {
@@ -401,7 +354,7 @@ export const deliverPdsSpaceNotices = async (
     reasons = reasonsOf(outcomes)
   }
   if (owed.length === NOTICES_PER_RUN) {
-    await publishNotices(job, { after: owed[owed.length - 1].id })
+    await publishPdsSpaceNotices(job, { after: owed[owed.length - 1].id })
     return
   }
   if ((await listOwed(attempt + 1, 1)).length > 0) {

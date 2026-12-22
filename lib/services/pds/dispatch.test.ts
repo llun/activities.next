@@ -85,7 +85,7 @@ describe('PDS XRPC dispatch table', () => {
   })
 
   it('lists every Spaces method under space with its handler', () => {
-    expect(PDS_SPACE_METHODS).toHaveLength(23)
+    expect(PDS_SPACE_METHODS).toHaveLength(26)
     for (const [method, nsid, handler] of PDS_SPACE_METHODS) {
       const entry = getPdsXrpcDispatchEntry(method, nsid)
       expect(entry).toMatchObject({ method, nsid, category: 'space' })
@@ -107,8 +107,7 @@ describe('PDS XRPC dispatch table', () => {
       'com.atproto.space.importSpaceMeta',
       'com.atproto.space.importRepo',
       'com.atproto.space.confirmRegistration',
-      'com.atproto.memberspace.putMembers',
-      'com.atproto.memberspace.listMembers'
+      'com.atproto.managedspace.checkAccess'
     ]) {
       expect(getPdsXrpcDispatchEntry('GET', nsid)).toBeNull()
       expect(getPdsXrpcDispatchEntry('POST', nsid)).toBeNull()

@@ -37,13 +37,16 @@ import {
   handleGetSpaceRecord,
   handleGetSpaceRepo,
   handleListSpaceBlobs,
+  handleListSpaceMembers,
   handleListSpaceRecords,
   handleListSpaceRepoOps,
   handleListSpaceWriters,
   handleListSpaces,
   handleNotifySpaceCredentialsRevoked,
   handleNotifySpaceRepoUpdate,
+  handlePutSpaceMembers,
   handlePutSpaceRecord,
+  handleRemoveSpaceMembers,
   handleRemoveSpaceWriter,
   handleUpdateSpace
 } from './spaces/xrpc'
@@ -142,12 +145,12 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
 ]
 
 /**
- * The Spaces methods, only on a domain with Spaces on: the owner's own
- * personal spaces and their records in any space, the repo reads a space
+ * The Spaces methods, only on a domain with Spaces on: the owner's own spaces,
+ * their members and the owner's records in any space, the repo reads a space
  * credential may make too, issuing those credentials, the spaces' writers, and
  * the notices of a revoked credential and of a write from another server. The
  * rest of `com.atproto.space.*` (a sync service's notices, export and import)
- * and `com.atproto.memberspace.*` have no entry, so they answer 501.
+ * and `com.atproto.managedspace.*` have no entry, so they answer 501.
  */
 export const PDS_SPACE_METHODS: readonly [
   PdsXrpcHttpMethod,
@@ -159,6 +162,9 @@ export const PDS_SPACE_METHODS: readonly [
   ['POST', 'com.atproto.space.deleteSpace', handleDeleteSpace],
   ['GET', 'com.atproto.space.getSpace', handleGetSpace],
   ['GET', 'com.atproto.space.listSpaces', handleListSpaces],
+  ['POST', 'com.atproto.memberspace.putMembers', handlePutSpaceMembers],
+  ['POST', 'com.atproto.memberspace.removeMembers', handleRemoveSpaceMembers],
+  ['GET', 'com.atproto.memberspace.listMembers', handleListSpaceMembers],
   ['POST', 'com.atproto.space.createRecord', handleCreateSpaceRecord],
   ['POST', 'com.atproto.space.putRecord', handlePutSpaceRecord],
   ['POST', 'com.atproto.space.deleteRecord', handleDeleteSpaceRecord],

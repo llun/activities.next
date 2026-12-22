@@ -519,6 +519,13 @@ export interface PdsSpaceWriter {
   removedAt: number | null
 }
 
+/** One account on a space's member list, and what the list lets it do. */
+export interface PdsSpaceMember {
+  memberDid: string
+  canRead: boolean
+  canWrite: boolean
+}
+
 /** One change of a space's writers, as the services that sync it hear of it. */
 export type PdsSpaceUpdate = {
   /** The authority's own space, never a writer's copy of it. */
@@ -581,6 +588,8 @@ export type CreatePdsSpaceParams = {
   skey: string
   policy?: string | null
   createdAt?: Date | number
+  /** The new space's first commit, made with it or not at all. */
+  commit?: PdsSpaceCommit
 }
 
 export type CreatePdsSpaceResult =
@@ -654,23 +663,28 @@ export type PdsSpaceCopyCap = {
   maxSpacesPerAuthority: number
 }
 
-/** Whether the space's `policy` lets the account write. */
-export type MayWritePdsSpace = (policy: string | null) => boolean
+/**
+ * Whether the space's `policy` lets an account in, given its entry in the
+ * member list. Asked with both read while the space's row is held.
+ */
+export type MayAccessPdsSpace = (
+  policy: string | null,
+  member: PdsSpaceMember | null
+) => boolean
 
-export type CommitPdsSpaceWriteParams = {
-  did: string
-  /** The account's copy of the space, or what to create it from. */
-  space: { id: number } | NewPdsSpaceCopy
-  /** For a space of another authority: checked when its first record comes. */
-  copyCap?: PdsSpaceCopyCap
+/** One commit of an account's repo in a space. */
+export type PdsSpaceCommit = {
   /** Commits only while the space's `rev` still equals this. */
   expectedRev: string | null
   rev: string
   /** LtHash state after the ops. */
   setHash: Uint8Array
   ops: PdsSpaceWriteOp[]
-  /** First delete every record, op and blob reference of the space. */
-  clear?: boolean
+  /**
+   * First delete every op and blob reference of the space, and every record
+   * but those of the `keep` collections (which name no blobs).
+   */
+  clear?: { keep: readonly string[] }
   /**
    * For a space whose authority is hosted here: `did` becomes a writer of it
    * at this commit, whose set hash digest is `data`, if the authority's space
@@ -679,8 +693,17 @@ export type CommitPdsSpaceWriteParams = {
   writer?: {
     data: Uint8Array
     nextSpaceRev: NextPdsSpaceRev
-    mayWrite: MayWritePdsSpace
+    mayWrite: MayAccessPdsSpace
+    maxWriters: number
   }
+}
+
+export type CommitPdsSpaceWriteParams = PdsSpaceCommit & {
+  did: string
+  /** The account's copy of the space, or what to create it from. */
+  space: { id: number } | NewPdsSpaceCopy
+  /** For a space of another authority: checked when its first record comes. */
+  copyCap?: PdsSpaceCopyCap
   now?: Date | number
 }
 
@@ -710,13 +733,40 @@ export type RecordPdsSpaceWriterParams = {
   repoRev: string
   data: Uint8Array
   nextSpaceRev: NextPdsSpaceRev
-  mayWrite: MayWritePdsSpace
+  mayWrite: MayAccessPdsSpace
+  /** Past this many writers, only the authority and members become new ones. */
+  maxWriters: number
 }
 
-/** `recorded` has no `update` when the stored commit was already as new. */
+/**
+ * `recorded` has no `update` when the stored commit was already as new; `full`
+ * is a new writer the member list does not name, past `maxWriters`.
+ */
 export type RecordPdsSpaceWriterResult =
   | { status: 'recorded'; update: PdsSpaceUpdate | null }
-  | { status: 'notFound' | 'forbidden' }
+  | { status: 'notFound' | 'forbidden' | 'full' }
+
+/** A change of a space's configuration by its authority, all or nothing. */
+export type ConfigurePdsSpaceParams = {
+  /** The authority, whose own space this is; the caller holds its repo lock. */
+  did: string
+  spaceId: number
+  /** The new policy; the stored one stays when absent. */
+  policy?: string
+  /** Empties the member list, before `putMembers`. */
+  clearMembers?: boolean
+  /** Added, or given this access instead. One without write access is no writer. */
+  putMembers?: PdsSpaceMember[]
+  /** Members to take off the list, and out of the writers. */
+  removeMembers?: string[]
+  nextSpaceRev: NextPdsSpaceRev
+  /** The commit that publishes the change to the space's readers. */
+  commit?: PdsSpaceCommit
+}
+
+/** `updates` are the writers removed and the commit, in `spaceRev` order. */
+export type ConfigurePdsSpaceResult =
+  { configured: false } | { configured: true; updates: PdsSpaceUpdate[] }
 
 export interface PdsDatabase {
   createPdsRepo(params: CreatePdsRepoParams): Promise<PdsRepo>
@@ -909,12 +959,22 @@ export interface PdsDatabase {
   listPdsSpaces(
     params: ListPdsSpacesParams
   ): Promise<{ spaces: PdsListedSpace[]; cursor?: string }>
-  /** Sets a live space's policy; false when there is none. */
-  updatePdsSpacePolicy(params: {
-    did: string
-    uri: string
-    policy: string
-  }): Promise<boolean>
+  /** Changes a live space's policy and member list; not `configured` when gone. */
+  configurePdsSpace(
+    params: ConfigurePdsSpaceParams
+  ): Promise<ConfigurePdsSpaceResult>
+  /** The account's entry in the space's member list. */
+  getPdsSpaceMember(params: {
+    spaceId: number
+    memberDid: string
+  }): Promise<PdsSpaceMember | null>
+  /** Members after `cursor` (a DID), in the order of their DIDs' bytes. */
+  listPdsSpaceMembers(params: {
+    spaceId: number
+    cursor?: string
+    limit?: number
+  }): Promise<PdsSpaceMember[]>
+  countPdsSpaceMembers(params: { spaceId: number }): Promise<number>
   /**
    * Deletes the space's records, ops and blob references, and the blobs no
    * record names any more, and keeps the row as a tombstone with no policy.
@@ -981,20 +1041,31 @@ export interface PdsDatabase {
   hasPdsSpaceNotifyRegistration(
     params: { spaceId: number } & PdsSpaceNotifyEndpoint
   ): Promise<boolean>
-  /** The space's registrations that have not lapsed. */
-  countPdsSpaceNotifyRegistrations(params: { spaceId: number }): Promise<number>
+  /** The space's registrations that have not lapsed, or those of `endpoint`. */
+  countPdsSpaceNotifyRegistrations(params: {
+    spaceId: number
+    endpoint?: string
+  }): Promise<number>
   /**
    * Registers or renews an endpoint until `expiresAt`, with no notice owed.
-   * Nothing is stored when the space is gone (`notFound`), or when the endpoint
-   * is not registered now and `maxRegistrations` others are (`full`).
+   * Nothing is stored when the space is gone (`notFound`), when its policy no
+   * longer lets `reader` in (`forbidden`), or when the endpoint is not
+   * registered now and `maxRegistrations` others are, or
+   * `maxRegistrationsPerEndpoint` others at the same address (`full`).
    */
   putPdsSpaceNotifyRegistration(
     params: {
       spaceId: number
       expiresAt: Date | number
       maxRegistrations: number
+      maxRegistrationsPerEndpoint?: number
+      reader?: { did: string | undefined; mayRead: MayAccessPdsSpace }
     } & PdsSpaceNotifyEndpoint
-  ): Promise<'registered' | 'notFound' | 'full'>
+  ): Promise<'registered' | 'notFound' | 'forbidden' | 'full'>
+  /** Withdraws a registration, unless a notice is still owed to it. */
+  deletePdsSpaceNotifyRegistration(
+    params: { spaceId: number } & PdsSpaceNotifyEndpoint
+  ): Promise<void>
   /**
    * Whether an update of the space has anyone to go to: a registration that has
    * not lapsed, or one that has and was not told so.
@@ -1017,6 +1088,15 @@ export interface PdsDatabase {
   listPdsSpaceNotices(
     params: PdsSpaceNotices & { attempt: number; limit: number }
   ): Promise<PdsSpaceNotifyRegistration[]>
+  /**
+   * Notices never tried, whose delivery window ends between `after` and
+   * `before`: the soonest first, one per space and window.
+   */
+  listUntriedPdsSpaceNotices(params: {
+    after: Date | number
+    before: Date | number
+    limit: number
+  }): Promise<(PdsSpaceNotices & { authorityDid: string })[]>
   /**
    * Records what a try of `notices` came to. `delivered` owe nothing more,
    * `dropped` are deleted and `failed` have been tried `attempt + 1` times; a

@@ -476,6 +476,7 @@ describe('atproto OAuth consent', () => {
   describe('space: permissions', () => {
     const GRANTED =
       'atproto space:com.example.bookmarks?collection=com.example.bookmark'
+    const WORDING = 'approved-space-wording:members'
     const spaceRequest = request({
       parameters: {
         redirect_uri: REDIRECT_URI,
@@ -533,7 +534,28 @@ describe('atproto OAuth consent', () => {
       expect(database.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
         did: 'did:plc:alice',
         clientId: CLIENT_ID,
-        scope: GRANTED
+        scope: `${GRANTED} ${WORDING}`
+      })
+    })
+
+    it('asks again for what was approved before the screen named other members', async () => {
+      setSpaces(['did:plc:alice'])
+      const held = (scope: string) =>
+        createDatabase({
+          getPdsOAuthRequest: vi.fn().mockResolvedValue(spaceRequest),
+          getPdsOAuthAuthorizedClient: vi.fn().mockResolvedValue({ scope })
+        })
+      const older = held(`${GRANTED} space:com.example.old`)
+      await expect(view(older)).resolves.toMatchObject({ autoApprove: false })
+      await expect(view(held(`${GRANTED} ${WORDING}`))).resolves.toMatchObject({
+        autoApprove: true
+      })
+      // Allowing it again keeps nothing else approved under the old words.
+      await allow(older)
+      expect(older.upsertPdsOAuthAuthorizedClient).toHaveBeenCalledWith({
+        did: 'did:plc:alice',
+        clientId: CLIENT_ID,
+        scope: `${GRANTED} ${WORDING}`
       })
     })
 
@@ -553,7 +575,9 @@ describe('atproto OAuth consent', () => {
           ),
           getPdsOAuthAuthorizedClient: vi
             .fn()
-            .mockResolvedValue(held ? { scope: `atproto ${held}` } : null)
+            .mockResolvedValue(
+              held ? { scope: `atproto ${held} ${WORDING}` } : null
+            )
         })
       )
 

@@ -32,11 +32,13 @@ const hostedRow = (overrides: Record<string, unknown> = {}) => ({
 })
 
 const databaseWith = (repo: unknown = null) => {
-  const consumeRateLimit = vi.fn(async () => ({ allowed: true }))
+  const left = { allowed: true, remaining: 1 }
+  const consumeRateLimit = vi.fn(async () => left)
   return {
     consumeRateLimit,
     database: {
       getPdsRepo: async () => repo,
+      checkRateLimit: async () => left,
       consumeRateLimit
     } as unknown as Database
   }
@@ -61,6 +63,9 @@ const plcData = (key: string | undefined, did = PLC) =>
 
 const lookups = () => vi.mocked(safeRemoteFetch).mock.calls.length
 
+// The hosted account the call that needs the key is about.
+const ABOUT = 'did:plc:aboutaboutaboutaboutabou'
+
 describe('resolvePdsSpaceSigningKey', () => {
   let key: string
 
@@ -82,7 +87,10 @@ describe('resolvePdsSpaceSigningKey', () => {
       const { database, consumeRateLimit } = databaseWith(hostedRow({ status }))
       for (const refresh of [false, true]) {
         expect(
-          await resolvePdsSpaceSigningKey(database, REQ, PLC, refresh)
+          await resolvePdsSpaceSigningKey(database, REQ, PLC, {
+            about: ABOUT,
+            forceRefresh: refresh
+          })
         ).toBe(HOSTED_KEY)
       }
       expect(consumeRateLimit).not.toHaveBeenCalled()
@@ -103,7 +111,9 @@ describe('resolvePdsSpaceSigningKey', () => {
     ]) {
       resetPdsDidKeyCacheForTests()
       expect(
-        await resolvePdsSpaceSigningKey(databaseWith(repo).database, REQ, PLC)
+        await resolvePdsSpaceSigningKey(databaseWith(repo).database, REQ, PLC, {
+          about: ABOUT
+        })
       ).toBe(key)
     }
     expect(lookups()).toBe(2)
@@ -112,7 +122,8 @@ describe('resolvePdsSpaceSigningKey', () => {
   it('remembers a key for 10 minutes and a missing one for one', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 0 })
     const { database, consumeRateLimit } = databaseWith()
-    const resolve = () => resolvePdsSpaceSigningKey(database, REQ, PLC)
+    const resolve = () =>
+      resolvePdsSpaceSigningKey(database, REQ, PLC, { about: ABOUT })
 
     vi.mocked(safeRemoteFetch).mockResolvedValue(plcData(undefined))
     await expect(resolve()).rejects.toMatchObject({
@@ -132,8 +143,8 @@ describe('resolvePdsSpaceSigningKey', () => {
     vi.setSystemTime(60_000 + 10 * 60_000)
     expect(await resolve()).toBe(key)
     expect(lookups()).toBe(3)
-    // One budgeted lookup per network read.
-    expect(consumeRateLimit).toHaveBeenCalledTimes(3)
+    // Each network read is budgeted, for the client and for the account.
+    expect(consumeRateLimit).toHaveBeenCalledTimes(6)
   })
 
   describe('while the directory or host fails', () => {
@@ -176,7 +187,8 @@ describe('resolvePdsSpaceSigningKey', () => {
             })
           ]
         ] as const) {
-          const resolve = () => resolvePdsSpaceSigningKey(database, REQ, did)
+          const resolve = () =>
+            resolvePdsSpaceSigningKey(database, REQ, did, { about: ABOUT })
           vi.setSystemTime(0)
           vi.mocked(safeRemoteFetch).mockReset().mockResolvedValue(found)
           consumeRateLimit.mockClear()
@@ -192,8 +204,8 @@ describe('resolvePdsSpaceSigningKey', () => {
           vi.setSystemTime(11 * MINUTE)
           expect(await resolve()).toBe(key)
           expect(lookups()).toBe(3)
-          // Every read is paid for, a failed one too.
-          expect(consumeRateLimit).toHaveBeenCalledTimes(3)
+          // Every read is paid for from both budgets, a failed one too.
+          expect(consumeRateLimit).toHaveBeenCalledTimes(6)
 
           // The hour counts from the last good read, not from a failed one.
           vi.setSystemTime(60 * MINUTE - 1)
@@ -207,22 +219,30 @@ describe('resolvePdsSpaceSigningKey', () => {
     it('keeps it when a bad signature asks for a fresh read', async () => {
       const { database } = databaseWith()
       vi.mocked(safeRemoteFetch).mockResolvedValue(plcData(key))
-      await resolvePdsSpaceSigningKey(database, REQ, PLC)
+      await resolvePdsSpaceSigningKey(database, REQ, PLC, { about: ABOUT })
       vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('down'))
-      expect(await resolvePdsSpaceSigningKey(database, REQ, PLC, true)).toBe(
-        key
-      )
+      expect(
+        await resolvePdsSpaceSigningKey(database, REQ, PLC, {
+          about: ABOUT,
+          forceRefresh: true
+        })
+      ).toBe(key)
       expect(lookups()).toBe(2)
       // It is still fresh: the failed read took nothing off its 10 minutes.
       vi.setSystemTime(10 * MINUTE - 1)
-      expect(await resolvePdsSpaceSigningKey(database, REQ, PLC)).toBe(key)
+      expect(
+        await resolvePdsSpaceSigningKey(database, REQ, PLC, { about: ABOUT })
+      ).toBe(key)
       expect(lookups()).toBe(2)
     })
 
     it('gives it up for any answer about the DID: another key, none, or no such DID', async () => {
       const { database } = databaseWith()
       const resolve = (refresh = false) =>
-        resolvePdsSpaceSigningKey(database, REQ, PLC, refresh)
+        resolvePdsSpaceSigningKey(database, REQ, PLC, {
+          about: ABOUT,
+          forceRefresh: refresh
+        })
       for (const [response, expected] of [
         [plcData(newKey), newKey],
         [plcData(undefined), null],
@@ -251,8 +271,12 @@ describe('resolvePdsSpaceSigningKey', () => {
     it('never puts an old key back over one another call has just read', async () => {
       const { database } = databaseWith()
       vi.mocked(safeRemoteFetch).mockResolvedValue(plcData(key))
-      await resolvePdsSpaceSigningKey(database, REQ, PLC)
-      const refresh = () => resolvePdsSpaceSigningKey(database, REQ, PLC, true)
+      await resolvePdsSpaceSigningKey(database, REQ, PLC, { about: ABOUT })
+      const refresh = () =>
+        resolvePdsSpaceSigningKey(database, REQ, PLC, {
+          about: ABOUT,
+          forceRefresh: true
+        })
       let failLater = (_error: Error) => {}
       vi.mocked(safeRemoteFetch)
         .mockImplementationOnce(
@@ -267,7 +291,9 @@ describe('resolvePdsSpaceSigningKey', () => {
       expect(await refresh()).toBe(newKey)
       failLater(new Error('down'))
       expect(await slow).toBe(newKey)
-      expect(await resolvePdsSpaceSigningKey(database, REQ, PLC)).toBe(newKey)
+      expect(
+        await resolvePdsSpaceSigningKey(database, REQ, PLC, { about: ABOUT })
+      ).toBe(newKey)
     })
   })
 
@@ -301,7 +327,7 @@ describe('resolvePdsSpaceSigningKey', () => {
       resetPdsDidKeyCacheForTests()
       vi.mocked(safeRemoteFetch).mockResolvedValue(response)
       await expect(
-        resolvePdsSpaceSigningKey(database, REQ, did),
+        resolvePdsSpaceSigningKey(database, REQ, did, { about: ABOUT }),
         response.body
       ).rejects.toMatchObject({ code: 'BadJwtIss', statusCode: 401 })
     }
@@ -312,12 +338,12 @@ describe('resolvePdsSpaceSigningKey', () => {
     const database = { getPdsRepo } as unknown as Database
     const did = (length: number) => 'did:web:'.padEnd(length, 'a')
     await expect(
-      resolvePdsSpaceSigningKey(database, REQ, did(513))
+      resolvePdsSpaceSigningKey(database, REQ, did(513), { about: ABOUT })
     ).rejects.toMatchObject({ code: 'BadJwtIss', statusCode: 401 })
     expect(getPdsRepo).not.toHaveBeenCalled()
     // One of 512 is looked for here, and names no host to ask.
     await expect(
-      resolvePdsSpaceSigningKey(database, REQ, did(512))
+      resolvePdsSpaceSigningKey(database, REQ, did(512), { about: ABOUT })
     ).rejects.toMatchObject({ code: 'BadJwtIss', statusCode: 401 })
     expect(getPdsRepo).toHaveBeenCalledTimes(1)
     expect(lookups()).toBe(0)
@@ -338,7 +364,9 @@ describe('resolvePdsSpaceSigningKey', () => {
       })
     )
     expect(
-      await resolvePdsSpaceSigningKey(databaseWith().database, REQ, WEB)
+      await resolvePdsSpaceSigningKey(databaseWith().database, REQ, WEB, {
+        about: ABOUT
+      })
     ).toBe(webKey)
   })
 })

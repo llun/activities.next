@@ -46,6 +46,7 @@ import {
   safeRemoteFetch
 } from '@/lib/utils/safeRemoteFetch'
 
+import { resetPdsDidKeyCacheForTests } from './didKeys'
 import {
   applySpaceWrites,
   clearSpaceRecords,
@@ -390,10 +391,7 @@ describe('Spaces hosting', () => {
         aud: `${OWNER}#atproto_pds`
       })
 
-      const authorized = await authorize(ref, {
-        delegationToken: token,
-        clientAttestation: 'ignored'
-      })
+      const authorized = await authorize(ref, { delegationToken: token })
       expect(authorized).toMatchObject({
         status: 200,
         body: {
@@ -626,25 +624,16 @@ describe('Spaces hosting', () => {
       expect(calls()).toEqual([])
     })
 
-    it('answers any other account as a space that does not exist, with no lookup', async () => {
+    it('answers any other account the same whether or not the space exists', async () => {
       const ref = await createSpace()
       const missing = SpaceRef.parse(`at:space/${OWNER}/${TYPE}/missing`)
       const answers: Answer[] = []
       for (const target of [ref, missing]) {
         answers.push(
           await authorize(target, { delegationToken: undefined }),
-          // An account hosted here, one that is not, and a forged issuer.
+          // An account hosted here.
           await authorize(target, {
             delegationToken: await delegate(target, { iss: LISTED })
-          }),
-          await authorize(target, {
-            delegationToken: await delegate(target, { iss: REMOTE })
-          }),
-          await authorize(target, {
-            delegationToken: await delegate(target, {
-              iss: REMOTE,
-              keypair: signingKeys.get(OWNER)
-            })
           })
         )
       }
@@ -657,6 +646,20 @@ describe('Spaces hosting', () => {
         })
       }
       expect(calls()).toEqual([])
+      // An issuer elsewhere is looked up either way; its key cannot be read.
+      for (const target of [ref, missing]) {
+        resetPdsDidKeyCacheForTests()
+        vi.mocked(safeRemoteFetch).mockClear()
+        expect(
+          await authorize(target, {
+            delegationToken: await delegate(target, { iss: REMOTE })
+          })
+        ).toMatchObject({
+          status: 400,
+          body: { error: 'InvalidDelegationToken' }
+        })
+        expect(vi.mocked(safeRemoteFetch)).toHaveBeenCalledTimes(1)
+      }
     })
 
     it('tells anyone a space was deleted, and refuses for an authority turned off or taken down', async () => {

@@ -43,6 +43,7 @@ import { resolvePdsBlobObjectStore } from '@/lib/services/pds/blobStorage'
 import {
   MAX_PDS_NSID_LENGTH,
   MAX_PDS_SPACE_DID_LENGTH,
+  MAX_PDS_SPACE_WRITERS,
   MAX_PDS_WRITES_PER_COMMIT
 } from '@/lib/services/pds/constants'
 import type {
@@ -50,12 +51,14 @@ import type {
   PdsXrpcHandlerContext
 } from '@/lib/services/pds/dispatch'
 import { PdsError } from '@/lib/services/pds/errors'
+import { isHostedPdsRepo } from '@/lib/services/pds/moved'
 import {
   PDS_WRITE_POINTS,
   type PdsRateLimitResult,
   consumePdsServiceAuthClientLimit,
   consumePdsSpaceNotifyRateLimit,
   consumePdsSpaceRevocationRateLimit,
+  consumePdsSpaceStrangerUpdateRateLimit,
   consumePdsSpaceSyncClientLimit,
   consumePdsSpaceTokenRateLimit,
   consumePdsSpaceUnheldRevocationRateLimit,
@@ -97,12 +100,8 @@ import {
   varyOnPdsSpaceMac,
   withPdsSpaceMac
 } from './mac'
-import { isHostedPdsRepo } from './notify'
-import {
-  assertNotPdsSpacePolicyRecord,
-  mayBePdsSpaceWriter,
-  mayWritePdsSpace
-} from './policy'
+import { findPdsSpaceAuthority } from './notify'
+import { assertNotPdsSpacePolicyRecord, mayWritePdsSpace } from './policy'
 import { PdsSpaceNotFoundError, toSpaceRef } from './ref'
 import {
   type PdsSpaceWriteAction,
@@ -114,6 +113,9 @@ import {
   createPdsSpaceForAccount,
   deletePdsSpaceForAccount,
   nextPdsSpaceRev,
+  putPdsSpaceMembersForAccount,
+  removePdsSpaceMembersForAccount,
+  requirePdsMemberspace,
   requirePdsSpace,
   updatePdsSpaceForAccount
 } from './repo'
@@ -123,12 +125,13 @@ import {
 } from './serviceAuth'
 import { queuePdsSpaceUpdate } from './syncers'
 
-// The atproto Spaces methods (`com.atproto.space.*`): the account's own spaces
-// and its own records in any space for its session, the seven repo reads also
-// for a space credential, the space host's side (issuing those credentials, the
-// space's writers), and the notices other servers send (a write to a space
-// hosted here, a revoked credential), with the shapes, checks and error names
-// of the reference PDS's handlers. Every answer is private to its caller.
+// The atproto Spaces methods (`com.atproto.space.*`, and the member list's
+// `com.atproto.memberspace.*`): the account's own spaces and its own records in
+// any space for its session, the seven repo reads also for a space credential,
+// the space host's side (issuing those credentials, the space's writers), and
+// the notices other servers send (a write to a space hosted here, a revoked
+// credential), with the shapes, checks and error names of the reference PDS's
+// handlers. Every answer is private to its caller.
 
 const STAR_CONTENT_TYPE = 'application/vnd.dasl.star'
 const STAR_PAGE_SIZE = 500
@@ -344,7 +347,7 @@ export const handleCreateSpace = spaceMethod(
 
 const UpdateSpaceBody = z.object({ space: Space, policy: z.unknown() })
 
-/** `com.atproto.space.updateSpace`: personalspace stays the only policy. */
+/** `com.atproto.space.updateSpace`. */
 export const handleUpdateSpace = spaceMethod(
   'write',
   async (database, session, { req }) => {
@@ -453,6 +456,112 @@ export const handleListSpaces = spaceMethod(
           data: space.setHash
             ? toJson(new LtHash(space.setHash).digest())
             : undefined
+        }))
+      },
+      { isHead: context.isHead }
+    )
+  }
+)
+
+// --- Members ------------------------------------------------------------
+
+const MemberDid = Did.max(MAX_PDS_SPACE_DID_LENGTH)
+const MAX_MEMBERS_PER_CALL = 100
+
+const PutMembersBody = z.object({
+  space: Space,
+  members: z
+    .array(z.object({ did: MemberDid, read: z.boolean(), write: z.boolean() }))
+    .max(MAX_MEMBERS_PER_CALL)
+})
+
+/** `com.atproto.memberspace.putMembers`. */
+export const handlePutSpaceMembers = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(req, PutMembersBody)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertAuthority(session, ref, { manage: 'update' })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.update * body.members.length,
+      async () => {
+        await putPdsSpaceMembersForAccount(database, {
+          did: session.did,
+          ref,
+          members: body.members.map(({ did, read, write }) => ({
+            memberDid: did,
+            canRead: read,
+            canWrite: write
+          }))
+        })
+        return xrpcEmptyResponse()
+      }
+    )
+  }
+)
+
+const RemoveMembersBody = z.object({
+  space: Space,
+  dids: z.array(Did).max(MAX_MEMBERS_PER_CALL)
+})
+
+/** `com.atproto.memberspace.removeMembers`. */
+export const handleRemoveSpaceMembers = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(req, RemoveMembersBody)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertAuthority(session, ref, { manage: 'update' })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.delete * body.dids.length,
+      async () => {
+        await removePdsSpaceMembersForAccount(database, {
+          did: session.did,
+          ref,
+          dids: body.dids
+        })
+        return xrpcEmptyResponse()
+      }
+    )
+  }
+)
+
+/**
+ * `com.atproto.memberspace.listMembers`: for the authority's session alone. The
+ * cursor is the last member's DID, the last page's too.
+ */
+export const handleListSpaceMembers = spaceMethod(
+  'read',
+  async (database, session, context) => {
+    const params = readParams(
+      context,
+      z.object({ space: Space, limit: Limit(1000, 100), cursor: Cursor })
+    )
+    if (params instanceof Response) return params
+    const ref = toSpaceRef(params.space)
+    assertAuthority(session, ref, { action: 'read_self' })
+    if (params.cursor !== undefined && !isValidDid(params.cursor)) {
+      throw new PdsError('Malformed cursor', 'InvalidCursor')
+    }
+    const space = await requirePdsMemberspace(database, session.did, ref)
+    const members = await database.listPdsSpaceMembers({
+      spaceId: space.id,
+      cursor: params.cursor,
+      limit: params.limit
+    })
+    return xrpcJsonResponse(
+      {
+        cursor: members.at(-1)?.memberDid,
+        members: members.map(({ memberDid, canRead, canWrite }) => ({
+          did: memberDid,
+          read: canRead,
+          write: canWrite
         }))
       },
       { isHead: context.isHead }
@@ -1054,6 +1163,12 @@ export const handleListSpaceBlobs = spaceRepoRead(
   }
 )
 
+// A call checked with a stranger's key can end with the lookups spent.
+const errorAnswer = (error: unknown): Response =>
+  error instanceof PdsSpaceLookupLimitError
+    ? error.toResponse()
+    : xrpcErrorFromThrown(error)
+
 // --- Space host -----------------------------------------------------------
 
 /**
@@ -1108,7 +1223,6 @@ const AuthorizeSpaceSyncBody = z.object({
   space: Space,
   credentialKey: z.string(),
   delegationToken: z.string().optional(),
-  // Who the app is matters to no policy a space here can have.
   clientAttestation: z.string().optional(),
   notify: z
     .object({
@@ -1123,7 +1237,8 @@ const AuthorizeSpaceSyncBody = z.object({
 
 /**
  * `com.atproto.space.authorizeSpaceSync`: a sync service trades an account's
- * delegation token for a credential to read a space hosted here
+ * delegation token, and proof of its app where the space asks for it, for a
+ * credential to read a space hosted here
  * (`authorizePdsSpaceSync`). No session: counted per client address first.
  */
 export const handleAuthorizeSpaceSync: PdsXrpcHandler = async ({
@@ -1151,10 +1266,11 @@ export const handleAuthorizeSpaceSync: PdsXrpcHandler = async ({
     ) {
       return invalidRequest('credentialKey must be a P-256 did:key')
     }
-    const authorized = await authorizePdsSpaceSync(database, pdsDomain, {
+    const authorized = await authorizePdsSpaceSync(database, req, pdsDomain, {
       ref,
       credentialKey,
       delegationToken: body.delegationToken,
+      clientAttestation: body.clientAttestation,
       notify: body.notify
     })
     if (authorized instanceof Response) return authorized
@@ -1163,7 +1279,7 @@ export const handleAuthorizeSpaceSync: PdsXrpcHandler = async ({
   try {
     return privateAnswer(await answer())
   } catch (error) {
-    return privateAnswer(xrpcErrorFromThrown(error))
+    return privateAnswer(errorAnswer(error))
   }
 }
 
@@ -1232,7 +1348,7 @@ export const handleRemoveSpaceWriter = spaceMethod(
   async (database, session, { req }) => {
     const body = await readBody(
       req,
-      z.object({ space: Space, repo: Did.max(MAX_PDS_SPACE_DID_LENGTH) })
+      z.object({ space: Space, repo: MemberDid })
     )
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
@@ -1312,13 +1428,24 @@ const spaceNotice =
     try {
       return privateAnswer(await answer())
     } catch (error) {
-      return privateAnswer(
-        error instanceof PdsSpaceLookupLimitError
-          ? error.toResponse()
-          : xrpcErrorFromThrown(error)
-      )
+      return privateAnswer(errorAnswer(error))
     }
   }
+
+// Whether a space hosted here has the account on its member list.
+const isMemberHere = async (
+  database: Database,
+  { authorityDid, uri, did }: { authorityDid: string; uri: string; did: string }
+): Promise<boolean> => {
+  const space = await database.getPdsSpace({ did: authorityDid, uri })
+  return (
+    space !== null &&
+    (await database.getPdsSpaceMember({
+      spaceId: space.id,
+      memberDid: did
+    })) !== null
+  )
+}
 
 /**
  * `com.atproto.space.notifyCredentialsRevoked`: a space's authority names the
@@ -1330,8 +1457,10 @@ const spaceNotice =
  * Kept whether or not the account has a copy of another authority's space: it
  * may write its first record there at any time, and a credential revoked before
  * that would read it. Any DID may send such a notice, so those have a budget of
- * the account's too, and each sender a share of it. The account's own space must
- * exist (a deleted one counts): only this server issues its credentials.
+ * the account's too, and each sender a share of it; a notice about a space that
+ * counts the account among its members does not spend it, where this server has
+ * the member list. The account's own space must exist (a deleted one counts):
+ * only this server issues its credentials.
  */
 export const handleNotifySpaceCredentialsRevoked = spaceNotice(
   async (database, req, pdsDomain, { iss, aud }) => {
@@ -1355,7 +1484,14 @@ export const handleNotifySpaceCredentialsRevoked = spaceNotice(
   },
   consumePdsSpaceRevocationRateLimit,
   async (database, { iss, aud, space, jtis }) => {
-    if (!(await database.getPdsSpace({ did: aud, uri: space }))) {
+    if (
+      !(await database.getPdsSpace({ did: aud, uri: space })) &&
+      !(await isMemberHere(database, {
+        authorityDid: iss,
+        uri: space,
+        did: aud
+      }))
+    ) {
       if (iss === aud) return
       const limit = await consumePdsSpaceUnheldRevocationRateLimit(database, {
         iss,
@@ -1397,11 +1533,13 @@ const MAX_REV_AHEAD_MS = 5 * 60 * 1000
  * must be the writer's own, for the authority. An authority that is not here,
  * or that `spaces.allowDids` does not list, is `SpaceNotFound` before the
  * writer's key is looked up; one turned off or taken down still tracks its
- * writers. A writer the space's policy refuses is `403 Forbidden`, and so it is
- * about a space that does not exist (the reference answers `SpaceNotFound`
- * there), so it learns nothing about the space. One that no policy here could
- * allow (`mayBePdsSpaceWriter`) gets the same answer before its key is looked
- * up, so it costs no outside request.
+ * writers. Past that every writer's key is looked up, whether or not the space
+ * exists, and one its policy refuses is `403 Forbidden`, as it is about a space
+ * that does not exist (the reference answers `SpaceNotFound` there), so it
+ * learns nothing about the space. An account hosted here that may not use
+ * Spaces is refused the same way. A writer that only an open policy lets in
+ * shares a budget with all others like it, and a new one is `TooManyWriters`
+ * once the space has `MAX_PDS_SPACE_WRITERS`.
  */
 export const handleNotifySpaceRepoUpdate = spaceNotice(
   async (database, req, pdsDomain, { iss, aud }) => {
@@ -1420,7 +1558,7 @@ export const handleNotifySpaceRepoUpdate = spaceNotice(
     if (!isHostedPdsRepo(host) || host.domain !== pdsDomain.domain) {
       throw new PdsSpaceNotFoundError()
     }
-    if (!mayBePdsSpaceWriter({ authorityDid: ref.spaceDid, writerDid: iss })) {
+    if ((await findPdsSpaceAuthority(database, iss)) === 'unserved') {
       throw writerForbidden()
     }
     return { iss, ref, repoRev: body.repoRev, data: body.data }
@@ -1429,17 +1567,42 @@ export const handleNotifySpaceRepoUpdate = spaceNotice(
   async (database, { iss, ref, repoRev, data }) => {
     if (TID.fromStr(repoRev).timestamp() / 1000 > Date.now() + MAX_REV_AHEAD_MS)
       throw new PdsError('Repo revision is in the future', 'FutureRev')
+    const target = { authorityDid: ref.spaceDid, uri: ref.toString() }
+    const mayWrite = mayWritePdsSpace({ authorityDid: ref.spaceDid, did: iss })
+    if (iss !== ref.spaceDid) {
+      const space = await database.getPdsSpace({
+        did: ref.spaceDid,
+        uri: target.uri
+      })
+      const isStranger =
+        space !== null &&
+        mayWrite(space.policy, null) &&
+        !(await isMemberHere(database, { ...target, did: iss }))
+      if (isStranger) {
+        const limit = await consumePdsSpaceStrangerUpdateRateLimit(
+          database,
+          target.uri
+        )
+        if (!limit.allowed) return limit
+      }
+    }
     const outcome = await database.recordPdsSpaceWriter({
-      authorityDid: ref.spaceDid,
-      uri: ref.toString(),
+      ...target,
       writerDid: iss,
       repoRev,
       data,
       nextSpaceRev: nextPdsSpaceRev,
-      mayWrite: mayWritePdsSpace({ authorityDid: ref.spaceDid, writerDid: iss })
+      mayWrite,
+      maxWriters: MAX_PDS_SPACE_WRITERS
     })
     if (outcome.status === 'recorded') {
       return queuePdsSpaceUpdate(database, outcome.update)
+    }
+    if (outcome.status === 'full') {
+      throw new PdsError(
+        `The space takes ${MAX_PDS_SPACE_WRITERS} writers`,
+        'TooManyWriters'
+      )
     }
     if (outcome.status === 'notFound' && iss === ref.spaceDid) {
       throw new PdsSpaceNotFoundError()

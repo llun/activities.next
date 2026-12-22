@@ -136,10 +136,7 @@ const PLC_URL = process.env.PDS_INTEROP_PLC_URL ?? 'http://localhost:2582'
 const TYPE = 'com.example.interop.space'
 const SKEY = 'interop'
 const PERSONAL = { $type: 'com.atproto.personalspace.policy' }
-const MEMBER = {
-  $type: 'com.atproto.memberspace.policy',
-  appAccess: { $type: 'com.atproto.memberspace.policy#allowAllApps' }
-}
+const MEMBER = { $type: 'com.atproto.memberspace.policy' }
 const NOTE = 'com.example.interop.note'
 const AB = 'x.a.b'
 const ABC = 'x.a.b.c'
@@ -657,12 +654,28 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     return answer.body.credential as string
   }
 
-  const newSpace = async (side: Side, skey: string) => {
+  const newSpace = async (
+    side: Side,
+    skey: string,
+    policy: object = PERSONAL,
+    members: object[] = []
+  ) => {
     const created = await side.xrpc('POST', 'com.atproto.space.createSpace', {
-      body: { spaceType: TYPE, skey, policy: PERSONAL }
+      body: { spaceType: TYPE, skey, policy }
     })
-    expect(created.status).toBe(200)
-    return created.body.space as string
+    expect(created.status, JSON.stringify(created.body)).toBe(200)
+    const space = created.body.space as string
+    if (members.length > 0) await putMembers(side, space, members)
+    return space
+  }
+
+  const putMembers = async (side: Side, space: string, members: object[]) => {
+    const added = await side.xrpc(
+      'POST',
+      'com.atproto.memberspace.putMembers',
+      { body: { space, members } }
+    )
+    expect(added.status, JSON.stringify(added.body)).toBe(200)
   }
 
   const latestCommit = (side: Side) =>
@@ -1134,11 +1147,18 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       expect(errors.ours, 'ours').toEqual(expected)
     })
 
-    it('refuses a memberspace policy here, which the reference creates', async () => {
+    it('refuses a managedspace policy here, which the reference creates', async () => {
       const errors = await both(async (side) =>
         errorOf(
           await side.xrpc('POST', 'com.atproto.space.createSpace', {
-            body: { spaceType: TYPE, skey: 'members', policy: MEMBER }
+            body: {
+              spaceType: TYPE,
+              skey: 'managed',
+              policy: {
+                $type: 'com.atproto.managedspace.policy',
+                managingApp: 'did:web:app.example#manager'
+              }
+            }
           })
         )
       )
@@ -1810,25 +1830,8 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       )
       return body.commit as { rev: string; data: unknown }
     }
-    const referenceSpace = async (skey: string, members: object[]) => {
-      const { reference } = sides
-      const created = await reference.xrpc(
-        'POST',
-        'com.atproto.space.createSpace',
-        { body: { spaceType: TYPE, skey, policy: MEMBER } }
-      )
-      expect(created.status, JSON.stringify(created.body)).toBe(200)
-      const space = created.body.space as string
-      if (members.length > 0) {
-        const added = await reference.xrpc(
-          'POST',
-          'com.atproto.memberspace.putMembers',
-          { body: { space, members } }
-        )
-        expect(added.status, JSON.stringify(added.body)).toBe(200)
-      }
-      return space
-    }
+    const referenceSpace = (skey: string, members: object[]) =>
+      newSpace(sides.reference, skey, MEMBER, members)
     const listedWriters = async (space: string) =>
       (await readAs(sides.reference, 'listWriters', { space })).answer.body
         .repos as Record<string, unknown>[]
@@ -2270,6 +2273,293 @@ console.log(JSON.stringify(
       )
       expect(bodies).toHaveLength(5)
       expect(valid).toEqual([...bodies.map(() => true), false])
+    })
+  })
+
+  describe('check 11: spaces with members', () => {
+    const other = (side: Side) =>
+      side.name === 'ours' ? sides.reference : sides.ours
+
+    const putNote = async (side: Side, space: string, text: string) => {
+      const written = await side.xrpc('POST', 'com.atproto.space.putRecord', {
+        body: {
+          space,
+          repo: side.did,
+          collection: NOTE,
+          rkey: 'note',
+          record: { $type: NOTE, text }
+        }
+      })
+      expect(written.status, JSON.stringify(written.body)).toBe(200)
+    }
+
+    const writersOf = async (side: Side, space: string) =>
+      (await readAs(side, 'listWriters', { space })).answer.body
+        .repos as Record<string, unknown>[]
+
+    // Reads `holder`'s repo in the space with `credential`, whole, and checks
+    // its MAC with the KEM key of the holder's DID document.
+    const readNotes = async (
+      holderSide: Side,
+      space: string,
+      credential: string
+    ) => {
+      const { answer, encapsulation } = await readAs(holderSide, 'getRepo', {
+        space,
+        credential
+      })
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+      const verified = await verifyRepoStarFull([answer.bytes], {
+        ...encapsulation,
+        headers: answer.headers,
+        space: space as never,
+        repo: holderSide.did as never
+      })
+      const { body } = (
+        await readAs(holderSide, 'listRecords', { space, credential })
+      ).answer
+      const records = body.records as { cid: string; value: { text: string } }[]
+      expect(verified.records.map(({ cid }) => cid.toString())).toEqual(
+        records.map(({ cid }) => cid)
+      )
+      return records.map(({ value }) => value.text)
+    }
+
+    it('lets a member hosted by the other read and write, until it is taken off the list', async () => {
+      // Our KEM key is the one in the local PLC directory.
+      const { verificationMethods } = (await (
+        await fetch(`${PLC_URL}/${OWNER}/data`)
+      ).json()) as { verificationMethods: Record<string, string> }
+      expect(verificationMethods.atproto_kem).toBe(await sides.ours.kemKeyDid())
+
+      const outcomes = await both(async (side) => {
+        const guest = other(side)
+        const member = { did: guest.did, read: true, write: true }
+        const space = await newSpace(side, 'guests', MEMBER, [member])
+        await putNote(side, space, 'from the authority')
+        await putNote(guest, space, 'from the guest')
+
+        // The guest's server vouches for it at the authority's.
+        const attempt = async () =>
+          authorize(side, {
+            space,
+            delegationToken: await delegate(guest, space)
+          })
+        const authorized = await attempt()
+        expect(authorized.status, JSON.stringify(authorized.body)).toBe(200)
+        const credential = authorized.body.credential as string
+        expect(await readNotes(side, space, credential)).toEqual([
+          'from the authority'
+        ])
+        expect(await readNotes(guest, space, credential)).toEqual([
+          'from the guest'
+        ])
+
+        // The guest's server told the authority's of the write.
+        const { body: latest } = await guest.xrpc(
+          'GET',
+          'com.atproto.space.getLatestCommit',
+          { params: { space, repo: guest.did } }
+        )
+        const commit = latest.commit as { rev: string; data: unknown }
+        await vi.waitFor(
+          async () =>
+            expect(await writersOf(side, space)).toEqual([
+              expect.objectContaining({ repo: side.did }),
+              {
+                $type: 'com.atproto.space.defs#repoWrite',
+                repo: guest.did,
+                repoRev: commit.rev,
+                data: commit.data,
+                spaceRev: expect.stringMatching(TID_PATTERN)
+              }
+            ]),
+          20_000
+        )
+
+        await putMembers(side, space, [{ ...member, write: false }])
+        const afterWrite = await writersOf(side, space)
+        expect(errorOf(await attempt()).status).toBe(200)
+        const removed = await side.xrpc(
+          'POST',
+          'com.atproto.memberspace.removeMembers',
+          { body: { space, dids: [guest.did] } }
+        )
+        expect(removed.status, JSON.stringify(removed.body)).toBe(200)
+        const { body: listed } = await side.xrpc(
+          'GET',
+          'com.atproto.memberspace.listMembers',
+          { params: { space } }
+        )
+        return {
+          writers: afterWrite.map(({ $type, repo }) => [
+            $type,
+            repo === guest.did ? '<guest>' : '<authority>'
+          ]),
+          refused: errorOf(await attempt()),
+          listed: listed.members
+        }
+      })
+      expect(outcomes.reference).toEqual({
+        writers: [
+          ['com.atproto.space.defs#repoWrite', '<authority>'],
+          ['com.atproto.space.defs#repoRemoved', '<guest>']
+        ],
+        refused: { status: 400, error: 'SpaceNotFound' },
+        listed: []
+      })
+      expect(outcomes.ours).toEqual(outcomes.reference)
+    })
+
+    it('opens a public space to a call with no delegation token', async () => {
+      const outcomes = await both(async (side) => {
+        const open = await newSpace(side, 'open', {
+          ...MEMBER,
+          publicRead: true
+        })
+        const closed = await newSpace(side, 'closed', MEMBER)
+        await putNote(side, open, 'for anyone')
+        const authorized = await authorize(side, { space: open })
+        expect(authorized.status, JSON.stringify(authorized.body)).toBe(200)
+        return {
+          notes: await readNotes(
+            side,
+            open,
+            authorized.body.credential as string
+          ),
+          closed: errorOf(await authorize(side, { space: closed }))
+        }
+      })
+      expect(outcomes.reference).toEqual({
+        notes: ['for anyone'],
+        closed: { status: 400, error: 'SpaceNotFound' }
+      })
+      expect(outcomes.ours).toEqual(outcomes.reference)
+    })
+
+    it('refuses apps and policies by the same names', async () => {
+      const outcomes = await both(async (side) => {
+        const guest = other(side)
+        const space = await newSpace(
+          side,
+          'apps',
+          { ...MEMBER, allowedApps: [CLIENT_ID] },
+          [{ did: guest.did, read: true, write: false }]
+        )
+        const attempt = async (
+          from: Side | null,
+          body: Record<string, unknown> = {}
+        ) =>
+          errorOf(
+            await authorize(side, {
+              space,
+              ...(from ? { delegationToken: await delegate(from, space) } : {}),
+              ...body
+            })
+          )
+        const post = async (method: string, body: Record<string, unknown>) =>
+          errorOf(await side.xrpc('POST', `com.atproto.${method}`, { body }))
+        const personal = await newSpace(side, 'memberless')
+        return {
+          member: await attempt(guest),
+          authority: await attempt(side),
+          nobody: await attempt(null),
+          junk: await attempt(guest, { clientAttestation: 'junk' }),
+          noList: await post('memberspace.putMembers', {
+            space: personal,
+            members: []
+          }),
+          noListRemove: await post('memberspace.removeMembers', {
+            space: personal,
+            dids: []
+          }),
+          notItsOwn: await post('memberspace.putMembers', {
+            space: `at:space/${guest.did}/${TYPE}/guests`,
+            members: []
+          }),
+          badPolicy: await post('space.updateSpace', {
+            space,
+            policy: { ...MEMBER, publicRead: 'yes' }
+          }),
+          direct: await post('space.putRecord', {
+            space,
+            repo: side.did,
+            collection: 'com.atproto.memberspace.member',
+            rkey: guest.did,
+            record: { read: true, write: true }
+          })
+        }
+      })
+      expect(outcomes.reference).toMatchObject({
+        member: { status: 400, error: 'AppNotAuthorized' },
+        authority: { status: 400, error: 'AppNotAuthorized' },
+        nobody: { status: 400, error: 'SpaceNotFound' }
+      })
+      expect(outcomes.ours).toEqual(outcomes.reference)
+    })
+
+    it('publishes the same policy and member records, and withdraws them the same', async () => {
+      const outcomes = await both(async (side) => {
+        const published = async (space: string) => {
+          const { body } = await side.xrpc(
+            'GET',
+            'com.atproto.space.listRecords',
+            { params: { space, repo: side.did, limit: 100 } }
+          )
+          return (body.records as Record<string, unknown>[]).map(
+            ({ collection, rkey, cid, value }) => ({
+              collection,
+              rkey,
+              cid,
+              value
+            })
+          )
+        }
+        const out: unknown[] = []
+        const space = await newSpace(side, 'published', {
+          ...MEMBER,
+          publishPolicy: true
+        })
+        out.push(await published(space))
+        // The same members on both sides, so the records are the same.
+        await putMembers(side, space, [
+          { did: sides.ours.did, read: true, write: true },
+          { did: sides.reference.did, read: true, write: false },
+          { did: 'did:web:localhost%3A2583', read: false, write: true }
+        ])
+        for (const policy of [
+          { ...MEMBER, publishPolicy: true, publishMembers: true },
+          {
+            ...MEMBER,
+            publicRead: true,
+            allowedApps: [CLIENT_ID],
+            publishPolicy: true,
+            publishMembers: true
+          },
+          { ...MEMBER, publishMembers: true },
+          PERSONAL,
+          MEMBER
+        ]) {
+          const updated = await side.xrpc(
+            'POST',
+            'com.atproto.space.updateSpace',
+            { body: { space, policy } }
+          )
+          expect(updated.status, JSON.stringify(updated.body)).toBe(200)
+          out.push(await published(space))
+        }
+        const { body } = await side.xrpc(
+          'GET',
+          'com.atproto.memberspace.listMembers',
+          { params: { space } }
+        )
+        return { out, members: body.members }
+      })
+      expect(
+        outcomes.reference.out.map((records) => (records as unknown[]).length)
+      ).toEqual([1, 4, 4, 3, 0, 0])
+      expect(outcomes.reference.members).toEqual([])
+      expect(outcomes.ours).toEqual(outcomes.reference)
     })
   })
 })

@@ -277,12 +277,13 @@ describe('PDS spaces database domain', () => {
       ).toEqual([])
 
       expect(
-        await database.updatePdsSpacePolicy({
+        await database.configurePdsSpace({
           did,
-          uri: a.uri,
-          policy: '{"$type":"x"}'
+          spaceId: a.id,
+          policy: '{"$type":"x"}',
+          nextSpaceRev: () => 'unused'
         })
-      ).toBe(true)
+      ).toEqual({ configured: true, updates: [] })
       expect((await database.getPdsSpace({ did, uri: a.uri }))?.policy).toBe(
         '{"$type":"x"}'
       )
@@ -428,7 +429,7 @@ describe('PDS spaces database domain', () => {
         rev: '3kaaaaaaaaaa6',
         setHash: SET_HASH,
         ops: [],
-        clear: true
+        clear: { keep: [] }
       })
       expect(
         (await database.listPdsSpaceRecords({ spaceId: space.id })).records
@@ -530,12 +531,13 @@ describe('PDS spaces database domain', () => {
       expect(tombstone?.deletedAt).not.toBeNull()
       expect((await database.listPdsSpaces({ did })).spaces).toEqual([])
       expect(
-        await database.updatePdsSpacePolicy({
+        await database.configurePdsSpace({
           did,
-          uri: space.uri,
-          policy: '{}'
+          spaceId: space.id,
+          policy: '{}',
+          nextSpaceRev: () => 'unused'
         })
-      ).toBe(false)
+      ).toEqual({ configured: false })
       expect(await database.deletePdsSpace({ did, uri: space.uri })).toEqual({
         deleted: false,
         blobStorageKeys: [],
@@ -656,7 +658,7 @@ describe('PDS spaces database domain', () => {
           rev: '3kaaaaaaaaaa2',
           setHash: SET_HASH,
           ops: [],
-          clear: true
+          clear: { keep: [] }
         })
       ).toMatchObject({ committed: true })
       expect(await countSpaceRows(did, [space.id])).toMatchObject({
@@ -688,7 +690,12 @@ describe('PDS spaces database domain', () => {
         rev,
         setHash: SET_HASH,
         ops: [],
-        writer: { data, nextSpaceRev, mayWrite: () => true }
+        writer: {
+          data,
+          nextSpaceRev,
+          mayWrite: () => true,
+          maxWriters: 100
+        }
       })
 
     // A writer from another server, as its notice will record it.
@@ -770,7 +777,8 @@ describe('PDS spaces database domain', () => {
             nextSpaceRev: () => {
               throw new Error('no rev')
             },
-            mayWrite: () => true
+            mayWrite: () => true,
+            maxWriters: 100
           }
         })
       ).rejects.toThrow('no rev')
@@ -892,7 +900,9 @@ describe('PDS spaces database domain', () => {
         rev: '3kaaaaaaaaaa2',
         setHash: SET_HASH,
         ops,
-        ...(mayWrite ? { writer: { data: DATA, nextSpaceRev, mayWrite } } : {})
+        ...(mayWrite
+          ? { writer: { data: DATA, nextSpaceRev, mayWrite, maxWriters: 100 } }
+          : {})
       })
     const listUris = async (did: string) =>
       (await database.listPdsSpaces({ did })).spaces.map(({ uri }) => uri)
@@ -1049,7 +1059,12 @@ describe('PDS spaces database domain', () => {
               rev,
               setHash: SET_HASH,
               ops: [],
-              writer: { data: DATA, nextSpaceRev, mayWrite: () => true }
+              writer: {
+                data: DATA,
+                nextSpaceRev,
+                mayWrite: () => true,
+                maxWriters: 100
+              }
             })
           })
         )
@@ -1126,6 +1141,7 @@ describe('PDS spaces database domain', () => {
           repoRev,
           data: DATA,
           nextSpaceRev,
+          maxWriters: 100,
           mayWrite: () => mayWrite
         })
       expect(await record('3kaaaaaaaaaa2', { mayWrite: false })).toEqual({
@@ -1162,6 +1178,7 @@ describe('PDS spaces database domain', () => {
           repoRev: '3kaaaaaaaaaa2',
           data: DATA,
           nextSpaceRev,
+          maxWriters: 100,
           mayWrite: () => true
         })
       ).toEqual({ status: 'notFound' })
@@ -1178,6 +1195,7 @@ describe('PDS spaces database domain', () => {
           repoRev: '3kaaaaaaaaaa2',
           data: DATA,
           nextSpaceRev,
+          maxWriters: 100,
           mayWrite: () => true
         })
       await Promise.all(
@@ -1470,6 +1488,255 @@ describe('PDS spaces database domain', () => {
           now
         })
       ).toBe(0)
+    })
+  })
+
+  describe('members and configuration', () => {
+    const DATA = new Uint8Array(32).fill(3)
+    const nextSpaceRev = (prev: string | null) =>
+      String(Number(prev ?? 0) + 1).padStart(4, '0')
+    const member = (memberDid: string, canRead = true, canWrite = false) => ({
+      memberDid,
+      canRead,
+      canWrite
+    })
+    const setup = async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const configure = (
+        change: Partial<Parameters<typeof database.configurePdsSpace>[0]>
+      ) =>
+        database.configurePdsSpace({
+          did,
+          spaceId: space.id,
+          nextSpaceRev,
+          ...change
+        })
+      const record = (
+        writerDid: string,
+        repoRev: string,
+        maxWriters = 100,
+        mayWrite: Parameters<
+          typeof database.recordPdsSpaceWriter
+        >[0]['mayWrite'] = () => true
+      ) =>
+        database.recordPdsSpaceWriter({
+          authorityDid: did,
+          uri: space.uri,
+          writerDid,
+          repoRev,
+          data: DATA,
+          nextSpaceRev,
+          maxWriters,
+          mayWrite
+        })
+      return { did, space, configure, record }
+    }
+
+    it('adds, changes, pages, counts and removes members', async () => {
+      const { space, configure } = await setup()
+      const spaceId = space.id
+      await configure({
+        putMembers: [member('did:plc:b'), member('did:plc:a', false, true)]
+      })
+      await configure({ putMembers: [member('did:plc:b', true, true)] })
+      expect(await database.listPdsSpaceMembers({ spaceId })).toEqual([
+        member('did:plc:a', false, true),
+        member('did:plc:b', true, true)
+      ])
+      expect(
+        await database.listPdsSpaceMembers({
+          spaceId,
+          cursor: 'did:plc:a',
+          limit: 1
+        })
+      ).toEqual([member('did:plc:b', true, true)])
+      expect(await database.countPdsSpaceMembers({ spaceId })).toBe(2)
+      await configure({ removeMembers: ['did:plc:a', 'did:plc:nobody'] })
+      expect(
+        await database.getPdsSpaceMember({ spaceId, memberDid: 'did:plc:a' })
+      ).toBeNull()
+      await configure({ clearMembers: true })
+      expect(await database.countPdsSpaceMembers({ spaceId })).toBe(0)
+    })
+
+    it('takes those who lose write access out of the writers, once each', async () => {
+      const { space, configure, record } = await setup()
+      await configure({
+        putMembers: ['did:plc:a', 'did:plc:b', 'did:plc:c'].map((did) =>
+          member(did, true, true)
+        )
+      })
+      // `d` writes under an open policy: it is no member.
+      for (const did of ['did:plc:a', 'did:plc:b', 'did:plc:c', 'did:plc:d']) {
+        await record(did, '3kaaaaaaaaaa2')
+      }
+      const change = {
+        putMembers: [member('did:plc:a'), member('did:plc:c', false, true)],
+        removeMembers: ['did:plc:b', 'did:plc:d']
+      }
+      expect(await configure(change)).toEqual({
+        configured: true,
+        updates: [
+          { spaceId: space.id, spaceRev: '0005', prevSpaceRev: '0004' },
+          { spaceId: space.id, spaceRev: '0006', prevSpaceRev: '0005' }
+        ]
+      })
+      expect(await configure(change)).toEqual({ configured: true, updates: [] })
+      expect(
+        (await database.listPdsSpaceWriters({ spaceId: space.id })).map(
+          ({ writerDid, removedAt }) => [writerDid, removedAt !== null]
+        )
+      ).toEqual([
+        ['did:plc:c', false],
+        ['did:plc:d', false],
+        ['did:plc:a', true],
+        ['did:plc:b', true]
+      ])
+    })
+
+    it('changes nothing when its commit cannot be made', async () => {
+      const { space, configure } = await setup()
+      const commit = {
+        expectedRev: '3kaaaaaaaaaaz',
+        rev: '3kbaaaaaaaaaa',
+        setHash: SET_HASH,
+        ops: []
+      }
+      await expect(
+        configure({
+          policy: '{"$type":"y"}',
+          putMembers: [member('did:plc:a')],
+          commit
+        })
+      ).rejects.toThrow('Space repo changed')
+      expect(
+        (await database.getPdsSpaceById({ spaceId: space.id }))?.policy
+      ).toBe(space.policy)
+      expect(await database.countPdsSpaceMembers({ spaceId: space.id })).toBe(0)
+    })
+
+    it('asks the policy about a writer with its member entry, as both are then', async () => {
+      const { space, configure, record } = await setup()
+      await configure({ putMembers: [member('did:plc:a', false, true)] })
+      const asked: unknown[] = []
+      const mayWrite = (...args: unknown[]) => asked.push(args) > 0
+      await record('did:plc:a', '3kaaaaaaaaaa2', 100, mayWrite)
+      await record('did:plc:x', '3kaaaaaaaaaa2', 100, mayWrite)
+      expect(asked).toEqual([
+        [space.policy, member('did:plc:a', false, true)],
+        [space.policy, null]
+      ])
+      // Whichever of a removal and a write comes first, a removed member is
+      // not left as a writer.
+      for (let i = 0; i < 5; i++) {
+        await configure({ putMembers: [member('did:plc:a', false, true)] })
+        await Promise.all([
+          record(
+            'did:plc:a',
+            `3kaaaaaaaaab${i + 2}`,
+            100,
+            (_policy, entry) => entry?.canWrite === true
+          ),
+          configure({ removeMembers: ['did:plc:a'] })
+        ])
+        const writers = await database.listPdsSpaceWriters({
+          spaceId: space.id
+        })
+        expect(
+          writers.find(({ writerDid }) => writerDid === 'did:plc:a')?.removedAt
+        ).not.toBeNull()
+      }
+    })
+
+    it('takes no more unlisted writers than there is room for', async () => {
+      const { did, configure, record } = await setup()
+      await configure({ putMembers: [member('did:plc:a', false, true)] })
+      const status = async (writer: string, rev = '3kaaaaaaaaaa2') =>
+        (await record(writer, rev, 2)).status
+      expect(await status('did:plc:x')).toBe('recorded')
+      expect(await status('did:plc:y')).toBe('recorded')
+      expect(await status('did:plc:z')).toBe('full')
+      // One that is there goes on, and so do a member and the authority.
+      expect(await status('did:plc:x', '3kaaaaaaaaaa3')).toBe('recorded')
+      expect(await status('did:plc:a')).toBe('recorded')
+      expect(await status(did)).toBe('recorded')
+    })
+
+    it('keeps the named collections of a cleared repo', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const revs = [null, '3kaaaaaaaaaa2', '3kaaaaaaaaaa3']
+      for (const [i, collection] of [
+        'com.example.note',
+        'com.example.kept'
+      ].entries()) {
+        await writeRecord(did, space.id, {
+          expectedRev: revs[i],
+          rev: revs[i + 1]!,
+          collection,
+          rkey: 'r',
+          cid: `bafyrec${i}`
+        })
+      }
+      await database.commitPdsSpaceWrite({
+        did,
+        space: { id: space.id },
+        expectedRev: '3kaaaaaaaaaa3',
+        rev: '3kaaaaaaaaaa4',
+        setHash: SET_HASH,
+        ops: [],
+        clear: { keep: ['com.example.kept'] }
+      })
+      expect(
+        (await database.listPdsSpaceRecords({ spaceId: space.id })).records
+      ).toMatchObject([{ collection: 'com.example.kept' }])
+    })
+
+    it('registers only a reader the policy lets in, and so many at one address', async () => {
+      const { space, configure } = await setup()
+      await configure({ putMembers: [member('did:plc:a')] })
+      const put = (
+        token: string,
+        did?: string,
+        endpoint = 'https://sync.example'
+      ) =>
+        database.putPdsSpaceNotifyRegistration({
+          spaceId: space.id,
+          endpoint,
+          token,
+          expiresAt: Date.now() + 60_000,
+          maxRegistrations: 10,
+          maxRegistrationsPerEndpoint: 2,
+          reader: { did, mayRead: (_policy, entry) => entry?.canRead === true }
+        })
+      expect(await put('a', 'did:plc:b')).toBe('forbidden')
+      expect(await put('a')).toBe('forbidden')
+      expect(
+        (
+          await Promise.all(
+            ['a', 'b', 'c', 'd'].map((token) => put(token, 'did:plc:a'))
+          )
+        ).toSorted()
+      ).toEqual(['full', 'full', 'registered', 'registered'])
+      const other = 'https://other.example'
+      expect(await put('a', 'did:plc:a', other)).toBe('registered')
+      const known = () =>
+        database.hasPdsSpaceNotifyRegistration({
+          spaceId: space.id,
+          endpoint: other,
+          token: 'a'
+        })
+      const withdraw = (token: string) =>
+        database.deletePdsSpaceNotifyRegistration({
+          spaceId: space.id,
+          endpoint: other,
+          token
+        })
+      await withdraw('b')
+      expect(await known()).toBe(true)
+      await withdraw('a')
+      expect(await known()).toBe(false)
     })
   })
 

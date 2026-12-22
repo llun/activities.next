@@ -150,7 +150,10 @@ export const requirePdsSpaceCredential = async (
   try {
     await verifySpaceToken('credential', token, {
       getSigningKey: (iss, forceRefresh) =>
-        resolvePdsSpaceSigningKey(database, req, iss, forceRefresh)
+        resolvePdsSpaceSigningKey(database, req, iss, {
+          about: audience,
+          forceRefresh
+        })
     })
   } catch (error) {
     if (error instanceof SpaceTokenError) {

@@ -1,0 +1,1026 @@
+import { TID } from '@atproto/common'
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
+import {
+  createClientAttestation,
+  createDelegationToken,
+  createSpaceSigHeaders,
+  parseSpaceToken,
+  spaceHostAud
+} from '@atproto/space'
+import { SpaceRef } from '@atproto/syntax'
+import { NextRequest } from 'next/server'
+import crypto from 'node:crypto'
+
+import { GET as xrpcGet, POST as xrpcPost } from '@/app/xrpc/[[...nsid]]/route'
+import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import type { Database } from '@/lib/database/types'
+import { MAX_PDS_SPACE_REGISTRATIONS_PER_HOST } from '@/lib/services/pds/constants'
+import { signOAuthAccessToken } from '@/lib/services/pds/oauth/accessToken'
+import { resetPdsOAuthClientCacheForTests } from '@/lib/services/pds/oauth/clientMetadata'
+import {
+  TEST_DOMAIN,
+  TEST_ISSUER,
+  TEST_PDS_HOSTNAME,
+  currentDpopNonce,
+  generateDpopKey,
+  makeDpopProof,
+  setPdsOAuthEnv
+} from '@/lib/services/pds/oauth/fixtures/testSupport'
+import {
+  PDS_SPACE_CONFIRMATIONS_FOR_OTHERS,
+  PDS_SPACE_CONFIRMATIONS_PER_SHARE
+} from '@/lib/services/pds/rateLimit'
+import { createPdsRepo } from '@/lib/services/pds/repo'
+import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import {
+  type SafeRemoteFetchOptions,
+  safeRemoteFetch
+} from '@/lib/utils/safeRemoteFetch'
+
+import { resetPdsClientKeyCacheForTests } from './clientAttestation'
+import { resetPdsDidKeyCacheForTests } from './didKeys'
+import {
+  applySpaceWrites,
+  buildPdsSpaceCommit,
+  clearSpaceRecords,
+  createPdsSpaceForAccount,
+  putPdsSpaceMembersForAccount,
+  removePdsSpaceMembersForAccount,
+  updatePdsSpaceForAccount
+} from './repo'
+
+const holder = vi.hoisted(() => ({ db: null as Database | null }))
+vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
+vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
+  const safeRemoteFetch = vi.fn()
+  return {
+    ...(await importOriginal<typeof import('@/lib/utils/safeRemoteFetch')>()),
+    safeRemoteFetch,
+    createSafeRemoteFetch: () => safeRemoteFetch
+  }
+})
+
+const TYPE = 'com.example.test.members'
+const COLLECTION = 'com.example.note'
+const MEMBERSPACE = 'com.atproto.memberspace.policy'
+const PERSONAL = { $type: 'com.atproto.personalspace.policy' }
+const MEMBER_RECORDS = 'com.atproto.memberspace.member'
+const POLICY_RECORDS = 'com.atproto.space.policy'
+const APP = 'https://app.example/client-metadata.json'
+const OWNER = 'did:plc:memberownerownerownerown'
+// Hosted here and in `spaces.allowDids`.
+const LISTED = 'did:plc:memberlistedlistedlisted'
+// Hosted here, but not in `spaces.allowDids`.
+const UNLISTED = 'did:plc:memberunlistedunlistedun'
+// Accounts of other servers.
+const FRIEND = 'did:plc:memberfriendfriendfriend'
+const STRANGER = 'did:plc:memberstrangerstrangerst'
+const NOTIFY = { endpoint: 'https://sync.example', token: 'notify-token' }
+const NOT_FOUND = { status: 400, body: { error: 'SpaceNotFound' } }
+const ALLOWED = { status: 200, body: { credential: expect.any(String) } }
+
+type Did = `did:${string}:${string}`
+type Access = { read?: boolean; write?: boolean }
+
+describe('member Spaces', () => {
+  const testDb = createTestDatabase()
+  const { database, db } = testDb
+  const saved = process.env.ACTIVITIES_BLUESKY_PDS
+  const savedKeys = process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
+  const keys = new Map<string, Secp256k1Keypair>()
+  let reader: P256Keypair
+  let appKey: P256Keypair
+  let skey = 0
+
+  const createAccount = async (username: string, did: string) => {
+    await database.createAccount({
+      email: `${username}@${TEST_DOMAIN}`,
+      username,
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: `priv-${username}`,
+      publicKey: `pub-${username}`
+    })
+    const actor = (await database.getActorFromUsername({
+      username,
+      domain: TEST_DOMAIN
+    }))!
+    await createPdsRepo(database, {
+      did,
+      actorId: actor.id,
+      domain: TEST_DOMAIN,
+      handle: `${username}.${TEST_PDS_HOSTNAME}`,
+      signingKey: keys.get(did)!
+    })
+  }
+
+  // Each sync service echoes its challenge unless `onConfirm` says otherwise.
+  let onConfirm: () => Promise<void> | void = () => {}
+  const network = async ({ url, body }: SafeRemoteFetchOptions) => {
+    const { hostname, pathname } = new URL(url)
+    const answer = (value: unknown) => ({
+      body: JSON.stringify(value),
+      bodyTruncated: false,
+      headers: {},
+      statusCode: 200,
+      url
+    })
+    if (hostname === 'plc.directory') {
+      const did = decodeURIComponent(pathname.split('/')[1])
+      const key = keys.get(did)!.did()
+      return answer({
+        did,
+        rotationKeys: [key],
+        verificationMethods: { atproto: key },
+        alsoKnownAs: [],
+        services: {}
+      })
+    }
+    if (hostname === 'app.example') {
+      return answer({
+        client_id: APP,
+        redirect_uris: ['https://app.example/callback'],
+        response_types: ['code'],
+        grant_types: ['authorization_code'],
+        scope: 'atproto',
+        token_endpoint_auth_method: 'private_key_jwt',
+        token_endpoint_auth_signing_alg: 'ES256',
+        dpop_bound_access_tokens: true,
+        jwks: { keys: [appJwk] }
+      })
+    }
+    if (pathname.endsWith('confirmRegistration')) {
+      await onConfirm()
+      return answer({ challenge: JSON.parse(body!).challenge })
+    }
+    return answer({})
+  }
+  let appJwk: Record<string, unknown>
+
+  const calls = (part: string) =>
+    vi
+      .mocked(safeRemoteFetch)
+      .mock.calls.map(([options]) => options)
+      .filter(({ url }) => url.includes(part))
+  const told = () =>
+    calls('notifySpaceUpdate').map(({ body }) => JSON.parse(body as string))
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+    holder.db = database
+    setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER, LISTED] } })
+    await database.createServedDomain({
+      domain: TEST_DOMAIN,
+      status: 'on',
+      blueskyHostingPolicy: 'everyone',
+      blueskyClientSignIn: true
+    })
+    const { setServedDomainsForTests } =
+      await import('@/lib/services/domains/servedDomainSnapshot')
+    setServedDomainsForTests([TEST_DOMAIN])
+    for (const did of [OWNER, LISTED, UNLISTED, FRIEND, STRANGER]) {
+      keys.set(did, await Secp256k1Keypair.create({ exportable: true }))
+    }
+    await createAccount('memberowner', OWNER)
+    await createAccount('memberlisted', LISTED)
+    await createAccount('memberunlisted', UNLISTED)
+    reader = await P256Keypair.create()
+    appKey = await P256Keypair.create({ exportable: true })
+    const jwk = crypto.createPublicKey({
+      key: Buffer.concat([
+        Buffer.from(
+          '3039301306072a8648ce3d020106082a8648ce3d030107032200',
+          'hex'
+        ),
+        appKey.publicKeyBytes()
+      ]),
+      format: 'der',
+      type: 'spki'
+    })
+    appJwk = { ...jwk.export({ format: 'jwk' }), kid: 'k1', alg: 'ES256' }
+  })
+
+  beforeEach(async () => {
+    resetPdsDidKeyCacheForTests()
+    resetPdsClientKeyCacheForTests()
+    resetPdsOAuthClientCacheForTests()
+    await database.deleteRateLimits({ keyPrefix: APP_RATE_LIMIT_KEY_PREFIX })
+    onConfirm = () => {}
+    vi.mocked(safeRemoteFetch).mockReset()
+    vi.mocked(safeRemoteFetch).mockImplementation(network as never)
+  })
+
+  afterAll(async () => {
+    const { resetServedDomainsForTests } =
+      await import('@/lib/services/domains/servedDomainSnapshot')
+    resetServedDomainsForTests()
+    for (const [name, value] of [
+      ['ACTIVITIES_BLUESKY_PDS', saved],
+      ['ACTIVITIES_BLUESKY_PDS_SESSION_KEYS', savedKeys]
+    ] as const) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    await testDb.destroy()
+  })
+
+  // --- Helpers ------------------------------------------------------------
+
+  const send = async (
+    method: 'GET' | 'POST',
+    nsid: string,
+    {
+      params = {},
+      headers = {},
+      body
+    }: {
+      params?: Record<string, string>
+      headers?: Record<string, string>
+      body?: unknown
+    }
+  ) => {
+    const url = new URL(`${TEST_ISSUER}/xrpc/${nsid}`)
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.set(key, value)
+    }
+    const res = await (method === 'POST' ? xrpcPost : xrpcGet)(
+      new NextRequest(url, {
+        method,
+        headers: { host: TEST_PDS_HOSTNAME, ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      }),
+      { params: Promise.resolve({ nsid: [nsid] }) }
+    )
+    const text = await res.text()
+    return {
+      status: res.status,
+      body: (text ? JSON.parse(text) : {}) as Record<string, unknown>
+    }
+  }
+
+  const signIn = async (did: string, scope: string) => {
+    const key = await generateDpopKey()
+    const id = `member-${crypto.randomBytes(8).toString('hex')}`
+    const expiresAt = Date.now() + 600_000
+    await database.createPdsOAuthSession({
+      id,
+      did,
+      domain: TEST_DOMAIN,
+      clientId: APP,
+      clientAuth: { method: 'none' },
+      scope,
+      dpopJkt: key.jkt,
+      refreshTokenHash: crypto
+        .createHash('sha256')
+        .update(id)
+        .digest('base64url'),
+      refreshExpiresAt: expiresAt,
+      expiresAt
+    })
+    const accessToken = signOAuthAccessToken({
+      keys: getPdsSessionKeys()!,
+      issuer: TEST_ISSUER,
+      audience: `did:web:${TEST_PDS_HOSTNAME}`,
+      did,
+      scope,
+      clientId: APP,
+      sessionId: id,
+      jkt: key.jkt
+    })
+    return async (
+      method: 'GET' | 'POST',
+      nsid: string,
+      input: { params?: Record<string, string>; body?: unknown }
+    ) =>
+      send(method, nsid, {
+        ...input,
+        headers: {
+          authorization: `DPoP ${accessToken}`,
+          dpop: await makeDpopProof({
+            key,
+            method,
+            url: `${TEST_ISSUER}/xrpc/${nsid}`,
+            nonce: currentDpopNonce(),
+            accessToken
+          })
+        }
+      })
+  }
+
+  const put = (ref: SpaceRef, members: Record<string, Access>) =>
+    putPdsSpaceMembersForAccount(database, {
+      did: OWNER,
+      ref,
+      members: Object.entries(members).map(
+        ([memberDid, { read = false, write = false }]) => ({
+          memberDid,
+          canRead: read,
+          canWrite: write
+        })
+      )
+    })
+
+  const remove = (ref: SpaceRef, dids: string[]) =>
+    removePdsSpaceMembersForAccount(database, { did: OWNER, ref, dids })
+
+  const update = (ref: SpaceRef, policy: Record<string, unknown>) =>
+    updatePdsSpaceForAccount(database, {
+      did: OWNER,
+      ref,
+      policy: { $type: MEMBERSPACE, ...policy }
+    })
+
+  const createSpace = async (
+    policy: Record<string, unknown> = {},
+    members: Record<string, Access> = {}
+  ) => {
+    const ref = new SpaceRef(OWNER, TYPE, `m${++skey}`)
+    await createPdsSpaceForAccount(database, {
+      did: OWNER,
+      ref,
+      policy: { $type: MEMBERSPACE, ...policy }
+    })
+    if (Object.keys(members).length > 0) await put(ref, members)
+    return ref
+  }
+  const missing = () => new SpaceRef(OWNER, TYPE, `nothing${++skey}`)
+
+  const rowOf = async (ref: SpaceRef, did: string = ref.spaceDid) =>
+    (await database.getPdsSpace({ did, uri: ref.toString() }))!
+
+  const recordsOf = async (ref: SpaceRef) =>
+    (
+      await db
+        .selectFrom('pds_space_records')
+        .select(['collection', 'rkey', 'cid'])
+        .where('spaceId', '=', (await rowOf(ref)).id)
+        .orderBy('collection')
+        .orderBy('rkey')
+        .execute()
+    ).map(({ collection, rkey }) => `${collection}/${rkey}`)
+
+  const writersOf = async (ref: SpaceRef) =>
+    (
+      await database.listPdsSpaceWriters({ spaceId: (await rowOf(ref)).id })
+    ).map(({ writerDid, removedAt }) =>
+      removedAt === null ? writerDid : `-${writerDid}`
+    )
+
+  const registrationsOf = async (ref: SpaceRef) =>
+    (
+      await db
+        .selectFrom('pds_space_notify_registrations')
+        .select(['endpoint', 'token'])
+        .where('spaceId', '=', (await rowOf(ref)).id)
+        .execute()
+    ).map(({ token }) => token)
+
+  const writeAs = (did: string, ref: SpaceRef) =>
+    applySpaceWrites(database, {
+      did,
+      ref,
+      writes: [
+        { action: 'create', collection: COLLECTION, record: { text: 'x' } }
+      ]
+    })
+
+  const delegate = (
+    ref: SpaceRef,
+    iss: string,
+    {
+      keypair = keys.get(iss)!,
+      expiresInSec
+    }: { keypair?: Secp256k1Keypair; expiresInSec?: number } = {}
+  ) =>
+    createDelegationToken({
+      iss: iss as Did,
+      aud: spaceHostAud(ref.spaceDid),
+      sub: ref.toString(),
+      keypair,
+      expiresInSec
+    })
+
+  const attest = (ref: SpaceRef, clientId = APP) =>
+    createClientAttestation({
+      clientId: clientId as never,
+      aud: spaceHostAud(ref.spaceDid),
+      kid: 'k1',
+      keypair: appKey
+    })
+
+  // `did` asks to read; nobody does when it is left out.
+  const authorize = async (
+    ref: SpaceRef,
+    did?: string,
+    input: Record<string, unknown> = {}
+  ) =>
+    send('POST', 'com.atproto.space.authorizeSpaceSync', {
+      body: {
+        space: ref.toString(),
+        credentialKey: reader.did(),
+        ...(did ? { delegationToken: await delegate(ref, did) } : {}),
+        ...input
+      }
+    })
+
+  const signedCall = async (
+    lxm: string,
+    {
+      iss,
+      aud,
+      body,
+      keypair = keys.get(iss)!
+    }: {
+      iss: string
+      aud: string
+      body: unknown
+      keypair?: Secp256k1Keypair
+    }
+  ) => {
+    const now = Math.floor(Date.now() / 1000)
+    const input = [
+      { typ: 'JWT', alg: keypair.jwtAlg },
+      { iat: now, exp: now + 60, iss, aud, lxm, jti: crypto.randomUUID() }
+    ]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
+      .join('.')
+    const signature = await keypair.sign(Buffer.from(input))
+    return send('POST', lxm, {
+      headers: {
+        authorization: `Bearer ${input}.${Buffer.from(signature).toString('base64url')}`,
+        'content-type': 'application/json'
+      },
+      body
+    })
+  }
+
+  // The server of `did` says it wrote.
+  const notifyWrite = (
+    ref: SpaceRef,
+    did: string,
+    keypair?: Secp256k1Keypair
+  ) =>
+    signedCall('com.atproto.space.notifyRepoUpdate', {
+      iss: did,
+      aud: `${ref.spaceDid}#atproto_pds`,
+      keypair,
+      body: {
+        space: ref.toString(),
+        repo: did,
+        repoRev: TID.nextStr(),
+        data: { $bytes: Buffer.alloc(32, 9).toString('base64') }
+      }
+    })
+  const FORBIDDEN = {
+    status: 403,
+    body: {
+      error: 'Forbidden',
+      message: 'Repo is not authorized to write to the space'
+    }
+  }
+
+  // --- Tests --------------------------------------------------------------
+
+  describe('the member methods', () => {
+    const methods = {
+      put: 'com.atproto.memberspace.putMembers',
+      remove: 'com.atproto.memberspace.removeMembers',
+      list: 'com.atproto.memberspace.listMembers'
+    }
+    const manage = `atproto space:${TYPE}?authority=${OWNER}&manage=update&action=read_self`
+
+    it('put, list and remove members for the authority’s session', async () => {
+      const ref = await createSpace()
+      const call = await signIn(OWNER, manage)
+      const space = ref.toString()
+      expect(
+        await call('POST', methods.put, {
+          body: {
+            space,
+            members: [
+              { did: FRIEND, read: true, write: true },
+              { did: STRANGER, read: true, write: true },
+              // The last entry of a DID named twice is the one that counts.
+              { did: FRIEND, read: true, write: false }
+            ]
+          }
+        })
+      ).toEqual({ status: 200, body: {} })
+      const list = (params: Record<string, string> = {}) =>
+        call('GET', methods.list, { params: { space, ...params } })
+      const friend = { did: FRIEND, read: true, write: false }
+      const stranger = { did: STRANGER, read: true, write: true }
+      expect(await list()).toEqual({
+        status: 200,
+        body: { cursor: STRANGER, members: [friend, stranger] }
+      })
+      expect((await list({ limit: '1' })).body).toEqual({
+        cursor: FRIEND,
+        members: [friend]
+      })
+      expect((await list({ cursor: FRIEND })).body.members).toEqual([stranger])
+      expect(await list({ cursor: 'x' })).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidCursor' }
+      })
+      expect(
+        await call('POST', methods.remove, {
+          body: { space, dids: [STRANGER, LISTED] }
+        })
+      ).toEqual({ status: 200, body: {} })
+      expect((await list()).body.members).toEqual([friend])
+      // Nothing to do costs nothing and changes nothing.
+      expect(
+        await call('POST', methods.put, { body: { space, members: [] } })
+      ).toMatchObject({ status: 200 })
+    })
+
+    it('are refused without the permission, for another authority’s space and for a space with no list', async () => {
+      const ref = await createSpace({}, { [LISTED]: { read: true } })
+      const space = ref.toString()
+      const requests = [
+        ['POST', methods.put, { body: { space, members: [] } }],
+        ['POST', methods.remove, { body: { space, dids: [FRIEND] } }],
+        ['GET', methods.list, { params: { space } }]
+      ] as const
+      const weak = await signIn(OWNER, 'atproto space:com.example.other')
+      // A member may not read the list either.
+      const member = await signIn(LISTED, `atproto space:${TYPE}?authority=*`)
+      for (const [method, nsid, input] of requests) {
+        expect((await weak(method, nsid, input)).status, nsid).toBe(403)
+        expect(await member(method, nsid, input), nsid).toMatchObject({
+          status: 400,
+          body: { error: 'NotAuthorized' }
+        })
+      }
+      await updatePdsSpaceForAccount(database, {
+        did: OWNER,
+        ref,
+        policy: PERSONAL
+      })
+      const owner = await signIn(OWNER, manage)
+      for (const [method, nsid, input] of requests) {
+        expect(await owner(method, nsid, input), nsid).toMatchObject({
+          status: 400,
+          body: { error: 'PolicyMismatch' }
+        })
+      }
+    })
+
+    it('hold a list to its size', async () => {
+      const ref = await createSpace({}, { [FRIEND]: { read: true } })
+      vi.spyOn(database, 'countPdsSpaceMembers').mockResolvedValue(1000)
+      try {
+        await expect(
+          put(ref, { [STRANGER]: { read: true } })
+        ).rejects.toMatchObject({ code: 'TooManyMembers' })
+        // One that is on it can still be changed.
+        await put(ref, { [FRIEND]: { write: true } })
+      } finally {
+        vi.restoreAllMocks()
+      }
+    })
+  })
+
+  describe('the published configuration', () => {
+    it('is written with the change it shows, and withdrawn with it', async () => {
+      const ref = await createSpace({ publishPolicy: true })
+      expect(await recordsOf(ref)).toEqual([`${POLICY_RECORDS}/self`])
+      await put(ref, { [FRIEND]: { read: true } })
+      expect(await recordsOf(ref)).toEqual([`${POLICY_RECORDS}/self`])
+
+      const before = (await rowOf(ref)).rev!
+      await update(ref, { publishPolicy: true, publishMembers: true })
+      const row = await rowOf(ref)
+      expect(await recordsOf(ref)).toEqual([
+        `${MEMBER_RECORDS}/${FRIEND}`,
+        `${POLICY_RECORDS}/self`
+      ])
+      expect(row.rev! > before).toBe(true)
+      // One commit for both.
+      const ops = await db
+        .selectFrom('pds_space_record_oplog')
+        .select('rev')
+        .where('spaceId', '=', row.id)
+        .where('rev', '>', before)
+        .execute()
+      expect(ops.map(({ rev }) => rev)).toEqual([row.rev, row.rev])
+      expect(buildPdsSpaceCommit(row)).not.toBeNull()
+
+      await put(ref, { [STRANGER]: { read: true, write: true } })
+      await remove(ref, [FRIEND])
+      expect(await recordsOf(ref)).toEqual([
+        `${MEMBER_RECORDS}/${STRANGER}`,
+        `${POLICY_RECORDS}/self`
+      ])
+      await update(ref, {})
+      expect(await recordsOf(ref)).toEqual([])
+      expect(await database.countPdsSpaceMembers({ spaceId: row.id })).toBe(1)
+    })
+
+    it('is not changed when the change cannot be made', async () => {
+      const ref = await createSpace({ publishMembers: true })
+      const { rev } = await rowOf(ref)
+      vi.spyOn(database, 'configurePdsSpace').mockResolvedValue({
+        configured: false
+      })
+      try {
+        await expect(
+          put(ref, { [FRIEND]: { read: true } })
+        ).rejects.toMatchObject({ code: 'SpaceNotFound' })
+      } finally {
+        vi.restoreAllMocks()
+      }
+      expect((await rowOf(ref)).rev).toBe(rev)
+      expect(await recordsOf(ref)).toEqual([])
+    })
+
+    it('is nobody’s to write, and stays when the account clears its records', async () => {
+      const ref = await createSpace(
+        { publishPolicy: true, publishMembers: true },
+        { [FRIEND]: { read: true } }
+      )
+      await writeAs(OWNER, ref)
+      for (const collection of [MEMBER_RECORDS, POLICY_RECORDS]) {
+        await expect(
+          applySpaceWrites(database, {
+            did: OWNER,
+            ref,
+            writes: [{ action: 'delete', collection, rkey: 'self' }]
+          })
+        ).rejects.toMatchObject({ code: 'InvalidRequest' })
+      }
+      const authorizeClear = vi.fn()
+      await clearSpaceRecords(database, {
+        did: OWNER,
+        ref,
+        authorize: authorizeClear
+      })
+      expect(authorizeClear).toHaveBeenCalledWith([
+        { action: 'delete', collection: COLLECTION }
+      ])
+      const row = await rowOf(ref)
+      expect(await recordsOf(ref)).toEqual([
+        `${MEMBER_RECORDS}/${FRIEND}`,
+        `${POLICY_RECORDS}/self`
+      ])
+      // The commit covers what stayed, so a reader's own sum still agrees.
+      const same = await createSpace(
+        { publishPolicy: true, publishMembers: true },
+        { [FRIEND]: { read: true } }
+      )
+      expect(Buffer.from(row.setHash!)).toEqual(
+        Buffer.from((await rowOf(same)).setHash!)
+      )
+    })
+  })
+
+  it('forgets the members when the space becomes one of another type', async () => {
+    const ref = await createSpace(
+      { publishMembers: true },
+      { [FRIEND]: { read: true, write: true } }
+    )
+    // The same type keeps them.
+    await update(ref, { publishMembers: true, publicRead: false })
+    expect(await authorize(ref, FRIEND)).toMatchObject(ALLOWED)
+    await updatePdsSpaceForAccount(database, {
+      did: OWNER,
+      ref,
+      policy: PERSONAL
+    })
+    expect(await authorize(ref, FRIEND)).toMatchObject(NOT_FOUND)
+    expect(await recordsOf(ref)).toEqual([])
+    await update(ref, { publishMembers: true })
+    expect(await authorize(ref, FRIEND)).toMatchObject(NOT_FOUND)
+    expect(await recordsOf(ref)).toEqual([])
+  })
+
+  describe('reading', () => {
+    it('gives a credential to a member that may read, and to nobody else', async () => {
+      const ref = await createSpace(
+        {},
+        {
+          [FRIEND]: { read: true },
+          [LISTED]: { write: true },
+          [UNLISTED]: { read: true, write: true }
+        }
+      )
+      const answer = await authorize(ref, FRIEND)
+      expect(answer).toMatchObject(ALLOWED)
+      expect(
+        parseSpaceToken('credential', answer.body.credential as string).payload
+      ).toMatchObject({ iss: OWNER, sub: ref.toString() })
+      expect(await authorize(ref, OWNER)).toMatchObject(ALLOWED)
+      // A writer that may not read, one hosted here that may not use Spaces,
+      // one that is no member, and a call that names no account.
+      const nowhere = missing()
+      for (const did of [LISTED, UNLISTED, STRANGER, undefined]) {
+        const refused = await authorize(ref, did)
+        expect(refused, did).toMatchObject(NOT_FOUND)
+        expect(refused, did).toEqual(await authorize(nowhere, did))
+      }
+    })
+
+    it('refuses another’s signature, and a token that lives too long', async () => {
+      const ref = await createSpace({}, { [FRIEND]: { read: true } })
+      const forged = await delegate(ref, FRIEND, {
+        keypair: keys.get(STRANGER)
+      })
+      const long = await delegate(ref, FRIEND, { expiresInSec: 3600 })
+      for (const delegationToken of [forged, long]) {
+        expect(
+          await authorize(ref, undefined, { delegationToken })
+        ).toMatchObject({
+          status: 400,
+          body: { error: 'InvalidDelegationToken' }
+        })
+      }
+    })
+
+    it('needs no account under publicRead', async () => {
+      const ref = await createSpace(
+        { publicRead: true },
+        { [LISTED]: { write: true } }
+      )
+      expect(await authorize(ref)).toMatchObject(ALLOWED)
+      expect(await authorize(ref, STRANGER)).toMatchObject(ALLOWED)
+      expect(await authorize(ref, LISTED)).toMatchObject(ALLOWED)
+      // A bad token is not ignored.
+      expect(
+        await authorize(ref, undefined, { delegationToken: 'junk' })
+      ).toMatchObject({
+        status: 400,
+        body: { error: 'InvalidDelegationToken' }
+      })
+    })
+
+    it('ends for a member that loses it, whose sync service hears nothing more', async () => {
+      const ref = await createSpace(
+        {},
+        { [FRIEND]: { read: true }, [STRANGER]: { read: true } }
+      )
+      expect(await authorize(ref, FRIEND, { notify: NOTIFY })).toMatchObject(
+        ALLOWED
+      )
+      expect(await registrationsOf(ref)).toEqual([NOTIFY.token])
+      await remove(ref, [FRIEND, STRANGER])
+      // Another refused account cannot withdraw it by naming it.
+      expect(await authorize(ref, STRANGER, { notify: NOTIFY })).toMatchObject(
+        NOT_FOUND
+      )
+      expect(await authorize(ref, undefined, { notify: NOTIFY })).toMatchObject(
+        NOT_FOUND
+      )
+      expect(await registrationsOf(ref)).toEqual([NOTIFY.token])
+      expect(await authorize(ref, FRIEND, { notify: NOTIFY })).toMatchObject(
+        NOT_FOUND
+      )
+      expect(await registrationsOf(ref)).toEqual([])
+    })
+
+    it('stores no registration for access that went while it was confirmed', async () => {
+      const ref = await createSpace({}, { [FRIEND]: { read: true } })
+      onConfirm = () => remove(ref, [FRIEND])
+      expect(await authorize(ref, FRIEND, { notify: NOTIFY })).toMatchObject(
+        NOT_FOUND
+      )
+      expect(await registrationsOf(ref)).toEqual([])
+    })
+  })
+
+  describe('allowedApps', () => {
+    it('lets in only the apps it names, proven, after the account', async () => {
+      const ref = await createSpace(
+        { allowedApps: [APP] },
+        { [FRIEND]: { read: true } }
+      )
+      const refused = { status: 400, body: { error: 'AppNotAuthorized' } }
+      expect(await authorize(ref, FRIEND)).toMatchObject(refused)
+      expect(await authorize(ref, OWNER)).toMatchObject(refused)
+      expect(await authorize(ref, STRANGER)).toMatchObject(NOT_FOUND)
+      expect(
+        await authorize(ref, FRIEND, { clientAttestation: await attest(ref) })
+      ).toMatchObject(ALLOWED)
+      expect(
+        await authorize(ref, STRANGER, { clientAttestation: await attest(ref) })
+      ).toMatchObject(NOT_FOUND)
+
+      await update(ref, { allowedApps: ['https://other.example/client.json'] })
+      expect(
+        await authorize(ref, FRIEND, { clientAttestation: await attest(ref) })
+      ).toMatchObject(refused)
+      await update(ref, { allowedApps: [] })
+      expect(await authorize(ref, FRIEND)).toMatchObject(refused)
+    })
+
+    it('refuses a proof that is not good, whatever the policy', async () => {
+      const ref = await createSpace({ publicRead: true })
+      const elsewhere = new SpaceRef(LISTED, TYPE, 'x')
+      const spent = await attest(ref)
+      expect(
+        await authorize(ref, undefined, { clientAttestation: spent })
+      ).toMatchObject(ALLOWED)
+      for (const clientAttestation of [
+        spent,
+        await attest(elsewhere),
+        'junk',
+        ''
+      ]) {
+        expect(
+          await authorize(ref, undefined, { clientAttestation })
+        ).toMatchObject({
+          status: 400,
+          body: { error: 'InvalidClientAttestation' }
+        })
+      }
+    })
+  })
+
+  describe('writing', () => {
+    it('counts a member that may write as a writer, and one that may not as nothing', async () => {
+      const ref = await createSpace(
+        {},
+        { [FRIEND]: { write: true }, [STRANGER]: { read: true } }
+      )
+      expect(await notifyWrite(ref, FRIEND)).toMatchObject({ status: 200 })
+      expect(await notifyWrite(ref, STRANGER)).toMatchObject(FORBIDDEN)
+      expect(await notifyWrite(missing(), STRANGER)).toMatchObject(FORBIDDEN)
+      expect(await notifyWrite(ref, FRIEND, keys.get(STRANGER))).toMatchObject({
+        status: 401
+      })
+      expect(await writersOf(ref)).toEqual([FRIEND])
+    })
+
+    it('lets anyone write under publicWrite but a member the list keeps out', async () => {
+      const ref = await createSpace(
+        { publicWrite: true },
+        { [FRIEND]: { read: true } }
+      )
+      expect(await notifyWrite(ref, STRANGER)).toMatchObject({ status: 200 })
+      expect(await notifyWrite(ref, FRIEND)).toMatchObject(FORBIDDEN)
+      // Hosted here, but Spaces are not on for it.
+      expect(await notifyWrite(ref, UNLISTED)).toMatchObject(FORBIDDEN)
+      expect(await writersOf(ref)).toEqual([STRANGER])
+      // It may write; that does not let it read.
+      expect(await authorize(ref, STRANGER)).toMatchObject(NOT_FOUND)
+    })
+
+    it('decides on a member hosted here at its commit', async () => {
+      const ref = await createSpace({}, { [LISTED]: { write: true } })
+      await writeAs(LISTED, ref)
+      expect(await writersOf(ref)).toEqual([LISTED])
+      const other = await createSpace({}, { [LISTED]: { read: true } })
+      // Its own copy is its own business; the space does not count it.
+      await writeAs(LISTED, other)
+      expect(await writersOf(other)).toEqual([])
+    })
+
+    it('ends for a member that loses it, and sync services hear of the removal', async () => {
+      const ref = await createSpace(
+        {},
+        { [FRIEND]: { write: true }, [STRANGER]: { write: true } }
+      )
+      await notifyWrite(ref, FRIEND)
+      await notifyWrite(ref, STRANGER)
+      await authorize(ref, OWNER, { notify: NOTIFY })
+      vi.mocked(safeRemoteFetch).mockClear()
+      await put(ref, { [FRIEND]: { read: true } })
+      await remove(ref, [STRANGER])
+      expect(told()).toMatchObject(
+        [FRIEND, STRANGER].map((repo) => ({
+          space: ref.toString(),
+          token: NOTIFY.token,
+          update: { $type: 'com.atproto.space.defs#repoRemoved', repo }
+        }))
+      )
+      expect(await writersOf(ref)).toEqual([`-${FRIEND}`, `-${STRANGER}`])
+      expect(await notifyWrite(ref, FRIEND)).toMatchObject(FORBIDDEN)
+      expect(await notifyWrite(ref, STRANGER)).toMatchObject(FORBIDDEN)
+      // Back on the list, it is a writer once it writes.
+      await put(ref, { [FRIEND]: { write: true } })
+      expect(await writersOf(ref)).toEqual([`-${FRIEND}`, `-${STRANGER}`])
+      await notifyWrite(ref, FRIEND)
+      expect(await writersOf(ref)).toEqual([`-${STRANGER}`, FRIEND])
+    })
+
+    it('tells sync services of the published change', async () => {
+      const ref = await createSpace({ publishMembers: true })
+      await authorize(ref, OWNER, { notify: NOTIFY })
+      vi.mocked(safeRemoteFetch).mockClear()
+      await put(ref, { [FRIEND]: { read: true } })
+      expect(told()).toMatchObject([
+        {
+          update: {
+            $type: 'com.atproto.space.defs#repoWrite',
+            repo: OWNER,
+            repoRev: (await rowOf(ref)).rev
+          }
+        }
+      ])
+    })
+  })
+
+  describe('shares', () => {
+    const at = (i: number) => ({
+      notify: { endpoint: `https://sync${i}.example`, token: 't' }
+    })
+
+    it('leave a member, and the authority, calls that another cannot spend', async () => {
+      const ref = await createSpace(
+        { publicRead: true },
+        { [FRIEND]: { read: true }, [LISTED]: { read: true } }
+      )
+      const statuses = async (
+        did: string | undefined,
+        from: number,
+        count: number
+      ) => {
+        const out: number[] = []
+        for (let i = 0; i < count; i++) {
+          out.push((await authorize(ref, did, at(from + i))).status)
+        }
+        return out
+      }
+      const share = Array(PDS_SPACE_CONFIRMATIONS_PER_SHARE).fill(200)
+      // Everyone who is no member shares one share, named or not.
+      expect(await statuses(undefined, 0, 3)).toEqual(share.slice(0, 3))
+      expect(await statuses(STRANGER, 10, 3)).toEqual([200, 200, 429])
+      expect(await statuses(FRIEND, 20, share.length + 1)).toEqual([
+        ...share,
+        429
+      ])
+      expect(await statuses(LISTED, 30, share.length)).toEqual(share)
+      expect(calls('confirmRegistration')).toHaveLength(
+        PDS_SPACE_CONFIRMATIONS_FOR_OTHERS
+      )
+      expect(await statuses(OWNER, 40, 5)).toEqual(share)
+    })
+
+    it('hold the registrations of one address, but not the authority’s', async () => {
+      const ref = await createSpace({}, { [FRIEND]: { read: true } })
+      const { id } = await rowOf(ref)
+      for (let i = 0; i < MAX_PDS_SPACE_REGISTRATIONS_PER_HOST; i++) {
+        await database.putPdsSpaceNotifyRegistration({
+          spaceId: id,
+          endpoint: NOTIFY.endpoint,
+          token: `filler${i}`,
+          expiresAt: Date.now() + 60_000,
+          maxRegistrations: 200
+        })
+      }
+      expect(await authorize(ref, FRIEND, { notify: NOTIFY })).toMatchObject({
+        status: 400,
+        body: { error: 'TooManyRegistrations' }
+      })
+      expect(calls('confirmRegistration')).toEqual([])
+      expect(await authorize(ref, FRIEND, at(1))).toMatchObject(ALLOWED)
+      expect(await authorize(ref, OWNER, { notify: NOTIFY })).toMatchObject(
+        ALLOWED
+      )
+    })
+  })
+
+  it('keeps an early revocation for a member without spending the budget of the unheld', async () => {
+    const own = await createSpace({}, { [LISTED]: { read: true } })
+    const spent = vi.spyOn(database, 'consumeRateLimit')
+    const revoke = async (ref: SpaceRef) => {
+      spent.mockClear()
+      const answer = await signedCall(
+        'com.atproto.space.notifyCredentialsRevoked',
+        {
+          iss: OWNER,
+          aud: LISTED,
+          body: { space: ref.toString(), credentials: [`jti-${ref.skey}`] }
+        }
+      )
+      expect(answer.status).toBe(200)
+      return spent.mock.calls.some(([{ key }]) => key.includes('unheld'))
+    }
+    try {
+      expect(await revoke(own)).toBe(false)
+      expect(await revoke(await createSpace())).toBe(true)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('lets a member’s sync service read the authority’s records with its credential', async () => {
+    const ref = await createSpace({}, { [FRIEND]: { read: true } })
+    await writeAs(OWNER, ref)
+    const { body } = await authorize(ref, FRIEND)
+    const { headers } = await createSpaceSigHeaders({
+      authorization: `Atproto-Space-Credential ${body.credential as string}`,
+      audience: OWNER,
+      keypair: reader
+    })
+    expect(
+      await send('GET', 'com.atproto.space.listWriters', {
+        params: { space: ref.toString() },
+        headers
+      })
+    ).toMatchObject({ status: 200, body: { repos: [{ repo: OWNER }] } })
+  })
+})

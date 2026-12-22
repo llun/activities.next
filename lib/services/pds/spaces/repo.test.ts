@@ -615,7 +615,7 @@ describe('Spaces write engine', () => {
     expect(rest.records.map((r) => r.collection)).toEqual(['x.a.b.c'])
   })
 
-  it('creates a space once, with a KEM key, and only under the personalspace policy', async () => {
+  it('creates a space once, with a KEM key, and under no managedspace policy', async () => {
     const ref = new SpaceRef(
       DID,
       'com.example.test.space' as NsidString,
@@ -626,10 +626,7 @@ describe('Spaces write engine', () => {
     await expect(
       createPdsSpaceForAccount(database, { did: DID, ref, policy: POLICY })
     ).rejects.toMatchObject({ code: 'SpaceAlreadyExists' })
-    for (const $type of [
-      'com.atproto.memberspace.policy',
-      'com.atproto.managedspace.policy'
-    ]) {
+    for (const $type of ['com.atproto.managedspace.policy']) {
       const other = new SpaceRef(DID, ref.spaceType, 'other' as RecordKeyString)
       await expect(
         createPdsSpaceForAccount(database, {

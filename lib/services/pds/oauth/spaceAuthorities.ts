@@ -1,12 +1,12 @@
 import type { Database } from '@/lib/database/types'
 import { createBlueskyIdentityResolver } from '@/lib/services/bluesky/identityResolver'
+import { isHostedPdsRepo } from '@/lib/services/pds/moved'
 import {
   isResolvableDid,
   readErrorCode
 } from '@/lib/services/pds/outsideService'
 import { consumePdsConsentLookupRateLimit } from '@/lib/services/pds/rateLimit'
 import { INVALID_HANDLE } from '@/lib/services/pds/reads'
-import { isHostedPdsRepo } from '@/lib/services/pds/spaces/notify'
 import { logger } from '@/lib/utils/logger'
 
 // The screen waits for these, so an authority whose server is slow is shown by

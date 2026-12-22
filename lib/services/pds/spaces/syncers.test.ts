@@ -29,6 +29,7 @@ import {
 } from '@/lib/utils/safeRemoteFetch'
 
 import { removePdsSpaceWriterForAccount } from './hosting'
+import { requeueLostPdsSpaceNotices } from './noticeQueue'
 import {
   applySpaceWrites,
   createPdsSpaceForAccount,
@@ -745,6 +746,46 @@ describe('Notices to the services that sync a space', () => {
       expect(told()).toEqual([['sync.example', 'spaceDeleted']])
       expect(await rows(id)).toEqual([])
       expect(publish).not.toHaveBeenCalled()
+    })
+
+    it('are queued again by the sweep when the first publish was lost, and only then', async () => {
+      vi.spyOn(logger, 'error').mockReturnValue(undefined)
+      const lost = await newSpace()
+      const tried = await newSpace()
+      for (const { ref, id } of [lost, tried]) {
+        await register(id)
+        publish.mockRejectedValueOnce(new Error('queue down'))
+        await deletePdsSpaceForAccount(database, { did: OWNER, ref })
+      }
+      const [{ noticeUntil }] = await rows(lost.id)
+      await db
+        .updateTable('pds_space_notify_registrations')
+        .set({ noticeAttempts: 1 })
+        .where('spaceId', '=', tried.id)
+        .execute()
+      const first = publish.mock.calls[0][0]
+      takeJobs()
+      const sweep = async (after: number) => {
+        await requeueLostPdsSpaceNotices(database, { now: Date.now() + after })
+        return takeJobs().filter(({ data }) =>
+          [lost.id, tried.id].includes((data as { spaceId: number }).spaceId)
+        )
+      }
+      // Its first job may still be on its way.
+      expect(await sweep(59 * MINUTE)).toEqual([])
+      expect(await sweep(HOUR + MINUTE)).toEqual([
+        {
+          ...first,
+          data: {
+            spaceId: lost.id,
+            noticeUntil: Number(noticeUntil),
+            attempt: 0
+          }
+        }
+      ])
+      expect(await sweep(WINDOW + MINUTE)).toEqual([])
+      await setStatus('deactivated')
+      expect(await sweep(HOUR + MINUTE)).toEqual([])
     })
 
     it('are queued after the files of a deleted space are gone', async () => {

@@ -67,6 +67,18 @@ export const PDS_SPACE_NOTICE_WINDOW_MS = 72 * 60 * 60 * 1000
 /** Per-space cap on registrations for its updates that have not lapsed. */
 export const MAX_PDS_SPACE_REGISTRATIONS = 200
 
+/** How many of those one address may have, once others than the authority ask. */
+export const MAX_PDS_SPACE_REGISTRATIONS_PER_HOST = 50
+
+/** Per-space cap on its member list, which one commit may publish whole. */
+export const MAX_PDS_SPACE_MEMBERS = 1_000
+
+/**
+ * How many writers a space that lets anyone write takes: past it, only its
+ * authority and members become new ones.
+ */
+export const MAX_PDS_SPACE_WRITERS = 2_000
+
 /** Per-DID cap on the spaces of other authorities the account has records in. */
 export const MAX_PDS_FOREIGN_SPACES = 1_000
 

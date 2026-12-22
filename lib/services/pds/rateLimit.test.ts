@@ -10,12 +10,19 @@ import {
   PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
   PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
   PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
+  PDS_SPACE_CONFIRMATIONS_FOR_OTHERS_PER_AUTHORITY,
+  PDS_SPACE_CONFIRMATIONS_PER_SHARE,
+  PDS_SPACE_CONFIRMATIONS_PER_SPACE_AND_HOST,
+  PDS_SPACE_LOOKUPS_PER_ACCOUNT,
   PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
   PDS_SPACE_LOOKUP_LIMIT,
+  PDS_SPACE_STRANGERS,
   PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY,
   PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST,
   PDS_SPACE_SYNCER_CALLS_PER_HOST,
   PDS_SPACE_SYNCER_CALLS_PER_SPACE,
+  PDS_SPACE_SYNC_OTHERS_LIMIT,
+  PDS_SPACE_SYNC_SHARE_LIMIT,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
   type PdsRateLimitResult,
@@ -28,8 +35,10 @@ import {
   consumePdsOutsideLookupRateLimit,
   consumePdsResolveHandleForwardLimit,
   consumePdsServiceAuthClientLimit,
+  consumePdsSpaceConfirmationRateLimit,
   consumePdsSpaceLookupRateLimit,
   consumePdsSpaceRevocationRateLimit,
+  consumePdsSpaceSyncRateLimit,
   consumePdsSpaceSyncerCallRateLimit,
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
@@ -417,7 +426,8 @@ describe('Spaces limits for other servers', () => {
         testDb.database,
         new NextRequest('https://pds.example/xrpc/x', {
           headers: { 'x-forwarded-for': ip }
-        })
+        }),
+        'did:plc:about'
       )
     expect(PDS_SPACE_LOOKUP_LIMIT).toBe(300)
     expect(PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT).toBe(1_500)
@@ -450,6 +460,95 @@ describe('Spaces limits for other servers', () => {
     consumeRateLimit.mockClear()
     await consumePdsSpaceRevocationRateLimit(testDb.database, 'did:plc:two')
     for (const key of keys()) expect(first).not.toContain(key)
+  })
+
+  it('counts every lookup about one account, whoever asks', async () => {
+    process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    const lookUp = async (ip: string, did: string) =>
+      (
+        await consumePdsSpaceLookupRateLimit(
+          testDb.database,
+          new NextRequest('https://pds.example/xrpc/x', {
+            headers: { 'x-forwarded-for': ip }
+          }),
+          did
+        )
+      ).allowed
+    for (let i = 0; i < PDS_SPACE_LOOKUPS_PER_ACCOUNT; i++) {
+      const ip = `198.51.102.${Math.floor(i / PDS_SPACE_LOOKUP_LIMIT)}`
+      expect(await lookUp(ip, 'did:plc:busy')).toBe(true)
+    }
+    expect(await lookUp('198.51.102.99', 'did:plc:busy')).toBe(false)
+    expect(await lookUp('198.51.102.99', 'did:plc:quiet')).toBe(true)
+  })
+
+  it('leaves the authority of a space, and each member, credentials of their own', async () => {
+    const spend = async (share: string | null, times: number) => {
+      let allowed = 0
+      for (let i = 0; i < times; i++) {
+        const answer = await consumePdsSpaceSyncRateLimit(testDb.database, {
+          space: 'at:space/shares',
+          share
+        })
+        if (answer.allowed) allowed += 1
+      }
+      return allowed
+    }
+    const share = PDS_SPACE_SYNC_SHARE_LIMIT
+    expect(await spend(PDS_SPACE_STRANGERS, share + 10)).toBe(share)
+    expect(await spend('did:plc:a', share + 10)).toBe(share)
+    expect(await spend('did:plc:b', share)).toBe(share)
+    expect(await spend('did:plc:c', share)).toBe(share)
+    // All but the authority together leave it a part.
+    expect(PDS_SPACE_SYNC_OTHERS_LIMIT).toBe(4 * share)
+    expect(await spend('did:plc:d', 1)).toBe(0)
+    expect(await spend(null, share + 10)).toBe(share)
+  })
+
+  it('leaves an authority confirmations that no member or app of its spaces can spend', async () => {
+    const authority = 'did:plc:confirming'
+    const confirm = async (
+      space: string,
+      share: string | null,
+      origin = `https://${crypto.randomUUID()}.example`
+    ) =>
+      (
+        await consumePdsSpaceConfirmationRateLimit(testDb.database, {
+          authority,
+          space,
+          origin,
+          share
+        })
+      ).allowed
+    let spent = 0
+    for (let space = 0; space < 5; space++) {
+      for (let member = 0; member < 5; member++) {
+        for (let i = 0; i < PDS_SPACE_CONFIRMATIONS_PER_SHARE; i++) {
+          if (await confirm(`s${space}`, `did:plc:m${member}`)) spent += 1
+        }
+      }
+    }
+    expect(spent).toBe(PDS_SPACE_CONFIRMATIONS_FOR_OTHERS_PER_AUTHORITY)
+    expect(await confirm('s0', null)).toBe(true)
+    expect(await confirm('new', null)).toBe(true)
+
+    // One address in one space, whoever names it.
+    const origin = 'https://one.example'
+    const other = async (space: string, member: number) =>
+      (
+        await consumePdsSpaceConfirmationRateLimit(testDb.database, {
+          authority: 'did:plc:other',
+          space,
+          origin,
+          share: `did:plc:m${member}`
+        })
+      ).allowed
+    for (let i = 0; i < PDS_SPACE_CONFIRMATIONS_PER_SPACE_AND_HOST; i++) {
+      expect(await other('a', i % 3)).toBe(true)
+    }
+    expect(await other('a', 4)).toBe(false)
+    expect(await other('b', 4)).toBe(true)
   })
 
   describe('of calls to sync services', () => {
@@ -547,11 +646,15 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
       allowed: true,
       retryAfterSeconds: 0,
       limit: 0,
-      remaining: 0,
+      remaining: 1,
       resetAt: 0,
       durationSeconds: 0
     })
-    const database = { consumeRateLimit } as unknown as Database
+    const checkRateLimit = vi.fn().mockResolvedValue({ remaining: 1 })
+    const database = {
+      consumeRateLimit,
+      checkRateLimit
+    } as unknown as Database
     const keysFor = async (ip: string) => {
       consumeRateLimit.mockClear()
       const req = new NextRequest(
@@ -571,17 +674,19 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
       // The account limits are scoped to this key.
       expect(clientKey).toBe(ip)
       await consumePdsServiceAuthClientLimit(database, req, 'example.test')
-      await consumePdsSpaceLookupRateLimit(database, req)
+      await consumePdsSpaceLookupRateLimit(database, req, 'did:plc:about')
       return consumeRateLimit.mock.calls.map(([{ key }]) => key as string)
     }
 
     const first = await keysFor('203.0.113.70')
     const second = await keysFor('203.0.113.71')
-    expect(first).toHaveLength(3)
+    // The DID lookup is counted for the account it is about too.
+    expect(first).toHaveLength(4)
     for (const key of first) expect(key).not.toContain('anonymous')
     expect(second[0]).not.toBe(first[0])
     expect(second[1]).not.toBe(first[1])
     expect(second[2]).not.toBe(first[2])
+    expect(second[3]).toBe(first[3])
   })
 
   it('reports the login client limit as reportable only with a trusted client key', async () => {
