@@ -149,17 +149,18 @@ const invalidRequest = (message: string) =>
 
 /**
  * The JSON body as `schema` reads it, or the response that refuses it: over
- * 2 MiB is 413 before anything is parsed.
+ * `maxBytes` (2 MiB) is 413 before anything is parsed.
  */
 export const readBody = async <T>(
   req: Request,
-  schema: z.ZodType<T>
+  schema: z.ZodType<T>,
+  maxBytes = PDS_PROXY_MAX_REQUEST_BYTES
 ): Promise<T | Response> => {
-  const bytes = await readPdsRequestBody(req)
+  const bytes = await readPdsRequestBody(req, maxBytes)
   if (!bytes) {
     return xrpcErrorResponse({
       error: 'PayloadTooLarge',
-      message: `Request body is larger than ${PDS_PROXY_MAX_REQUEST_BYTES} bytes`,
+      message: `Request body is larger than ${maxBytes} bytes`,
       status: 413
     })
   }

@@ -1,4 +1,5 @@
 import { type ExpressionBuilder, type Selectable, sql } from 'kysely'
+import { createHash } from 'node:crypto'
 
 import type {
   CommitPdsSpaceWriteParams,
@@ -602,6 +603,61 @@ export const deletePdsSpaceRecordOpsBefore = async (
   return Number(result.numDeletedRows)
 }
 
+// A space URI holds no newline, so the pair has one spelling.
+const revokedCredentialKey = (space: string, jti: string) =>
+  createHash('sha256').update(`${space}\n${jti}`).digest('base64url')
+
+/**
+ * Records the space credentials `jtis` of `space` as revoked until
+ * `expiresAt`; one already recorded keeps the new expiry. Sorted and without
+ * duplicates: PostgreSQL refuses to update a row twice in one upsert, and two
+ * calls that take the same rows in another order could deadlock.
+ */
+export const addPdsSpaceRevokedCredentials = async (
+  db: Db,
+  {
+    space,
+    jtis,
+    expiresAt
+  }: { space: string; jtis: string[]; expiresAt: Date | number }
+): Promise<void> => {
+  const keys = Array.from(
+    new Set(jtis.map((jti) => revokedCredentialKey(space, jti)))
+  ).sort()
+  if (keys.length === 0) return
+  const rows = keys.map((credentialKey) => ({
+    credentialKey,
+    expiresAt: toDate(expiresAt)
+  }))
+  await inTransaction(db, async (trx) => {
+    for (const chunk of chunkArray(rows, getInsertBatchSize(trx, rows[0]))) {
+      await trx
+        .insertInto('pds_space_revoked_credentials')
+        .values(chunk)
+        .onConflict((oc) =>
+          oc
+            .column('credentialKey')
+            .doUpdateSet({ expiresAt: toDate(expiresAt) })
+        )
+        .execute()
+    }
+  })
+}
+
+/** Whether `space`'s credential `jti` is revoked at `now`. */
+export const isPdsSpaceCredentialRevoked = async (
+  db: Db,
+  { space, jti, now }: { space: string; jti: string; now?: Date | number }
+): Promise<boolean> => {
+  const row = await db
+    .selectFrom('pds_space_revoked_credentials')
+    .select('credentialKey')
+    .where('credentialKey', '=', revokedCredentialKey(space, jti))
+    .where('expiresAt', '>', timestampValue(toDate(now)))
+    .executeTakeFirst()
+  return row !== undefined
+}
+
 /** Retention: revoked credentials that expired before `before`. */
 export const deleteExpiredPdsSpaceRevokedCredentials = async (
   db: Db,
@@ -807,6 +863,8 @@ export const pdsSpaceQueries = {
   commitPdsSpaceWrite,
   listPdsSpaceRecordOps,
   deletePdsSpaceRecordOpsBefore,
+  addPdsSpaceRevokedCredentials,
+  isPdsSpaceCredentialRevoked,
   deleteExpiredPdsSpaceRevokedCredentials,
   deleteExpiredPdsSpaceNotifyRegistrations,
   getPdsSpaceBlob,

@@ -21,6 +21,12 @@ export const isPdsBlobStoragePath = (file: string) => {
 /** Maximum length of a DID stored in PDS tables. */
 export const MAX_PDS_DID_LENGTH = 255
 
+/**
+ * Maximum length of an outside DID Spaces deal with: a space's authority, or a
+ * service that calls about one. Longer ones are refused before any lookup.
+ */
+export const MAX_PDS_SPACE_DID_LENGTH = 512
+
 /** Maximum length of a collection NSID a write may name. */
 export const MAX_PDS_NSID_LENGTH = 255
 

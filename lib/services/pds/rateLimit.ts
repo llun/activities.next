@@ -469,6 +469,50 @@ export const consumePdsSpaceWriteRateLimit = (
     { name: 'day', limit: PDS_WRITE_POINTS_PER_DAY, windowMs: DAY_MS }
   ])
 
+// Checking what a space's authority signed may ask the PLC directory or a
+// did:web's own host for its key. The caller names that DID, and is not known
+// until it is checked: counted per client address, only when the key is not
+// remembered, with a shared circuit breaker when there is no address.
+export const PDS_SPACE_LOOKUP_LIMIT = 300
+export const PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT = 1_500
+export const PDS_SPACE_LOOKUP_WINDOW_MS = 5 * 60_000
+
+/** Spends one signing-key lookup of the request's client. */
+export const consumePdsSpaceLookupRateLimit = async (
+  database: Database,
+  req: NextRequest | Request
+): Promise<PdsRateLimitResult> => {
+  const clientKey = getPdsClientRateLimitKey(req)
+  const result = await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-space-lookup:${clientKey ? digestClientKey(clientKey) : 'anonymous'}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: clientKey
+      ? PDS_SPACE_LOOKUP_LIMIT
+      : PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
+    windowMs: PDS_SPACE_LOOKUP_WINDOW_MS
+  })
+  return { ...result, reportable: Boolean(clientKey) }
+}
+
+// The reference PDS's limits on `notifyCredentialsRevoked`, per issuer: any
+// DID can be the authority of its own spaces, and a call writes up to 100 rows.
+export const PDS_SPACE_REVOCATIONS_PER_HOUR = 1_500
+export const PDS_SPACE_REVOCATIONS_PER_DAY = 10_000
+
+/** Spends one revocation notice of the space authority `iss`. */
+export const consumePdsSpaceRevocationRateLimit = (
+  database: Database,
+  iss: string
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-notify-revoked', iss, 1, [
+    {
+      name: 'hour',
+      limit: PDS_SPACE_REVOCATIONS_PER_HOUR,
+      windowMs: HOUR_MS
+    },
+    { name: 'day', limit: PDS_SPACE_REVOCATIONS_PER_DAY, windowMs: DAY_MS }
+  ])
+
 /** Spends one of the account's hourly and daily blob uploads. */
 export const consumePdsBlobUploadRateLimit = (
   database: Database,
@@ -543,7 +587,7 @@ export const consumePdsServiceAuthUploadAttempt = async (
   return result.allowed
 }
 
-// Service-auth uploads are checked against a repo key, so a flood of forged
+// Service-auth calls are checked against a DID's key, so a flood of forged
 // tokens costs signature checks: limited per client IP (`getPdsClientRateLimitKey`)
 // before any, with a shared circuit breaker per domain when there is no address.
 export const PDS_SERVICE_AUTH_CLIENT_LIMIT = 300
@@ -563,7 +607,7 @@ export const consumePdsServiceAuthClientLimit = async (
     warnedNoServiceAuthClientKey = true
     logger.warn({
       message:
-        'Bluesky video uploads have no trusted client IP, so only a shared per-domain circuit breaker limits their token checks; put the app behind the PDS gateway, or set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
+        'Bluesky service-auth calls (video uploads, Spaces notices) have no trusted client IP, so only a shared per-domain circuit breaker limits their token checks; put the app behind the PDS gateway, or set ACTIVITIES_TRUST_PROXY_IP_HEADERS and pin ACTIVITIES_TRUST_PROXY_IP_HEADER'
     })
   }
   const result = await database.consumeRateLimit({

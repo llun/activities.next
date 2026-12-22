@@ -1,4 +1,11 @@
-import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
+import {
+  P256Keypair,
+  P256_JWT_ALG,
+  SECP256K1_JWT_ALG,
+  Secp256k1Keypair,
+  formatDidKey,
+  multibaseToBytes
+} from '@atproto/crypto'
 
 import {
   PDS_KEM_KEY_HKDF_INFO,
@@ -9,6 +16,18 @@ import {
 
 export type PdsSigningKeySecretOptions = {
   secretPhase?: string
+}
+
+/** The did:key of a DID document's verification method. */
+export const toDidKey = (key: { type: string; publicKeyMultibase: string }) => {
+  if (key.type === 'Multikey') return `did:key:${key.publicKeyMultibase}`
+  const bytes = multibaseToBytes(key.publicKeyMultibase)
+  return formatDidKey(
+    key.type === 'EcdsaSecp256r1VerificationKey2019'
+      ? P256_JWT_ALG
+      : SECP256K1_JWT_ALG,
+    bytes
+  )
 }
 
 /**

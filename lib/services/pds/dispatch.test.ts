@@ -84,8 +84,8 @@ describe('PDS XRPC dispatch table', () => {
     expect(PDS_XRPC_DISPATCH.filter((entry) => !entry.handler)).toEqual([])
   })
 
-  it('lists every stage-1 Spaces method under space with its handler', () => {
-    expect(PDS_SPACE_METHODS).toHaveLength(17)
+  it('lists every Spaces method under space with its handler', () => {
+    expect(PDS_SPACE_METHODS).toHaveLength(18)
     for (const [method, nsid, handler] of PDS_SPACE_METHODS) {
       const entry = getPdsXrpcDispatchEntry(method, nsid)
       expect(entry).toMatchObject({ method, nsid, category: 'space' })
@@ -100,7 +100,7 @@ describe('PDS XRPC dispatch table', () => {
     ).toBe(PDS_SPACE_METHODS.length)
   })
 
-  it('leaves the Spaces methods stage 1 does not serve without an entry', () => {
+  it('leaves the Spaces methods it does not serve without an entry', () => {
     for (const nsid of [
       'com.atproto.space.getDelegationToken',
       'com.atproto.space.authorizeSpaceSync',
@@ -108,7 +108,6 @@ describe('PDS XRPC dispatch table', () => {
       'com.atproto.space.removeWriter',
       'com.atproto.space.notifyRepoUpdate',
       'com.atproto.space.notifySpaceUpdate',
-      'com.atproto.space.notifyCredentialsRevoked',
       'com.atproto.space.exportSpaceMeta',
       'com.atproto.space.importSpaceMeta',
       'com.atproto.space.importRepo',
