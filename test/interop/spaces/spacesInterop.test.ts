@@ -527,6 +527,19 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     }
   }
 
+  /** Gives OWNER, here, an empty copy of the reference account's space. */
+  const holdReferenceSpace = async () => {
+    const { space, did } = sides.reference
+    await database.createPdsSpace({
+      did: OWNER,
+      uri: space,
+      authorityDid: did,
+      spaceType: TYPE,
+      skey: SKEY
+    })
+    return space
+  }
+
   const both = async <T>(run: (side: Side) => Promise<T>) => ({
     ours: await run(sides.ours),
     reference: await run(sides.reference)
@@ -1215,14 +1228,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     )
 
     it('takes a credential the reference issued, for our copy of its space', async () => {
-      const { space, did } = sides.reference
-      await database.createPdsSpace({
-        did: OWNER,
-        uri: space,
-        authorityDid: did,
-        spaceType: TYPE,
-        skey: SKEY
-      })
+      const space = await holdReferenceSpace()
       const credential = await sides.reference.mint(space, reader.did())
       const { answer } = await readAs(sides.ours, 'listRecords', {
         space,
@@ -1272,7 +1278,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     })
 
     it('takes the reference’s notice about its own space', async () => {
-      const { space } = sides.reference
+      const space = await holdReferenceSpace()
       const credential = await sides.reference.mint(space, reader.did())
       const token = await sides.reference.serviceAuth(OWNER, NOTIFY)
       const read = () =>

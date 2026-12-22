@@ -687,14 +687,14 @@ type SpaceRepoRead<T> = {
   ref: SpaceRef
   /** Null when `params.repo` holds no live copy of the space. */
   space: PdsSpace | null
-  /** The MAC to answer with; always there for a credential's read of a space the repo holds. */
+  /** The MAC to answer with; always there for a credential when `space` is. */
   mac: CreateMacParams | undefined
 }
 
 // One of the seven repo reads: for the account's own session, or for a space
 // credential on the repo of any account Spaces is on for (which spends the
-// public sync budget, and must ask for a MAC where the method, one with a
-// `macProfile`, can answer with one). A method that can varies on
+// public sync budget, and must ask for a MAC of a space the repo holds where
+// the method, one with a `macProfile`, can answer with one). A method that can varies on
 // `Accept-Signature` in every answer, an error included (the reference adds
 // it only after its own permission and repo checks).
 const spaceRepoRead =
@@ -1045,7 +1045,8 @@ const forbidden = (message: string) => new PdsError(message, 'Forbidden', 403)
  * domain that may use Spaces (turned off or taken down included); any other
  * account is refused as one that is not here, before its key is looked up. A
  * notice about a space the account holds no copy of, not even a deleted one,
- * stores nothing (any DID may send them) and answers the same.
+ * stores nothing (any DID may send them) and answers the same; once an account
+ * can belong to a space it has not written to, being a member must count too.
  */
 export const handleNotifySpaceCredentialsRevoked: PdsXrpcHandler = async ({
   req,
