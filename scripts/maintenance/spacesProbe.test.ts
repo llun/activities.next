@@ -1,0 +1,392 @@
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
+import { NextRequest } from 'next/server'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { GET as authorizeRoute } from '@/app/api/atproto-oauth/authorize/route'
+import { POST as parRoute } from '@/app/api/atproto-oauth/par/route'
+import { POST as revokeRoute } from '@/app/api/atproto-oauth/revoke/route'
+import { POST as tokenRoute } from '@/app/api/atproto-oauth/token/route'
+import { POST as consentRoute } from '@/app/api/v1/bluesky/hosted/oauth/consent/route'
+import { GET as wellKnownAuthServer } from '@/app/api/well-known/oauth-authorization-server/route'
+import { GET as wellKnownProtectedResource } from '@/app/api/well-known/oauth-protected-resource/route'
+import { GET as xrpcGet, POST as xrpcPost } from '@/app/xrpc/[[...nsid]]/route'
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import type { Database } from '@/lib/database/types'
+import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import {
+  TEST_DOMAIN,
+  TEST_ISSUER,
+  setPdsOAuthEnv
+} from '@/lib/services/pds/oauth/fixtures/testSupport'
+import { createPdsRepo } from '@/lib/services/pds/repo'
+import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+
+import { SPACE_TYPE, assertProbeSpace, main } from './spacesProbe'
+
+// The probe against this server's own route handlers and a stand-in PLC
+// directory: no test here reaches a network.
+
+const holder = vi.hoisted(() => ({ db: null as Database | null }))
+vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
+vi.mock('@/lib/config', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getConfig: () =>
+    ({
+      host: 'social.example',
+      trustedHosts: [],
+      secretPhase: 'test-secret-phase'
+    }) as never,
+  getBaseURL: () => 'https://social.example'
+}))
+vi.mock('@/lib/services/auth/getSession', () => ({
+  getServerAuthSession: vi.fn()
+}))
+vi.mock('@/lib/utils/getActorFromSession', () => ({
+  getActorFromSession: vi.fn(),
+  getAccountFromSession: vi.fn()
+}))
+
+const DID = 'did:plc:spacesprobespacesprobesp'
+const OTHER = 'did:plc:anotheranotheranotherano'
+const HANDLE = `probe.pds.${TEST_DOMAIN}`
+
+type Handler = (
+  req: NextRequest,
+  context: { params: Promise<Record<string, unknown>> }
+) => Promise<Response>
+
+const routes: Record<string, Handler> = {
+  '/.well-known/oauth-authorization-server': wellKnownAuthServer as Handler,
+  '/.well-known/oauth-protected-resource':
+    wellKnownProtectedResource as Handler,
+  '/api/atproto-oauth/par': parRoute as Handler,
+  '/api/atproto-oauth/token': tokenRoute as Handler,
+  '/api/atproto-oauth/revoke': revokeRoute as Handler,
+  '/api/atproto-oauth/authorize': authorizeRoute as Handler
+}
+
+describe('spacesProbe', () => {
+  const testDb = createTestDatabase()
+  const { database } = testDb
+  const saved = {
+    pds: process.env.ACTIVITIES_BLUESKY_PDS,
+    keys: process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
+  }
+  let actor: Awaited<ReturnType<Database['getActorFromUsername']>>
+  let signingKey: Secp256k1Keypair
+  let directory: string
+  let sessionFile: string
+  let publishKem: boolean
+  let printed: string[]
+  let requested: { url: URL; body: string | undefined }[]
+
+  // A real PLC `/data` answer for DID; the KEM key once it is "published".
+  const plcData = async (did: string) => ({
+    did,
+    rotationKeys: [],
+    alsoKnownAs: [`at://${HANDLE}`],
+    verificationMethods: {
+      atproto: signingKey.did(),
+      ...(publishKem
+        ? {
+            atproto_kem: (await database.getPdsRepoKemKey({ did: DID }))
+              ?.kemKeyDid
+          }
+        : {})
+    },
+    services: {
+      atproto_pds: { type: 'AtprotoPersonalDataServer', endpoint: TEST_ISSUER }
+    }
+  })
+
+  const routeFetch = async (
+    input: string | URL | Request,
+    init?: RequestInit
+  ): Promise<Response> => {
+    const request = input instanceof Request ? input : new Request(input, init)
+    const url = new URL(request.url)
+    const body = ['GET', 'HEAD'].includes(request.method)
+      ? undefined
+      : await request.text()
+    requested.push({ url, body })
+    if (url.origin === 'https://plc.directory') {
+      return Response.json(await plcData(url.pathname.split('/')[1]))
+    }
+    const headers = new Headers(request.headers)
+    headers.set('host', url.host)
+    const nextRequest = new NextRequest(url, {
+      method: request.method,
+      headers,
+      body
+    })
+    if (url.pathname.startsWith('/xrpc/')) {
+      return (request.method === 'POST' ? xrpcPost : xrpcGet)(nextRequest, {
+        params: Promise.resolve({ nsid: [url.pathname.slice('/xrpc/'.length)] })
+      })
+    }
+    const handler = routes[url.pathname]
+    if (!handler) return new Response('Not Found', { status: 404 })
+    return handler(nextRequest, { params: Promise.resolve({}) })
+  }
+
+  const probe = (command: string, extra: string[] = [], input = '') => {
+    printed = []
+    return main(
+      {
+        fetch: routeFetch as typeof fetch,
+        print: (line) => printed.push(line),
+        readInput: async () => input
+      },
+      [command, '--did', DID, '--session-file', sessionFile, ...extra]
+    )
+  }
+
+  // The owner opens the link and approves; the address the browser ends on.
+  const approve = async (link: string): Promise<string> => {
+    const authorized = await routeFetch(link)
+    const requestUri = new URL(
+      authorized.headers.get('location') as string
+    ).searchParams.get('request_uri')
+    const consent = await consentRoute(
+      new NextRequest(
+        'https://social.example/api/v1/bluesky/hosted/oauth/consent',
+        {
+          method: 'POST',
+          headers: {
+            Origin: 'https://social.example',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            request_uri: requestUri,
+            did: DID,
+            decision: 'allow'
+          })
+        }
+      ),
+      { params: Promise.resolve({}) }
+    )
+    expect(consent.status).toBe(200)
+    return (await consent.json()).redirect
+  }
+
+  const signIn = async () => {
+    expect(await probe('sign-in', ['--handle', HANDLE])).toBe(0)
+    const address = await approve(printed.at(-1)!)
+    expect(await probe('finish', [], `${address}\n`)).toBe(0)
+    expect(printed).toEqual([`Signed in as ${HANDLE}`])
+    return address
+  }
+
+  beforeAll(async () => {
+    await testDb.prepare()
+    await database.migrate()
+    holder.db = database
+    setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [DID] } })
+    await database.createServedDomain({
+      domain: TEST_DOMAIN,
+      status: 'on',
+      blueskyHostingPolicy: 'everyone',
+      blueskyClientSignIn: true
+    })
+    await database.createAccount({
+      email: `probe@${TEST_DOMAIN}`,
+      username: 'probe',
+      passwordHash: TEST_PASSWORD_HASH,
+      domain: TEST_DOMAIN,
+      privateKey: 'priv-probe',
+      publicKey: 'pub-probe'
+    })
+    actor = await database.getActorFromUsername({
+      username: 'probe',
+      domain: TEST_DOMAIN
+    })
+    signingKey = await Secp256k1Keypair.create({ exportable: true })
+    await createPdsRepo(database, {
+      did: DID,
+      actorId: actor!.id,
+      domain: TEST_DOMAIN,
+      handle: HANDLE,
+      signingKey
+    })
+    const { setServedDomainsForTests } =
+      await import('@/lib/services/domains/servedDomainSnapshot')
+    setServedDomainsForTests([TEST_DOMAIN])
+  })
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'spaces-probe-'))
+    sessionFile = path.join(directory, 'session.json')
+    publishKem = true
+    printed = []
+    requested = []
+    vi.mocked(getServerAuthSession).mockResolvedValue({
+      user: { email: `probe@${TEST_DOMAIN}` }
+    } as never)
+    vi.mocked(getActorFromSession).mockResolvedValue(actor as never)
+  })
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+
+  afterAll(async () => {
+    const { resetServedDomainsForTests } =
+      await import('@/lib/services/domains/servedDomainSnapshot')
+    resetServedDomainsForTests()
+    for (const [name, value] of [
+      ['ACTIVITIES_BLUESKY_PDS', saved.pds],
+      ['ACTIVITIES_BLUESKY_PDS_SESSION_KEYS', saved.keys]
+    ] as const) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    await testDb.destroy()
+  })
+
+  it('signs in, passes every step, leaves no space behind and prints no secret', async () => {
+    const address = await signIn()
+    expect(fs.statSync(sessionFile).mode & 0o777).toBe(0o600)
+    expect(fs.readdirSync(directory)).toEqual(['session.json'])
+
+    // The account gets its KEM key with its first space, and publishes it.
+    await probe('run')
+    const code = await probe('run')
+    expect(printed.filter((line) => line.startsWith('FAIL'))).toEqual([])
+    expect(code).toBe(0)
+    expect(printed).toEqual([
+      'ok    read the public repo',
+      'ok    createSpace',
+      'ok    applyWrites',
+      'ok    getDelegationToken',
+      'ok    authorizeSpaceSync',
+      'ok    a replayed delegation token is refused',
+      'ok    a request with no delegation token is refused',
+      'ok    listRecords with the credential',
+      'ok    getRecord with a verified MAC',
+      'ok    getRepo with a verified MAC',
+      'ok    getLatestCommit with a verified MAC',
+      'ok    listWriters',
+      'ok    the public repo shows nothing new',
+      'ok    delete the probe’s spaces',
+      'ok    the deleted space says so',
+      'All steps passed'
+    ])
+    expect((await database.listPdsSpaces({ did: DID })).spaces).toEqual([])
+    for (const { url } of requested) {
+      expect([TEST_ISSUER, 'https://plc.directory']).toContain(url.origin)
+    }
+
+    const stored = JSON.parse(fs.readFileSync(sessionFile, 'utf8'))
+    const { tokenSet, dpopJwk } = stored.session[DID]
+    const output = printed.join('\n')
+    for (const secret of [
+      tokenSet.access_token,
+      tokenSet.refresh_token,
+      dpopJwk.d,
+      new URL(address).searchParams.get('code')
+    ]) {
+      expect(secret).toEqual(expect.any(String))
+      expect(output).not.toContain(secret)
+    }
+
+    expect(await probe('sign-out')).toBe(0)
+    expect(fs.existsSync(sessionFile)).toBe(false)
+    expect(await probe('run')).toBe(1)
+    expect(printed).toEqual(['Sign in first'])
+  })
+
+  it('reports a failed step, still cleans up, and says when the KEM key is not published', async () => {
+    await signIn()
+    publishKem = false
+    expect(await probe('run')).toBe(1)
+    expect(printed).toContain(
+      'FAIL  getRepo with a verified MAC: The DID document lists no #atproto_kem key: publish it first'
+    )
+    expect(printed).toContain('ok    listRecords with the credential')
+    expect(printed.at(-1)).toBe('3 step(s) failed')
+    expect((await database.listPdsSpaces({ did: DID })).spaces).toEqual([])
+
+    // A key that is not the one the server answers with is a failure too.
+    publishKem = true
+    const kem = vi
+      .spyOn(database, 'getPdsRepoKemKey')
+      .mockImplementationOnce(async () => ({
+        kemKey: '',
+        kemKeyDid: (await P256Keypair.create()).did(),
+        kemPublishedAt: null
+      }))
+    expect(await probe('run')).toBe(1)
+    kem.mockRestore()
+    expect(
+      printed.filter((line) => /^FAIL {2}get(?:Repo|Record|Latest)/.test(line))
+    ).toHaveLength(3)
+  })
+
+  it('sends nothing until the account’s own handle is given back', async () => {
+    expect(await probe('sign-in')).toBe(1)
+    expect(printed).toContain(`Handle:  ${HANDLE}`)
+    expect(printed.at(-1)).toMatch(/^Nothing was sent\./)
+    expect(await probe('sign-in', ['--handle', 'someone.else'])).toBe(1)
+    expect(printed.at(-1)).toMatch(/^Nothing was sent\./)
+    expect(requested.map(({ url }) => url.origin)).toEqual([
+      'https://plc.directory',
+      'https://plc.directory'
+    ])
+    expect(fs.existsSync(sessionFile)).toBe(false)
+  })
+
+  it('refuses a session file of another DID, or one others can read', async () => {
+    const file = (content: unknown, mode = 0o600) => {
+      fs.rmSync(sessionFile, { force: true })
+      fs.writeFileSync(sessionFile, JSON.stringify(content), { mode })
+      fs.chmodSync(sessionFile, mode)
+    }
+    file({ did: OTHER, state: {}, session: {} })
+    for (const command of ['run', 'finish', 'sign-out']) {
+      expect(await probe(command)).toBe(1)
+      expect(printed).toEqual(['The session file belongs to another DID'])
+    }
+    expect(await probe('sign-in', ['--handle', HANDLE])).toBe(1)
+    file({ did: DID, state: {}, session: {} }, 0o644)
+    expect(await probe('run')).toBe(1)
+    expect(printed).toEqual([
+      'The session file must be a file only you can read'
+    ])
+    expect(
+      requested.every(({ url }) => url.origin === 'https://plc.directory')
+    ).toBe(true)
+  })
+
+  it('refuses a space that is not one of its own', () => {
+    assertProbeSpace(DID, `at:space/${DID}/${SPACE_TYPE}/probe-1`)
+    for (const space of [
+      `at:space/${OTHER}/${SPACE_TYPE}/probe-1`,
+      `at:space/${DID}/com.example.space/probe-1`,
+      `at:space/${DID}/${SPACE_TYPE}/family`,
+      'nonsense',
+      undefined
+    ]) {
+      expect(() => assertProbeSpace(DID, space)).toThrow(/^Refused/)
+    }
+  })
+
+  it('takes only the address of its own sign-in, and its own arguments', async () => {
+    expect(await probe('finish', [], 'http://127.0.0.1/callback?code=x')).toBe(
+      1
+    )
+    expect(printed).toEqual(['No sign-in was started with this session file'])
+    await probe('sign-in', ['--handle', HANDLE])
+    for (const input of ['junk', 'https://evil.example/callback?code=x']) {
+      expect(await probe('finish', [], input)).toBe(1)
+    }
+    expect(await probe('finish', [], 'http://127.0.0.1/callback?code=x')).toBe(
+      1
+    )
+    expect(printed[0]).toMatch(/^Failed: /)
+    expect(await probe('delete-everything')).toBe(1)
+    expect(printed[0]).toMatch(/^Usage/)
+  })
+})

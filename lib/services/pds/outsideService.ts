@@ -67,9 +67,9 @@ const PLC_DID_PATTERN = /^did:plc:[a-z2-7]{24}$/
 const PUBLIC_HOST_PATTERN =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
-// An https origin on a public host name and the default port, and nothing
-// else (no credentials, path, query or fragment).
-const toServiceOrigin = (endpoint: unknown): string | null => {
+// An https address on a public host name and the default port, with no
+// credentials.
+const toPublicHttpsUrl = (endpoint: unknown): URL | null => {
   if (typeof endpoint !== 'string') return null
   let url: URL
   try {
@@ -81,13 +81,30 @@ const toServiceOrigin = (endpoint: unknown): string | null => {
     url.username === '' &&
     url.password === '' &&
     url.port === '' &&
-    PUBLIC_HOST_PATTERN.test(url.hostname) &&
+    PUBLIC_HOST_PATTERN.test(url.hostname)
+    ? url
+    : null
+}
+
+// Such an address that is an origin and nothing else (no path, query or
+// fragment).
+const toServiceOrigin = (endpoint: unknown): string | null => {
+  const url = toPublicHttpsUrl(endpoint)
+  return url &&
     (url.pathname === '/' || url.pathname === '') &&
     url.search === '' &&
     url.hash === ''
     ? url.origin
     : null
 }
+
+/**
+ * The https origin XRPC calls to `endpoint` go to, or null when it is not a
+ * public https address on the default port. A path is dropped, as atproto's own
+ * clients drop it.
+ */
+export const toPublicHttpsOrigin = (endpoint: string): string | null =>
+  toPublicHttpsUrl(endpoint)?.origin ?? null
 
 // The host of a did:web that names a public host alone, or null.
 const getDidWebHost = (did: string): string | null => {

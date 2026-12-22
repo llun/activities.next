@@ -102,7 +102,7 @@ const parseCborCid = (cid: string): Cid => parseCid(cid, { flavor: 'cbor' })
  * before the lock, so a deactivation, takedown or move out that landed since
  * refuses the write here, as the public commit path re-checks its repo.
  */
-const withWritableSpaceRepo = <T>(
+export const withWritableSpaceRepo = <T>(
   database: Database,
   did: string,
   run: () => Promise<T>,
@@ -212,6 +212,10 @@ const assertStoredBlobs = async (
   }
 }
 
+/** The `spaceRev` after a space's current one; TIDs always move forward. */
+export const nextPdsSpaceRev = (current: string | null): string =>
+  TID.nextStr(current ?? undefined)
+
 const commitLocked = async (
   database: Database,
   did: string,
@@ -236,7 +240,17 @@ const commitLocked = async (
     rev,
     setHash: commit.setHash.state(),
     ops,
-    clear
+    clear,
+    // The authority hosts its own space, so it tracks its own writes as it
+    // does any other writer's.
+    ...(space.authorityDid === did
+      ? {
+          writer: {
+            data: commit.setHash.digest(),
+            nextSpaceRev: nextPdsSpaceRev
+          }
+        }
+      : {})
   })
   // Every space write holds the repo lock, so the rev cannot have moved.
   if (!result.committed) {

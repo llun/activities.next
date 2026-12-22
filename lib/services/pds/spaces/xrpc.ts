@@ -15,6 +15,7 @@ import {
   SPACE_CREDENTIAL_MAX_AGE_SEC,
   type SerializedRecord,
   type SpaceCommit,
+  isP256DidKey,
   writeRepoStar
 } from '@atproto/space'
 import {
@@ -23,7 +24,9 @@ import {
   SpaceRef,
   isValidDid,
   isValidNsid,
-  isValidRecordKey
+  isValidRecordKey,
+  isValidTid,
+  isValidUri
 } from '@atproto/syntax'
 import { z } from 'zod'
 
@@ -38,6 +41,7 @@ import {
 import { resolvePdsBlobObjectStore } from '@/lib/services/pds/blobStorage'
 import {
   MAX_PDS_NSID_LENGTH,
+  MAX_PDS_SPACE_DID_LENGTH,
   MAX_PDS_WRITES_PER_COMMIT
 } from '@/lib/services/pds/constants'
 import type {
@@ -49,6 +53,8 @@ import {
   PDS_WRITE_POINTS,
   consumePdsServiceAuthClientLimit,
   consumePdsSpaceRevocationRateLimit,
+  consumePdsSpaceSyncClientLimit,
+  consumePdsSpaceTokenRateLimit,
   consumePdsSpaceWriteRateLimit
 } from '@/lib/services/pds/rateLimit'
 import { xrpcInternalErrorResponse } from '@/lib/services/pds/serviceProxy'
@@ -71,10 +77,17 @@ import {
 } from './auth'
 import {
   isPdsSpaceCredentialRequest,
+  requirePdsSpaceCredential,
   requirePdsSpaceRepoCredential,
   withPdsSpaceCredential
 } from './credentialAuth'
 import { PdsSpaceLookupLimitError } from './didKeys'
+import {
+  authorizePdsSpaceSync,
+  createPdsSpaceDelegationToken,
+  removePdsSpaceWriterForAccount,
+  requirePdsSpaceHost
+} from './hosting'
 import {
   getPdsSpaceMacRequest,
   varyOnPdsSpaceMac,
@@ -98,9 +111,10 @@ import { requirePdsInboundServiceAuth } from './serviceAuth'
 
 // The atproto Spaces methods (`com.atproto.space.*`): the account's own
 // personal spaces for its session, the seven repo reads also for a space
-// credential, and a space authority's revocation notice, with the shapes,
-// checks and error names of the reference PDS's handlers. Every answer is
-// private to its caller.
+// credential, the space host's side (issuing those credentials, the space's
+// writers), and a space authority's revocation notice, with the shapes, checks
+// and error names of the reference PDS's handlers. Every answer is private to
+// its caller.
 
 const STAR_CONTENT_TYPE = 'application/vnd.dasl.star'
 const STAR_PAGE_SIZE = 500
@@ -149,6 +163,9 @@ const Cursor = z
   .string()
   .optional()
   .transform((value) => value || undefined)
+
+// The reference PDS's cap on a JSON body, for the methods anyone may call.
+const MAX_JSON_BYTES = 150 * 1024
 
 const invalidRequest = (message: string) =>
   xrpcErrorResponse({ error: 'InvalidRequest', message, status: 400 })
@@ -418,6 +435,7 @@ export const handleListSpaces = spaceMethod(
         cursor,
         spaces: spaces.map((space) => ({
           space: space.uri,
+          spaceRev: space.spaceRev ?? undefined,
           repoRev: space.rev ?? undefined,
           data: space.setHash
             ? toJson(new LtHash(space.setHash).digest())
@@ -1023,10 +1041,209 @@ export const handleListSpaceBlobs = spaceRepoRead(
   }
 )
 
+// --- Space host -----------------------------------------------------------
+
+/**
+ * `com.atproto.space.getDelegationToken`: the one method a session may call
+ * about another account's space, since its authority decides what the token is
+ * good for.
+ */
+export const handleGetSpaceDelegationToken = spaceMethod(
+  'delegate',
+  async (database, session, context) => {
+    const params = readParams(context, z.object({ space: Space }))
+    if (params instanceof Response) return params
+    const ref = toSpaceRef(params.space)
+    assertPdsPermission(session, (permissions) =>
+      permissions.assertSpace(ref, { action: 'read' })
+    )
+    const limit = await consumePdsSpaceTokenRateLimit(database, session.did)
+    if (!limit.allowed) {
+      return xrpcRateLimitExceededResponse(
+        limit.retryAfterSeconds,
+        context.isHead,
+        limit
+      )
+    }
+    const token = await createPdsSpaceDelegationToken(database, {
+      did: session.did,
+      ref
+    })
+    return withXrpcRateLimitHeaders(
+      xrpcJsonResponse({ token }, { isHead: context.isHead }),
+      limit
+    )
+  }
+)
+
+// A P-256 did:key is 57 characters. Decoding one takes time quadratic in its
+// length, and anyone may send it.
+const MAX_CREDENTIAL_KEY_LENGTH = 128
+// The columns' lengths, which the lexicon's `maxLength` counts in bytes.
+const MAX_NOTIFY_ENDPOINT_BYTES = 2048
+const MAX_NOTIFY_TOKEN_BYTES = 512
+
+// PostgreSQL stores no NUL in a text column.
+const StoredText = (maxBytes: number) =>
+  z
+    .string()
+    .refine(
+      (value) => Buffer.byteLength(value) <= maxBytes,
+      `Longer than ${maxBytes} bytes`
+    )
+    .refine((value) => !value.includes('\0'), 'Contains a NUL character')
+
+const AuthorizeSpaceSyncBody = z.object({
+  space: Space,
+  credentialKey: z.string(),
+  delegationToken: z.string().optional(),
+  // Who the app is matters to no policy a space here can have.
+  clientAttestation: z.string().optional(),
+  notify: z
+    .object({
+      endpoint: StoredText(MAX_NOTIFY_ENDPOINT_BYTES).refine(
+        isValidUri,
+        'Invalid URI'
+      ),
+      token: StoredText(MAX_NOTIFY_TOKEN_BYTES)
+    })
+    .optional()
+})
+
+/**
+ * `com.atproto.space.authorizeSpaceSync`: a sync service trades an account's
+ * delegation token for a credential to read a space hosted here
+ * (`authorizePdsSpaceSync`). No session: counted per client address first.
+ */
+export const handleAuthorizeSpaceSync: PdsXrpcHandler = async ({
+  req,
+  pdsDomain
+}) => {
+  const database = getDatabase()
+  if (!database) return privateAnswer(xrpcInternalErrorResponse())
+  const answer = async (): Promise<Response> => {
+    const limit = await consumePdsSpaceSyncClientLimit(database, req)
+    if (!limit.allowed) {
+      return xrpcRateLimitExceededResponse(
+        limit.retryAfterSeconds,
+        false,
+        limit
+      )
+    }
+    const body = await readBody(req, AuthorizeSpaceSyncBody, MAX_JSON_BYTES)
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    const { credentialKey } = body
+    if (
+      credentialKey.length > MAX_CREDENTIAL_KEY_LENGTH ||
+      !isP256DidKey(credentialKey)
+    ) {
+      return invalidRequest('credentialKey must be a P-256 did:key')
+    }
+    const authorized = await authorizePdsSpaceSync(database, pdsDomain, {
+      ref,
+      credentialKey,
+      delegationToken: body.delegationToken,
+      notify: body.notify
+    })
+    if (authorized instanceof Response) return authorized
+    return withXrpcRateLimitHeaders(xrpcJsonResponse(authorized), limit)
+  }
+  try {
+    return privateAnswer(await answer())
+  } catch (error) {
+    return privateAnswer(xrpcErrorFromThrown(error))
+  }
+}
+
+const ListWritersParams = z.object({
+  space: Space,
+  limit: Limit(1000, 100),
+  cursor: Cursor
+})
+
+/**
+ * `com.atproto.space.listWriters`: who wrote to a space hosted here, and who
+ * was removed, in `spaceRev` order, for a space credential used at the space's
+ * authority. The cursor is the last row's `spaceRev`, the last page's too: a
+ * sync service asks again from there.
+ */
+export const handleListSpaceWriters: PdsXrpcHandler = async (context) =>
+  privateAnswer(
+    await withPdsSpaceCredential(context, async (database) => {
+      const params = readParams(context, ListWritersParams)
+      if (params instanceof Response) return params
+      const ref = toSpaceRef(params.space)
+      await requirePdsSpaceCredential(database, context.req, {
+        space: ref,
+        audience: ref.spaceDid,
+        assertHost: async () => {
+          await requirePdsSpaceHost(database, context.pdsDomain, ref)
+        }
+      })
+      const cursor = cursorOrInvalid(
+        params.cursor,
+        isValidTid(params.cursor ?? '')
+      )
+      const space = await requirePdsSpace(database, ref.spaceDid, ref)
+      const writers = await database.listPdsSpaceWriters({
+        spaceId: space.id,
+        cursor,
+        limit: params.limit
+      })
+      return xrpcJsonResponse(
+        {
+          cursor: writers.at(-1)?.spaceRev,
+          repos: writers.map((writer) =>
+            writer.removedAt === null
+              ? {
+                  $type: 'com.atproto.space.defs#repoWrite',
+                  repo: writer.writerDid,
+                  repoRev: writer.repoRev,
+                  data: toJson(writer.data),
+                  spaceRev: writer.spaceRev
+                }
+              : {
+                  $type: 'com.atproto.space.defs#repoRemoved',
+                  repo: writer.writerDid,
+                  spaceRev: writer.spaceRev
+                }
+          )
+        },
+        { isHead: context.isHead }
+      )
+    })
+  )
+
+/** `com.atproto.space.removeWriter`. */
+export const handleRemoveSpaceWriter = spaceMethod(
+  'write',
+  async (database, session, { req }) => {
+    const body = await readBody(
+      req,
+      z.object({ space: Space, repo: Did.max(MAX_PDS_SPACE_DID_LENGTH) })
+    )
+    if (body instanceof Response) return body
+    const ref = toSpaceRef(body.space)
+    assertAuthority(session, ref, { manage: 'update' })
+    return withWriteLimit(
+      database,
+      session.did,
+      PDS_WRITE_POINTS.delete,
+      async () => {
+        await removePdsSpaceWriterForAccount(database, {
+          did: session.did,
+          ref,
+          writerDid: body.repo
+        })
+        return xrpcEmptyResponse()
+      }
+    )
+  }
+)
+
 // --- Notices ------------------------------------------------------------
 
-// The reference PDS's cap on a JSON body: a notice holds up to 100 `jti`s.
-const MAX_NOTICE_BYTES = 150 * 1024
 // Twice a credential's longest lifetime: one dated ahead by an authority whose
 // clock is fast becomes good here later than the notice about it.
 const REVOKED_CREDENTIAL_TTL_MS = 2 * SPACE_CREDENTIAL_MAX_AGE_SEC * 1000
@@ -1073,11 +1290,7 @@ export const handleNotifySpaceCredentialsRevoked: PdsXrpcHandler = async ({
       req,
       nsid,
       async ({ iss, aud }) => {
-        const body = await readBody(
-          req,
-          CredentialsRevokedBody,
-          MAX_NOTICE_BYTES
-        )
+        const body = await readBody(req, CredentialsRevokedBody, MAX_JSON_BYTES)
         if (body instanceof Response) return body
         const ref = toSpaceRef(body.space)
         if (iss !== ref.spaceDid) {

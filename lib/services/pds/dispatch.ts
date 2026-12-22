@@ -24,6 +24,7 @@ import {
 } from './sessionXrpc'
 import {
   handleApplySpaceWrites,
+  handleAuthorizeSpaceSync,
   handleClearSpaceRecords,
   handleCreateSpace,
   handleCreateSpaceRecord,
@@ -31,15 +32,18 @@ import {
   handleDeleteSpaceRecord,
   handleGetSpace,
   handleGetSpaceBlob,
+  handleGetSpaceDelegationToken,
   handleGetSpaceLatestCommit,
   handleGetSpaceRecord,
   handleGetSpaceRepo,
   handleListSpaceBlobs,
   handleListSpaceRecords,
   handleListSpaceRepoOps,
+  handleListSpaceWriters,
   handleListSpaces,
   handleNotifySpaceCredentialsRevoked,
   handlePutSpaceRecord,
+  handleRemoveSpaceWriter,
   handleUpdateSpace
 } from './spaces/xrpc'
 import {
@@ -138,9 +142,9 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
 
 /**
  * The Spaces methods, only on a domain with Spaces on: the owner's own
- * personal spaces, the repo reads a space credential may make too, and a
- * space authority's revocation notice. The rest of `com.atproto.space.*`
- * (delegation, issuing credentials, writers, the other notices, export and
+ * personal spaces, the repo reads a space credential may make too, issuing
+ * those credentials, the spaces' writers, and a space authority's revocation
+ * notice. The rest of `com.atproto.space.*` (the other notices, export and
  * import) and `com.atproto.memberspace.*` have no entry, so they answer 501.
  */
 export const PDS_SPACE_METHODS: readonly [
@@ -165,6 +169,14 @@ export const PDS_SPACE_METHODS: readonly [
   ['GET', 'com.atproto.space.listRepoOps', handleListSpaceRepoOps],
   ['GET', 'com.atproto.space.getBlob', handleGetSpaceBlob],
   ['GET', 'com.atproto.space.listBlobs', handleListSpaceBlobs],
+  [
+    'GET',
+    'com.atproto.space.getDelegationToken',
+    handleGetSpaceDelegationToken
+  ],
+  ['POST', 'com.atproto.space.authorizeSpaceSync', handleAuthorizeSpaceSync],
+  ['GET', 'com.atproto.space.listWriters', handleListSpaceWriters],
+  ['POST', 'com.atproto.space.removeWriter', handleRemoveSpaceWriter],
   [
     'POST',
     'com.atproto.space.notifyCredentialsRevoked',
