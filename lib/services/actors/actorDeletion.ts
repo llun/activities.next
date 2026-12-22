@@ -14,6 +14,7 @@ import {
   pruneExpiredPdsOAuth,
   pruneExpiredPdsSessions,
   pruneExpiredPdsSpaceOps,
+  pruneExpiredPdsSpaceSharing,
   pruneStagedPdsBlobs
 } from '@/lib/services/pds/retention'
 import { getQueue } from '@/lib/services/queue'
@@ -285,6 +286,22 @@ export const runActorDeletionSweepSteps = async (
     } catch (error) {
       logger.error({
         message: 'Expired PDS space op sweep failed',
+        err: toLoggableError(error)
+      })
+    }
+    try {
+      const prunedSpaceSharing = await pruneExpiredPdsSpaceSharing(database)
+      if (prunedSpaceSharing > 0) {
+        logger.info({
+          message:
+            'Pruned expired PDS space credential revocations and registrations',
+          count: prunedSpaceSharing
+        })
+      }
+    } catch (error) {
+      logger.error({
+        message:
+          'Expired PDS space credential revocation and registration sweep failed',
         err: toLoggableError(error)
       })
     }

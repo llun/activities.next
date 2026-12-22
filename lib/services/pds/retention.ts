@@ -6,7 +6,11 @@ import {
   PDS_BLOB_REPO_LOCK_TTL_MS,
   deletePdsBlobFilesBestEffort
 } from './blobStorage'
-import { PDS_EVENT_RETENTION_MS, PDS_STAGED_BLOB_TTL_MS } from './constants'
+import {
+  PDS_EVENT_RETENTION_MS,
+  PDS_SPACE_NOTICE_WINDOW_MS,
+  PDS_STAGED_BLOB_TTL_MS
+} from './constants'
 import { withPdsRepoLock } from './lock'
 
 // Kept separate from `events.ts` so CommonJS callers (e.g. `actorDeletion.ts`
@@ -43,6 +47,29 @@ export const pruneExpiredPdsSpaceOps = async (
   return database.deletePdsSpaceRecordOpsBefore({
     before: new Date(nowMs - retentionMs)
   })
+}
+
+/**
+ * Deletes revoked atproto Spaces credentials past their expiry (the credential
+ * itself is refused as expired from then on) and the notification
+ * registrations nothing is owed to: lapsed for longer than the notice window
+ * with no notice pending, or with a notice whose delivery window has closed.
+ */
+export const pruneExpiredPdsSpaceSharing = async (
+  database: Database,
+  { now = new Date() }: { now?: Date | number } = {}
+): Promise<number> => {
+  const nowMs = now instanceof Date ? now.getTime() : now
+  const credentials = await database.deleteExpiredPdsSpaceRevokedCredentials({
+    before: nowMs
+  })
+  const registrations = await database.deleteExpiredPdsSpaceNotifyRegistrations(
+    {
+      lapsedBefore: nowMs - PDS_SPACE_NOTICE_WINDOW_MS,
+      noticeBefore: nowMs
+    }
+  )
+  return credentials + registrations
 }
 
 /** Deletes app sessions whose refresh token has expired. */

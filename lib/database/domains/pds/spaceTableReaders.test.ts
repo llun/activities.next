@@ -5,9 +5,8 @@ import path from 'path'
 // own so that no public path (sync and repo reads, the firehose, backlinks,
 // the app's native copies of hosted posts, the VM's read-only role) can serve
 // them by missing a filter. This keeps it that way: only the space domain
-// module, the space services, the generated DB types and the identity
-// snapshot (row counts only) may name a space table. Anything else reads
-// space data through those, never by table name. Tests are not readers and are
+// module, the space services and the generated DB types may name a space table.
+// Anything else reads space data through those, never by table name. Tests are not readers and are
 // left out; migrations and the schema dumps are outside the scanned roots.
 
 const SOURCE_ROOTS = ['app', 'lib', 'scripts']
@@ -72,6 +71,24 @@ describe('space table readers', () => {
     ).toBe(true)
     expect(SPACE_TABLE.test('pds_space_record_blobs')).toBe(true)
     expect(SPACE_TABLE.test("'pds_spaces'")).toBe(true)
+    // Every space table the schema has is caught, by its prefix.
+    const schema = fs.readFileSync(
+      path.join(process.cwd(), 'migrations/schema.sql'),
+      'utf8'
+    )
+    const spaceTables = [
+      ...schema.matchAll(/^CREATE TABLE public\.(pds_space\w*)/gm)
+    ].map(([, table]) => table)
+    expect(spaceTables).toEqual(
+      expect.arrayContaining([
+        'pds_spaces',
+        'pds_space_members',
+        'pds_space_writers',
+        'pds_space_notify_registrations',
+        'pds_space_revoked_credentials'
+      ])
+    )
+    expect(spaceTables.filter((table) => !SPACE_TABLE.test(table))).toEqual([])
     expect(SPACE_TABLE.test('pds_record_blobs')).toBe(false)
     expect(SPACE_TABLE.test('PdsSpaceRecords')).toBe(false)
   })

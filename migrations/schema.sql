@@ -1460,6 +1460,36 @@ CREATE TABLE public.pds_sessions (
     "expiresAt" timestamp with time zone NOT NULL
 );
 
+CREATE TABLE public.pds_space_members (
+    "spaceId" bigint NOT NULL,
+    "memberDid" character varying(512) NOT NULL COLLATE pg_catalog."C",
+    "canRead" boolean NOT NULL,
+    "canWrite" boolean NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.pds_space_notify_registrations (
+    id bigint NOT NULL,
+    "spaceId" bigint NOT NULL,
+    "registrationKey" character(43) NOT NULL,
+    endpoint character varying(2048) NOT NULL,
+    token character varying(512) NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "expiryNotified" boolean DEFAULT false NOT NULL,
+    "pendingNotice" character varying(32),
+    "noticeAttempts" integer DEFAULT 0 NOT NULL,
+    "noticeUntil" timestamp with time zone
+);
+
+CREATE SEQUENCE public.pds_space_notify_registrations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.pds_space_notify_registrations_id_seq OWNED BY public.pds_space_notify_registrations.id;
+
 CREATE TABLE public.pds_space_record_blobs (
     did character varying(255) NOT NULL,
     "spaceId" bigint NOT NULL,
@@ -1488,6 +1518,20 @@ CREATE TABLE public.pds_space_records (
     value bytea NOT NULL,
     "repoRev" character varying(32) NOT NULL,
     "indexedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.pds_space_revoked_credentials (
+    "credentialKey" character(43) NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL
+);
+
+CREATE TABLE public.pds_space_writers (
+    "spaceId" bigint NOT NULL,
+    "writerDid" character varying(512) NOT NULL COLLATE pg_catalog."C",
+    "repoRev" character varying(32) NOT NULL,
+    data bytea NOT NULL,
+    "spaceRev" character varying(32) NOT NULL COLLATE pg_catalog."C",
+    "removedAt" timestamp with time zone
 );
 
 CREATE TABLE public.pds_spaces (
@@ -1929,6 +1973,8 @@ ALTER TABLE ONLY public.endorsements ALTER COLUMN id SET DEFAULT nextval('public
 ALTER TABLE ONLY public.medias ALTER COLUMN id SET DEFAULT nextval('public.medias_id_seq'::regclass);
 
 ALTER TABLE ONLY public.pds_events ALTER COLUMN seq SET DEFAULT nextval('public.pds_events_seq_seq'::regclass);
+
+ALTER TABLE ONLY public.pds_space_notify_registrations ALTER COLUMN id SET DEFAULT nextval('public.pds_space_notify_registrations_id_seq'::regclass);
 
 ALTER TABLE ONLY public.pds_spaces ALTER COLUMN id SET DEFAULT nextval('public.pds_spaces_id_seq'::regclass);
 
@@ -2404,6 +2450,15 @@ ALTER TABLE ONLY public.pds_sessions
 ALTER TABLE ONLY public.pds_sessions
     ADD CONSTRAINT pds_sessions_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.pds_space_members
+    ADD CONSTRAINT pds_space_members_pkey PRIMARY KEY ("spaceId", "memberDid");
+
+ALTER TABLE ONLY public.pds_space_notify_registrations
+    ADD CONSTRAINT pds_space_notify_registrations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.pds_space_notify_registrations
+    ADD CONSTRAINT pds_space_notify_registrations_space_registration_key UNIQUE ("spaceId", "registrationKey");
+
 ALTER TABLE ONLY public.pds_space_record_blobs
     ADD CONSTRAINT pds_space_record_blobs_pkey PRIMARY KEY ("spaceId", path, "blobCid");
 
@@ -2412,6 +2467,12 @@ ALTER TABLE ONLY public.pds_space_record_oplog
 
 ALTER TABLE ONLY public.pds_space_records
     ADD CONSTRAINT pds_space_records_pkey PRIMARY KEY ("spaceId", path);
+
+ALTER TABLE ONLY public.pds_space_revoked_credentials
+    ADD CONSTRAINT pds_space_revoked_credentials_pkey PRIMARY KEY ("credentialKey");
+
+ALTER TABLE ONLY public.pds_space_writers
+    ADD CONSTRAINT pds_space_writers_pkey PRIMARY KEY ("spaceId", "writerDid");
 
 ALTER TABLE ONLY public.pds_spaces
     ADD CONSTRAINT pds_spaces_did_uri_key UNIQUE (did, uri);
@@ -2825,11 +2886,17 @@ CREATE INDEX pds_sessions_app_password_id_idx ON public.pds_sessions USING btree
 
 CREATE INDEX pds_sessions_did_idx ON public.pds_sessions USING btree (did);
 
+CREATE INDEX pds_space_notify_registrations_space_id_expires_at_idx ON public.pds_space_notify_registrations USING btree ("spaceId", "expiresAt");
+
 CREATE INDEX pds_space_record_blobs_did_blob_cid_idx ON public.pds_space_record_blobs USING btree (did, "blobCid");
 
 CREATE INDEX pds_space_record_oplog_created_at_idx ON public.pds_space_record_oplog USING btree ("createdAt");
 
 CREATE INDEX pds_space_records_did_idx ON public.pds_space_records USING btree (did);
+
+CREATE INDEX pds_space_revoked_credentials_expires_at_idx ON public.pds_space_revoked_credentials USING btree ("expiresAt");
+
+CREATE INDEX pds_space_writers_space_id_space_rev_idx ON public.pds_space_writers USING btree ("spaceId", "spaceRev");
 
 CREATE INDEX pds_spaces_did_space_type_uri_idx ON public.pds_spaces USING btree (did, "spaceType", uri);
 

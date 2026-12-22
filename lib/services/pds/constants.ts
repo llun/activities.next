@@ -51,6 +51,13 @@ export const PDS_STAGED_BLOB_TTL_MS = 24 * 60 * 60 * 1000
 /** Retention window for sequenced PDS events in `pds_events` (7 days). */
 export const PDS_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 
+/**
+ * How long a sync service that registered for a space's updates is still owed
+ * its last notice (the space was deleted, or the registration lapsed), and how
+ * long a lapsed registration is kept (72 hours).
+ */
+export const PDS_SPACE_NOTICE_WINDOW_MS = 72 * 60 * 60 * 1000
+
 /** PostgreSQL LISTEN/NOTIFY channel signalled when a `pds_events` row is inserted. */
 export const PDS_EVENTS_NOTIFY_CHANNEL = 'pds_events'
 

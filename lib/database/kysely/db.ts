@@ -1428,6 +1428,27 @@ export interface PdsSessions {
   refreshedAt: Nullable<Timestamp>
 }
 
+export interface PdsSpaceMembers {
+  canRead: boolean
+  canWrite: boolean
+  createdAt: WithDefault<Timestamp>
+  memberDid: string
+  spaceId: number
+}
+
+export interface PdsSpaceNotifyRegistrations {
+  endpoint: string
+  expiresAt: Timestamp
+  expiryNotified: WithDefault<boolean>
+  id: WithDefault<number>
+  noticeAttempts: WithDefault<number>
+  noticeUntil: Nullable<Timestamp>
+  pendingNotice: Nullable<string>
+  registrationKey: string
+  spaceId: number
+  token: string
+}
+
 export interface PdsSpaceRecordBlobs {
   blobCid: string
   did: string
@@ -1456,6 +1477,20 @@ export interface PdsSpaceRecords {
   rkey: string
   spaceId: number
   value: Buffer
+}
+
+export interface PdsSpaceRevokedCredentials {
+  credentialKey: string
+  expiresAt: Timestamp
+}
+
+export interface PdsSpaceWriters {
+  data: Buffer
+  removedAt: Nullable<Timestamp>
+  repoRev: string
+  spaceId: number
+  spaceRev: string
+  writerDid: string
 }
 
 export interface PdsSpaces {
@@ -1942,9 +1977,13 @@ export interface DB {
   pds_repos: PdsRepos
   pds_session_refresh_tokens: PdsSessionRefreshTokens
   pds_sessions: PdsSessions
+  pds_space_members: PdsSpaceMembers
+  pds_space_notify_registrations: PdsSpaceNotifyRegistrations
   pds_space_record_blobs: PdsSpaceRecordBlobs
   pds_space_record_oplog: PdsSpaceRecordOplog
   pds_space_records: PdsSpaceRecords
+  pds_space_revoked_credentials: PdsSpaceRevokedCredentials
+  pds_space_writers: PdsSpaceWriters
   pds_spaces: PdsSpaces
   poll_answers: PollAnswers
   poll_choices: PollChoices

@@ -25,6 +25,7 @@ import {
   getInsertBatchSize,
   getWhereInBatchSize
 } from '@/lib/database/kysely/inList'
+import { PDS_SPACE_NOTICE_WINDOW_MS } from '@/lib/services/pds/constants'
 
 // atproto permissioned spaces. This file, `lib/services/pds/spaces/`, the
 // generated types and the migrations are the only code that names a space
@@ -238,11 +239,31 @@ export const deletePdsSpace = async (
       .where('deletedAt', 'is', null)
       .executeTakeFirst()
     if (!space) return { deleted: false, blobStorageKeys: [] }
+    const at = toDate(deletedAt)
     const candidates = await deleteSpaceContent(trx, Number(space.id))
+    await trx
+      .deleteFrom('pds_space_members')
+      .where('spaceId', '=', space.id)
+      .execute()
+    await trx
+      .deleteFrom('pds_space_writers')
+      .where('spaceId', '=', space.id)
+      .execute()
+    // Every registered syncer, a lapsed one included, is owed one notice that
+    // the space is gone. It replaces an expiry notice still pending.
+    await trx
+      .updateTable('pds_space_notify_registrations')
+      .set({
+        pendingNotice: 'spaceDeleted',
+        noticeAttempts: 0,
+        noticeUntil: new Date(at.getTime() + PDS_SPACE_NOTICE_WINDOW_MS)
+      })
+      .where('spaceId', '=', space.id)
+      .execute()
     await trx
       .updateTable('pds_spaces')
       .set({
-        deletedAt: toDate(deletedAt),
+        deletedAt: at,
         policy: null,
         setHash: null,
         rev: null
@@ -575,6 +596,44 @@ export const deletePdsSpaceRecordOpsBefore = async (
   return Number(result.numDeletedRows)
 }
 
+/** Retention: revoked credentials that expired before `before`. */
+export const deleteExpiredPdsSpaceRevokedCredentials = async (
+  db: Db,
+  { before }: { before: Date | number }
+): Promise<number> => {
+  const result = await db
+    .deleteFrom('pds_space_revoked_credentials')
+    .where('expiresAt', '<', timestampValue(before))
+    .executeTakeFirst()
+  return Number(result.numDeletedRows)
+}
+
+/** Retention: registrations nothing is owed to any more, every space. */
+export const deleteExpiredPdsSpaceNotifyRegistrations = async (
+  db: Db,
+  {
+    lapsedBefore,
+    noticeBefore
+  }: { lapsedBefore: Date | number; noticeBefore: Date | number }
+): Promise<number> => {
+  const result = await db
+    .deleteFrom('pds_space_notify_registrations')
+    .where((eb) =>
+      eb.or([
+        eb.and([
+          eb('pendingNotice', 'is', null),
+          eb('expiresAt', '<', timestampValue(lapsedBefore))
+        ]),
+        eb.and([
+          eb('pendingNotice', 'is not', null),
+          eb('noticeUntil', '<', timestampValue(noticeBefore))
+        ])
+      ])
+    )
+    .executeTakeFirst()
+  return Number(result.numDeletedRows)
+}
+
 export const getPdsSpaceBlob = async (
   db: Db,
   { did, spaceId, cid }: { did: string; spaceId: number; cid: string }
@@ -699,19 +758,29 @@ const deleteSpaceContent = async (
 
 /**
  * Deletes every space row of the DID: its records, ops, blob references and
- * spaces. For the account deletions in `queries.ts`, inside their
- * transaction; the blob rows and files go with the account's `pds_blobs`.
+ * spaces, and the members, writers and notification registrations of the
+ * spaces it is the authority of (no notice is sent: a syncer learns of the
+ * deletion from the account's own event). For the account deletions in
+ * `queries.ts`, inside their transaction; the blob rows and files go with the
+ * account's `pds_blobs`.
  */
 export const deletePdsSpaceRowsForDid = async (
   trx: Db,
   { did }: { did: string }
 ): Promise<void> => {
-  await trx
-    .deleteFrom('pds_space_record_oplog')
-    .where('spaceId', 'in', (eb) =>
-      eb.selectFrom('pds_spaces').select('id').where('did', '=', did)
-    )
-    .execute()
+  for (const table of [
+    'pds_space_record_oplog',
+    'pds_space_members',
+    'pds_space_writers',
+    'pds_space_notify_registrations'
+  ] as const) {
+    await trx
+      .deleteFrom(table)
+      .where('spaceId', 'in', (eb) =>
+        eb.selectFrom('pds_spaces').select('id').where('did', '=', did)
+      )
+      .execute()
+  }
   await trx
     .deleteFrom('pds_space_record_blobs')
     .where('did', '=', did)
@@ -732,6 +801,8 @@ export const pdsSpaceQueries = {
   commitPdsSpaceWrite,
   listPdsSpaceRecordOps,
   deletePdsSpaceRecordOpsBefore,
+  deleteExpiredPdsSpaceRevokedCredentials,
+  deleteExpiredPdsSpaceNotifyRegistrations,
   getPdsSpaceBlob,
   listPdsSpaceBlobs
 }
