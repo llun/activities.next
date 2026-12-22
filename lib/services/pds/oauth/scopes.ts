@@ -7,6 +7,8 @@ import {
   isAtprotoOauthScope
 } from '@atproto/oauth-scopes'
 
+import { MAX_PDS_SPACE_DID_LENGTH } from '@/lib/services/pds/constants'
+
 import { displayClientName } from './clientName'
 import {
   type PdsSpaceType,
@@ -19,6 +21,9 @@ export const PDS_OAUTH_MAX_INCLUDES = 10
 
 /** At most this many space types in one request, each a lexicon lookup. */
 export const PDS_OAUTH_MAX_SPACE_TYPES = 10
+
+/** At most this many authorities named by DID, each a name on the screen. */
+export const PDS_OAUTH_MAX_SPACE_AUTHORITIES = 10
 
 /** The longest granted scope: every access token carries it. */
 export const PDS_OAUTH_MAX_GRANTED_SCOPE_LENGTH = 4096
@@ -40,23 +45,59 @@ export const isPdsSpacePermission = (value: string): boolean =>
 const getSpacePermissions = (values: string[]): SpacePermission[] =>
   values.flatMap((value) => SpacePermission.fromString(value) ?? [])
 
-// Why a list of `space:` permissions can't be granted, or null: only the
-// account's own spaces are served (`authority` absent, which means `self`;
-// never `*` or another DID), and only a few types, each one a lexicon
-// lookup, may be named.
+// The authority a permission names by DID: not `self`, nor `*` (any).
+const namedAuthority = (permission: SpacePermission): string | null =>
+  permission.isSelfAuthority || permission.authority === '*'
+    ? null
+    : permission.authority
+
+/** The DIDs of the space authorities a scope list names. */
+export const getPdsOAuthSpaceAuthorities = (scopes: string[]): string[] => [
+  ...new Set(
+    getSpacePermissions(scopes).flatMap(
+      (permission) => namedAuthority(permission) ?? []
+    )
+  )
+]
+
+// Counts the types and authorities a list of `space:` permissions names, up to
+// what one grant may hold: each type is a lexicon lookup, each authority a name
+// to look up for the screen.
+const createSpaceQuota = () => {
+  const types = new Set<string>()
+  const authorities = new Set<string>()
+  return {
+    /** Why the permission can't be granted beside the others, or null. */
+    add: (permission: SpacePermission): string | null => {
+      const type = permission.spaceType === '*' ? null : permission.spaceType
+      const authority = namedAuthority(permission)
+      if (authority && authority.length > MAX_PDS_SPACE_DID_LENGTH) {
+        return 'The DID of a space authority is too long'
+      }
+      if (type && !types.has(type) && types.size >= PDS_OAUTH_MAX_SPACE_TYPES) {
+        return `At most ${PDS_OAUTH_MAX_SPACE_TYPES} space types may be granted`
+      }
+      if (
+        authority &&
+        !authorities.has(authority) &&
+        authorities.size >= PDS_OAUTH_MAX_SPACE_AUTHORITIES
+      ) {
+        return `Spaces of at most ${PDS_OAUTH_MAX_SPACE_AUTHORITIES} authorities may be granted`
+      }
+      if (type) types.add(type)
+      if (authority) authorities.add(authority)
+      return null
+    }
+  }
+}
+
 const findUnsupportedSpacePermission = (
   permissions: SpacePermission[]
 ): string | null => {
-  if (permissions.some((permission) => !permission.isSelfAuthority)) {
-    return 'Only your own spaces can be granted'
-  }
-  const types = new Set(
-    permissions
-      .map((permission) => permission.spaceType)
-      .filter((type) => type !== '*')
-  )
-  if (types.size > PDS_OAUTH_MAX_SPACE_TYPES) {
-    return `At most ${PDS_OAUTH_MAX_SPACE_TYPES} space types may be granted`
+  const quota = createSpaceQuota()
+  for (const permission of permissions) {
+    const reason = quota.add(permission)
+    if (reason) return reason
   }
   return null
 }
@@ -195,23 +236,6 @@ const expandSpaceCollections = (
   return permission.withDefaultCollections(type.collections ?? []).toString()
 }
 
-// The space permissions a permission set carries that can be granted: the
-// account's own spaces only, and no more types than the cap allows beside
-// the ones the app asked for itself (`types`, added to as it goes). The rest
-// are dropped, not refused, so the set's other permissions still sign in.
-const keepSetSpacePermission = (
-  permission: SpacePermission,
-  types: Set<string>
-): boolean => {
-  if (!permission.isSelfAuthority) return false
-  if (permission.spaceType === '*' || types.has(permission.spaceType)) {
-    return true
-  }
-  if (types.size >= PDS_OAUTH_MAX_SPACE_TYPES) return false
-  types.add(permission.spaceType)
-  return true
-}
-
 /**
  * What a session is granted for a requested scope: every `include:` replaced
  * by the permissions its set holds (only those under the set's own NSID
@@ -252,22 +276,16 @@ export const buildPdsOAuthGrant = async (
   )
   const unsupported = findUnsupportedSpacePermission(direct)
   if (unsupported) throw new PdsUnsupportedScopeError(unsupported)
-  const types = new Set(
-    direct
-      .map((permission) => permission.spaceType)
-      .filter((type) => type !== '*')
-  )
+  // A set's space permissions past the caps, beside the ones the app asked for
+  // itself, are dropped, not refused, so the set's others still sign in.
+  const quota = createSpaceQuota()
+  for (const permission of direct) quota.add(permission)
   const kept = granted.flatMap(
     (value): { value: string; permission: SpacePermission | null }[] => {
       const permission = SpacePermission.fromString(value)
       if (!permission)
         return isPdsSpacePermission(value) ? [] : [{ value, permission: null }]
-      if (
-        !directValues.has(value) &&
-        !keepSetSpacePermission(permission, types)
-      ) {
-        return []
-      }
+      if (!directValues.has(value) && quota.add(permission)) return []
       return [{ value, permission }]
     }
   )
@@ -316,8 +334,8 @@ export const withoutPdsSpacePermissions = (scope: string): string =>
     .join(' ')
 
 /**
- * The scope an access token carries for `did`: every `space:` permission
- * with `authority=self` resolved to the DID, or, where the account may not
+ * The scope an access token carries for `did`: every `space:` permission, with
+ * `authority=self` resolved to the DID, or, where the account may not
  * use Spaces (the domain's switch off, or the DID not in `allowDids`), no
  * `space:` permission at all. The XRPC calls check the switch and the DID
  * again on every request.
@@ -333,14 +351,7 @@ export const resolvePdsOAuthTokenScope = (
         if (!isPdsSpacePermission(value)) return [value]
         if (!spaces) return []
         const permission = SpacePermission.fromString(value)
-        // PAR grants only `self` (a refresh sees it resolved to the DID);
-        // drop anything else, or anything unparsable.
-        if (
-          !permission ||
-          (!permission.isSelfAuthority && permission.authority !== did)
-        ) {
-          return []
-        }
+        if (!permission) return []
         return [
           permission
             .withResolvedAuthority(did as `did:${string}:${string}`)

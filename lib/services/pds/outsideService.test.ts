@@ -4,7 +4,10 @@ import {
   safeRemoteFetch
 } from '@/lib/utils/safeRemoteFetch'
 
-import { resolveOutsideServiceOrigin } from './outsideService'
+import {
+  readDidWebDocument,
+  resolveOutsideServiceOrigin
+} from './outsideService'
 
 vi.mock('@/lib/utils/safeRemoteFetch', () => {
   const safeRemoteFetch = vi.fn()
@@ -236,6 +239,30 @@ describe('resolveOutsideServiceOrigin', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
+  it('leaves the DID and the error itself out of the log for a private lookup', async () => {
+    const info = vi.spyOn(logger, 'info')
+    const did = 'did:web:private.example'
+    vi.mocked(safeRemoteFetch).mockRejectedValue(
+      Object.assign(new Error('connect ECONNREFUSED private.example'), {
+        code: 'ECONNREFUSED'
+      })
+    )
+    expect(
+      await resolveOutsideServiceOrigin(did, 'atproto_pds', ACCOUNT, allowed, {
+        isPrivate: true
+      })
+    ).toBeNull()
+    expect(info.mock.calls).toEqual([
+      [
+        {
+          message: expect.any(String),
+          serviceId: 'atproto_pds',
+          code: 'ECONNREFUSED'
+        }
+      ]
+    ])
+  })
+
   it('takes only an https origin on a public host name and the default port', async () => {
     const endpoints: Array<[string, string | null]> = [
       ['https://mod.example', 'https://mod.example'],
@@ -262,6 +289,26 @@ describe('resolveOutsideServiceOrigin', () => {
         serviceEndpoint,
         origin
       ])
+    }
+  })
+})
+
+describe('readDidWebDocument', () => {
+  it('tells a host that has no document from one that cannot say', async () => {
+    const did = 'did:web:document.example'
+    const answers = (statusCode: number) =>
+      vi
+        .mocked(safeRemoteFetch)
+        .mockResolvedValue({ ...didDocument(did, {}), statusCode })
+    answers(200)
+    expect(await readDidWebDocument(did)).toMatchObject({ id: did })
+    for (const status of [301, 403, 404, 410]) {
+      answers(status)
+      expect(await readDidWebDocument(did), String(status)).toBeNull()
+    }
+    for (const status of [408, 429, 500, 503]) {
+      answers(status)
+      await expect(readDidWebDocument(did), String(status)).rejects.toThrow()
     }
   })
 })

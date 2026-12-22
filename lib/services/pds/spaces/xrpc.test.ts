@@ -43,12 +43,15 @@ import {
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { pruneDeletedPdsRepos } from '@/lib/services/pds/retention'
 import { createPdsSession } from '@/lib/services/pds/sessions'
+import { getQueue } from '@/lib/services/queue'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 import { applySpaceWrites } from './repo'
 
 const holder = vi.hoisted(() => ({ db: null as Database | null }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
+// A write to another authority's space queues a notice; none is delivered.
+vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
 vi.mock('@/lib/services/auth/passwordHash', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('@/lib/services/auth/passwordHash')>()
@@ -64,6 +67,7 @@ const AUDIENCE = `did:web:${TEST_PDS_HOSTNAME}`
 const TYPE = 'com.example.test.space'
 const OWNER = 'did:plc:spacexrpcownerownerowner'
 const OTHER = 'did:plc:spacexrpcotherotherother'
+const ELSEWHERE = 'did:plc:spacexrpcelsewhereelsewh'
 const POLICY = { $type: 'com.atproto.personalspace.policy' }
 const PRIVATE_RKEY = TID.nextStr()
 const COLLECTIONS = [
@@ -171,8 +175,12 @@ describe('atproto Spaces methods', () => {
     setServedDomainsForTests([TEST_DOMAIN])
   })
 
+  const publish = vi.fn(async (_message: unknown) => {})
+
   beforeEach(() => {
     spacesOn()
+    publish.mockClear()
+    vi.mocked(getQueue).mockReturnValue({ publish } as never)
   })
 
   afterAll(async () => {
@@ -924,6 +932,187 @@ describe('atproto Spaces methods', () => {
     })
   })
 
+  describe('a space of another authority', () => {
+    let foreign: string
+    const record = (space: string, rkey = 'one') => ({
+      body: {
+        space,
+        repo: OWNER,
+        collection: 'com.example.note',
+        rkey,
+        record: { text: 'theirs' }
+      }
+    })
+    const create = (credentials: Credentials, space: string, rkey?: string) =>
+      xrpc(
+        credentials,
+        'POST',
+        'com.atproto.space.createRecord',
+        record(space, rkey)
+      )
+
+    beforeEach(() => {
+      foreign = `at:space/${ELSEWHERE}/${TYPE}/f${++skey}`
+    })
+
+    it('is held from the first write, listed, read with a MAC and told of', async () => {
+      const app = await oauth(OWNER, fullScope(ELSEWHERE))
+      const list = (credentials: Credentials) =>
+        xrpc(credentials, 'GET', 'com.atproto.space.listRecords', {
+          params: { space: foreign, repo: OWNER }
+        })
+      // An empty repo, as the reference PDS reads one never written to.
+      expect(await list(app)).toMatchObject({
+        status: 200,
+        body: { records: [] }
+      })
+      expect(
+        await database.getPdsSpace({ did: OWNER, uri: foreign })
+      ).toBeNull()
+
+      const written = await create(app, foreign)
+      expect(written).toMatchObject({
+        status: 200,
+        body: { uri: `${foreign}/${OWNER}/com.example.note/one` }
+      })
+      const row = await database.getPdsSpace({ did: OWNER, uri: foreign })
+      expect(row).toMatchObject({ authorityDid: ELSEWHERE, policy: null })
+      expect(publish.mock.calls).toEqual([
+        [
+          expect.objectContaining({
+            data: {
+              spaceId: row!.id,
+              did: OWNER,
+              firstAttemptAt: expect.any(Number)
+            }
+          })
+        ]
+      ])
+
+      expect((await list(app)).body.records).toHaveLength(1)
+      const listed = async (credentials: Credentials, spaceDid: string) =>
+        JSON.stringify(
+          (
+            await xrpc(credentials, 'GET', 'com.atproto.space.listSpaces', {
+              params: { spaceDid, spaceType: TYPE, limit: 100 }
+            })
+          ).body.spaces
+        )
+      expect(await listed(app, ELSEWHERE)).toContain(foreign)
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      expect(await listed(owner, OWNER)).not.toContain(foreign)
+
+      const mac = await encapsulate(await kemKeyDid())
+      const star = await xrpc(app, 'GET', 'com.atproto.space.getRepo', {
+        params: { space: foreign, repo: OWNER },
+        headers: {
+          'accept-signature': formatMacRequest(COMMIT_MAC_PROFILE, mac.keyShare)
+        }
+      })
+      const verified = await verifyRepoStarFull([star.bytes], {
+        ...mac,
+        headers: star.headers,
+        space: foreign as never,
+        repo: OWNER
+      })
+      expect(verified.commit.rev).toBe(row!.rev)
+      expect(verified.records).toHaveLength(1)
+    })
+
+    it('needs a permission that names its authority, or any', async () => {
+      const own = await createSpace(await oauth(OWNER, fullScope(OWNER)))
+      for (const [authority, space, status] of [
+        [OWNER, foreign, 403],
+        ['did:plc:spacexrpcthirdthirdthird', foreign, 403],
+        [ELSEWHERE, own, 403],
+        [ELSEWHERE, foreign, 200],
+        ['*', foreign, 200],
+        ['*', own, 200]
+      ] as const) {
+        const app = await oauth(OWNER, fullScope(authority))
+        expect(
+          (await create(app, space, TID.nextStr())).status,
+          `${authority} ${space}`
+        ).toBe(status)
+      }
+      // A permission to read others' spaces is none to write in them.
+      const reader = await oauth(
+        OWNER,
+        `atproto space:${TYPE}?authority=*&collection=com.example.note&action=read`
+      )
+      expect((await create(reader, foreign, 'no')).status).toBe(403)
+      expect(
+        (
+          await xrpc(reader, 'GET', 'com.atproto.space.listRecords', {
+            params: { space: foreign, repo: OWNER }
+          })
+        ).status
+      ).toBe(200)
+    })
+
+    it('is managed by its authority alone, whatever the permission', async () => {
+      const app = await oauth(OWNER, fullScope('*'))
+      await create(app, foreign)
+      for (const [method, body] of [
+        ['updateSpace', { space: foreign, policy: POLICY }],
+        ['deleteSpace', { space: foreign }]
+      ] as const) {
+        expect(
+          await xrpc(app, 'POST', `com.atproto.space.${method}`, { body }),
+          method
+        ).toMatchObject({ body: { error: 'NotAuthorized' } })
+      }
+      expect(
+        (await database.getPdsSpace({ did: OWNER, uri: foreign }))!.deletedAt
+      ).toBeNull()
+    })
+
+    it('leaves nothing behind for a write that is refused', async () => {
+      const app = await oauth(OWNER, fullScope(ELSEWHERE))
+      for (const [method, body] of [
+        ['deleteRecord', { rkey: 'none' }],
+        ['createRecord', { rkey: 'bad key', record: {} }],
+        ['createRecord', { rkey: 'one', record: {}, collection: 'x.not.asked' }]
+      ] as const) {
+        await xrpc(app, 'POST', `com.atproto.space.${method}`, {
+          body: {
+            space: foreign,
+            repo: OWNER,
+            collection: 'com.example.note',
+            ...body
+          }
+        })
+      }
+      const long = `at:space/did:web:${'a'.repeat(510)}/${TYPE}/x`
+      expect(
+        await create(await oauth(OWNER, fullScope('*')), long)
+      ).toMatchObject({ status: 400, body: { error: 'InvalidRequest' } })
+      for (const uri of [foreign, long]) {
+        expect(await database.getPdsSpace({ did: OWNER, uri })).toBeNull()
+      }
+      expect(publish).not.toHaveBeenCalled()
+    })
+
+    it('is refused to an account Spaces is not on for, whatever its session was granted', async () => {
+      const answer = await xrpc(
+        await oauth(OTHER, fullScope('*')),
+        'POST',
+        'com.atproto.space.createRecord',
+        { body: { ...record(foreign).body, repo: OTHER } }
+      )
+      expect(answer).toMatchObject({
+        status: 403,
+        body: {
+          error: 'InsufficientScope',
+          message: 'Spaces are not enabled for this account'
+        }
+      })
+      expect(
+        await database.getPdsSpace({ did: OTHER, uri: foreign })
+      ).toBeNull()
+    })
+  })
+
   describe('who may call them', () => {
     it('refuses an app password, a session without space:, and another type, collection or management', async () => {
       const space = await createSpace(await oauth(OWNER, fullScope(OWNER)))
@@ -1086,7 +1275,7 @@ describe('atproto Spaces methods', () => {
       const notServed = await xrpc(
         owner,
         'POST',
-        'com.atproto.space.notifyRepoUpdate',
+        'com.atproto.space.importRepo',
         { body: { space: `at:space/${OWNER}/${TYPE}/x` } }
       )
       expect(notServed.status).toBe(501)

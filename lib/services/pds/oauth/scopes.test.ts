@@ -12,6 +12,7 @@ import {
   buildPdsOAuthGrant,
   buildPdsOAuthTokenScope,
   findUnsupportedPdsOAuthScope,
+  getPdsOAuthSpaceAuthorities,
   isPdsSpacePermission,
   resolvePdsOAuthTokenScope,
   withoutPdsSpacePermissions
@@ -102,25 +103,39 @@ describe('findUnsupportedPdsOAuthScope', () => {
       findUnsupportedPdsOAuthScope(['atproto', `${query}&authority=*`], {
         spaces: true
       })
-    ).toBe('Only your own spaces can be granted')
+    ).toBeNull()
   })
 
-  it('accepts only the account’s own spaces', () => {
-    const spaces = { spaces: true }
-    expect(
+  it('accepts the spaces of the account, of any authority and of ten named ones', () => {
+    const unsupported = (authorities: string[], spaces = true) =>
       findUnsupportedPdsOAuthScope(
-        ['atproto', 'space:com.example.forum?authority=self'],
-        spaces
+        [
+          'atproto',
+          ...authorities.map(
+            (authority) => `space:com.example.forum?authority=${authority}`
+          )
+        ],
+        { spaces }
       )
-    ).toBeNull()
-    for (const authority of ['*', 'did:plc:someoneelse']) {
-      expect(
-        findUnsupportedPdsOAuthScope(
-          ['atproto', `space:com.example.forum?authority=${authority}`],
-          spaces
-        )
-      ).toBe('Only your own spaces can be granted')
-    }
+    const named = (count: number) =>
+      Array.from({ length: count }, (_, i) => `did:plc:authority${i}`)
+    expect(unsupported(['self', '*', ...named(10), ...named(10)])).toBeNull()
+    expect(unsupported(named(11))).toBe(
+      'Spaces of at most 10 authorities may be granted'
+    )
+    expect(unsupported(['did:plc:someoneelse'], false)).toBe(
+      'Permissioned spaces are not supported'
+    )
+  })
+
+  it('accepts an authority DID of 512 characters and no longer', () => {
+    const ask = (length: number) =>
+      findUnsupportedPdsOAuthScope(
+        [`space:com.example.forum?authority=${'did:web:'.padEnd(length, 'a')}`],
+        { spaces: true }
+      )
+    expect(ask(512)).toBeNull()
+    expect(ask(513)).toBe('The DID of a space authority is too long')
   })
 
   it('accepts at most ten space types', () => {
@@ -348,39 +363,47 @@ describe('buildPdsOAuthGrant with a set’s space permissions', () => {
     vi.mocked(resolvePdsSpaceType).mockReset()
   })
 
-  it('drops a space permission a set carries for another authority, and looks nothing up', async () => {
+  it('keeps other authorities a set names up to the cap, beside the app’s own', async () => {
     vi.mocked(resolvePdsPermissionSet).mockResolvedValue({
       type: 'permission-set',
-      permissions: [
-        {
+      permissions: ['*', 'did:plc:asked0', 'did:plc:tenth', 'did:plc:over'].map(
+        (authority) => ({
           type: 'permission',
           resource: 'space',
           spaceType: 'app.example.list',
-          authority: '*'
-        },
-        {
-          type: 'permission',
-          resource: 'repo',
-          collection: ['app.example.item']
-        }
-      ]
+          authority
+        })
+      )
     })
-    await expect(
-      buildPdsOAuthGrant('atproto include:app.example.authBasic', {
-        spaces: true
-      })
-    ).resolves.toEqual({
-      scope: 'atproto repo:app.example.item',
-      spaceTitles: {}
+    vi.mocked(resolvePdsSpaceType).mockResolvedValue({
+      type: 'space',
+      collections: []
     })
-    expect(resolvePdsSpaceType).not.toHaveBeenCalled()
+    const asked = Array.from(
+      { length: 9 },
+      (_, i) => `space:app.example.list?authority=did:plc:asked${i}`
+    )
+    const { scope } = await buildPdsOAuthGrant(
+      ['atproto', ...asked, 'include:app.example.authBasic'].join(' '),
+      { spaces: true }
+    )
+    expect(scope.split(' ')).toEqual([
+      'atproto',
+      ...asked,
+      'space:app.example.list?authority=*',
+      'space:app.example.list?authority=did:plc:tenth'
+    ])
   })
 
-  it('still refuses another authority the app asks for itself', async () => {
+  it('refuses too many authorities the app asks for itself, looking nothing up', async () => {
     await expect(
-      buildPdsOAuthGrant('atproto space:app.example.list?authority=*', {
-        spaces: true
-      })
+      buildPdsOAuthGrant(
+        Array.from(
+          { length: 11 },
+          (_, i) => `space:app.example.list?authority=did:plc:asked${i}`
+        ).join(' '),
+        { spaces: true }
+      )
     ).rejects.toBeInstanceOf(PdsUnsupportedScopeError)
     expect(resolvePdsSpaceType).not.toHaveBeenCalled()
   })
@@ -455,6 +478,21 @@ describe('buildPdsOAuthGrant with a set’s space permissions', () => {
   })
 })
 
+describe('getPdsOAuthSpaceAuthorities', () => {
+  it('lists each authority named by DID once', () => {
+    expect(
+      getPdsOAuthSpaceAuthorities([
+        'atproto',
+        'space:com.example.forum',
+        'space:com.example.forum?authority=*',
+        'space:com.example.forum?authority=did:plc:one',
+        'space?spaceType=com.example.notes&authority=did:plc:one',
+        'space:*?authority=did:web:two.example&action=read'
+      ])
+    ).toEqual(['did:plc:one', 'did:web:two.example'])
+  })
+})
+
 describe('resolvePdsOAuthTokenScope', () => {
   const DID = 'did:plc:owner'
 
@@ -467,22 +505,19 @@ describe('resolvePdsOAuthTokenScope', () => {
     ).toEqual([
       'atproto',
       'space:com.example.bookmarks?authority=did:plc:owner&collection=com.example.bookmark',
-      // Another authority is never served: dropped.
+      'space:com.example.shared?authority=did:plc:other',
       'repo:app.bsky.feed.post'
     ])
   })
 
-  it('keeps a permission already resolved to the DID, as a refresh holds it', () => {
+  it('keeps a scope already resolved, as a refresh holds it, until the account may not use Spaces', () => {
     const resolved =
-      'atproto space:com.example.bookmarks?authority=did:plc:owner&collection=com.example.bookmark'
+      'atproto space:com.example.bookmarks?authority=did:plc:owner&collection=com.example.bookmark space:*?authority=* space:com.example.shared?authority=did:plc:other'
     expect(
       resolvePdsOAuthTokenScope(resolved, { did: DID, spaces: true })
     ).toBe(resolved)
     expect(
-      resolvePdsOAuthTokenScope('atproto space:*?authority=*', {
-        did: DID,
-        spaces: true
-      })
+      resolvePdsOAuthTokenScope(resolved, { did: DID, spaces: false })
     ).toBe('atproto')
   })
 

@@ -37,7 +37,12 @@ import {
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
 import {
   PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
-  PDS_SPACE_REVOCATIONS_PER_HOUR
+  PDS_SPACE_REPO_UPDATES_PER_DAY,
+  PDS_SPACE_REPO_UPDATES_PER_HOUR,
+  PDS_SPACE_REVOCATIONS_PER_HOUR,
+  PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR,
+  PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER,
+  consumePdsSpaceUnheldRevocationRateLimit
 } from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -73,6 +78,7 @@ const ABSENT = 'did:plc:spacecredabsentabsentabs'
 const REMOTE = 'did:plc:spacecredremoteremoterem'
 const REMOTE_WEB = 'did:web:authority.example'
 const NOTIFY = 'com.atproto.space.notifyCredentialsRevoked'
+const REPO_UPDATE = 'com.atproto.space.notifyRepoUpdate'
 
 type Did = `did:${string}:${string}`
 type Signer = P256Keypair | Secp256k1Keypair
@@ -166,7 +172,7 @@ describe('Spaces reads and notices for other servers', () => {
     const value = cborEncode({ $type: COLLECTION, text: 'remote' })
     await database.commitPdsSpaceWrite({
       did: OWNER,
-      spaceId: row.id,
+      space: { id: row.id },
       expectedRev: row.rev,
       rev: TID.nextStr(),
       setHash: new LtHash().state(),
@@ -1141,7 +1147,7 @@ describe('Spaces reads and notices for other servers', () => {
       expect(await revokedExpiries()).toHaveLength(1)
     })
 
-    it('stores nothing about a space the account holds no copy of, and answers the same', async () => {
+    it('is kept for a space elsewhere the account has no copy of yet, and answers the same', async () => {
       const key = await P256Keypair.create()
       plcAnswers(() => key)
       const shown = ({
@@ -1157,16 +1163,112 @@ describe('Spaces reads and notices for other servers', () => {
       })
       const uri = `at:space/${REMOTE}/${TYPE}/nobodys`
       const unheld = await notify({ uri, keypair: key })
-      expect(await revokedExpiries()).toEqual([])
-      // OWNER holds it, but the notice is for LISTED.
-      const elsewhere = await notify({ aud: LISTED })
-      expect(await revokedExpiries()).toEqual([])
-
-      const held = await notify()
       expect(await revokedExpiries()).toHaveLength(1)
+      // OWNER's space, told to LISTED, which may write there next.
+      const elsewhere = await notify({ aud: LISTED, credentials: ['two'] })
+      expect(await revokedExpiries()).toHaveLength(2)
+      // Nothing can be issued for an own space that does not exist.
+      const missing = await notify({ uri: `at:space/${OWNER}/${TYPE}/none` })
+      expect(await revokedExpiries()).toHaveLength(2)
+
+      const held = await notify({ credentials: ['three'] })
+      expect(await revokedExpiries()).toHaveLength(3)
       expect(held.status).toBe(200)
       expect(shown(unheld)).toEqual(shown(held))
       expect(shown(elsewhere)).toEqual(shown(held))
+      expect(shown(missing)).toEqual(shown(held))
+    })
+
+    it('refuses a credential revoked before the account’s first write to its space', async () => {
+      const key = await P256Keypair.create()
+      plcAnswers(() => key)
+      const uri = `at:space/${REMOTE}/${TYPE}/later`
+      const credential = await mint(uri, { keypair: key })
+      await notify({ uri, keypair: key, credentials: [jtiOf(credential)] })
+      await holdRemoteSpace(REMOTE, 'later')
+      expect(await read('listRecords', { uri, credential })).toMatchObject({
+        status: 401,
+        body: { error: 'CredentialRevoked' }
+      })
+      const fresh = await mint(uri, { keypair: key })
+      expect(
+        (await read('listRecords', { uri, credential: fresh })).status
+      ).toBe(200)
+    })
+
+    it('spends a budget of the account for spaces it has no copy of, whoever sends them', async () => {
+      const key = await P256Keypair.create()
+      plcAnswers(() => key)
+      const held = await holdRemoteSpace(REMOTE, 'budget')
+      const consumeRateLimit = database.consumeRateLimit
+      const spent: number[] = []
+      vi.spyOn(database, 'consumeRateLimit').mockImplementation(
+        async (params) => {
+          if (!params.key.includes('revoked-unheld')) {
+            return consumeRateLimit(params)
+          }
+          spent.push(params.limit)
+          return {
+            allowed: false,
+            retryAfterSeconds: 9,
+            limit: params.limit,
+            remaining: 0,
+            resetAt: Date.now() + 9000,
+            durationSeconds: 300
+          }
+        }
+      )
+      for (const authority of [REMOTE, 'did:plc:spacecredremotetwotwotwo']) {
+        expect(
+          await notify({
+            uri: `at:space/${authority}/${TYPE}/unheld`,
+            keypair: key
+          })
+        ).toMatchObject({ status: 429, body: { error: 'RateLimitExceeded' } })
+      }
+      expect(spent).toEqual(
+        Array(2).fill(PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER)
+      )
+      expect(await revokedExpiries()).toEqual([])
+      expect((await notify({ uri: held, keypair: key })).status).toBe(200)
+      expect((await notify()).status).toBe(200)
+      expect(spent).toHaveLength(2)
+    })
+
+    it('gives each sender a share of that budget, spent first', async () => {
+      const key = await P256Keypair.create()
+      plcAnswers(() => key)
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      const spent = () =>
+        consume.mock.calls.flatMap(([{ key, limit }]) =>
+          key.includes('revoked-unheld') ? [{ key, limit }] : []
+        )
+      const senders = ['one', 'two'].map(
+        (name) => `did:plc:spacecredshare${name}${'x'.repeat(7)}`
+      )
+      const send = (authority: string) =>
+        notify({ uri: `at:space/${authority}/${TYPE}/unheld`, keypair: key })
+      // The first has used its share up; the account's budget is as it was.
+      expect((await send(senders[0])).status).toBe(200)
+      const [share, total] = spent()
+      expect([share.limit, total.limit]).toEqual([
+        PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER,
+        PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR
+      ])
+      for (let used = 1; used < share.limit; used += 1) {
+        await consumePdsSpaceUnheldRevocationRateLimit(database, {
+          iss: senders[0],
+          did: OWNER
+        })
+      }
+      consume.mockClear()
+      expect(await send(senders[0])).toMatchObject({
+        status: 429,
+        body: { error: 'RateLimitExceeded' }
+      })
+      expect(spent().map(({ key }) => key)).toEqual([share.key])
+      expect((await send(senders[1])).status).toBe(200)
+      expect(spent().at(-1)!.key).toBe(total.key)
     })
 
     it('takes a token whose times have a fraction of a second', async () => {
@@ -1313,6 +1415,248 @@ describe('Spaces reads and notices for other servers', () => {
         body: { error: 'RateLimitExceeded' }
       })
       expect(add).not.toHaveBeenCalled()
+    })
+  })
+
+  describe(REPO_UPDATE, () => {
+    const DIGEST = { $bytes: Buffer.alloc(32, 9).toString('base64') }
+
+    // By default OWNER's server telling OWNER of its write to `space`.
+    const notifyWrite = async ({
+      uri = space,
+      repo = OWNER,
+      iss = repo,
+      aud = `${SpaceRef.parse(uri).spaceDid}#atproto_pds`,
+      keypair = signingKeys.get(iss)!,
+      claims = {},
+      ...body
+    }: {
+      uri?: string
+      repo?: string
+      iss?: string
+      aud?: string
+      keypair?: Signer
+      claims?: Record<string, unknown>
+      repoRev?: unknown
+      data?: unknown
+    } = {}) =>
+      send('POST', REPO_UPDATE, {
+        headers: {
+          authorization: `Bearer ${await serviceToken({ iss, aud, lxm: REPO_UPDATE, ...claims }, keypair)}`,
+          'content-type': 'application/json'
+        },
+        body: {
+          space: uri,
+          repo,
+          repoRev: TID.nextStr(),
+          data: DIGEST,
+          ...body
+        }
+      })
+
+    const writersOf = async (uri: string) => {
+      const row = await database.getPdsSpace({
+        did: SpaceRef.parse(uri).spaceDid,
+        uri
+      })
+      return database.listPdsSpaceWriters({ spaceId: row!.id })
+    }
+
+    it('records the authority’s own write, addressed either way, and moves the space on', async () => {
+      const uri = await createSpaceWithRecord(OWNER, 'noticed')
+      const [before] = await writersOf(uri)
+      for (const aud of [OWNER, `${OWNER}#atproto_pds`]) {
+        const repoRev = TID.nextStr()
+        const answer = await notifyWrite({ uri, aud, repoRev })
+        expect(answer.status).toBe(200)
+        expect(answer.bytes).toHaveLength(0)
+        expect(answer.headers.get('cache-control')).toBe('private, no-store')
+        const [writer] = await writersOf(uri)
+        expect(writer).toMatchObject({
+          writerDid: OWNER,
+          repoRev,
+          data: Buffer.alloc(32, 9)
+        })
+        expect(writer.spaceRev > before.spaceRev).toBe(true)
+      }
+      const [stored] = await writersOf(uri)
+      // An older commit is accepted and changes nothing.
+      expect((await notifyWrite({ uri, repoRev: before.repoRev })).status).toBe(
+        200
+      )
+      expect(await writersOf(uri)).toEqual([stored])
+      expect(lookups()).toEqual([])
+    })
+
+    it('refuses a writer from elsewhere with no lookup, alike for a space that is not there', async () => {
+      const key = await P256Keypair.create()
+      plcAnswers(() => key)
+      const record = vi.spyOn(database, 'recordPdsSpaceWriter')
+      const writers = await writersOf(space)
+      const answers = []
+      for (const uri of [space, `at:space/${OWNER}/${TYPE}/nobodys`]) {
+        const { status, body } = await notifyWrite({
+          uri,
+          repo: REMOTE,
+          keypair: key
+        })
+        answers.push({ status, body })
+      }
+      expect(answers).toEqual(
+        Array(2).fill({
+          status: 403,
+          body: {
+            error: 'Forbidden',
+            message: 'Repo is not authorized to write to the space'
+          }
+        })
+      )
+      // Another listed account of this server is no writer either.
+      expect(await notifyWrite({ repo: LISTED })).toMatchObject({
+        status: 403
+      })
+      // The answer is the same whoever signed: nobody's key is asked for.
+      expect(
+        await notifyWrite({ repo: REMOTE, keypair: signingKeys.get(OWNER)! })
+      ).toMatchObject({ status: 403 })
+      expect(await writersOf(space)).toEqual(writers)
+      expect(record).not.toHaveBeenCalled()
+      expect(lookups()).toEqual([])
+    })
+
+    it('answers SpaceNotFound for an authority that is not here or not listed, with no lookup', async () => {
+      const answers = []
+      for (const authority of [UNLISTED, ABSENT, REMOTE]) {
+        const { status, body } = await notifyWrite({
+          uri: `at:space/${authority}/${TYPE}/own`,
+          repo: REMOTE,
+          keypair: signingKeys.get(OWNER)!
+        })
+        answers.push({ status, body })
+      }
+      expect(answers).toEqual(
+        Array(3).fill({
+          status: 400,
+          body: { error: 'SpaceNotFound', message: 'Space not found' }
+        })
+      )
+      expect(
+        await notifyWrite({ uri: `at:space/${OWNER}/${TYPE}/nobodys` })
+      ).toMatchObject({ status: 400, body: { error: 'SpaceNotFound' } })
+      expect(lookups()).toEqual([])
+    })
+
+    it('refuses a token that is not the writer’s for this authority and call', async () => {
+      const refused = async (
+        options: Parameters<typeof notifyWrite>[0],
+        status: number,
+        body: Record<string, unknown>
+      ) =>
+        expect(
+          await notifyWrite(options),
+          JSON.stringify(options)
+        ).toMatchObject({ status, body })
+      await refused({ iss: LISTED }, 403, {
+        error: 'Forbidden',
+        message: 'Notification iss does not match the repo'
+      })
+      for (const aud of [LISTED, `${OWNER}#atproto_labeler`]) {
+        await refused({ aud }, 403, {
+          error: 'Forbidden',
+          message: 'Notification aud does not match the space authority'
+        })
+      }
+      await refused({ claims: { lxm: NOTIFY } }, 401, {
+        error: 'BadJwtLexiconMethod'
+      })
+      const jti = crypto.randomUUID()
+      expect((await notifyWrite({ claims: { jti } })).status).toBe(200)
+      await refused({ claims: { jti } }, 401, { error: 'JwtReplayed' })
+      expect(lookups()).toEqual([])
+    })
+
+    it('is taken for an authority that is turned off or taken down, not one that moved away', async () => {
+      for (const status of ['deactivated', 'takendown'] as const) {
+        await database.updatePdsRepoStatus({ did: OWNER, status })
+        try {
+          expect((await notifyWrite()).status, status).toBe(200)
+        } finally {
+          await database.updatePdsRepoStatus({ did: OWNER, status: 'active' })
+        }
+      }
+      const getRepo = database.getPdsRepo
+      vi.spyOn(database, 'getPdsRepo').mockImplementation(async (params) => {
+        const repo = await getRepo(params)
+        return (
+          repo && {
+            ...repo,
+            plcOperation: JSON.stringify({
+              services: { atproto_pds: { endpoint: 'https://else.example' } }
+            })
+          }
+        )
+      })
+      expect(await notifyWrite()).toMatchObject({
+        status: 400,
+        body: { error: 'SpaceNotFound' }
+      })
+    })
+
+    it('takes a rev up to five minutes ahead, and no malformed notice', async () => {
+      const uri = await createSpaceWithRecord(OWNER, 'future')
+      const revIn = (ms: number) =>
+        TID.fromTime((Date.now() + ms) * 1000, 1).toString()
+      expect(
+        (await notifyWrite({ uri, repoRev: revIn(4.9 * 60_000) })).status
+      ).toBe(200)
+      expect(
+        await notifyWrite({ uri, repoRev: revIn(5.1 * 60_000) })
+      ).toMatchObject({ status: 400, body: { error: 'FutureRev' } })
+      const stored = await writersOf(uri)
+
+      for (const body of [
+        { repoRev: 'not a tid' },
+        { data: 'text' },
+        { data: { $bytes: '****' } },
+        { data: { $bytes: Buffer.alloc(31).toString('base64') } },
+        { data: { $bytes: Buffer.alloc(33).toString('base64') } }
+      ]) {
+        expect(
+          await notifyWrite({ uri, ...body }),
+          JSON.stringify(body)
+        ).toMatchObject({ status: 400, body: { error: 'InvalidRequest' } })
+      }
+      expect(await writersOf(uri)).toEqual(stored)
+    })
+
+    it('is limited per writer, once its token is verified', async () => {
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      const spent = () =>
+        consume.mock.calls.flatMap(([{ key, limit }]) =>
+          /pds-space-notify-(?:hour|day):/.test(key) ? [limit] : []
+        )
+      await notifyWrite({ keypair: signingKeys.get(LISTED)! })
+      expect(spent()).toEqual([])
+      await notifyWrite()
+      expect(spent()).toEqual([
+        PDS_SPACE_REPO_UPDATES_PER_HOUR,
+        PDS_SPACE_REPO_UPDATES_PER_DAY
+      ])
+
+      const record = vi.spyOn(database, 'recordPdsSpaceWriter')
+      consume.mockImplementation(async (params) => ({
+        allowed: !params.key.includes('pds-space-notify-hour'),
+        retryAfterSeconds: 9,
+        limit: params.limit,
+        remaining: 0,
+        resetAt: Date.now() + 9000,
+        durationSeconds: 300
+      }))
+      expect(await notifyWrite()).toMatchObject({
+        status: 429,
+        body: { error: 'RateLimitExceeded' }
+      })
+      expect(record).not.toHaveBeenCalled()
     })
   })
 

@@ -619,9 +619,32 @@ export type PdsSpaceWriteOp = {
   blobCids?: string[]
 }
 
+/** The account's first copy of another authority's space. */
+export type NewPdsSpaceCopy = Pick<
+  CreatePdsSpaceParams,
+  'uri' | 'authorityDid' | 'spaceType' | 'skey'
+>
+
+/**
+ * How many copies of other authorities' spaces the account may hold records
+ * in: a copy with none takes no place.
+ */
+export type PdsSpaceCopyCap = {
+  /** The authority of the space written to, never the account itself. */
+  authorityDid: string
+  maxSpaces: number
+  maxSpacesPerAuthority: number
+}
+
+/** Whether the space's `policy` lets the account write. */
+export type MayWritePdsSpace = (policy: string | null) => boolean
+
 export type CommitPdsSpaceWriteParams = {
   did: string
-  spaceId: number
+  /** The account's copy of the space, or what to create it from. */
+  space: { id: number } | NewPdsSpaceCopy
+  /** For a space of another authority: checked when its first record comes. */
+  copyCap?: PdsSpaceCopyCap
   /** Commits only while the space's `rev` still equals this. */
   expectedRev: string | null
   rev: string
@@ -631,19 +654,47 @@ export type CommitPdsSpaceWriteParams = {
   /** First delete every record, op and blob reference of the space. */
   clear?: boolean
   /**
-   * For an authority's write into its own space: `did` is a writer of it at
-   * this commit, whose set hash digest is `data`.
+   * For a space whose authority is hosted here: `did` becomes a writer of it
+   * at this commit, whose set hash digest is `data`, if the authority's space
+   * is live and its policy allows it.
    */
-  writer?: { data: Uint8Array; nextSpaceRev: NextPdsSpaceRev }
+  writer?: {
+    data: Uint8Array
+    nextSpaceRev: NextPdsSpaceRev
+    mayWrite: MayWritePdsSpace
+  }
   now?: Date | number
 }
 
-export type CommitPdsSpaceWriteResult = {
-  /** False when the space is missing, deleted, or its rev moved on. */
-  committed: boolean
-  /** Files of blobs that no public or space record names any more. */
-  deletedBlobStorageKeys: string[]
+export type CommitPdsSpaceWriteResult =
+  | {
+      committed: true
+      /** The account's copy of the space, created by this commit or before. */
+      spaceId: number
+      /** Files of blobs that no public or space record names any more. */
+      deletedBlobStorageKeys: string[]
+    }
+  | {
+      committed: false
+      /**
+       * `conflict`: the space is missing, deleted, or its rev moved on.
+       * `tooManySpaces`: one more copy with records would pass `copyCap`.
+       */
+      reason: 'conflict' | 'tooManySpaces'
+    }
+
+export type RecordPdsSpaceWriterParams = {
+  authorityDid: string
+  uri: string
+  writerDid: string
+  repoRev: string
+  data: Uint8Array
+  nextSpaceRev: NextPdsSpaceRev
+  mayWrite: MayWritePdsSpace
 }
+
+/** `recorded` also when the stored commit was already as new. */
+export type RecordPdsSpaceWriterResult = 'recorded' | 'notFound' | 'forbidden'
 
 export interface PdsDatabase {
   createPdsRepo(params: CreatePdsRepoParams): Promise<PdsRepo>
@@ -831,6 +882,7 @@ export interface PdsDatabase {
   createPdsSpace(params: CreatePdsSpaceParams): Promise<CreatePdsSpaceResult>
   /** The row for `(did, uri)`, a tombstone included. */
   getPdsSpace(params: { did: string; uri: string }): Promise<PdsSpace | null>
+  getPdsSpaceById(params: { spaceId: number }): Promise<PdsSpace | null>
   /** Live spaces in `uri` order. */
   listPdsSpaces(
     params: ListPdsSpacesParams
@@ -869,6 +921,13 @@ export interface PdsDatabase {
   listPdsSpaceRecordOps(
     params: ListPdsSpaceRecordOpsParams
   ): Promise<{ ops: PdsSpaceRecordOp[]; cursor?: { rev: string; idx: number } }>
+  /**
+   * Moves the account's writer row in the authority's live space to `repoRev`,
+   * if the space's policy lets it write; an older commit changes nothing.
+   */
+  recordPdsSpaceWriter(
+    params: RecordPdsSpaceWriterParams
+  ): Promise<RecordPdsSpaceWriterResult>
   /** The space's newest `spaceRev`; null before its first write. */
   getPdsSpaceRev(params: { spaceId: number }): Promise<string | null>
   /**

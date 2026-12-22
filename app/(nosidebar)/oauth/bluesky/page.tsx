@@ -72,6 +72,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
           client: { name: view.client.name, host: view.client.host },
           scopes: view.grantedScopes,
           spaceTitles: view.spaceTitles,
+          spaceAuthorities: view.spaceAuthorities,
           accounts: view.accounts,
           autoApprove: view.autoApprove
         }}

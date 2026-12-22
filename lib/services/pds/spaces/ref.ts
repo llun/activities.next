@@ -1,5 +1,6 @@
 import { SpaceRef } from '@atproto/syntax'
 
+import { MAX_PDS_SPACE_DID_LENGTH } from '@/lib/services/pds/constants'
 import { PdsError } from '@/lib/services/pds/errors'
 
 /**
@@ -18,6 +19,13 @@ export const toSpaceRef = (space: string): SpaceRef => {
       400,
       { cause }
     )
+  }
+}
+
+/** Refuses a space whose authority's DID is longer than its column. */
+export const assertPdsSpaceAuthorityLength = (ref: SpaceRef): void => {
+  if (ref.spaceDid.length > MAX_PDS_SPACE_DID_LENGTH) {
+    throw new PdsError('Space authority DID is too long', 'InvalidRequest')
   }
 }
 

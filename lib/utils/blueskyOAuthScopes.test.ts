@@ -222,6 +222,116 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
     ])
   })
 
+  const linesFor = (scopes: string[], options: { signedInDid?: string } = {}) =>
+    describeBlueskyOAuthScopes(scopes, {
+      spaceTitles: titles,
+      spaceAuthorities: { 'did:plc:club': 'club.example' },
+      ...options
+    }).spaces
+
+  it('names the authority by its handle, or its DID, and says when other members’ data is read', () => {
+    const nsid = 'com.example.bookmarks'
+    const scope = (authority: string) =>
+      `space:${nsid}?authority=${authority}&collection=com.example.bookmark`
+    expect(linesFor([scope('did:plc:club'), scope('did:plc:unnamed')])).toEqual(
+      [
+        {
+          text: 'Read and change your Bookmarks data in spaces run by club.example',
+          nsid
+        },
+        {
+          text: "Read other members' Bookmarks data in spaces run by club.example",
+          nsid
+        },
+        {
+          text: 'Read and change your Bookmarks data in spaces run by did:plc:unnamed',
+          nsid
+        },
+        {
+          text: "Read other members' Bookmarks data in spaces run by did:plc:unnamed",
+          nsid
+        }
+      ]
+    )
+  })
+
+  it('says nothing of other members for read_self, or for the account’s own spaces', () => {
+    expect(
+      linesFor([
+        'space:com.example.bookmarks?authority=did:plc:club&action=read_self',
+        'space:com.example.bookmarks?action=read'
+      ]).map(({ text }) => text)
+    ).toEqual([
+      'Read your Bookmarks data in spaces run by club.example',
+      'Read your private Bookmarks data'
+    ])
+  })
+
+  it('covers any authority for authority=*, and every type of one', () => {
+    const texts = (scope: string) => linesFor([scope]).map(({ text }) => text)
+    expect(
+      texts(
+        'space:com.example.bookmarks?authority=*&collection=*&manage=create'
+      )
+    ).toEqual([
+      'Read and change your Bookmarks data in any space, whoever runs it',
+      "Read other members' Bookmarks data in any space you belong to",
+      'Create Bookmarks spaces'
+    ])
+    expect(texts('space:*?authority=*&collection=*&manage=delete')).toEqual([
+      'Read and change all your data in any space, whoever runs it',
+      "Read other members' data in any space you belong to",
+      'Delete any of your spaces'
+    ])
+    expect(
+      texts('space:*?authority=did:plc:club&action=read&manage=update')
+    ).toEqual([
+      'Read all your data in spaces run by club.example',
+      "Read other members' data in spaces run by club.example",
+      'Change spaces run by club.example'
+    ])
+  })
+
+  it('reads the DID that signs in as the account’s own spaces, and says a line once', () => {
+    expect(
+      linesFor(
+        [
+          'space:com.example.bookmarks?authority=did:plc:club&action=read_self&manage=create',
+          'space:com.example.bookmarks?authority=*&action=read_self&manage=create'
+        ],
+        { signedInDid: 'did:plc:club' }
+      ).map(({ text }) => text)
+    ).toEqual([
+      'Read your Bookmarks data in any space, whoever runs it',
+      'Create Bookmarks spaces',
+      'Read your private Bookmarks data'
+    ])
+  })
+
+  it('puts the widest reach first, and keeps the asked order within each', () => {
+    const bookmarks = (authority: string) =>
+      `space:com.example.bookmarks?authority=${authority}&action=read_self`
+    const notes = (authority: string) =>
+      `space:com.example.notes?authority=${authority}&action=read_self`
+    expect(
+      linesFor([
+        notes('self'),
+        bookmarks('self'),
+        notes('did:plc:unnamed'),
+        bookmarks('did:plc:club'),
+        notes('*'),
+        bookmarks('*')
+      ]).map(({ text }) => text)
+    ).toEqual([
+      'Read your com.example.notes data in any space, whoever runs it',
+      'Read your Bookmarks data in any space, whoever runs it',
+      'Read your com.example.notes data in spaces run by did:plc:unnamed',
+      'Read your Bookmarks data in spaces run by club.example',
+      'Read your private com.example.notes data',
+      'Read your private Bookmarks data'
+    ])
+  })
+
   it('adds space lines beside generic access', () => {
     const summary = describeBlueskyOAuthScopes(
       [
@@ -249,6 +359,27 @@ describe('oauthScopesCover', () => {
     expect(oauthScopesCover('atproto', ['atproto', 'transition:generic'])).toBe(
       false
     )
+  })
+
+  it('never takes one space permission for another authority or action', () => {
+    const type = 'space:com.example.bookmarks'
+    const permissions = [
+      type,
+      `${type}?action=read_self`,
+      `${type}?action=read`,
+      `${type}?authority=did:plc:club`,
+      `${type}?authority=did:plc:club&action=read_self`,
+      `${type}?authority=did:plc:other`,
+      `${type}?authority=*`,
+      `${type}?authority=*&action=read_self`
+    ]
+    for (const held of permissions) {
+      for (const wanted of permissions) {
+        expect(oauthScopesCover(held, [wanted]), `${held} for ${wanted}`).toBe(
+          held === wanted
+        )
+      }
+    }
   })
 
   it('splits on spaces and ignores empty values', () => {

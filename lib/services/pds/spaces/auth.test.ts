@@ -270,42 +270,26 @@ describe('Spaces session rule', () => {
     expect(otherCollection.status).toBe(403)
   })
 
-  it('refuses a space of another authority even with a permission that covers it', async () => {
-    // A wildcard grant PAR never issues, as a handler's guard against it.
-    const wide = `atproto space:*?authority=*&collection=*`
-    for (const authority of [otherDid, '*']) {
-      const res = await call(
-        stubHandler('read', COLLECTION, SPACE_TYPE, authority),
-        await oauthRequest(ownerDid, wide)
-      )
-      expect(res).toEqual({
-        status: 403,
-        body: {
-          error: 'InsufficientScope',
-          message: 'Only your own spaces are served here'
-        }
-      })
+  it('takes another authority’s space for a permission that names it, or any', async () => {
+    const answer = async (
+      scopeAuthority: string,
+      access: PdsSpaceAccess,
+      target: string
+    ) =>
+      (
+        await call(
+          stubHandler(access, COLLECTION, SPACE_TYPE, target),
+          await oauthRequest(ownerDid, spaceScope(scopeAuthority))
+        )
+      ).status
+    for (const access of ['read', 'write'] as const) {
+      expect(await answer(otherDid, access, otherDid)).toBe(200)
+      expect(await answer('*', access, otherDid)).toBe(200)
+      expect(await answer('*', access, ownerDid)).toBe(200)
+      expect(await answer(otherDid, access, ownerDid)).toBe(403)
+      expect(await answer(ownerDid, access, otherDid)).toBe(403)
+      expect(await answer(otherDid, access, 'did:plc:third')).toBe(403)
     }
-    const own = await call(
-      stubHandler('read'),
-      await oauthRequest(ownerDid, wide)
-    )
-    expect(own.status).toBe(200)
-  })
-
-  it('reads the authority of a space ref string', () => {
-    const session = {
-      kind: 'oauth' as const,
-      did: ownerDid,
-      permissions: undefined
-    }
-    expect(() =>
-      assertPdsSpacePermission(
-        session,
-        `at:space/${otherDid}/${SPACE_TYPE}/self` as SpaceTarget,
-        { action: 'read_self' }
-      )
-    ).toThrow('Only your own spaces are served here')
   })
 
   it('refuses an account the domain does not list, and everyone with an empty list', async () => {

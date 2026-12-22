@@ -67,6 +67,7 @@ import {
   MOVE_RELATIONSHIPS_JOB_NAME,
   NOTIFY_POLL_ENDED_JOB_NAME,
   NOTIFY_POST_ALERT_JOB_NAME,
+  NOTIFY_SPACE_REPO_UPDATE_JOB_NAME,
   POST_BLUESKY_REPLY_JOB_NAME,
   PROCESS_FITNESS_FILE_JOB_NAME,
   PROCESS_FORWARDED_ACTIVITY_JOB_NAME,
@@ -108,6 +109,7 @@ import {
 } from './names'
 import { notifyPollEndedJob } from './notifyPollEndedJob'
 import { notifyPostAlertJob } from './notifyPostAlertJob'
+import { notifySpaceRepoUpdateJob } from './notifySpaceRepoUpdateJob'
 import { postBlueskyReplyJob } from './postBlueskyReplyJob'
 import { processFitnessFileJob } from './processFitnessFileJob'
 import { processForwardedActivityJob } from './processForwardedActivityJob'
@@ -356,6 +358,9 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [SYNC_HOSTED_BLUESKY_PROFILE_JOB_NAME]() {
     return syncHostedBlueskyProfileJob
+  },
+  get [NOTIFY_SPACE_REPO_UPDATE_JOB_NAME]() {
+    return notifySpaceRepoUpdateJob
   },
   get [RUN_MAINTENANCE_SWEEP_JOB_NAME]() {
     return runMaintenanceSweepJob

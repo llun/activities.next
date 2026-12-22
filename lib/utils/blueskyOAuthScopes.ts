@@ -13,7 +13,13 @@ import {
 export const splitOAuthScopes = (value: string | null | undefined): string[] =>
   (value ?? '').split(' ').filter(Boolean)
 
-/** Whether an approval's `scope` string holds every one of `wanted`. */
+/**
+ * Whether an approval's `scope` string holds every one of `wanted`, letter for
+ * letter: a permission that differs in anything, a space's authority
+ * (`authority=self`, a DID, `*`) or action (`read_self`, `read`) included, was
+ * not on the screen that was approved and is asked for again, a narrower one
+ * too.
+ */
 export const oauthScopesCover = (
   held: string | null | undefined,
   wanted: string[]
@@ -163,62 +169,124 @@ const joinOr = (words: string[]): string =>
     ? (words[0] ?? '')
     : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`
 
-// One or two lines per space type: its data ("Read and change your private
-// Bookmarks data") and its spaces ("Create, change or delete Bookmarks
-// spaces"). The type is named by its lexicon title with the NSID under it, or
-// by the NSID alone when it has no title.
+// One to three lines per space type and authority: the account's own data
+// ("Read and change your private Bookmarks data" in its own spaces, "… your
+// Bookmarks data in spaces run by alice.example" in another's), other members'
+// data where `read` reaches it, and the spaces themselves ("Create, change or
+// delete Bookmarks spaces"). The type is named by its lexicon title with the
+// NSID under it, or by the NSID alone when it has no title; the authority by
+// its handle, or its DID.
 const spaceLines = (
   permissions: SpacePermission[],
-  titles: Readonly<Record<string, string>>
+  {
+    titles,
+    authorities,
+    account
+  }: {
+    titles: Readonly<Record<string, string>>
+    authorities: Readonly<Record<string, string>>
+    account: string | undefined
+  }
 ): BlueskyOAuthSpaceLine[] => {
-  const byType = new Map<
+  const groups = new Map<
     string,
-    { read: boolean; write: boolean; manage: Set<string> }
+    {
+      spaceType: string
+      authority: string
+      read: boolean
+      readOthers: boolean
+      write: boolean
+      manage: Set<string>
+    }
   >()
   for (const permission of permissions) {
-    const entry = byType.get(permission.spaceType) ?? {
+    const { spaceType } = permission
+    const authority =
+      permission.authority === account ? 'self' : permission.authority
+    const key = `${spaceType} ${authority}`
+    const entry = groups.get(key) ?? {
+      spaceType,
+      authority,
       read: false,
+      readOthers: false,
       write: false,
       manage: new Set<string>()
     }
     for (const action of permission.action) {
-      if (action === 'read' || action === 'read_self') entry.read = true
+      if (action === 'read' || action === 'read_self') {
+        entry.read = true
+        // The account is the only member of its own spaces: every space here
+        // is a personal space.
+        if (action === 'read' && authority !== 'self') entry.readOthers = true
+      }
       // Writes reach only the collections the permission names.
       else if (permission.hasCollections) entry.write = true
     }
     for (const op of permission.manage ?? []) entry.manage.add(op)
-    byType.set(permission.spaceType, entry)
+    groups.set(key, entry)
   }
-  return [...byType].flatMap(([spaceType, entry]) => {
+  // The widest reach first, so that no list of narrow lines hides it: any
+  // authority's spaces, then another's, then the account's own.
+  const reach = ({ authority }: { authority: string }) =>
+    authority === '*' ? 0 : authority === 'self' ? 2 : 1
+  const widestFirst = [...groups.values()].sort((a, b) => reach(a) - reach(b))
+  const lines = widestFirst.flatMap((entry) => {
+    const { spaceType, authority } = entry
     const every = spaceType === '*'
     const title = every ? null : (titles[spaceType] ?? null)
     const name = title ?? spaceType
     const nsid = !every && title ? spaceType : null
-    const lines: BlueskyOAuthSpaceLine[] = []
+    const own = authority === 'self'
+    const anyone = authority === '*'
+    const runBy = `run by ${authorities[authority] ?? authority}`
+    const texts: string[] = []
     const verbs = [
       ...(entry.read ? ['read'] : []),
       ...(entry.write ? ['change'] : [])
     ]
     if (verbs.length > 0) {
-      // Only the account's own spaces are granted (PAR refuses any other
-      // authority), so every line is about private data.
-      const data = every
-        ? 'all your private space data'
-        : `your private ${name} data`
-      lines.push({ text: `${capitalize(joinWords(verbs))} ${data}`, nsid })
+      const doing = capitalize(joinWords(verbs))
+      if (own) {
+        texts.push(
+          `${doing} ${every ? 'all your private space data' : `your private ${name} data`}`
+        )
+      } else {
+        texts.push(
+          `${doing} ${every ? 'all your data' : `your ${name} data`} in ${
+            anyone ? 'any space, whoever runs it' : `spaces ${runBy}`
+          }`
+        )
+      }
+    }
+    if (entry.readOthers) {
+      texts.push(
+        `Read other members' ${every ? 'data' : `${name} data`} in ${
+          anyone ? 'any space you belong to' : `spaces ${runBy}`
+        }`
+      )
     }
     const ops = (['create', 'update', 'delete'] as const).filter((op) =>
       entry.manage.has(op)
     )
     if (ops.length > 0) {
       const doing = capitalize(joinOr(ops.map((op) => MANAGE_VERBS[op])))
-      lines.push({
-        text: every ? `${doing} any of your spaces` : `${doing} ${name} spaces`,
-        nsid
-      })
+      // Only an authority manages its spaces, so `*` reaches the account's own.
+      if (own || anyone) {
+        texts.push(
+          every ? `${doing} any of your spaces` : `${doing} ${name} spaces`
+        )
+      } else {
+        texts.push(`${doing} ${every ? '' : `${name} `}spaces ${runBy}`)
+      }
     }
-    return lines
+    return texts.map((text): BlueskyOAuthSpaceLine => ({ text, nsid }))
   })
+  // Two authorities can come to the same words (`self` and `*` management).
+  return [
+    ...new Map(
+      lines.map((line) => [`${line.text} ${line.nsid ?? ''}`, line])
+    ).values()
+  ]
 }
 
 /**
@@ -227,12 +295,22 @@ const spaceLines = (
  * `transition:email`) and granular permissions (`repo:`, `rpc:`, `blob:`,
  * `account:`, `identity:`, `space:`), with each `include:` already expanded
  * to the permissions it holds. `spaceTitles` names space types by their
- * lexicon titles. Account settings never go through OAuth here, so the line
- * on what it can't always names them, and says so when the app asked.
+ * lexicon titles, `spaceAuthorities` the authorities of spaces (DIDs) by their
+ * handles, and `signedInDid` is the DID that signs in, whose spaces are
+ * "yours". Account settings never go through OAuth here, so the line on what it
+ * can't always names them, and says so when the app asked.
  */
 export const describeBlueskyOAuthScopes = (
   scopes: string[],
-  { spaceTitles = {} }: { spaceTitles?: Readonly<Record<string, string>> } = {}
+  {
+    spaceTitles = {},
+    spaceAuthorities = {},
+    signedInDid
+  }: {
+    spaceTitles?: Readonly<Record<string, string>>
+    spaceAuthorities?: Readonly<Record<string, string>>
+    signedInDid?: string
+  } = {}
 ): BlueskyOAuthScopeSummary => {
   const generic = scopes.includes('transition:generic')
   // Chat only works on top of generic access (the server checks both).
@@ -249,7 +327,11 @@ export const describeBlueskyOAuthScopes = (
   const space = scopes.flatMap(
     (value) => SpacePermission.fromString(value) ?? []
   )
-  const spaces = spaceLines(space, spaceTitles)
+  const spaces = spaceLines(space, {
+    titles: spaceTitles,
+    authorities: spaceAuthorities,
+    account: signedInDid
+  })
   const granular = repo.length + rpc.length + blob.length + spaces.length > 0
   const email =
     scopes.includes('transition:email') ||

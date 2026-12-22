@@ -2,7 +2,6 @@ import type {
   SpacePermissionMatchOperation,
   SpaceTarget
 } from '@atproto/oauth-scopes'
-import { SpaceRef } from '@atproto/syntax'
 
 import { isPdsSpacesAllowedDid } from '@/lib/config/blueskyPds'
 import { getDatabase } from '@/lib/database'
@@ -24,10 +23,10 @@ import { requireActiveHostedPrincipal } from '@/lib/services/pds/principal'
 import { xrpcInternalErrorResponse } from '@/lib/services/pds/serviceProxy'
 
 /**
- * What a Spaces call does with the account's data: `read` its own spaces
- * (allowed while the account is turned off or taken down, so it can still
- * export them), `delegate` its access to a space (only while active) or
- * `write` its own (only while active and not moving out).
+ * What a Spaces call does with the account's data: `read` its own records, in
+ * its own and other authorities' spaces (allowed while the account is turned
+ * off or taken down, so it can still export them), `delegate` its access to a
+ * space (only while active) or `write` (only while active and not moving out).
  */
 export type PdsSpaceAccess = 'read' | 'delegate' | 'write'
 
@@ -77,21 +76,12 @@ export const requireSpaceSession = async (
   return session
 }
 
-// The authority a target names: a space ref's DID, or a match reference's
-// `authority` (which may be a wildcard).
-const targetAuthority = (target: SpaceTarget): string => {
-  if (typeof target === 'string') return SpaceRef.parse(target).spaceDid
-  return 'authority' in target && target.authority !== undefined
-    ? target.authority
-    : (target as { spaceDid: string }).spaceDid
-}
-
 /**
  * Refuses the call unless this is an OAuth session whose `space:` permissions
  * cover `operation` on `target`, whoever's space it is (`InsufficientScope`,
  * with the DPoP headers). `transition:generic` grants no space access.
  */
-export const assertPdsOAuthSpacePermission = (
+export const assertPdsSpacePermission = (
   session: Pick<PdsAccessPrincipal, 'kind' | 'permissions'>,
   target: SpaceTarget,
   operation: SpacePermissionMatchOperation
@@ -104,23 +94,6 @@ export const assertPdsOAuthSpacePermission = (
   assertPdsPermission(session, (permissions) =>
     permissions.assertSpace(target, operation)
   )
-}
-
-/**
- * Refuses the call unless `target` is one of the session's own spaces (only
- * those are served: another authority, or a wildcard one, is
- * `InsufficientScope`) and the session's `space:` permissions cover
- * `operation` on it (`assertPdsOAuthSpacePermission`).
- */
-export const assertPdsSpacePermission = (
-  session: Pick<PdsAccessPrincipal, 'kind' | 'permissions' | 'did'>,
-  target: SpaceTarget,
-  operation: SpacePermissionMatchOperation
-): void => {
-  if (targetAuthority(target) !== session.did) {
-    throw new PdsInsufficientScopeError('Only your own spaces are served here')
-  }
-  assertPdsOAuthSpacePermission(session, target, operation)
 }
 
 /**

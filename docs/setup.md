@@ -389,7 +389,7 @@ ACTIVITIES_BLUESKY_PDS='{
 - `relays` is an optional list of HTTPS relay origins to ask for a crawl at start-up (default `https://bsky.network`; `[]` disables crawl requests).
 - `clientSignIn` (default `false`) lets members sign in to Bluesky apps with app passwords while the domain has no saved setting of its own. See **Signing in from Bluesky apps** below.
 - `oauth` (default `false`) turns the domain's PDS into an atproto OAuth authorization server, so apps can sign in with OAuth instead of an app password. It needs `clientSignIn` (or the domain's switch) and `ACTIVITIES_BLUESKY_PDS_SESSION_KEYS`. See **Signing in from Bluesky apps** below.
-- `spaces` (optional, `{ "enabled": false, "allowDids": [] }` by default) is the preview switch for atproto Spaces (private, per-app data). With `enabled` on, apps may ask for `space:` permissions at OAuth sign-in, and only the accounts whose DID is listed in `allowDids` (exact match; empty allows nobody) get them. Spaces also need `oauth` and the client sign-in switch. A malformed value turns Spaces off for that domain and logs a warning, without turning the PDS off. With it on, listed accounts can create personal spaces (owner-only data), read and write them from an app signed in with OAuth, and let a sync service read them; see "atproto Spaces" in [the Mastodon API compatibility guide](mastodon-api-compatibility.md). The production gateway must send every `/xrpc/com.atproto.space.*` request to the web app (Cloud Run), whatever its method or `Authorization` (another server's reads carry `Atproto-Space-Credential`, not `DPoP`, and `authorizeSpaceSync` carries none); the read-only PDS process has no access to space data. [Spaces Probe](maintenance.md#spaces-probe) checks a live server with a test account. Turning it off answers `501` again and keeps the stored spaces.
+- `spaces` (optional, `{ "enabled": false, "allowDids": [] }` by default) is the preview switch for atproto Spaces (private, per-app data). With `enabled` on, apps may ask for `space:` permissions at OAuth sign-in, and only the accounts whose DID is listed in `allowDids` (exact match; empty allows nobody) get them. Spaces also need `oauth` and the client sign-in switch. A malformed value turns Spaces off for that domain and logs a warning, without turning the PDS off. With it on, listed accounts can create personal spaces (owner-only data), read and write them from an app signed in with OAuth, write their own records in spaces run by other accounts, here or elsewhere (another server is then told of each write), and let a sync service read them; see "atproto Spaces" in [the Mastodon API compatibility guide](mastodon-api-compatibility.md). The production gateway must send every `/xrpc/com.atproto.space.*` request to the web app (Cloud Run), whatever its method or `Authorization` (another server's reads carry `Atproto-Space-Credential` and its notices `Bearer`, not `DPoP`, and `authorizeSpaceSync` carries none); the read-only PDS process has no access to space data. [Spaces Probe](maintenance.md#spaces-probe) checks a live server with a test account. Turning it off answers `501` again and keeps the stored spaces.
 
 Unset or blank turns the PDS off; malformed JSON or an invalid entry turns it off and logs a warning, and a hostname used twice or equal to a served domain drops only that domain. See [Environment Variables](environment-variables.md) for the full schema.
 
@@ -592,10 +592,10 @@ Read the applicable rules and review checks below before changing this subsystem
 reference PDS: our side in-process through the XRPC route with an OAuth DPoP
 session, the reference (`@atproto/pds` from the `ghcr.io/bluesky-social/pds`
 image, with a local PLC directory and its PostgreSQL) over HTTP with a password
-session, then both with a space credential and as a space's authority. It needs
-Docker and runs on a developer's machine or a cloud dev
-container only: `yarn test` leaves `test/interop/` out (`vitest.config.ts`,
-pinned by `test/testSizes.test.ts`), and
+session, then both with a space credential and as a space's authority, then each
+writing to a space of the other. It needs Docker and runs on a developer's
+machine or a cloud dev container only: `yarn test` leaves `test/interop/` out
+(`vitest.config.ts`, pinned by `test/testSizes.test.ts`), and
 `.github/workflows/interop-local-only.test.ts` fails if a workflow names it.
 
 - `test/interop/globalSetup.ts` writes throwaway secrets to the git-ignored
@@ -619,12 +619,23 @@ pinned by `test/testSizes.test.ts`), and
   `listRepoOps` (revs differ, so they are compared by order of
   appearance), commit and record MACs, the reads with a space credential,
   `notifyCredentialsRevoked`, `authorizeSpaceSync`, `listWriters`,
-  `removeWriter`, `spaceRev`, and error names. Each side also takes what the
-  other signed: ours a credential and a revocation notice, the reference a
-  delegation token for a space of its own and a credential for its copy of
-  ours. Cursors are opaque and
-  differ (a record path here, an AT-URI there), so pages are compared, not
-  cursors. Known differences it asserts: a memberspace policy is
+  `removeWriter`, `notifyRepoUpdate`, `spaceRev`, and error names. Each side
+  also takes what the other signed: ours a credential and a revocation notice,
+  the reference a delegation token for a space of its own and a credential for
+  its copy of ours.
+- For what the reference calls on our side, `test/interop/spaces/ourServer.ts`
+  serves the XRPC route over HTTP on the address Docker gives the host
+  (`host.docker.internal`; on Linux its bridge, which nothing outside the
+  machine reaches), and our account's DID document on the local PLC directory
+  names that address and the KEM key the suite publishes there. The other way,
+  the suite's mock of `safeRemoteFetch` sends a public address that stands for
+  the reference to its loopback port: the server has no setting that lets it
+  call a private address. The reference must refuse our notice about a personal
+  space as we refuse its own, list our account in a space where it may write,
+  and verify a commit MAC and a STAR read from our side with its own library in
+  its container.
+- Cursors are opaque and differ (a record path here, an AT-URI there), so pages
+  are compared, not cursors. Known differences it asserts: a memberspace policy is
   `400 UnsupportedPolicy` here and created there, and a service token is good
   for one call here. A confirmed notification endpoint is not compared: both
   sides call only public https addresses. Not reachable there: a MAC

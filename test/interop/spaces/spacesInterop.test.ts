@@ -3,10 +3,12 @@
 // (`@atproto/pds` in `compose.yml`): the same calls on both sides, ours
 // in-process through the XRPC route with an OAuth DPoP session, the
 // reference over HTTP with a password session, which it treats as full
-// access; then both with a space credential and as a space's authority. Run
-// with `yarn test:interop` (docs/setup.md, "Running the atproto
-// Spaces interop suite"); `yarn test` leaves this directory out, and CI never
-// runs it.
+// access; then both with a space credential and as a space's authority; then
+// each writing to a space of the other and telling it so, with ours served to
+// the reference's container by `ourServer.ts`. Run with `yarn test:interop`
+// (docs/setup.md, "Running the atproto Spaces interop suite"); `yarn test`
+// leaves this directory out, and CI never runs it.
+import { TID } from '@atproto/common'
 import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
 import { jsonToLex } from '@atproto/lex-json'
 import {
@@ -41,24 +43,65 @@ import {
   makeDpopProof,
   setPdsOAuthEnv
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
-import { createGenesisOperation } from '@/lib/services/pds/plc'
+import {
+  type PlcSignedOperation,
+  cidForOperation,
+  createGenesisOperation,
+  createUpdateOperation
+} from '@/lib/services/pds/plc'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { createServiceAuthToken } from '@/lib/services/pds/serviceAuth'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
-const holder = vi.hoisted(() => ({ db: null as Database | null }))
+import { runInReferenceContainer, startOurServer } from './ourServer'
+
+const holder = vi.hoisted(() => ({
+  db: null as Database | null,
+  // The notices our side sent the reference, with its answers.
+  sent: [] as { url: string; status: number; body: string }[]
+}))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
-// Our side's outbound lookups are https to public hosts only: the PLC
-// directory's are answered by the stack's own, and nothing else is.
+// Our side's outbound calls are https to public hosts only. Here the PLC
+// directory's are answered by the stack's own, whose documents name the
+// reference PDS at a public address that stands for it, calls to that address
+// go to the reference, and nothing else is answered.
 vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
-  const safeRemoteFetch = async ({ url }: { url: string }) => {
+  const REFERENCE_ORIGIN = 'https://pds.reference.example'
+  const safeRemoteFetch = async ({
+    url,
+    method,
+    headers,
+    body: requestBody
+  }: {
+    url: string
+    method?: string
+    headers?: Record<string, string>
+    body?: string
+  }) => {
     const { origin, pathname } = new URL(url)
-    if (origin !== 'https://plc.directory') throw new Error(`No ${origin} here`)
-    const response = await fetch(
-      `${process.env.PDS_INTEROP_PLC_URL ?? 'http://localhost:2582'}${pathname}`
-    )
+    let response: Response
+    let body: string
+    if (origin === 'https://plc.directory') {
+      response = await fetch(
+        `${process.env.PDS_INTEROP_PLC_URL ?? 'http://localhost:2582'}${pathname}`
+      )
+      // `PDS_HOSTNAME` and `PDS_PORT` in compose.yml.
+      body = (await response.text())
+        .split('http://localhost:2583')
+        .join(REFERENCE_ORIGIN)
+    } else if (origin === REFERENCE_ORIGIN) {
+      response = await fetch(`${process.env.PDS_INTEROP_URL}${pathname}`, {
+        method,
+        headers,
+        body: requestBody
+      })
+      body = await response.text()
+      holder.sent.push({ url, status: response.status, body })
+    } else {
+      throw new Error(`No ${origin} here`)
+    }
     return {
-      body: await response.text(),
+      body,
       bodyTruncated: false,
       headers: {},
       statusCode: response.status,
@@ -86,6 +129,7 @@ const NOTE = 'com.example.interop.note'
 const AB = 'x.a.b'
 const ABC = 'x.a.b.c'
 const NOTIFY = 'com.atproto.space.notifyCredentialsRevoked'
+const REPO_UPDATE = 'com.atproto.space.notifyRepoUpdate'
 const POLICY_COLLECTION = 'com.atproto.space.policy'
 // A collection set that crosses `x.a.b` / `x.a.b.c`, where path byte order
 // and collection-then-rkey order differ.
@@ -313,23 +357,45 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
   const spacesOn = () =>
     setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER] } })
 
+  let ourServer: Awaited<ReturnType<typeof startOurServer>>
+  // Puts our account's KEM key in its DID document.
+  let publishKemKey: (kemKeyDid: string) => Promise<void>
+
   // Our account, on the stack's PLC directory as `accounts.ts` puts one on the
-  // real one.
+  // real one, but at the address the reference reaches this process by.
   const registerOwner = async (signingKey: Secp256k1Keypair) => {
     const rotationKeypair = await Secp256k1Keypair.create()
     const { did, operation } = await createGenesisOperation({
       rotationKeys: [rotationKeypair.did()],
       signingKeyDid: signingKey.did(),
       handle: `owner.${TEST_PDS_HOSTNAME}`,
-      pdsEndpoint: TEST_ISSUER,
+      pdsEndpoint: ourServer.origin,
       rotationKeypair
     })
-    const response = await fetch(`${PLC_URL}/${did}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(operation)
-    })
-    expect(response.status, await response.text()).toBe(200)
+    const submit = async (signed: PlcSignedOperation) => {
+      const response = await fetch(`${PLC_URL}/${did}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(signed)
+      })
+      expect(response.status, await response.text()).toBe(200)
+    }
+    await submit(operation)
+    // The server publishes no KEM key yet, so the suite does.
+    publishKemKey = async (kemKeyDid) =>
+      submit(
+        await createUpdateOperation({
+          previous: operation,
+          previousCid: await cidForOperation(operation),
+          changes: {
+            verificationMethods: {
+              ...operation.verificationMethods,
+              atproto_kem: kemKeyDid
+            }
+          },
+          rotationKeypair
+        })
+      )
     return did
   }
 
@@ -524,16 +590,22 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     }
   }
 
-  /** Gives OWNER, here, an empty copy of the reference account's space. */
-  const holdReferenceSpace = async () => {
-    const { space, did } = sides.reference
-    await database.createPdsSpace({
-      did: OWNER,
-      uri: space,
-      authorityDid: did,
-      spaceType: TYPE,
-      skey: SKEY
-    })
+  /** Has OWNER write its record to the reference account's personal space. */
+  const writeToReferenceSpace = async (space = sides.reference.space) => {
+    const written = await sides.ours.xrpc(
+      'POST',
+      'com.atproto.space.putRecord',
+      {
+        body: {
+          space,
+          repo: OWNER,
+          collection: NOTE,
+          rkey: 'ours',
+          record: { $type: NOTE, text: 'in their space' }
+        }
+      }
+    )
+    expect(written.status, JSON.stringify(written.body)).toBe(200)
     return space
   }
 
@@ -578,6 +650,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     await testDb.prepare()
     await database.migrate()
     holder.db = database
+    ourServer = await startOurServer(TEST_PDS_HOSTNAME)
     sides.ours = await ourSide()
     sides.reference = await referenceSide()
 
@@ -587,6 +660,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       })
       expect(created.status, `${side.name} createSpace`).toBe(200)
       expect(created.body).toEqual({ space: side.space })
+      if (side.name === 'ours') await publishKemKey(await side.kemKeyDid())
       steps[side.name] = []
       for (const step of STEPS) {
         const answer = await side.xrpc('POST', step.nsid, {
@@ -599,6 +673,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
   })
 
   afterAll(async () => {
+    await ourServer?.close()
     const { resetServedDomainsForTests } =
       await import('@/lib/services/domains/servedDomainSnapshot')
     resetServedDomainsForTests()
@@ -1251,13 +1326,16 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     )
 
     it('takes a credential the reference issued, for our copy of its space', async () => {
-      const space = await holdReferenceSpace()
+      const space = await writeToReferenceSpace()
       const credential = await mint(sides.reference, space, reader.did())
       const { answer } = await readAs(sides.ours, 'listRecords', {
         space,
         credential
       })
-      expect(answer).toMatchObject({ status: 200, body: { records: [] } })
+      expect(answer).toMatchObject({
+        status: 200,
+        body: { records: [{ rkey: 'ours', value: { text: 'in their space' } }] }
+      })
     })
   })
 
@@ -1301,7 +1379,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     })
 
     it('takes the reference’s notice about its own space', async () => {
-      const space = await holdReferenceSpace()
+      const space = await writeToReferenceSpace()
       const credential = await mint(sides.reference, space, reader.did())
       const token = await sides.reference.serviceAuth(OWNER, NOTIFY)
       const read = () =>
@@ -1699,6 +1777,286 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
         status: 200,
         body: { records: [{ rkey: 'theirs', value: { text: 'in our space' } }] }
       })
+    })
+  })
+
+  describe('check 9: writes to a space of the other, and their notices', () => {
+    const FOREIGN_WRITER = {
+      error: 'Forbidden',
+      message: 'Repo is not authorized to write to the space'
+    }
+    const spaceData = async (side: Side, space: string) => {
+      const { body } = await side.xrpc(
+        'GET',
+        'com.atproto.space.getLatestCommit',
+        { params: { space, repo: side.did } }
+      )
+      return body.commit as { rev: string; data: unknown }
+    }
+    const referenceSpace = async (skey: string, members: object[]) => {
+      const { reference } = sides
+      const created = await reference.xrpc(
+        'POST',
+        'com.atproto.space.createSpace',
+        { body: { spaceType: TYPE, skey, policy: MEMBER } }
+      )
+      expect(created.status, JSON.stringify(created.body)).toBe(200)
+      const space = created.body.space as string
+      if (members.length > 0) {
+        const added = await reference.xrpc(
+          'POST',
+          'com.atproto.memberspace.putMembers',
+          { body: { space, members } }
+        )
+        expect(added.status, JSON.stringify(added.body)).toBe(200)
+      }
+      return space
+    }
+    const listedWriters = async (space: string) =>
+      (await readAs(sides.reference, 'listWriters', { space })).answer.body
+        .repos as Record<string, unknown>[]
+    const refused = ({ status, body }: { status: number; body: string }) => ({
+      status,
+      body: JSON.parse(body)
+    })
+
+    beforeEach(() => {
+      holder.sent.length = 0
+      ourServer.calls.length = 0
+    })
+
+    it('has the reference refuse our notice about a personal space, as we refuse its own', async () => {
+      await writeToReferenceSpace()
+      expect(holder.sent.map(refused)).toEqual([
+        { status: 403, body: FOREIGN_WRITER }
+      ])
+
+      const written = await sides.reference.xrpc(
+        'POST',
+        'com.atproto.space.putRecord',
+        {
+          body: {
+            space: sides.ours.space,
+            repo: sides.reference.did,
+            collection: NOTE,
+            rkey: 'theirs',
+            record: { $type: NOTE, text: 'in our space' }
+          }
+        }
+      )
+      expect(written.status, JSON.stringify(written.body)).toBe(200)
+      await vi.waitFor(() => expect(ourServer.calls).toHaveLength(1), 20_000)
+      expect(ourServer.calls[0].nsid).toBe(REPO_UPDATE)
+      expect(refused(ourServer.calls[0])).toEqual({
+        status: 403,
+        body: FOREIGN_WRITER
+      })
+      // The records stand on both sides, and neither authority lists the
+      // other's account.
+      const { answer } = await readAs(sides.ours, 'listWriters')
+      expect(JSON.stringify(answer.body)).not.toContain(sides.reference.did)
+    })
+
+    it('has the reference list our account once it may write, at each commit', async () => {
+      const space = await referenceSpace('writers', [
+        { did: OWNER, read: true, write: true }
+      ])
+      await writeToReferenceSpace(space)
+      expect(holder.sent).toEqual([
+        {
+          url: `https://pds.reference.example/xrpc/${REPO_UPDATE}`,
+          status: 200,
+          body: ''
+        }
+      ])
+      const listed = async () =>
+        (await listedWriters(space)).find(({ repo }) => repo === OWNER)
+      const first = await spaceData(sides.ours, space)
+      expect(await listed()).toMatchObject({
+        repoRev: first.rev,
+        data: first.data
+      })
+
+      const cleared = await sides.ours.xrpc(
+        'POST',
+        'com.atproto.space.clearRecords',
+        { body: { space, repo: OWNER } }
+      )
+      expect(cleared.status, JSON.stringify(cleared.body)).toBe(200)
+      const second = await spaceData(sides.ours, space)
+      expect(second.rev > first.rev).toBe(true)
+      expect(holder.sent).toHaveLength(2)
+      expect(await listed()).toMatchObject({
+        repoRev: second.rev,
+        data: second.data
+      })
+    })
+
+    it('has the reference refuse a member that may only read, or none', async () => {
+      for (const members of [[{ did: OWNER, read: true, write: false }], []]) {
+        const space = await referenceSpace(`readers${members.length}`, members)
+        await writeToReferenceSpace(space)
+        expect(holder.sent.splice(0).map(refused)).toEqual([
+          { status: 403, body: FOREIGN_WRITER }
+        ])
+        expect(await listedWriters(space)).toEqual([])
+      }
+    })
+
+    it.each<{
+      description: string
+      token: (side: Side) => Promise<string>
+      body?: (side: Side) => Record<string, unknown>
+      expected: { status: number; error: string }
+    }>([
+      {
+        description: 'another writer than its issuer',
+        token: (side) => side.serviceAuth(side.did, REPO_UPDATE),
+        body: () => ({ repo: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa' }),
+        expected: { status: 403, error: 'Forbidden' }
+      },
+      {
+        description: 'an audience that is not the authority',
+        token: (side) =>
+          side.serviceAuth('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', REPO_UPDATE),
+        expected: { status: 403, error: 'Forbidden' }
+      },
+      {
+        description: 'a token for another method',
+        token: (side) => side.serviceAuth(side.did, NOTIFY),
+        expected: { status: 401, error: 'BadJwtLexiconMethod' }
+      },
+      {
+        description: 'an authority that is not there',
+        token: (side) =>
+          side.serviceAuth('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', REPO_UPDATE),
+        body: () => ({
+          space: `at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/${TYPE}/x`
+        }),
+        expected: { status: 400, error: 'SpaceNotFound' }
+      },
+      {
+        description: 'an own space nobody made',
+        token: (side) => side.serviceAuth(side.did, REPO_UPDATE),
+        body: (side) => ({ space: `${side.space}-absent` }),
+        expected: { status: 400, error: 'SpaceNotFound' }
+      },
+      {
+        description: 'a rev in the future',
+        token: (side) => side.serviceAuth(side.did, REPO_UPDATE),
+        body: () => ({
+          repoRev: TID.fromTime((Date.now() + 600_000) * 1000, 1).toString()
+        }),
+        expected: { status: 400, error: 'FutureRev' }
+      },
+      {
+        description: 'a rev that is no TID',
+        token: (side) => side.serviceAuth(side.did, REPO_UPDATE),
+        body: () => ({ repoRev: 'soon' }),
+        expected: { status: 400, error: 'InvalidRequest' }
+      }
+    ])(
+      'refuses a notice with $description as the reference does',
+      async ({ token, body, expected }) => {
+        const errors = await both(async (side) =>
+          errorOf(
+            await side.send('POST', REPO_UPDATE, {
+              headers: { authorization: `Bearer ${await token(side)}` },
+              body: {
+                space: side.space,
+                repo: side.did,
+                repoRev: TID.nextStr(),
+                data: { $bytes: Buffer.alloc(32, 1).toString('base64') },
+                ...body?.(side)
+              }
+            })
+          )
+        )
+        expect(errors.reference, 'the reference').toEqual(expected)
+        expect(errors.ours, 'ours').toEqual(expected)
+      }
+    )
+
+    it('serves a repo and MACs the reference’s own library verifies from its container', async () => {
+      const { ours } = sides
+      const credentialKeypair = await P256Keypair.create({ exportable: true })
+      const verified = await runInReferenceContainer<{
+        latest: string
+        records: string[]
+        tampered: boolean
+      }>(
+        `
+import { P256Keypair } from '@atproto/crypto'
+import { jsonToLex } from '@atproto/lex-json'
+import * as space from '@atproto/space'
+const input = INPUT
+const keypair = await P256Keypair.import(input.key)
+const { verificationMethods, services } = await (
+  await fetch('http://plc:2582/' + input.repo + '/data')
+).json()
+const read = async (method) => {
+  const mac = await space.encapsulate(verificationMethods.atproto_kem)
+  const { headers } = await space.createSpaceSigHeaders({
+    authorization: 'Atproto-Space-Credential ' + input.credential,
+    audience: input.repo,
+    keypair
+  })
+  const url = new URL(services.atproto_pds.endpoint + '/xrpc/com.atproto.space.' + method)
+  url.searchParams.set('space', input.space)
+  url.searchParams.set('repo', input.repo)
+  const response = await fetch(url, {
+    headers: {
+      ...headers,
+      'accept-signature': space.formatMacRequest(space.COMMIT_MAC_PROFILE, mac.keyShare)
+    }
+  })
+  if (!response.ok) throw new Error(method + ' ' + response.status + ' ' + (await response.text()))
+  return { response, expected: { ...mac, headers: response.headers, space: input.space, repo: input.repo } }
+}
+const latest = await read('getLatestCommit')
+const commit = jsonToLex((await latest.response.json()).commit)
+space.verifyCommit(commit, latest.expected)
+let tampered = false
+try {
+  space.verifyCommit({ ...commit, rev: '3aaaaaaaaaa2a' }, latest.expected)
+} catch {
+  tampered = true
+}
+const repo = await read('getRepo')
+const archive = await space.verifyRepoStarFull(
+  [new Uint8Array(await repo.response.arrayBuffer())],
+  repo.expected
+)
+console.log(JSON.stringify({
+  latest: commit.rev,
+  records: archive.records.map((record) => record.cid.toString()).sort(),
+  tampered
+}))
+`,
+        {
+          key: Buffer.from(await credentialKeypair.export()).toString('hex'),
+          repo: OWNER,
+          space: ours.space,
+          credential: await mint(ours, ours.space, credentialKeypair.did())
+        }
+      )
+      const listed = await ours.xrpc('GET', 'com.atproto.space.listRecords', {
+        params: { space: ours.space, repo: OWNER, limit: 100 }
+      })
+      expect(verified).toEqual({
+        latest: (await spaceData(ours, ours.space)).rev,
+        records: (listed.body.records as { cid: string }[])
+          .map(({ cid }) => cid)
+          .sort(),
+        tampered: true
+      })
+      expect(verified.records.length).toBeGreaterThan(0)
+      expect(ourServer.calls.map(({ nsid, status }) => [nsid, status])).toEqual(
+        [
+          ['com.atproto.space.getLatestCommit', 200],
+          ['com.atproto.space.getRepo', 200]
+        ]
+      )
     })
   })
 })

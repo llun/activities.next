@@ -116,9 +116,21 @@ const getDidWebHost = (did: string): string | null => {
 export const isResolvableDid = (did: string): boolean =>
   PLC_DID_PATTERN.test(did) || getDidWebHost(did) !== null
 
+/** Whether an HTTP status says nothing but "not now". */
+export const isTransientStatus = (statusCode: number): boolean =>
+  statusCode === 408 || statusCode === 429 || statusCode >= 500
+
+/** The error's own code, when it has one: its message can name a host. */
+export const readErrorCode = (error: unknown): string | null => {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : null
+}
+
 /**
  * The document a did:web's own host serves for it, or null when the DID names
  * no public host, the answer is not a 200, or the document is another DID's.
+ * Throws when the host gave no answer about the DID: it could not be reached,
+ * is failing (`isTransientStatus`) or sent something other than JSON.
  */
 export const readDidWebDocument = async (
   did: string
@@ -134,6 +146,9 @@ export const readDidWebDocument = async (
     maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
     timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
   })
+  if (isTransientStatus(response.statusCode)) {
+    throw new Error(`The did:web host answered ${response.statusCode}`)
+  }
   if (response.statusCode !== 200) return null
   const document: unknown = JSON.parse(response.body)
   // The document must be the one this DID names, not one the host handed over.
@@ -176,7 +191,8 @@ const readDidWebEndpoint = async (
  * for `account` alone, because a shared memory would tell one account, by the
  * answer or its timing, which services another has used. `spendLookup` is
  * asked before a directory or host is; when it refuses, its refusal is the
- * answer and nothing is asked or kept.
+ * answer and nothing is asked or kept. With `isPrivate`, whom the account deals
+ * with is not for the log: a failed lookup leaves a code there, not the DID.
  */
 export const resolveOutsideServiceOrigin = async <
   T extends RateLimitConsumeResult
@@ -184,7 +200,8 @@ export const resolveOutsideServiceOrigin = async <
   did: string,
   serviceId: string,
   account: string,
-  spendLookup: () => Promise<T>
+  spendLookup: () => Promise<T>,
+  { isPrivate = false }: { isPrivate?: boolean } = {}
 ): Promise<string | null | T> => {
   // No lookup, and nothing remembered, for a DID no directory is asked about.
   if (!isResolvableDid(did)) return null
@@ -207,9 +224,10 @@ export const resolveOutsideServiceOrigin = async <
   } catch (error) {
     logger.info({
       message: 'An atproto service address could not be read',
-      did,
       serviceId,
-      err: toLoggableError(error)
+      ...(isPrivate
+        ? { code: readErrorCode(error) }
+        : { did, err: toLoggableError(error) })
     })
   }
 
