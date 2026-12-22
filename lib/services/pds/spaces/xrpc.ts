@@ -56,6 +56,7 @@ import {
   PDS_WRITE_POINTS,
   type PdsRateLimitResult,
   consumePdsServiceAuthClientLimit,
+  consumePdsSpaceMemberRemovalRateLimit,
   consumePdsSpaceNotifyRateLimit,
   consumePdsSpaceRevocationRateLimit,
   consumePdsSpaceStrangerUpdateRateLimit,
@@ -88,7 +89,6 @@ import {
   requirePdsSpaceRepoCredential,
   withPdsSpaceCredential
 } from './credentialAuth'
-import { PdsSpaceLookupLimitError } from './didKeys'
 import {
   authorizePdsSpaceSync,
   createPdsSpaceDelegationToken,
@@ -103,6 +103,7 @@ import {
 import { findPdsSpaceAuthority } from './notify'
 import { assertNotPdsSpacePolicyRecord, mayWritePdsSpace } from './policy'
 import { PdsSpaceNotFoundError, toSpaceRef } from './ref'
+import { PdsSpaceLookupLimitError } from './rememberedKeys'
 import {
   type PdsSpaceWriteAction,
   type PdsSpaceWriteInput,
@@ -112,6 +113,7 @@ import {
   clearSpaceRecords,
   createPdsSpaceForAccount,
   deletePdsSpaceForAccount,
+  doMembersOnlyLoseAccess,
   nextPdsSpaceRev,
   putPdsSpaceMembersForAccount,
   removePdsSpaceMembersForAccount,
@@ -236,17 +238,20 @@ const assertAuthority = (
   assertSpace(session, ref, operation)
 }
 
-// Spends a write's points of the account's Spaces budget, then runs it.
+const tooMany = (limit: PdsRateLimitResult) =>
+  xrpcRateLimitExceededResponse(limit.retryAfterSeconds, false, limit)
+
+// Spends a write's points of the account's Spaces budget, or `spend`'s, then
+// runs it.
 const withWriteLimit = async (
   database: Database,
   did: string,
   points: number,
-  run: () => Promise<Response>
+  run: () => Promise<Response>,
+  spend = consumePdsSpaceWriteRateLimit
 ): Promise<Response> => {
-  const limit = await consumePdsSpaceWriteRateLimit(database, did, points)
-  if (!limit.allowed) {
-    return xrpcRateLimitExceededResponse(limit.retryAfterSeconds, false, limit)
-  }
+  const limit = await spend(database, did, points)
+  if (!limit.allowed) return tooMany(limit)
   return withXrpcRateLimitHeaders(await run(), limit)
 }
 
@@ -355,19 +360,14 @@ export const handleUpdateSpace = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertAuthority(session, ref, { manage: 'update' })
-    return withWriteLimit(
-      database,
-      session.did,
-      PDS_WRITE_POINTS.update,
-      async () => {
-        await updatePdsSpaceForAccount(database, {
-          did: session.did,
-          ref,
-          policy: body.policy
-        })
-        return xrpcEmptyResponse()
-      }
-    )
+    const limit = await updatePdsSpaceForAccount(database, {
+      did: session.did,
+      ref,
+      policy: body.policy
+    })
+    return limit.allowed
+      ? withXrpcRateLimitHeaders(xrpcEmptyResponse(), limit)
+      : tooMany(limit)
   }
 )
 
@@ -475,7 +475,10 @@ const PutMembersBody = z.object({
     .max(MAX_MEMBERS_PER_CALL)
 })
 
-/** `com.atproto.memberspace.putMembers`. */
+/**
+ * `com.atproto.memberspace.putMembers`. One that only takes access away is paid
+ * for as a removal, so spent write points never keep anyone in.
+ */
 export const handlePutSpaceMembers = spaceMethod(
   'write',
   async (database, session, { req }) => {
@@ -483,23 +486,34 @@ export const handlePutSpaceMembers = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertAuthority(session, ref, { manage: 'update' })
-    return withWriteLimit(
-      database,
-      session.did,
-      PDS_WRITE_POINTS.update * body.members.length,
-      async () => {
-        await putPdsSpaceMembersForAccount(database, {
-          did: session.did,
-          ref,
-          members: body.members.map(({ did, read, write }) => ({
-            memberDid: did,
-            canRead: read,
-            canWrite: write
-          }))
-        })
-        return xrpcEmptyResponse()
-      }
-    )
+    const put = {
+      did: session.did,
+      ref,
+      members: body.members.map(({ did, read, write }) => ({
+        memberDid: did,
+        canRead: read,
+        canWrite: write
+      }))
+    }
+    const run = async () => {
+      await putPdsSpaceMembersForAccount(database, put)
+      return xrpcEmptyResponse()
+    }
+    const { length } = body.members
+    return (await doMembersOnlyLoseAccess(database, put))
+      ? withWriteLimit(
+          database,
+          session.did,
+          length,
+          run,
+          consumePdsSpaceMemberRemovalRateLimit
+        )
+      : withWriteLimit(
+          database,
+          session.did,
+          PDS_WRITE_POINTS.update * length,
+          run
+        )
   }
 )
 
@@ -508,7 +522,10 @@ const RemoveMembersBody = z.object({
   dids: z.array(Did).max(MAX_MEMBERS_PER_CALL)
 })
 
-/** `com.atproto.memberspace.removeMembers`. */
+/**
+ * `com.atproto.memberspace.removeMembers`: from a budget of its own, so it is
+ * still possible once the account's write points are spent.
+ */
 export const handleRemoveSpaceMembers = spaceMethod(
   'write',
   async (database, session, { req }) => {
@@ -519,7 +536,7 @@ export const handleRemoveSpaceMembers = spaceMethod(
     return withWriteLimit(
       database,
       session.did,
-      PDS_WRITE_POINTS.delete * body.dids.length,
+      body.dids.length,
       async () => {
         await removePdsSpaceMembersForAccount(database, {
           did: session.did,
@@ -527,7 +544,8 @@ export const handleRemoveSpaceMembers = spaceMethod(
           dids: body.dids
         })
         return xrpcEmptyResponse()
-      }
+      },
+      consumePdsSpaceMemberRemovalRateLimit
     )
   }
 )
@@ -1401,8 +1419,6 @@ const spaceNotice =
     run: (database: Database, notice: T) => Promise<PdsRateLimitResult | void>
   ): PdsXrpcHandler =>
   async ({ req, pdsDomain, nsid }) => {
-    const tooMany = (limit: PdsRateLimitResult) =>
-      xrpcRateLimitExceededResponse(limit.retryAfterSeconds, false, limit)
     const database = getDatabase()
     if (!database) return privateAnswer(xrpcInternalErrorResponse())
     const answer = async (): Promise<Response> => {

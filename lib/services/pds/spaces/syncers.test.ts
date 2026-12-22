@@ -16,6 +16,11 @@ import {
   TEST_PDS_HOSTNAME,
   setPdsOAuthEnv
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
+import {
+  PDS_SPACE_EXPIRY_NOTICES,
+  PDS_SPACE_SYNCER_SHARES,
+  consumePdsSpaceSyncerCallRateLimit
+} from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { getQueue } from '@/lib/services/queue'
 import { NoQueue } from '@/lib/services/queue/noqueue'
@@ -625,6 +630,33 @@ describe('Notices to the services that sync a space', () => {
       expect(publish).not.toHaveBeenCalled()
     })
 
+    it('have a share of the calls of their own, but a deletion the authority’s', async () => {
+      const { ref, id } = await newSpace()
+      await register(id, 'lapsed.example', 'old', Date.now() - 1)
+      answers()
+      await write(ref)
+      await run(takeJob(DELIVER_SPACE_UPDATE_JOB_NAME))
+      const job = takeJob(DELIVER_SPACE_NOTICES_JOB_NAME)
+      const spend = (share: string) =>
+        consumePdsSpaceSyncerCallRateLimit(database, {
+          authority: OWNER,
+          space: ref.toString(),
+          origin: 'https://lapsed.example',
+          share,
+          calls: PDS_SPACE_SYNCER_SHARES.authorityAndHost.each
+        })
+      expect((await spend(PDS_SPACE_EXPIRY_NOTICES)).allowed).toBe(true)
+      await run(job)
+      expect(told()).toEqual([])
+      expect((await spend('did:plc:a')).allowed).toBe(true)
+      expect((await spend('did:plc:b')).allowed).toBe(true)
+      expect((await spend('did:plc:c')).allowed).toBe(false)
+      takeJobs()
+      await deletePdsSpaceForAccount(database, { did: OWNER, ref })
+      await run(takeJob(DELIVER_SPACE_NOTICES_JOB_NAME))
+      expect(told()).toEqual([['lapsed.example', 'spaceDeleted']])
+    })
+
     it('are retried after 1 and 10 minutes, 1, 6 and 12 hours, then every 12 hours for 72', async () => {
       const info = vi.spyOn(logger, 'info').mockReturnValue(undefined)
       const warn = vi.spyOn(logger, 'warn').mockReturnValue(undefined)
@@ -786,6 +818,79 @@ describe('Notices to the services that sync a space', () => {
       expect(await sweep(WINDOW + MINUTE)).toEqual([])
       await setStatus('deactivated')
       expect(await sweep(HOUR + MINUTE)).toEqual([])
+    })
+
+    it('are queued again whatever waits for suspended accounts before them', async () => {
+      const window = Date.now() + WINDOW
+      // More than one page of them, whose notices end at the same time.
+      const waiting = Array.from({ length: 1_001 }, (_, i) => `at:waiting/${i}`)
+      for (let i = 0; i < waiting.length; i += 50) {
+        const uris = waiting.slice(i, i + 50)
+        await db
+          .insertInto('pds_spaces')
+          .values(
+            uris.map((uri) => ({
+              did: OWNER,
+              uri,
+              authorityDid: 'did:plc:gonegonegonegonegonegone',
+              spaceType: TYPE,
+              skey: uri
+            }))
+          )
+          .execute()
+        const ids = await db
+          .selectFrom('pds_spaces')
+          .select('id')
+          .where('uri', 'in', uris)
+          .execute()
+        await db
+          .insertInto('pds_space_notify_registrations')
+          .values(
+            ids.map(({ id: spaceId }) => ({
+              spaceId,
+              registrationKey: `k${spaceId}`,
+              endpoint: 'https://sync.example',
+              token: 't',
+              expiresAt: new Date(),
+              expiryNotified: true,
+              pendingNotice: 'registrationExpired',
+              noticeAttempts: 0,
+              noticeUntil: new Date(window)
+            }))
+          )
+          .execute()
+      }
+      try {
+        const { ref, id } = await newSpace()
+        await register(id)
+        publish.mockRejectedValueOnce(new Error('queue down'))
+        vi.spyOn(logger, 'error').mockReturnValue(undefined)
+        vi.useFakeTimers({ toFake: ['Date'], now: window - WINDOW })
+        await deletePdsSpaceForAccount(database, { did: OWNER, ref })
+        takeJobs()
+        const states = vi.spyOn(database, 'getPdsRepo')
+        await requeueLostPdsSpaceNotices(database, {
+          now: window - WINDOW + 2 * HOUR
+        })
+        expect(
+          takeJobs().map(({ data }) => (data as { spaceId: number }).spaceId)
+        ).toContain(id)
+        // Each account is asked about once.
+        expect(
+          states.mock.calls.filter(([{ did }]) => did?.includes('gone'))
+        ).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+        await db
+          .deleteFrom('pds_space_notify_registrations')
+          .where('registrationKey', 'like', 'k%')
+          .where('token', '=', 't')
+          .execute()
+        await db
+          .deleteFrom('pds_spaces')
+          .where('uri', 'like', 'at:waiting/%')
+          .execute()
+      }
     })
 
     it('are queued after the files of a deleted space are gone', async () => {

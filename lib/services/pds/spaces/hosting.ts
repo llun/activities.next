@@ -23,7 +23,8 @@ import type {
 import type { Database } from '@/lib/database/types'
 import {
   MAX_PDS_SPACE_REGISTRATIONS,
-  MAX_PDS_SPACE_REGISTRATIONS_PER_HOST
+  MAX_PDS_SPACE_REGISTRATIONS_PER_HOST,
+  PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY
 } from '@/lib/services/pds/constants'
 import {
   PdsError,
@@ -267,11 +268,9 @@ const confirmRegistration = async (
   return null
 }
 
-const tooManyRegistrations = (max = MAX_PDS_SPACE_REGISTRATIONS) =>
+const tooManyRegistrations = (max: number, where = '') =>
   new PdsError(
-    `The space may have ${max} registrations for its updates${
-      max === MAX_PDS_SPACE_REGISTRATIONS ? '' : ' at one address'
-    }`,
+    `The space may have ${max} registrations for its updates${where}`,
     'TooManyRegistrations'
   )
 
@@ -351,17 +350,16 @@ export const authorizePdsSpaceSync = async (
   })
   if (existing && existing.deletedAt !== null) throw deleted()
 
-  const did =
-    delegationToken === undefined
-      ? undefined
-      : await requireDelegation(database, req, ref, delegationToken)
-  const clientId =
-    clientAttestation === undefined
-      ? undefined
-      : await verifyPdsClientAttestation(database, req, clientAttestation, {
-          audience: spaceHostAud(ref.spaceDid),
-          about: ref.spaceDid
-        })
+  // Empty is absent, as on the reference.
+  const did = delegationToken
+    ? await requireDelegation(database, req, ref, delegationToken)
+    : undefined
+  const clientId = clientAttestation
+    ? await verifyPdsClientAttestation(database, req, clientAttestation, {
+        audience: spaceHostAud(ref.spaceDid),
+        about: ref.spaceDid
+      })
+    : undefined
   // An account hosted here that may not use Spaces is nobody to a space.
   const isServed =
     did === undefined ||
@@ -387,7 +385,8 @@ export const authorizePdsSpaceSync = async (
     const decision =
       space && isServed ? decide(space.policy, member) : 'accountRefused'
     if (space && decision === 'allowed') return { space, member }
-    if (space) await withdraw(space.id)
+    // Asked about a space that is not there too, for the same work either way.
+    await withdraw(space?.id ?? 0)
     if (decision === 'appRefused') {
       throw new PdsError(
         'Application not authorized for this space',
@@ -407,10 +406,14 @@ export const authorizePdsSpaceSync = async (
   if (!limit.allowed) return tooMany(limit)
 
   const registration = notify && toRegistration(notify)
-  const maxPerHost =
+  // The others leave some places for the authority's own sync services.
+  const [max, maxPerHost] =
     share === null
-      ? MAX_PDS_SPACE_REGISTRATIONS
-      : MAX_PDS_SPACE_REGISTRATIONS_PER_HOST
+      ? [MAX_PDS_SPACE_REGISTRATIONS, MAX_PDS_SPACE_REGISTRATIONS]
+      : [
+          MAX_PDS_SPACE_REGISTRATIONS - PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY,
+          MAX_PDS_SPACE_REGISTRATIONS_PER_HOST
+        ]
   if (registration) {
     if (share !== null) {
       const spent = await consumePdsSpaceRegistrationRateLimit(database, {
@@ -426,11 +429,8 @@ export const authorizePdsSpaceSync = async (
       }))
     ) {
       const live = { spaceId: space.id }
-      if (
-        (await database.countPdsSpaceNotifyRegistrations(live)) >=
-        MAX_PDS_SPACE_REGISTRATIONS
-      ) {
-        throw tooManyRegistrations()
+      if ((await database.countPdsSpaceNotifyRegistrations(live)) >= max) {
+        throw tooManyRegistrations(max)
       }
       const { endpoint } = registration
       if (
@@ -440,7 +440,7 @@ export const authorizePdsSpaceSync = async (
           endpoint
         })) >= maxPerHost
       ) {
-        throw tooManyRegistrations(maxPerHost)
+        throw tooManyRegistrations(maxPerHost, ' at one address')
       }
       const refusal = await confirmRegistration(
         database,
@@ -466,7 +466,7 @@ export const authorizePdsSpaceSync = async (
       spaceId: space.id,
       ...registration,
       expiresAt: exp * 1000,
-      maxRegistrations: MAX_PDS_SPACE_REGISTRATIONS,
+      maxRegistrations: max,
       maxRegistrationsPerEndpoint: maxPerHost,
       reader: {
         did,
@@ -479,7 +479,7 @@ export const authorizePdsSpaceSync = async (
       await requireRead()
       throw new PdsSpaceNotFoundError()
     }
-    if (registered === 'full') throw tooManyRegistrations()
+    if (registered === 'full') throw tooManyRegistrations(max)
     await rememberPdsSpaceRegistrant(database, {
       spaceId: space.id,
       ...registration,

@@ -79,27 +79,36 @@ const REQUEUED_PER_SWEEP = 500
 /**
  * Queues again the notices that were never tried an hour after they were
  * stored: their first publish failed. Only for an authority whose spaces are
- * on, since the job of a suspended one goes on without recording a try. Answers
- * how many were queued.
+ * on, since the job of a suspended one goes on without recording a try: theirs
+ * are read past, and wait. Answers how many were queued.
  */
 export const requeueLostPdsSpaceNotices = async (
   database: Database,
   { now = Date.now() }: { now?: number } = {}
 ): Promise<number> => {
-  const lost = await database.listUntriedPdsSpaceNotices({
-    after: now,
-    before: now + PDS_SPACE_NOTICE_WINDOW_MS - FIRST_TRY_GRACE_MS,
-    limit: REQUEUED_PER_SWEEP
-  })
-  let queued = 0
-  for (const { authorityDid, ...notices } of lost) {
-    if (
-      (await readPdsSpaceAuthorityState(database, authorityDid)) !== 'active'
-    ) {
-      continue
-    }
-    await queuePdsSpaceNotices(notices)
-    queued += 1
+  const states = new Map<string, 'active' | 'suspended' | 'gone'>()
+  const isActive = async (did: string) => {
+    const state =
+      states.get(did) ?? (await readPdsSpaceAuthorityState(database, did))
+    states.set(did, state)
+    return state === 'active'
   }
-  return queued
+  let queued = 0
+  let cursor: PdsSpaceNotices | undefined
+  for (;;) {
+    const lost = await database.listUntriedPdsSpaceNotices({
+      after: now,
+      before: now + PDS_SPACE_NOTICE_WINDOW_MS - FIRST_TRY_GRACE_MS,
+      cursor,
+      limit: REQUEUED_PER_SWEEP
+    })
+    for (const { authorityDid, ...notices } of lost) {
+      cursor = notices
+      if (!(await isActive(authorityDid))) continue
+      await queuePdsSpaceNotices(notices)
+      queued += 1
+      if (queued === REQUEUED_PER_SWEEP) return queued
+    }
+    if (lost.length < REQUEUED_PER_SWEEP) return queued
+  }
 }

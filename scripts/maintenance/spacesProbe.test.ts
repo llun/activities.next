@@ -288,7 +288,8 @@ describe('spacesProbe', () => {
     const deletion = vi
       .spyOn(database, 'deletePdsSpace')
       .mockImplementation(async (params) => {
-        stored.during = await blobs()
+        // The first of its spaces is the one with the blob.
+        if (deletion.mock.calls.length === 1) stored.during = await blobs()
         return deletePdsSpace(params)
       })
     const code = await probe('run')
@@ -312,6 +313,7 @@ describe('spacesProbe', () => {
       'ok    getRepo with a verified MAC',
       'ok    getLatestCommit with a verified MAC',
       'ok    listWriters',
+      'ok    a publicRead space is read with no delegation token',
       'ok    the public repo shows nothing new',
       'ok    delete the probe’s spaces',
       'ok    the deleted space says so',

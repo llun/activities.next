@@ -6,11 +6,12 @@ import {
 } from '@atproto/oauth-types'
 import type { JWK } from 'jose'
 
+import { isTransientStatus } from '@/lib/services/pds/outsideService'
 import { logger } from '@/lib/utils/logger'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
-import { invalidClientError } from './errors'
+import { PdsOAuthClientUnavailableError, invalidClientError } from './errors'
 import { isPublicJwk } from './jose'
 
 const CLIENT_METADATA_MAX_BYTES = 64 * 1024
@@ -167,7 +168,10 @@ const fetchClientMetadata = async (
       clientId,
       err: toLoggableError(error)
     })
-    throw invalidClientError()
+    throw new PdsOAuthClientUnavailableError()
+  }
+  if (isTransientStatus(response.statusCode)) {
+    throw new PdsOAuthClientUnavailableError()
   }
   if (response.statusCode !== 200) throw invalidClientError()
   const body = response.body
@@ -176,7 +180,7 @@ const fetchClientMetadata = async (
   try {
     json = JSON.parse(body)
   } catch {
-    throw invalidClientError()
+    throw new PdsOAuthClientUnavailableError()
   }
   const parsed = oauthClientMetadataSchema.safeParse(json)
   if (!parsed.success) throw invalidClientError()
@@ -195,6 +199,17 @@ export const resolvePdsOAuthClient = async (
 ): Promise<PdsOAuthClient> => {
   const cached = getCached(clientId)
   if (cached) return cached
+  return readPdsOAuthClient(clientId)
+}
+
+/**
+ * As `resolvePdsOAuthClient`, but the document as it is now, for a caller that
+ * remembers what it reads. `PdsOAuthClientUnavailableError` when the client's
+ * site could not say.
+ */
+export const readPdsOAuthClient = async (
+  clientId: string
+): Promise<PdsOAuthClient> => {
   const client = clientId.startsWith(LOOPBACK_CLIENT_ID)
     ? resolveLoopbackClient(clientId)
     : await fetchClientMetadata(clientId)
@@ -203,7 +218,13 @@ export const resolvePdsOAuthClient = async (
 }
 
 /** The client's signing keys, from its inline `jwks` or its `jwks_uri`. */
-export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> => {
+export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> =>
+  (await readClientJwks(client)) ?? []
+
+/** Those keys, or undefined when its `jwks_uri` could not say. */
+export const readClientJwks = async (
+  client: PdsOAuthClient
+): Promise<JWK[] | undefined> => {
   if (client.metadata.jwks) {
     return (client.metadata.jwks.keys as JWK[]).filter(isPublicJwk)
   }
@@ -217,6 +238,7 @@ export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> => {
       maxRedirects: 0,
       timeoutInMilliseconds: CLIENT_METADATA_TIMEOUT_MS
     })
+    if (isTransientStatus(response.statusCode)) return undefined
     if (response.statusCode !== 200) return []
     const parsed: unknown = JSON.parse(response.body)
     const keys =
@@ -232,6 +254,6 @@ export const getClientJwks = async (client: PdsOAuthClient): Promise<JWK[]> => {
       clientId: client.clientId,
       err: toLoggableError(error)
     })
-    return []
+    return undefined
   }
 }

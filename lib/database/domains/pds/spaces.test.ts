@@ -1663,6 +1663,25 @@ describe('PDS spaces database domain', () => {
       expect(await status(did)).toBe('recorded')
     })
 
+    it('counts a removed writer that writes again as a new one', async () => {
+      const { space, record } = await setup()
+      const status = async (writer: string, rev = '3kaaaaaaaaaa2') =>
+        (await record(writer, rev, 2)).status
+      expect(await status('did:plc:x')).toBe('recorded')
+      await database.removePdsSpaceWriter({
+        spaceId: space.id,
+        writerDid: 'did:plc:x',
+        nextSpaceRev
+      })
+      expect(await status('did:plc:y')).toBe('recorded')
+      expect(await status('did:plc:z')).toBe('recorded')
+      expect(await status('did:plc:x', '3kaaaaaaaaaa3')).toBe('full')
+      const writers = await database.listPdsSpaceWriters({ spaceId: space.id })
+      expect(
+        writers.filter(({ removedAt }) => removedAt === null)
+      ).toHaveLength(2)
+    })
+
     it('keeps the named collections of a cleared repo', async () => {
       const did = await createRepo()
       const space = await createSpace(did)
@@ -1694,7 +1713,7 @@ describe('PDS spaces database domain', () => {
     })
 
     it('registers only a reader the policy lets in, and so many at one address', async () => {
-      const { space, configure } = await setup()
+      const { did, space, configure } = await setup()
       await configure({ putMembers: [member('did:plc:a')] })
       const put = (
         token: string,
@@ -1737,6 +1756,19 @@ describe('PDS spaces database domain', () => {
       expect(await known()).toBe(true)
       await withdraw('a')
       expect(await known()).toBe(false)
+
+      // One still owed a notice stays, to hear it.
+      await put('owed', 'did:plc:a', other)
+      await database.deletePdsSpace({ did, uri: space.uri })
+      await withdraw('owed')
+      expect(
+        await db
+          .selectFrom('pds_space_notify_registrations')
+          .select(['token', 'pendingNotice'])
+          .where('spaceId', '=', space.id)
+          .where('endpoint', '=', other)
+          .execute()
+      ).toEqual([{ token: 'owed', pendingNotice: 'spaceDeleted' }])
     })
   })
 

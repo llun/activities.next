@@ -18,7 +18,12 @@ import {
   readErrorCode,
   toPublicHttpsOrigin
 } from '@/lib/services/pds/outsideService'
-import { consumePdsSpaceSyncerCallRateLimit } from '@/lib/services/pds/rateLimit'
+import {
+  PDS_SPACE_EXPIRY_NOTICES,
+  PDS_SPACE_STRANGERS,
+  type PdsSpaceShare,
+  consumePdsSpaceSyncerCallRateLimit
+} from '@/lib/services/pds/rateLimit'
 import { getQueue } from '@/lib/services/queue'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -129,14 +134,16 @@ const post = async (
 
 /**
  * Calls each registration once, `CONCURRENCY` at a time, and answers what came
- * of each. A host is called for its first registration before any host is for
- * its second, so one with many slow ones holds up only itself.
+ * of each. `share` pays for the calls. A host is called for its first
+ * registration before any host is for its second, so one with many slow ones
+ * holds up only itself.
  */
 const callSyncers = async (
   database: Database,
   space: PdsSpace,
   registrations: PdsSpaceNotifyRegistration[],
-  update: Record<string, unknown>
+  update: Record<string, unknown>,
+  share: PdsSpaceShare
 ): Promise<Map<number, Outcome>> => {
   const outcomes = new Map<number, Outcome>()
   const byOrigin = new Map<string, PdsSpaceNotifyRegistration[]>()
@@ -157,6 +164,7 @@ const callSyncers = async (
       authority: space.authorityDid,
       space: space.uri,
       origin,
+      share,
       calls: group.length
     })
     group.forEach((registration, turn) => {
@@ -208,6 +216,21 @@ const toUpdateBody = (
   ...(prevSpaceRev === null ? {} : { prevSpaceRev })
 })
 
+// Who caused an update, and so pays for telling it: the writer of a write; the
+// authority, of its own and of a writer's removal, which only it can do.
+const readShare = async (
+  database: Database,
+  space: PdsSpace,
+  { writerDid, removedAt }: PdsSpaceWriter
+): Promise<PdsSpaceShare> => {
+  if (writerDid === space.authorityDid || removedAt !== null) return null
+  const member = await database.getPdsSpaceMember({
+    spaceId: space.id,
+    memberDid: writerDid
+  })
+  return member ? writerDid : PDS_SPACE_STRANGERS
+}
+
 /**
  * Tells the space's live registrations about one update, and marks the lapsed
  * ones as owed an expiry notice instead. Nothing happens once its writer has a
@@ -246,7 +269,8 @@ export const deliverPdsSpaceUpdate = async (
       now,
       limit: MAX_PDS_SPACE_REGISTRATIONS
     }),
-    toUpdateBody(writer, update)
+    toUpdateBody(writer, update),
+    await readShare(database, space, writer)
   )
   const reasons = reasonsOf(outcomes)
   if (reasons.length > 0) {
@@ -340,9 +364,15 @@ export const deliverPdsSpaceNotices = async (
   if (owed.length > 0) {
     const notice = await readNotice(database, space)
     if (!notice) return
-    const outcomes = await callSyncers(database, space, owed, notice)
-    const accepted = idsOf(outcomes, 'accepted')
     const isDeleted = space.deletedAt !== null
+    const outcomes = await callSyncers(
+      database,
+      space,
+      owed,
+      notice,
+      isDeleted ? null : PDS_SPACE_EXPIRY_NOTICES
+    )
+    const accepted = idsOf(outcomes, 'accepted')
     await database.settlePdsSpaceNotices({
       spaceId,
       noticeUntil,

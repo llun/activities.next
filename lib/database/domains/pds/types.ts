@@ -1095,6 +1095,7 @@ export interface PdsDatabase {
   listUntriedPdsSpaceNotices(params: {
     after: Date | number
     before: Date | number
+    cursor?: PdsSpaceNotices
     limit: number
   }): Promise<(PdsSpaceNotices & { authorityDid: string })[]>
   /**

@@ -907,8 +907,8 @@ export const getPdsSpaceRev = async (
 /**
  * Moves the account's writer row to its commit `repoRev` at the space's next
  * `spaceRev`; one that is not newer than the stored commit changes nothing
- * (null). A removed writer that writes again is a writer again. A new one is
- * `full` once `maxNewWriters` others write. The caller holds the space's row.
+ * (null). A removed writer that writes again is a writer again, and a new one
+ * as any other: `full` once `maxNewWriters` others write. The caller holds the space's row.
  */
 const recordSpaceWriter = async (
   trx: Db,
@@ -930,12 +930,12 @@ const recordSpaceWriter = async (
 ): Promise<PdsSpaceUpdate | null | 'full'> => {
   const stored = await trx
     .selectFrom('pds_space_writers')
-    .select('repoRev')
+    .select(['repoRev', 'removedAt'])
     .where('spaceId', '=', spaceId)
     .where('writerDid', '=', writerDid)
     .executeTakeFirst()
   if (stored && stored.repoRev >= repoRev) return null
-  if (!stored && maxNewWriters !== null) {
+  if ((!stored || stored.removedAt !== null) && maxNewWriters !== null) {
     const { count } = await trx
       .selectFrom('pds_space_writers')
       .select(({ fn }) => fn.countAll().as('count'))
@@ -1289,15 +1289,21 @@ export const listPdsSpaceNotices = async (
 
 /**
  * Notices no try has been recorded for, whose window ends between `after` and
- * `before`, one per space and window.
+ * `before`, one per space and window, in that order from past `cursor` on.
  */
 export const listUntriedPdsSpaceNotices = async (
   db: Db,
   {
     after,
     before,
+    cursor,
     limit
-  }: { after: Date | number; before: Date | number; limit: number }
+  }: {
+    after: Date | number
+    before: Date | number
+    cursor?: PdsSpaceNotices
+    limit: number
+  }
 ): Promise<(PdsSpaceNotices & { authorityDid: string })[]> => {
   const rows = await db
     .selectFrom('pds_space_notify_registrations as registration')
@@ -1312,7 +1318,21 @@ export const listUntriedPdsSpaceNotices = async (
     .where('registration.noticeAttempts', '=', 0)
     .where('registration.noticeUntil', '>', timestampValue(after))
     .where('registration.noticeUntil', '<', timestampValue(before))
+    .$if(cursor !== undefined, (qb) =>
+      qb.where((eb) => {
+        const { spaceId, noticeUntil } = cursor as PdsSpaceNotices
+        const at = timestampValue(noticeUntil)
+        return eb.or([
+          eb('registration.noticeUntil', '>', at),
+          eb.and([
+            eb('registration.noticeUntil', '=', at),
+            eb('registration.spaceId', '>', spaceId)
+          ])
+        ])
+      })
+    )
     .orderBy('registration.noticeUntil', 'asc')
+    .orderBy('registration.spaceId', 'asc')
     .limit(limit)
     .execute()
   return rows.map((row) => ({

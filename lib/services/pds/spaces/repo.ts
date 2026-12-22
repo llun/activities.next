@@ -40,7 +40,11 @@ import {
 import { withPdsRepoLock } from '@/lib/services/pds/lock'
 import { refusePdsWriteWhileMoving } from '@/lib/services/pds/moveGuard'
 import { preparePdsRecordPayload } from '@/lib/services/pds/prepare'
-import { consumePdsSpaceWriteRateLimit } from '@/lib/services/pds/rateLimit'
+import {
+  PDS_WRITE_POINTS,
+  type PdsRateLimitResult,
+  consumePdsSpaceWriteRateLimit
+} from '@/lib/services/pds/rateLimit'
 import { assertPdsRepoAvailable } from '@/lib/services/pds/reads'
 
 import { ensurePdsKemKey, ensurePdsKemKeyLocked } from './kem'
@@ -629,32 +633,24 @@ const preparePolicyRecord = async (
     : []
 }
 
-/**
- * One op per record key: two spellings of one localhost `did:web` share a
- * record, and the last one named has it.
- */
+// One op per change: no two members share a record key (`assertOwnRecordKeys`).
 const prepareMemberRecords = async (
   ref: SpaceRef,
   changes: { did: string; access: PdsSpaceMember | null }[],
   published: Published
 ): Promise<PdsSpaceWriteOp[]> => {
-  const ops = new Map<string, PdsSpaceWriteOp>()
+  const ops: PdsSpaceWriteOp[] = []
   for (const { did, access } of changes) {
     const rkey = memberRecordKey(did)
     const prev = await published(MEMBER_COLLECTION, rkey)
     if (access) {
       const fields = { read: access.canRead, write: access.canWrite }
-      ops.set(
-        rkey,
-        await preparePut(ref, MEMBER_COLLECTION, rkey, fields, prev)
-      )
+      ops.push(await preparePut(ref, MEMBER_COLLECTION, rkey, fields, prev))
     } else if (prev) {
-      ops.set(rkey, { collection: MEMBER_COLLECTION, rkey, cid: null, prev })
-    } else {
-      ops.delete(rkey)
+      ops.push({ collection: MEMBER_COLLECTION, rkey, cid: null, prev })
     }
   }
-  return [...ops.values()]
+  return ops
 }
 
 const listAllMembers = async (
@@ -672,6 +668,39 @@ const listAllMembers = async (
     members.push(...page)
   } while (page.length === 1000)
   return members
+}
+
+/**
+ * Refuses a new member whose DID is another spelling of a member's or of one
+ * named with it: the two would share one published record, so taking one off
+ * the list would withdraw the other's. Only a DID with a port, such as a
+ * localhost `did:web`, has two spellings.
+ */
+const assertOwnRecordKeys = async (
+  database: Database,
+  spaceId: number,
+  { named, added }: { named: string[]; added: string[] }
+): Promise<void> => {
+  const hasSpellings = (did: string) => did.split(/:|%3A/).length > 3
+  const spelled = added.filter(hasSpellings)
+  if (spelled.length === 0) return
+  const members = await listAllMembers(database, spaceId)
+  const others = new Set(
+    [...members.map(({ memberDid }) => memberDid), ...named].filter(
+      hasSpellings
+    )
+  )
+  for (const did of spelled) {
+    const rkey = memberRecordKey(did)
+    for (const other of others) {
+      if (other !== did && memberRecordKey(other) === rkey) {
+        throw new PdsError(
+          `Another member is the same DID, spelled another way: ${did}`,
+          'InvalidRequest'
+        )
+      }
+    }
+  }
 }
 
 /**
@@ -717,16 +746,19 @@ type SpaceConfiguration = Pick<
 /**
  * Changes an own space's configuration as `change` reads it from the stored
  * space, publishes it in the same commit, and tells the space's sync services
- * of that commit and of each writer the change removed.
+ * of that commit and of each writer the change removed. Nothing happens when
+ * `change` answers null.
  */
 const configureSpace = async (
   database: Database,
   { did, ref }: { did: string; ref: SpaceRef },
-  change: (space: PdsSpace) => Promise<SpaceConfiguration>
+  change: (space: PdsSpace) => Promise<SpaceConfiguration | null>
 ): Promise<void> => {
   const run = async () => {
     const space = await requirePdsSpace(database, did, ref)
-    const { ops, ...configuration } = await change(space)
+    const changed = await change(space)
+    if (!changed) return []
+    const { ops, ...configuration } = changed
     const result = await database.configurePdsSpace({
       did,
       spaceId: space.id,
@@ -751,38 +783,46 @@ const configureSpace = async (
  * Replaces an own space's policy. One of another type starts over: the member
  * list goes, and going back does not bring it back. As on the reference, those
  * who wrote under the old policy stay listed as writers.
+ *
+ * Spends the account's write points: an update's, and one per member when the
+ * member list's records appear or go. A call they do not cover changes nothing
+ * and costs nothing; the answer is the refusal, or what is left.
  */
 export const updatePdsSpaceForAccount = async (
   database: Database,
   { did, ref, policy }: { did: string; ref: SpaceRef; policy: unknown }
-): Promise<void> => {
+): Promise<PdsRateLimitResult> => {
   const next = normalizePdsSpacePolicy(policy)
+  const publish = arePdsSpaceMembersPublished(next)
+  const spent: PdsRateLimitResult[] = []
   await configureSpace(database, { did, ref }, async (space) => {
+    const isListChanged = arePdsSpaceMembersPublished(space.policy) !== publish
+    // Asked before the records are made: a thousand take a second.
+    const limit = await consumePdsSpaceWriteRateLimit(
+      database,
+      did,
+      PDS_WRITE_POINTS.update +
+        (isListChanged
+          ? await database.countPdsSpaceMembers({ spaceId: space.id })
+          : 0)
+    )
+    spent.push(limit)
+    if (!limit.allowed) return null
+
     const published = publishedIn(database, space)
     const ops = await preparePolicyRecord(ref, next, published)
-    const publish = arePdsSpaceMembersPublished(next)
-    if (arePdsSpaceMembersPublished(space.policy) !== publish) {
+    if (isListChanged) {
       const members = await listAllMembers(database, space.id)
-      const memberOps = await prepareMemberRecords(
-        ref,
-        members.map((member) => ({
-          did: member.memberDid,
-          access: publish ? member : null
-        })),
-        published
+      ops.push(
+        ...(await prepareMemberRecords(
+          ref,
+          members.map((member) => ({
+            did: member.memberDid,
+            access: publish ? member : null
+          })),
+          published
+        ))
       )
-      // Beyond the call's own price: one call can write a record per member.
-      if (memberOps.length > 0) {
-        const limit = await consumePdsSpaceWriteRateLimit(
-          database,
-          did,
-          memberOps.length
-        )
-        if (!limit.allowed) {
-          throw new PdsError('Rate limit exceeded', 'RateLimitExceeded', 429)
-        }
-      }
-      ops.push(...memberOps)
     }
     return {
       policy: next,
@@ -790,6 +830,7 @@ export const updatePdsSpaceForAccount = async (
       ops
     }
   })
+  return spent[0]
 }
 
 const assertMemberspace = (space: PdsSpace): void => {
@@ -829,17 +870,18 @@ export const putPdsSpaceMembersForAccount = async (
   for (const memberDid of byDid.keys()) memberRecordKey(memberDid)
   await configureSpace(database, { did, ref }, async (space) => {
     assertMemberspace(space)
-    let added = 0
+    const added: string[] = []
     for (const memberDid of byDid.keys()) {
       const stored = await database.getPdsSpaceMember({
         spaceId: space.id,
         memberDid
       })
-      if (!stored) added += 1
+      if (!stored) added.push(memberDid)
     }
     if (
-      added > 0 &&
-      (await database.countPdsSpaceMembers({ spaceId: space.id })) + added >
+      added.length > 0 &&
+      (await database.countPdsSpaceMembers({ spaceId: space.id })) +
+        added.length >
         MAX_PDS_SPACE_MEMBERS
     ) {
       throw new PdsError(
@@ -847,6 +889,10 @@ export const putPdsSpaceMembersForAccount = async (
         'TooManyMembers'
       )
     }
+    await assertOwnRecordKeys(database, space.id, {
+      named: [...byDid.keys()],
+      added
+    })
     return {
       putMembers: [...byDid.values()],
       ops: arePdsSpaceMembersPublished(space.policy)
@@ -861,6 +907,33 @@ export const putPdsSpaceMembersForAccount = async (
         : []
     }
   })
+}
+
+/**
+ * Whether the entries only take access away: none lets a member do more than it
+ * may now, or a new one anything.
+ */
+export const doMembersOnlyLoseAccess = async (
+  database: Database,
+  {
+    did,
+    ref,
+    members
+  }: { did: string; ref: SpaceRef; members: PdsSpaceMember[] }
+): Promise<boolean> => {
+  const space = await database.getPdsSpace({ did, uri: ref.toString() })
+  if (!space) return false
+  for (const { memberDid, canRead, canWrite } of members) {
+    if (!canRead && !canWrite) continue
+    const stored = await database.getPdsSpaceMember({
+      spaceId: space.id,
+      memberDid
+    })
+    if ((canRead && !stored?.canRead) || (canWrite && !stored?.canWrite)) {
+      return false
+    }
+  }
+  return true
 }
 
 /**

@@ -1,3 +1,4 @@
+import { oauthClientIdDiscoverableSchema } from '@atproto/oauth-types'
 import {
   CLIENT_ATTESTATION_TYP,
   CLOCK_SKEW_SEC,
@@ -8,14 +9,23 @@ import type { JWK } from 'jose'
 import type { Database } from '@/lib/database/types'
 import { PdsError } from '@/lib/services/pds/errors'
 import {
-  getClientJwks,
-  resolvePdsOAuthClient
+  readClientJwks,
+  readPdsOAuthClient
 } from '@/lib/services/pds/oauth/clientMetadata'
+import {
+  PdsOAuthClientUnavailableError,
+  PdsOAuthError
+} from '@/lib/services/pds/oauth/errors'
 import { verifyJwtWithJwk } from '@/lib/services/pds/oauth/jose'
 import { consumeOAuthJti } from '@/lib/services/pds/oauth/jti'
-import { consumePdsSpaceLookupRateLimit } from '@/lib/services/pds/rateLimit'
+import {
+  checkPdsSpaceLookupRateLimit,
+  consumePdsSpaceLookupHostRateLimit,
+  consumePdsSpaceLookupRateLimit
+} from '@/lib/services/pds/rateLimit'
 
-import { PdsSpaceLookupLimitError } from './didKeys'
+import { MAX_CLIENT_ID_LENGTH } from './policy'
+import { PdsRememberedKeys, PdsSpaceLookupLimitError } from './rememberedKeys'
 
 // Which app asks for a credential, when a space lets in only some: the app
 // signs a token with a key of the JWKS its client metadata publishes, so a
@@ -26,20 +36,42 @@ const ALGS = ['ES256', 'ES256K']
 // The reference signs for a minute and sets no cap.
 const MAX_LIFETIME_SECONDS = 5 * 60
 
-const FOUND_TTL_MS = 10 * 60 * 1000
-const MISSING_TTL_MS = 60 * 1000
-// Entries are dropped oldest first past this.
-const MAX_CACHED_CLIENTS = 500
+// Of the keys an app publishes, how many are kept, and how long one may be: its
+// document is its own to fill.
+const MAX_KEYS = 20
+const MAX_KEY_LENGTH = 512
 
-const cache = new Map<string, { keys: JWK[]; expiresAt: number }>()
+// Read again at most once a minute for a key the app does not publish: anyone
+// can sign with one.
+const remembered = new PdsRememberedKeys<JWK[]>({
+  max: 5_000,
+  refreshEveryMs: 60 * 1000
+})
 
 /** Test helper: forget every remembered client's keys. */
 export const resetPdsClientKeyCacheForTests = (): void => {
-  cache.clear()
+  remembered.clear()
 }
 
 const invalid = (message: string, cause?: unknown) =>
   new PdsError(message, 'InvalidClientAttestation', 400, { cause })
+
+// An app whose document can be read, and a name of a length to remember and log.
+const isClientId = (iss: unknown): iss is string => {
+  if (
+    typeof iss !== 'string' ||
+    iss.length > MAX_CLIENT_ID_LENGTH ||
+    !iss.startsWith('https://')
+  ) {
+    return false
+  }
+  try {
+    return oauthClientIdDiscoverableSchema.safeParse(iss).success
+  } catch {
+    // The schema throws for what is not a URL.
+    return false
+  }
+}
 
 const parse = (token: string) => {
   try {
@@ -49,49 +81,49 @@ const parse = (token: string) => {
   }
 }
 
-const readKeys = async (clientId: string): Promise<JWK[]> => {
-  try {
-    return await getClientJwks(await resolvePdsOAuthClient(clientId))
-  } catch {
-    // Its own log line says why.
-    return []
-  }
+// What checks a signature of `ALGS`, and nothing else a document may carry.
+const toSigningKeys = (keys: JWK[]): JWK[] | null => {
+  const usable = keys
+    .filter(({ kty }) => kty === 'EC')
+    .map(({ kty, crv, x, y, kid, alg, use }): JWK =>
+      JSON.parse(JSON.stringify({ kty, crv, x, y, kid, alg, use }))
+    )
+    .filter((key) => JSON.stringify(key).length <= MAX_KEY_LENGTH)
+    .slice(0, MAX_KEYS)
+  return usable.length > 0 ? usable : null
 }
 
-/**
- * The client's published keys, remembered for 10 minutes (none, for one). Each
- * read spends one of the lookups of the client address behind `req`, and of
- * the account the call is `about`.
- */
-const resolveKeys = async (
+// The client's keys now, null for none, or undefined when its site could not
+// say. Its document may name another host for its keys, which is counted too.
+const readKeys = async (
   database: Database,
-  req: Request,
-  clientId: string,
-  { about, forceRefresh }: { about: string; forceRefresh: boolean }
-): Promise<JWK[]> => {
-  const entry = cache.get(clientId)
-  if (entry && entry.expiresAt > Date.now() && !forceRefresh) return entry.keys
-  const limit = await consumePdsSpaceLookupRateLimit(database, req, about)
-  if (!limit.allowed) throw new PdsSpaceLookupLimitError(limit)
-  const keys = await readKeys(clientId)
-  cache.delete(clientId)
-  if (cache.size >= MAX_CACHED_CLIENTS) {
-    const oldest = cache.keys().next()
-    if (!oldest.done) cache.delete(oldest.value)
+  clientId: string
+): Promise<JWK[] | null | undefined> => {
+  try {
+    const client = await readPdsOAuthClient(clientId)
+    const { jwks, jwks_uri: uri } = client.metadata
+    if (!jwks && uri) {
+      const limit = await consumePdsSpaceLookupHostRateLimit(database, {
+        host: new URL(uri).hostname
+      })
+      if (!limit.allowed) return undefined
+    }
+    const keys = await readClientJwks(client)
+    return keys && toSigningKeys(keys)
+  } catch (error) {
+    // Its own log line says why.
+    if (error instanceof PdsOAuthClientUnavailableError) return undefined
+    if (error instanceof PdsOAuthError) return null
+    throw error
   }
-  cache.set(clientId, {
-    keys,
-    expiresAt: Date.now() + (keys.length > 0 ? FOUND_TTL_MS : MISSING_TTL_MS)
-  })
-  return keys
 }
 
 // The one key the token names, or the only one that could have signed it.
 const findKey = (
-  keys: JWK[],
+  keys: JWK[] | null,
   { alg, kid }: { alg: string; kid?: unknown }
 ): JWK | null => {
-  const matches = keys.filter(
+  const matches = (keys ?? []).filter(
     (key) =>
       (kid === undefined || key.kid === kid) &&
       (key.alg === undefined || key.alg === alg) &&
@@ -106,6 +138,11 @@ const findKey = (
  * the client id, for this space host alone, good for a few minutes and for one
  * call, signed by a key the client publishes. The client is a discoverable
  * https one: a loopback client has no keys, so nothing proves it.
+ *
+ * Its keys are remembered (`PdsRememberedKeys`); each read spends one of the
+ * lookups of the client address behind `req`, of the account the call is
+ * `about` and of the app's host. Once they are gone, a token that does not
+ * verify is the same 429 whether or not the app is remembered.
  */
 export const verifyPdsClientAttestation = async (
   database: Database,
@@ -117,7 +154,7 @@ export const verifyPdsClientAttestation = async (
   const { alg } = header
   const { iss: clientId, aud, exp, jti } = payload
   if (!ALGS.includes(alg)) throw invalid('Unsupported client attestation alg')
-  if (typeof clientId !== 'string' || !clientId.startsWith('https://')) {
+  if (!isClientId(clientId)) {
     throw invalid('Client attestation issuer is not a client_id')
   }
   if (aud !== audience) {
@@ -129,20 +166,30 @@ export const verifyPdsClientAttestation = async (
     throw invalid('Client attestation lifetime is too long')
   }
 
-  const find = async (forceRefresh: boolean) =>
-    findKey(
-      await resolveKeys(database, req, clientId, { about, forceRefresh }),
-      header
-    )
+  const at = { host: new URL(clientId).hostname }
+  const check = () => checkPdsSpaceLookupRateLimit(database, req, about, at)
+  const refuse = async (message: string, cause?: unknown) => {
+    const refusal = await check()
+    return refusal
+      ? new PdsSpaceLookupLimitError(refusal)
+      : invalid(message, cause)
+  }
+  const resolve = (forceRefresh: boolean) =>
+    remembered.resolve(clientId, {
+      forceRefresh,
+      spend: () => consumePdsSpaceLookupRateLimit(database, req, about, at),
+      check,
+      read: () => readKeys(database, clientId)
+    })
+  const keys = await resolve(false)
   // Read again once for a key not seen before: the client may have added it.
   const key =
-    (await find(false)) ??
-    (cache.get(clientId)?.keys.length ? await find(true) : null)
-  if (!key) throw invalid('Could not resolve a key of the client')
+    keys && (findKey(keys, header) ?? findKey(await resolve(true), header))
+  if (!key) throw await refuse('Could not resolve a key of the client')
   try {
     await verifyJwtWithJwk(token, key, { alg, typ: CLIENT_ATTESTATION_TYP })
   } catch (error) {
-    throw invalid('Invalid client attestation signature', error)
+    throw await refuse('Invalid client attestation signature', error)
   }
 
   const unused = await consumeOAuthJti(database, {

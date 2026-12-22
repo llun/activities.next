@@ -2,24 +2,29 @@ import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
 import crypto from 'node:crypto'
 
 import type { Database } from '@/lib/database/types'
-import {
-  getClientJwks,
-  resolvePdsOAuthClient
-} from '@/lib/services/pds/oauth/clientMetadata'
+import { resetPdsOAuthClientCacheForTests } from '@/lib/services/pds/oauth/clientMetadata'
 import { createRateLimitDatabase } from '@/lib/services/pds/oauth/fixtures/testSupport'
-import { consumePdsSpaceLookupRateLimit } from '@/lib/services/pds/rateLimit'
+import {
+  checkPdsSpaceLookupRateLimit,
+  consumePdsSpaceLookupHostRateLimit,
+  consumePdsSpaceLookupRateLimit
+} from '@/lib/services/pds/rateLimit'
+import { logger } from '@/lib/utils/logger'
+import {
+  type SafeRemoteFetchOptions,
+  safeRemoteFetch
+} from '@/lib/utils/safeRemoteFetch'
 
 import {
   resetPdsClientKeyCacheForTests,
   verifyPdsClientAttestation
 } from './clientAttestation'
 
-vi.mock('@/lib/services/pds/oauth/clientMetadata', () => ({
-  resolvePdsOAuthClient: vi.fn(),
-  getClientJwks: vi.fn()
-}))
+vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
 vi.mock('@/lib/services/pds/rateLimit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/services/pds/rateLimit')>()),
+  checkPdsSpaceLookupRateLimit: vi.fn(),
+  consumePdsSpaceLookupHostRateLimit: vi.fn(),
   consumePdsSpaceLookupRateLimit: vi.fn()
 }))
 
@@ -100,8 +105,36 @@ describe('verifyPdsClientAttestation', () => {
       audience: AUDIENCE,
       about: ABOUT
     })
+  // The app's document, with `keys` in it; or what its site does instead.
+  const document = (fields: Record<string, unknown>) => ({
+    statusCode: 200,
+    body: JSON.stringify({
+      client_id: CLIENT,
+      redirect_uris: ['https://app.example/callback'],
+      response_types: ['code'],
+      grant_types: ['authorization_code'],
+      scope: 'atproto',
+      token_endpoint_auth_method: 'none',
+      dpop_bound_access_tokens: true,
+      ...fields
+    })
+  })
+  const respond = (
+    site: (url: string) => { statusCode: number; body: string }
+  ) =>
+    vi
+      .mocked(safeRemoteFetch)
+      .mockImplementation((async ({ url }: SafeRemoteFetchOptions) =>
+        site(url)) as never)
   const publish = (...keys: Record<string, unknown>[]) =>
-    vi.mocked(getClientJwks).mockResolvedValue(keys as never)
+    respond(() => document({ jwks: { keys } }))
+  const reads = () => vi.mocked(safeRemoteFetch).mock.calls.length
+  const spent = { allowed: false, retryAfterSeconds: 300, reportable: false }
+  const spendLookups = () => {
+    vi.mocked(consumePdsSpaceLookupRateLimit).mockResolvedValue(spent as never)
+    vi.mocked(checkPdsSpaceLookupRateLimit).mockResolvedValue(spent as never)
+  }
+  const tooMany = { code: 'RateLimitExceeded', statusCode: 429, limit: spent }
   const refusal = { code: 'InvalidClientAttestation', statusCode: 400 }
 
   beforeAll(async () => {
@@ -113,10 +146,15 @@ describe('verifyPdsClientAttestation', () => {
     database = createRateLimitDatabase()
     resetPdsClientKeyCacheForTests()
     vi.resetAllMocks()
-    vi.mocked(resolvePdsOAuthClient).mockResolvedValue({} as never)
-    vi.mocked(consumePdsSpaceLookupRateLimit).mockResolvedValue({
-      allowed: true
-    } as never)
+    resetPdsOAuthClientCacheForTests()
+    vi.spyOn(logger, 'warn').mockReturnValue(undefined)
+    vi.mocked(checkPdsSpaceLookupRateLimit).mockResolvedValue(null)
+    for (const consume of [
+      consumePdsSpaceLookupRateLimit,
+      consumePdsSpaceLookupHostRateLimit
+    ]) {
+      vi.mocked(consume).mockResolvedValue({ allowed: true } as never)
+    }
     publish(jwkOf(key))
   })
 
@@ -146,6 +184,19 @@ describe('verifyPdsClientAttestation', () => {
         claims: { iss: 'http://localhost', sub: 'http://localhost' }
       },
       'a DID': { claims: { iss: ABOUT, sub: ABOUT } },
+      'no URL': { claims: { iss: 'https://', sub: 'https://' } },
+      'an address': {
+        claims: {
+          iss: 'https://192.0.2.1/c.json',
+          sub: 'https://192.0.2.1/c.json'
+        }
+      },
+      'a long one': {
+        claims: {
+          iss: `${CLIENT}${'n'.repeat(2049 - CLIENT.length)}`,
+          sub: `${CLIENT}${'n'.repeat(2049 - CLIENT.length)}`
+        }
+      },
       audience: { claims: { aud: 'did:plc:other#atproto_space_host' } },
       'the bare DID': { claims: { aud: ABOUT } },
       expired: { claims: { iat: now - 120, exp: now - 60 } },
@@ -159,7 +210,7 @@ describe('verifyPdsClientAttestation', () => {
       )
     }
     await expect(verify('junk')).rejects.toMatchObject(refusal)
-    expect(resolvePdsOAuthClient).not.toHaveBeenCalled()
+    expect(reads()).toBe(0)
     expect(consumePdsSpaceLookupRateLimit).not.toHaveBeenCalled()
   })
 
@@ -178,25 +229,30 @@ describe('verifyPdsClientAttestation', () => {
       await expect(verify(await sign(key))).rejects.toMatchObject(refusal)
     }
     resetPdsClientKeyCacheForTests()
-    vi.mocked(resolvePdsOAuthClient).mockRejectedValue(new Error('down'))
+    vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('down'))
     await expect(verify(await sign(key))).rejects.toMatchObject(refusal)
   })
 
-  it('remembers the keys for ten minutes, and reads them again once for a new one', async () => {
+  it('remembers the keys for ten minutes, and reads the document again for a new one', async () => {
     vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
-    const reads = () => vi.mocked(getClientJwks).mock.calls.length
+    const signedBy = (signer: Signer, kid: string) =>
+      sign(signer, { header: { kid } }).then(verify)
     await verify(await sign(key))
     vi.setSystemTime(Date.now() + 10 * MINUTE - 1000)
     await verify(await sign(key))
     expect(reads()).toBe(1)
     publish(jwkOf(key), jwkOf(other, { kid: 'k2' }))
-    await expect(
-      verify(await sign(other, { header: { kid: 'k2' } }))
-    ).resolves.toBe(CLIENT)
+    // In the document itself, which the sign-in keeps for ten minutes too.
+    await expect(signedBy(other, 'k2')).resolves.toBe(CLIENT)
     expect(reads()).toBe(2)
-    await expect(
-      verify(await sign(other, { header: { kid: 'k3' } }))
-    ).rejects.toMatchObject(refusal)
+    // Anyone can sign with a key nobody published: once a minute is enough.
+    for (let i = 0; i < 3; i++) {
+      await expect(signedBy(other, `new${i}`)).rejects.toMatchObject(refusal)
+    }
+    expect(reads()).toBe(2)
+    expect(consumePdsSpaceLookupRateLimit).toHaveBeenCalledTimes(2)
+    vi.setSystemTime(Date.now() + MINUTE)
+    await expect(signedBy(other, 'k3')).rejects.toMatchObject(refusal)
     expect(reads()).toBe(3)
     vi.setSystemTime(Date.now() + 10 * MINUTE)
     await verify(await sign(key))
@@ -210,21 +266,106 @@ describe('verifyPdsClientAttestation', () => {
     expect(reads()).toBe(5)
   })
 
-  it('pays for each read, and makes none once the lookups are spent', async () => {
+  it('keeps good keys for an hour while the app’s site fails, and drops them at its word', async () => {
+    const uri = 'https://keys.example/jwks.json'
+    const withUri = (answer: () => { statusCode: number; body: string }) =>
+      respond((url) => (url === uri ? answer() : document({ jwks_uri: uri })))
+    const jwks = (...keys: unknown[]) => ({
+      statusCode: 200,
+      body: JSON.stringify({ keys })
+    })
+    const down = () => {
+      throw new Error('down')
+    }
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+    const failures = [
+      () => respond(down),
+      () => respond(() => ({ statusCode: 503, body: '' })),
+      () => respond(() => ({ statusCode: 200, body: '<html>' })),
+      () => withUri(down),
+      () => withUri(() => ({ statusCode: 429, body: '' })),
+      () => withUri(() => ({ statusCode: 200, body: 'oops' })),
+      // The host of its keys has had enough.
+      () => {
+        withUri(() => jwks())
+        vi.mocked(consumePdsSpaceLookupHostRateLimit).mockResolvedValueOnce(
+          spent as never
+        )
+      }
+    ]
+    for (const fail of failures) {
+      resetPdsClientKeyCacheForTests()
+      withUri(() => jwks(jwkOf(key)))
+      await expect(verify(await sign(key))).resolves.toBe(CLIENT)
+      vi.setSystemTime(Date.now() + 11 * MINUTE)
+      fail()
+      // A key it does not publish cannot push the good one out either.
+      await expect(
+        verify(await sign(other, { header: { kid: 'k9' } }))
+      ).rejects.toMatchObject(refusal)
+      respond(down)
+      await expect(verify(await sign(key))).resolves.toBe(CLIENT)
+      vi.setSystemTime(Date.now() + 50 * MINUTE)
+      await expect(verify(await sign(key))).rejects.toMatchObject(refusal)
+    }
+    for (const revoke of [
+      () => publish(),
+      () => withUri(() => jwks()),
+      () => withUri(() => ({ statusCode: 404, body: '' })),
+      () => respond(() => ({ statusCode: 404, body: '' }))
+    ]) {
+      resetPdsClientKeyCacheForTests()
+      publish(jwkOf(key))
+      await expect(verify(await sign(key))).resolves.toBe(CLIENT)
+      vi.setSystemTime(Date.now() + 11 * MINUTE)
+      revoke()
+      await expect(verify(await sign(key))).rejects.toMatchObject(refusal)
+      respond(down)
+      vi.setSystemTime(Date.now() + 2 * MINUTE)
+      await expect(verify(await sign(key))).rejects.toMatchObject(refusal)
+    }
+  })
+
+  it('pays for each read, at each host asked', async () => {
     await verify(await sign(key))
     await verify(await sign(key))
     expect(vi.mocked(consumePdsSpaceLookupRateLimit).mock.calls).toEqual([
-      [database, REQ, ABOUT]
+      [database, REQ, ABOUT, { host: 'app.example' }]
     ])
+    expect(consumePdsSpaceLookupHostRateLimit).not.toHaveBeenCalled()
     resetPdsClientKeyCacheForTests()
-    vi.mocked(getClientJwks).mockClear()
-    vi.mocked(consumePdsSpaceLookupRateLimit).mockResolvedValue({
-      allowed: false,
-      retryAfterSeconds: 1
-    } as never)
-    await expect(verify(await sign(key))).rejects.toMatchObject({
-      statusCode: 429
-    })
-    expect(getClientJwks).not.toHaveBeenCalled()
+    respond(() => document({ jwks_uri: 'https://keys.example/jwks.json' }))
+    await expect(verify(await sign(key))).rejects.toMatchObject(refusal)
+    expect(vi.mocked(consumePdsSpaceLookupHostRateLimit).mock.calls).toEqual([
+      [database, { host: 'keys.example' }]
+    ])
+  })
+
+  it('goes on with the last keys once the lookups are spent, and says the same 429 to the rest', async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+    await verify(await sign(key))
+    spendLookups()
+    const again = async () => {
+      await expect(verify(await sign(key))).resolves.toBe(CLIENT)
+      // Whether or not an app is remembered is not told.
+      for (const token of [
+        await sign(other),
+        await sign(other, { header: { kid: 'k9' } }),
+        await sign(key, {
+          claims: {
+            iss: 'https://unknown.example/c.json',
+            sub: 'https://unknown.example/c.json'
+          }
+        })
+      ]) {
+        await expect(verify(token)).rejects.toMatchObject(tooMany)
+      }
+    }
+    await again()
+    vi.setSystemTime(Date.now() + 11 * MINUTE)
+    await again()
+    expect(reads()).toBe(1)
+    vi.setSystemTime(Date.now() + 49 * MINUTE)
+    await expect(verify(await sign(key))).rejects.toMatchObject(tooMany)
   })
 })

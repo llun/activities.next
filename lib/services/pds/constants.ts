@@ -67,6 +67,9 @@ export const PDS_SPACE_NOTICE_WINDOW_MS = 72 * 60 * 60 * 1000
 /** Per-space cap on registrations for its updates that have not lapsed. */
 export const MAX_PDS_SPACE_REGISTRATIONS = 200
 
+/** How many of those are kept for the space's authority. */
+export const PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY = 20
+
 /** How many of those one address may have, once others than the authority ask. */
 export const MAX_PDS_SPACE_REGISTRATIONS_PER_HOST = 50
 

@@ -645,7 +645,7 @@ describe('Spaces write engine', () => {
         ref,
         policy: { ...POLICY, extra: 1 }
       })
-    ).resolves.toBeUndefined()
+    ).resolves.toMatchObject({ allowed: true })
     expect((await getSpace(ref)).policy).toBe(JSON.stringify(POLICY))
   })
 

@@ -24,7 +24,8 @@ import {
   xrpcRateLimitExceededResponse
 } from '@/lib/services/pds/xrpc'
 
-import { PdsSpaceLookupLimitError, resolvePdsSpaceSigningKey } from './didKeys'
+import { resolvePdsSpaceSigningKey } from './didKeys'
+import { PdsSpaceLookupLimitError } from './rememberedKeys'
 
 // A sync service reads a space with a space credential: a short-lived JWT the
 // space's authority signs (`Authorization: Atproto-Space-Credential`), bound

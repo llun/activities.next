@@ -27,7 +27,8 @@ export const PUBLISHED_COLLECTIONS: readonly string[] = [
 // The policy is read on every authorisation, so its app list has an end; the
 // reference sets none.
 const MAX_ALLOWED_APPS = 100
-const MAX_CLIENT_ID_LENGTH = 2048
+/** The longest client id a policy may name, or an app prove. */
+export const MAX_CLIENT_ID_LENGTH = 2048
 
 const flag = z.boolean().default(false)
 

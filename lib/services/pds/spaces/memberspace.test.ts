@@ -13,10 +13,16 @@ import crypto from 'node:crypto'
 
 import { GET as xrpcGet, POST as xrpcPost } from '@/app/xrpc/[[...nsid]]/route'
 import { getPdsSessionKeys } from '@/lib/config/blueskyPds'
+import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustProxyIpHeaders'
 import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/types'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
-import { MAX_PDS_SPACE_REGISTRATIONS_PER_HOST } from '@/lib/services/pds/constants'
+import {
+  MAX_PDS_SPACE_REGISTRATIONS,
+  MAX_PDS_SPACE_REGISTRATIONS_PER_HOST,
+  MAX_PDS_SPACE_WRITERS,
+  PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY
+} from '@/lib/services/pds/constants'
 import { signOAuthAccessToken } from '@/lib/services/pds/oauth/accessToken'
 import { resetPdsOAuthClientCacheForTests } from '@/lib/services/pds/oauth/clientMetadata'
 import {
@@ -30,7 +36,11 @@ import {
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
 import {
   PDS_SPACE_CONFIRMATIONS_FOR_OTHERS,
-  PDS_SPACE_CONFIRMATIONS_PER_SHARE
+  PDS_SPACE_CONFIRMATIONS_PER_SHARE,
+  PDS_SPACE_REGISTRATIONS_PER_SHARE,
+  PDS_SPACE_STRANGERS,
+  PDS_SPACE_SYNCER_SHARES,
+  consumePdsSpaceSyncerCallRateLimit
 } from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -77,8 +87,11 @@ const UNLISTED = 'did:plc:memberunlistedunlistedun'
 // Accounts of other servers.
 const FRIEND = 'did:plc:memberfriendfriendfriend'
 const STRANGER = 'did:plc:memberstrangerstrangerst'
+const UNREAD = 'did:plc:memberunreadunreadunread'
 const NOTIFY = { endpoint: 'https://sync.example', token: 'notify-token' }
 const NOT_FOUND = { status: 400, body: { error: 'SpaceNotFound' } }
+const TOO_MANY = { status: 429, body: { error: 'RateLimitExceeded' } }
+const MINUTE = 60_000
 const ALLOWED = { status: 200, body: { credential: expect.any(String) } }
 
 type Did = `did:${string}:${string}`
@@ -181,7 +194,7 @@ describe('member Spaces', () => {
     const { setServedDomainsForTests } =
       await import('@/lib/services/domains/servedDomainSnapshot')
     setServedDomainsForTests([TEST_DOMAIN])
-    for (const did of [OWNER, LISTED, UNLISTED, FRIEND, STRANGER]) {
+    for (const did of [OWNER, LISTED, UNLISTED, FRIEND, STRANGER, UNREAD]) {
       keys.set(did, await Secp256k1Keypair.create({ exportable: true }))
     }
     await createAccount('memberowner', OWNER)
@@ -229,6 +242,9 @@ describe('member Spaces', () => {
 
   // --- Helpers ------------------------------------------------------------
 
+  // What the last call answered besides its status and body.
+  let answered = new Headers()
+
   const send = async (
     method: 'GET' | 'POST',
     nsid: string,
@@ -255,6 +271,7 @@ describe('member Spaces', () => {
       { params: Promise.resolve({ nsid: [nsid] }) }
     )
     const text = await res.text()
+    answered = res.headers
     return {
       status: res.status,
       body: (text ? JSON.parse(text) : {}) as Record<string, unknown>
@@ -410,6 +427,22 @@ describe('member Spaces', () => {
       kid: 'k1',
       keypair: appKey
     })
+
+  // Takes what is left of each budget that `spendOne` spends whose name has
+  // `part`; answers how much `spendOne` takes of them.
+  const spendAll = async (part: string, spendOne: () => Promise<unknown>) => {
+    const consume = vi.spyOn(database, 'consumeRateLimit')
+    await spendOne()
+    const spent = consume.mock.calls
+      .map(([params]) => params)
+      .filter(({ key }) => key.includes(part))
+    consume.mockRestore()
+    expect(spent, part).not.toEqual([])
+    for (const { cost = 1, ...params } of spent) {
+      await database.consumeRateLimit({ ...params, cost: params.limit - cost })
+    }
+    return spent.map(({ cost }) => cost)
+  }
 
   // `did` asks to read; nobody does when it is left out.
   const authorize = async (
@@ -570,6 +603,98 @@ describe('member Spaces', () => {
       }
     })
 
+    it('take access away when no write point is left, and give none', async () => {
+      const ref = await createSpace(
+        { publicWrite: true },
+        {
+          [FRIEND]: { read: true, write: true },
+          [LISTED]: { read: true, write: true }
+        }
+      )
+      const call = await signIn(OWNER, manage)
+      const space = ref.toString()
+      const putOne = (did: string, read: boolean, write: boolean) =>
+        call('POST', methods.put, {
+          body: { space, members: [{ did, read, write }] }
+        })
+      const listed = async () =>
+        (await call('GET', methods.list, { params: { space } })).body.members
+      const friend = { did: FRIEND, read: true, write: true }
+      await spendAll('pds-space-write', () => putOne(UNLISTED, true, false))
+      expect(await putOne(STRANGER, true, false)).toMatchObject(TOO_MANY)
+      expect(await putOne(UNLISTED, true, true)).toMatchObject(TOO_MANY)
+      expect(await putOne(UNLISTED, false, true)).toMatchObject(TOO_MANY)
+      // Another member of the same call that gains something.
+      expect(
+        await call('POST', methods.put, {
+          body: {
+            space,
+            members: [
+              { did: FRIEND, read: true, write: false },
+              { did: UNLISTED, read: true, write: true }
+            ]
+          }
+        })
+      ).toMatchObject(TOO_MANY)
+      expect(await listed()).toContainEqual(friend)
+
+      expect((await putOne(FRIEND, true, false)).status).toBe(200)
+      expect((await putOne(LISTED, false, false)).status).toBe(200)
+      // Kept out of a space anyone else may write to.
+      expect((await putOne(STRANGER, false, false)).status).toBe(200)
+      expect(
+        (
+          await call('POST', methods.remove, {
+            body: { space, dids: [UNLISTED] }
+          })
+        ).status
+      ).toBe(200)
+      expect(await listed()).toEqual(
+        [
+          { did: FRIEND, read: true, write: false },
+          { did: LISTED, read: false, write: false },
+          { did: STRANGER, read: false, write: false }
+        ].toSorted((a, b) => (a.did < b.did ? -1 : 1))
+      )
+      // That has an end too.
+      await spendAll('pds-space-member-removal', () =>
+        call('POST', methods.remove, { body: { space, dids: [UNLISTED] } })
+      )
+      expect(
+        await call('POST', methods.remove, { body: { space, dids: [FRIEND] } })
+      ).toMatchObject(TOO_MANY)
+    })
+
+    it('refuse a second spelling of a member, which would share its record', async () => {
+      const [encoded, plain] = [
+        'did:web:localhost%3A2583',
+        'did:web:localhost:2583'
+      ]
+      const ref = await createSpace(
+        { publishMembers: true },
+        { [encoded]: { read: true } }
+      )
+      const refused = { code: 'InvalidRequest' }
+      await expect(put(ref, { [plain]: { read: true } })).rejects.toMatchObject(
+        refused
+      )
+      // The member itself can be changed, and so can others be added.
+      await put(ref, { [encoded]: {}, 'did:web:localhost%3A2584': {} })
+      const other = await createSpace({ publishMembers: true })
+      await expect(
+        put(other, { [encoded]: { read: true }, [plain]: { read: true } })
+      ).rejects.toMatchObject(refused)
+      expect(await recordsOf(other)).toEqual([])
+      await remove(ref, [plain])
+      expect(await recordsOf(ref)).toEqual([
+        `${MEMBER_RECORDS}/${plain}`,
+        `${MEMBER_RECORDS}/did:web:localhost:2584`
+      ])
+      await remove(ref, [encoded])
+      await put(ref, { [plain]: { read: true } })
+      expect(await recordsOf(ref)).toHaveLength(2)
+    })
+
     it('hold a list to its size', async () => {
       const ref = await createSpace({}, { [FRIEND]: { read: true } })
       vi.spyOn(database, 'countPdsSpaceMembers').mockResolvedValue(1000)
@@ -619,6 +744,56 @@ describe('member Spaces', () => {
       await update(ref, {})
       expect(await recordsOf(ref)).toEqual([])
       expect(await database.countPdsSpaceMembers({ spaceId: row.id })).toBe(1)
+    })
+
+    it('costs a write point per member to show or hide, and nothing when refused', async () => {
+      const ref = await createSpace(
+        {},
+        {
+          [FRIEND]: { read: true },
+          [LISTED]: { read: true },
+          [STRANGER]: { read: true }
+        }
+      )
+      const call = await signIn(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&manage=update&action=read_self`
+      )
+      const publish = (publishMembers: boolean) =>
+        call('POST', 'com.atproto.space.updateSpace', {
+          body: {
+            space: ref.toString(),
+            policy: { $type: MEMBERSPACE, publishMembers }
+          }
+        })
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      const points = async (publishMembers: boolean) => {
+        consume.mockClear()
+        expect((await publish(publishMembers)).status).toBe(200)
+        return consume.mock.calls
+          .filter(([{ key }]) => key.includes('pds-space-write'))
+          .map(([{ cost }]) => cost)
+      }
+      // An update's two, of the hour and of the day.
+      expect(await points(false)).toEqual([2, 2])
+      expect(await points(true)).toEqual([5, 5])
+      expect(await recordsOf(ref)).toHaveLength(3)
+      expect(await points(true)).toEqual([2, 2])
+      expect(await points(false)).toEqual([5, 5])
+      expect(await recordsOf(ref)).toEqual([])
+
+      // Four are left.
+      const spent = consume.mock.calls.at(-1)![0]
+      const { remaining } = await database.checkRateLimit(spent)
+      await database.consumeRateLimit({ ...spent, cost: remaining - 4 })
+      consume.mockClear()
+      for (let i = 0; i < 3; i++) {
+        expect(await publish(true)).toMatchObject(TOO_MANY)
+      }
+      expect(await recordsOf(ref)).toEqual([])
+      expect((await rowOf(ref)).policy).toContain('"publishMembers":false')
+      expect(await points(false)).toEqual([2, 2])
+      consume.mockRestore()
     })
 
     it('is not changed when the change cannot be made', async () => {
@@ -826,8 +1001,7 @@ describe('member Spaces', () => {
       for (const clientAttestation of [
         spent,
         await attest(elsewhere),
-        'junk',
-        ''
+        'junk'
       ]) {
         expect(
           await authorize(ref, undefined, { clientAttestation })
@@ -835,6 +1009,42 @@ describe('member Spaces', () => {
           status: 400,
           body: { error: 'InvalidClientAttestation' }
         })
+      }
+    })
+
+    it('takes an empty token for none, as the reference does', async () => {
+      const ref = await createSpace({ publicRead: true })
+      const empty = { delegationToken: '', clientAttestation: '' }
+      expect(await authorize(ref, undefined, empty)).toMatchObject(ALLOWED)
+      expect(
+        await authorize(await createSpace(), undefined, empty)
+      ).toMatchObject(NOT_FOUND)
+      await update(ref, { publicRead: true, allowedApps: [APP] })
+      expect(await authorize(ref, undefined, empty)).toMatchObject({
+        status: 400,
+        body: { error: 'AppNotAuthorized' }
+      })
+    })
+
+    it('lets in an app that signs with a key it has just added to its document', async () => {
+      const ref = await createSpace({ publicRead: true, allowedApps: [APP] })
+      const enter = async () =>
+        authorize(ref, undefined, { clientAttestation: await attest(ref) })
+      const published = appJwk
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+      try {
+        appJwk = { ...published, kid: 'k0' }
+        expect((await enter()).status).toBe(400)
+        appJwk = published
+        // Not asked again at once, whoever signs.
+        expect((await enter()).status).toBe(400)
+        expect(calls('app.example')).toHaveLength(1)
+        vi.setSystemTime(Date.now() + MINUTE)
+        expect(await enter()).toMatchObject(ALLOWED)
+        expect(calls('app.example')).toHaveLength(2)
+      } finally {
+        appJwk = published
+        vi.useRealTimers()
       }
     })
   })
@@ -959,6 +1169,154 @@ describe('member Spaces', () => {
       expect(await statuses(OWNER, 40, 5)).toEqual(share)
     })
 
+    it('hold the updates of strangers, whom no other writer pays for', async () => {
+      const ref = await createSpace(
+        { publicWrite: true },
+        { [FRIEND]: { write: true } }
+      )
+      await spendAll('pds-space-notify-strangers', () =>
+        notifyWrite(ref, STRANGER)
+      )
+      expect(await notifyWrite(ref, STRANGER)).toMatchObject(TOO_MANY)
+      expect((await notifyWrite(ref, FRIEND)).status).toBe(200)
+      expect((await notifyWrite(ref, OWNER)).status).toBe(200)
+    })
+
+    it('are not spent by a writer that is refused', async () => {
+      const ref = await createSpace({}, { [FRIEND]: { write: true } })
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      try {
+        expect(await notifyWrite(ref, STRANGER)).toMatchObject(FORBIDDEN)
+        expect(
+          consume.mock.calls.filter(([{ key }]) => key.includes('strangers'))
+        ).toEqual([])
+      } finally {
+        consume.mockRestore()
+      }
+    })
+
+    it('end at 2,000 writers for those the list does not name', async () => {
+      const ref = await createSpace(
+        { publicWrite: true },
+        { [FRIEND]: { write: true } }
+      )
+      const { id: spaceId } = await rowOf(ref)
+      const row = (i: number) => ({
+        spaceId,
+        writerDid: `did:plc:writer${i}`,
+        repoRev: '3kaaaaaaaaaa2',
+        data: Buffer.alloc(32),
+        spaceRev: `2${String(i).padStart(12, '2')}`
+      })
+      for (let i = 0; i < MAX_PDS_SPACE_WRITERS; i += 100) {
+        await db
+          .insertInto('pds_space_writers')
+          .values(Array.from({ length: 100 }, (_, j) => row(i + j)))
+          .execute()
+      }
+      expect(await notifyWrite(ref, STRANGER)).toMatchObject({
+        status: 400,
+        body: { error: 'TooManyWriters' }
+      })
+      expect((await notifyWrite(ref, FRIEND)).status).toBe(200)
+    })
+
+    it('hold the updates each writer has told, so that the others’ still are', async () => {
+      const ref = await createSpace(
+        { publicWrite: true },
+        {
+          [FRIEND]: { write: true },
+          [LISTED]: { write: true },
+          [UNLISTED]: { write: true }
+        }
+      )
+      expect(await authorize(ref, OWNER, { notify: NOTIFY })).toMatchObject(
+        ALLOWED
+      )
+      // Whom the sync service hears of when each of them has written.
+      const heard = async () => {
+        vi.mocked(safeRemoteFetch).mockClear()
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        await notifyWrite(ref, STRANGER)
+        await notifyWrite(ref, FRIEND)
+        await writeAs(LISTED, ref)
+        await writeAs(OWNER, ref)
+        return told().map(({ update }) => update.repo)
+      }
+      const spend = (share: string) =>
+        consumePdsSpaceSyncerCallRateLimit(database, {
+          authority: OWNER,
+          space: ref.toString(),
+          origin: NOTIFY.endpoint,
+          share,
+          calls: PDS_SPACE_SYNCER_SHARES.authorityAndHost.each - 1
+        })
+      expect(await heard()).toEqual([STRANGER, FRIEND, LISTED, OWNER])
+      expect((await spend(PDS_SPACE_STRANGERS)).allowed).toBe(true)
+      expect(await heard()).toEqual([FRIEND, LISTED, OWNER])
+      expect((await spend(FRIEND)).allowed).toBe(false)
+      await spendAll('pds-space-syncer-authority-host-share', () =>
+        notifyWrite(ref, FRIEND)
+      )
+      expect(await heard()).toEqual([LISTED, OWNER])
+      // All of the others' part gone, the authority goes on, and is still
+      // heard about those it takes out.
+      await spendAll('pds-space-syncer-authority-host-others', () =>
+        writeAs(LISTED, ref)
+      )
+      expect(await heard()).toEqual([OWNER])
+      vi.mocked(safeRemoteFetch).mockClear()
+      await remove(ref, [FRIEND])
+      expect(told()).toMatchObject([
+        {
+          update: { $type: 'com.atproto.space.defs#repoRemoved', repo: FRIEND }
+        }
+      ])
+    })
+
+    it('hold how often one account registers, however many it is live for', async () => {
+      const ref = await createSpace({}, { [FRIEND]: { read: true } })
+      const register = async (did: string) =>
+        (await authorize(ref, did, { notify: NOTIFY })).status
+      for (let i = 0; i < PDS_SPACE_REGISTRATIONS_PER_SHARE; i++) {
+        expect(await register(FRIEND)).toBe(200)
+      }
+      expect(await register(FRIEND)).toBe(429)
+      // It may still read.
+      expect(await authorize(ref, FRIEND)).toMatchObject(ALLOWED)
+      expect(await register(OWNER)).toBe(200)
+    })
+
+    it('keep places for the authority among the registrations', async () => {
+      const ref = await createSpace({}, { [FRIEND]: { read: true } })
+      const { id } = await rowOf(ref)
+      const others =
+        MAX_PDS_SPACE_REGISTRATIONS - PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY
+      const fill = async (from: number, to: number) => {
+        for (let i = from; i < to; i++) {
+          await database.putPdsSpaceNotifyRegistration({
+            spaceId: id,
+            endpoint: `https://filler${i}.example`,
+            token: 't',
+            expiresAt: Date.now() + MINUTE,
+            maxRegistrations: MAX_PDS_SPACE_REGISTRATIONS
+          })
+        }
+      }
+      const full = { status: 400, body: { error: 'TooManyRegistrations' } }
+      await fill(0, others - 1)
+      // The last place, which another takes while this one is confirmed.
+      onConfirm = () => fill(others, others + 1)
+      expect(await authorize(ref, FRIEND, at(1))).toMatchObject(full)
+      onConfirm = () => {}
+      vi.mocked(safeRemoteFetch).mockClear()
+      expect(await authorize(ref, FRIEND, at(1))).toMatchObject(full)
+      expect(calls('confirmRegistration')).toEqual([])
+      expect(await authorize(ref, OWNER, at(2))).toMatchObject(ALLOWED)
+      await fill(1000, 1000 + PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY)
+      expect(await authorize(ref, OWNER, at(3))).toMatchObject(full)
+    })
+
     it('hold the registrations of one address, but not the authority’s', async () => {
       const ref = await createSpace({}, { [FRIEND]: { read: true } })
       const { id } = await rowOf(ref)
@@ -981,6 +1339,100 @@ describe('member Spaces', () => {
         ALLOWED
       )
     })
+  })
+
+  describe('once forged tokens spent the authority’s key lookups', () => {
+    const later = async (ms: number) => {
+      vi.setSystemTime(Date.now() + ms)
+      // The list of domains lapses too.
+      const { setServedDomainsForTests } =
+        await import('@/lib/services/domains/servedDomainSnapshot')
+      setServedDomainsForTests([TEST_DOMAIN])
+    }
+    const forge = async (ref: SpaceRef, iss: string) => ({
+      delegationToken: await delegate(ref, iss, {
+        keypair: await Secp256k1Keypair.create()
+      })
+    })
+    const spendLookups = async () => {
+      const ref = missing()
+      await spendAll('pds-space-lookup-account', async () =>
+        authorize(ref, undefined, await forge(ref, UNREAD))
+      )
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+      process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+      resetTrustProxyIpHeadersConfigCacheForTests()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      delete process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS
+      resetTrustProxyIpHeadersConfigCacheForTests()
+    })
+
+    it('lets in the members, writers and apps it knows, and refuses the rest alike', async () => {
+      const ref = await createSpace(
+        { allowedApps: [APP] },
+        { [FRIEND]: { read: true, write: true } }
+      )
+      const enter = async () =>
+        authorize(ref, FRIEND, { clientAttestation: await attest(ref) })
+      expect(await enter()).toMatchObject(ALLOWED)
+      // Past the ten minutes the keys are good for without asking.
+      await later(11 * MINUTE)
+      await spendLookups()
+      vi.mocked(safeRemoteFetch).mockClear()
+      expect(await enter()).toMatchObject(ALLOWED)
+      expect(await notifyWrite(ref, FRIEND)).toMatchObject({ status: 200 })
+
+      // When the account's budget is whole again is not told either.
+      await later(MINUTE)
+      // One whose key was never read, and a forgery in the name of one whose
+      // was, about a space that is there or not.
+      for (const input of [
+        { delegationToken: await delegate(ref, STRANGER) },
+        await forge(ref, FRIEND),
+        await forge(ref, STRANGER)
+      ]) {
+        expect(await authorize(ref, undefined, input)).toMatchObject(TOO_MANY)
+        expect(answered.get('Retry-After')).toBe('300')
+        // The account's budget is not the caller's to see.
+        expect(
+          [...answered.keys()].filter((name) => /ratelimit/i.test(name))
+        ).toEqual([])
+      }
+      expect(await authorize(missing(), STRANGER)).toMatchObject(TOO_MANY)
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+
+      // For an hour after the key was read.
+      await later(50 * MINUTE)
+      await spendLookups()
+      expect(await enter()).toMatchObject(TOO_MANY)
+    })
+  })
+
+  it('does the same reads for a stranger whether or not the space is there', async () => {
+    const ref = await createSpace({}, { [FRIEND]: { read: true } })
+    const work = async (to: SpaceRef, did?: string) => {
+      const spies = (
+        ['checkRateLimit', 'getPdsSpace', 'getPdsSpaceMember'] as const
+      ).map((name) => vi.spyOn(database, name))
+      try {
+        expect(await authorize(to, did, { notify: NOTIFY })).toMatchObject(
+          NOT_FOUND
+        )
+        return spies.map((spy) => spy.mock.calls.length)
+      } finally {
+        for (const spy of spies) spy.mockRestore()
+      }
+    }
+    for (const did of [undefined, STRANGER]) {
+      // Its key is remembered from here on.
+      await work(ref, did)
+      expect(await work(missing(), did)).toEqual(await work(ref, did))
+    }
   })
 
   it('keeps an early revocation for a member without spending the budget of the unheld', async () => {

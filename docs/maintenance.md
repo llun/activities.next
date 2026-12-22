@@ -583,7 +583,7 @@ Run it before and after the `migrate_hosted_bluesky_ownership` migration and `di
 
 ## Spaces Probe
 
-`scripts/maintenance/spacesProbe.ts` checks [atproto Spaces](mastodon-api-compatibility.md#embedded-bluesky-pds-preview) on a live server from outside, as an app and a sync service: it creates a space, writes to it, trades a delegation token for a space credential, reads the space back with it, checks the MACs with the KEM key in the PLC directory, and deletes the space. A blob goes into the space too, to check that the public repo and its blob list stay as they were. **It writes to the account it signs in to, so use a test account.** Its DID must be in the server's `spaces.allowDids`.
+`scripts/maintenance/spacesProbe.ts` checks [atproto Spaces](mastodon-api-compatibility.md#embedded-bluesky-pds-preview) on a live server from outside, as an app and a sync service: it creates a space, writes to it, trades a delegation token for a space credential, reads the space back with it, checks the MACs with the KEM key in the PLC directory, reads a second space that is `publicRead` with no delegation token, and deletes both. A blob goes into the space too, to check that the public repo and its blob list stay as they were. **It writes to the account it signs in to, so use a test account.** Its DID must be in the server's `spaces.allowDids`.
 
 ```bash
 node scripts/maintenance/spacesProbe.ts sign-in --did <did> --session-file <path>

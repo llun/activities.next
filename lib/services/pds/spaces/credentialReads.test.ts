@@ -37,6 +37,7 @@ import {
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
 import {
   PDS_SPACE_LOOKUPS_PER_ACCOUNT,
+  PDS_SPACE_LOOKUPS_PER_PLC_DIRECTORY,
   PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
   PDS_SPACE_REPO_UPDATES_PER_DAY,
   PDS_SPACE_REPO_UPDATES_PER_HOUR,
@@ -907,7 +908,8 @@ describe('Spaces reads and notices for other servers', () => {
           ])
       ).toEqual([
         ['pds-space-lookup-client-5min', PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT],
-        ['pds-space-lookup-account-5min', PDS_SPACE_LOOKUPS_PER_ACCOUNT]
+        ['pds-space-lookup-account-5min', PDS_SPACE_LOOKUPS_PER_ACCOUNT],
+        ['pds-space-lookup-host-5min', PDS_SPACE_LOOKUPS_PER_PLC_DIRECTORY]
       ])
 
       resetPdsDidKeyCacheForTests()

@@ -143,8 +143,8 @@ describe('resolvePdsSpaceSigningKey', () => {
     vi.setSystemTime(60_000 + 10 * 60_000)
     expect(await resolve()).toBe(key)
     expect(lookups()).toBe(3)
-    // Each network read is budgeted, for the client and for the account.
-    expect(consumeRateLimit).toHaveBeenCalledTimes(6)
+    // Each network read is budgeted, for the client, the account and the host.
+    expect(consumeRateLimit).toHaveBeenCalledTimes(9)
   })
 
   describe('while the directory or host fails', () => {
@@ -204,8 +204,8 @@ describe('resolvePdsSpaceSigningKey', () => {
           vi.setSystemTime(11 * MINUTE)
           expect(await resolve()).toBe(key)
           expect(lookups()).toBe(3)
-          // Every read is paid for from both budgets, a failed one too.
-          expect(consumeRateLimit).toHaveBeenCalledTimes(6)
+          // Every read is paid for from every budget, a failed one too.
+          expect(consumeRateLimit).toHaveBeenCalledTimes(9)
 
           // The hour counts from the last good read, not from a failed one.
           vi.setSystemTime(60 * MINUTE - 1)
