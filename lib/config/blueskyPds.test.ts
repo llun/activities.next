@@ -350,6 +350,22 @@ describe('Bluesky PDS config', () => {
   })
 
   describe('spaces', () => {
+    it('are off with the PDS of their domain', async () => {
+      const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+      const { isPdsSpacesAllowedOnDomain } = await import('./blueskyPds')
+      for (const enabled of [true, false]) {
+        process.env.ACTIVITIES_BLUESKY_PDS = JSON.stringify({
+          'example.com': {
+            enabled,
+            hostname: 'pds.example.com',
+            oauth: true,
+            spaces: { enabled: true, allowDids: [did] }
+          }
+        })
+        expect(isPdsSpacesAllowedOnDomain('example.com', did)).toBe(enabled)
+      }
+    })
+
     const entry = (spaces?: unknown) => ({
       enabled: true,
       hostname: 'pds.example.com',

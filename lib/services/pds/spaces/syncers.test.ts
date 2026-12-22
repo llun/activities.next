@@ -10,6 +10,7 @@ import {
   DELIVER_SPACE_NOTICES_JOB_NAME,
   DELIVER_SPACE_UPDATE_JOB_NAME
 } from '@/lib/jobs/names'
+import * as blobStorage from '@/lib/services/pds/blobStorage'
 import {
   TEST_DOMAIN,
   TEST_PDS_HOSTNAME,
@@ -744,6 +745,17 @@ describe('Notices to the services that sync a space', () => {
       expect(told()).toEqual([['sync.example', 'spaceDeleted']])
       expect(await rows(id)).toEqual([])
       expect(publish).not.toHaveBeenCalled()
+    })
+
+    it('are queued after the files of a deleted space are gone', async () => {
+      const { ref, id } = await newSpace()
+      await register(id)
+      vi.spyOn(blobStorage, 'deletePdsBlobFilesBestEffort').mockImplementation(
+        async () => expect(publish).not.toHaveBeenCalled()
+      )
+      await deletePdsSpaceForAccount(database, { did: OWNER, ref })
+      expect(blobStorage.deletePdsBlobFilesBestEffort).toHaveBeenCalledOnce()
+      takeJob(DELIVER_SPACE_NOTICES_JOB_NAME)
     })
 
     it('are sent 200 a run, each registration once an attempt', async () => {

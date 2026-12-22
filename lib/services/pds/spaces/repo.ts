@@ -347,9 +347,10 @@ const notifyCommit = async (
  * space's authority when another server hosts it, or its sync services when
  * this one does. The first commit into another authority's space creates the
  * account's copy of it. A first record there past `MAX_PDS_FOREIGN_SPACES`, or
- * past `MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY`, is `TooManySpaces`. Each write sees the ones before it, so a batch may create
- * and then update a record; a create over an existing record is
- * `RecordAlreadyExists`, an update or delete of a missing one `RecordNotFound`.
+ * past `MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY`, is `TooManySpaces`. Each write
+ * sees the ones before it, so a batch may create and then update a record; a
+ * create over an existing record is `RecordAlreadyExists`, an update or delete
+ * of a missing one `RecordNotFound`.
  * `authorize` runs once every `put` is resolved, before anything is stored. No
  * write left (an idempotent delete of a missing record): no commit, `rev` null.
  */
@@ -556,8 +557,10 @@ export const deletePdsSpaceForAccount = async (
     },
     { ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS }
   )
-  await queuePdsSpaceNotices(notices)
+  // Before the notices, which are sent here and now when there is no queue: the
+  // blob rows are gone, so nothing else would find these files.
   await deletePdsBlobFilesBestEffort(blobStorageKeys, {
     context: { did, reason: 'deleted_pds_space' }
   })
+  await queuePdsSpaceNotices(notices)
 }

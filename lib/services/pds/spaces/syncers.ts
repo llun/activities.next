@@ -208,6 +208,7 @@ const callSyncers = async (
   for (const [origin, group] of byOrigin) {
     const budget = await consumePdsSpaceSyncerCallRateLimit(database, {
       authority: space.authorityDid,
+      space: space.uri,
       origin,
       calls: group.length
     })

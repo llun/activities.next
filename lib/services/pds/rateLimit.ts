@@ -651,19 +651,22 @@ export const consumePdsSpaceConfirmationRateLimit = (
 // What registered endpoints are sent, updates and notices alike, counted the
 // same way: per host over every authority, one authority's share of a host, and
 // one authority's calls to every host, since names under one domain cost
-// nothing. Each write of a busy space goes to each of its sync services.
+// nothing, with one space's share of those. Each write of a busy space goes to
+// each of its sync services.
 export const PDS_SPACE_SYNCER_CALLS_PER_HOST = 10_000
 export const PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY = 10_000
+export const PDS_SPACE_SYNCER_CALLS_PER_SPACE = 4_000
 export const PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST = 2_000
 
-/** Spends `calls` to `origin` about spaces of `authority`, or none of them. */
+/** Spends `calls` to `origin` about `authority`'s `space`, or none of them. */
 export const consumePdsSpaceSyncerCallRateLimit = (
   database: Database,
   {
     authority,
+    space,
     origin,
     calls
-  }: { authority: string; origin: string; calls: number }
+  }: { authority: string; space: string; origin: string; calls: number }
 ): Promise<PdsRateLimitResult> =>
   consumeHourlyBudgets(
     database,
@@ -677,6 +680,11 @@ export const consumePdsSpaceSyncerCallRateLimit = (
         bucket: 'pds-space-syncer-authority',
         id: authority,
         limit: PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY
+      },
+      {
+        bucket: 'pds-space-syncer-space',
+        id: space,
+        limit: PDS_SPACE_SYNCER_CALLS_PER_SPACE
       },
       {
         bucket: 'pds-space-syncer-share',
