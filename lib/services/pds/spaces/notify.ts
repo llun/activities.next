@@ -55,14 +55,17 @@ export const isHostedPdsRepo = (repo: PdsRepo | null): repo is PdsRepo =>
 /**
  * Where a space's authority is: `here` when this server hosts its spaces,
  * `elsewhere` when another server is to be told of a write, and `unserved` for
- * an account hosted here that may not use Spaces, which hears of nothing.
+ * one that hears of nothing: an account hosted here that may not use Spaces, or
+ * a DID no directory or host is ever asked about.
  */
 export const findPdsSpaceAuthority = async (
   database: Database,
   authorityDid: string
 ): Promise<'here' | 'unserved' | 'elsewhere'> => {
   const repo = await database.getPdsRepo({ did: authorityDid })
-  if (!isHostedPdsRepo(repo)) return 'elsewhere'
+  if (!isHostedPdsRepo(repo)) {
+    return isResolvableDid(authorityDid) ? 'elsewhere' : 'unserved'
+  }
   return isPdsSpacesAllowedOnDomain(repo.domain, authorityDid)
     ? 'here'
     : 'unserved'
@@ -135,8 +138,7 @@ const nextDelaySeconds = (firstAttemptAt: number): number | null => {
   return elapsed + delay >= RETRY_WINDOW_MS ? null : delay / 1000
 }
 
-type Attempt =
-  { done: true } | { done: false; reason: string; isFinal?: boolean }
+type Attempt = { done: true } | { done: false; reason: string }
 
 const retry = (reason: string): Attempt => ({ done: false, reason })
 
@@ -150,10 +152,6 @@ const send = async (
   // The commit is told once the account is back.
   if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
     return retry('account inactive')
-  }
-  // No directory or host is ever asked about it, tomorrow no more than now.
-  if (!isResolvableDid(authorityDid)) {
-    return { done: false, reason: 'no such address', isFinal: true }
   }
   const origin = await resolveOutsideServiceOrigin(
     authorityDid,
@@ -252,7 +250,7 @@ export const deliverPdsSpaceRepoUpdate = async (
   const attempt = await send(database, space, repo)
   if (attempt.done) return
   const about = { did, spaceId, reason: attempt.reason }
-  const delaySeconds = attempt.isFinal ? null : nextDelaySeconds(firstAttemptAt)
+  const delaySeconds = nextDelaySeconds(firstAttemptAt)
   if (delaySeconds === null) {
     // The authority's list stays behind until the account's next write there.
     logger.warn({

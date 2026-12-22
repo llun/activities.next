@@ -18,6 +18,7 @@ import type {
   PdsSpaceNotifyEndpoint
 } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
+import { MAX_PDS_SPACE_REGISTRATIONS } from '@/lib/services/pds/constants'
 import {
   PdsError,
   PdsRepoNotFoundError,
@@ -40,6 +41,7 @@ import { logger } from '@/lib/utils/logger'
 
 import { PdsSpaceNotFoundError, assertPdsSpaceAuthorityLength } from './ref'
 import { nextPdsSpaceRev, requirePdsSpace, withWritableSpaceRepo } from './repo'
+import { queuePdsSpaceUpdate } from './syncers'
 
 // The space host: what an account's PDS does for the spaces the account is the
 // authority of. It gives a sync service that an account sent (a delegation
@@ -200,6 +202,7 @@ const confirmRegistration = async (
 ): Promise<Response | null> => {
   const limit = await consumePdsSpaceConfirmationRateLimit(database, {
     authority: ref.spaceDid,
+    space: ref.toString(),
     origin
   })
   if (!limit.allowed) return tooMany(limit)
@@ -232,6 +235,12 @@ const confirmRegistration = async (
   return null
 }
 
+const tooManyRegistrations = () =>
+  new PdsError(
+    `The space may have ${MAX_PDS_SPACE_REGISTRATIONS} registrations for its updates`,
+    'TooManyRegistrations'
+  )
+
 export type PdsSpaceSyncAuthorization = {
   credential: string
   /** The space's newest `spaceRev`; absent before its first write. */
@@ -245,7 +254,8 @@ export type PdsSpaceSyncAuthorization = {
  * credential expires. The caller has no session, so everything that costs
  * nothing is checked first; only an authorised call spends the space's budget,
  * is written, or makes this server call the endpoint, and only for one that is
- * not registered or has lapsed. A `Response` is a spent budget's 429.
+ * not registered or has lapsed: `TooManyRegistrations` when the space has
+ * `MAX_PDS_SPACE_REGISTRATIONS` others. A `Response` is a spent budget's 429.
  *
  * The reference also withdraws a refused request's registration. Not here: the
  * one account a personal space allows cannot lose access, and anyone may send a
@@ -289,6 +299,13 @@ export const authorizePdsSpaceSync = async (
       ...registration
     }))
   ) {
+    if (
+      (await database.countPdsSpaceNotifyRegistrations({
+        spaceId: space.id
+      })) >= MAX_PDS_SPACE_REGISTRATIONS
+    ) {
+      throw tooManyRegistrations()
+    }
     const refusal = await confirmRegistration(database, ref, registration)
     if (refusal) return refusal
     // The call above can take seconds: the account may be gone since.
@@ -306,9 +323,11 @@ export const authorizePdsSpaceSync = async (
     const registered = await database.putPdsSpaceNotifyRegistration({
       spaceId: space.id,
       ...registration,
-      expiresAt: exp * 1000
+      expiresAt: exp * 1000,
+      maxRegistrations: MAX_PDS_SPACE_REGISTRATIONS
     })
-    if (!registered) throw deleted()
+    if (registered === 'notFound') throw deleted()
+    if (registered === 'full') throw tooManyRegistrations()
   }
   // Read after registering, so every later update is notified.
   const spaceRev = await database.getPdsSpaceRev({ spaceId: space.id })
@@ -317,19 +336,22 @@ export const authorizePdsSpaceSync = async (
 
 /**
  * Takes `writerDid` out of the writers of the account's own space at `ref`: a
- * listing reports the removal from then on, and a later write puts it back. An
- * account that is not one of its writers changes nothing.
+ * listing reports the removal from then on, the space's sync services are told,
+ * and a later write puts it back. An account that is not one of its writers
+ * changes nothing.
  */
 export const removePdsSpaceWriterForAccount = async (
   database: Database,
   { did, ref, writerDid }: { did: string; ref: SpaceRef; writerDid: string }
 ): Promise<void> => {
-  await withWritableSpaceRepo(database, did, async () => {
+  const update = await withWritableSpaceRepo(database, did, async () => {
     const space = await requirePdsSpace(database, did, ref)
-    await database.removePdsSpaceWriter({
+    return database.removePdsSpaceWriter({
       spaceId: space.id,
       writerDid,
       nextSpaceRev: nextPdsSpaceRev
     })
   })
+  // Outside the repo lock, as after a commit.
+  await queuePdsSpaceUpdate(database, update)
 }

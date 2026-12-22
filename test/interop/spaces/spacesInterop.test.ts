@@ -53,20 +53,28 @@ import { createPdsRepo } from '@/lib/services/pds/repo'
 import { createServiceAuthToken } from '@/lib/services/pds/serviceAuth'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
-import { runInReferenceContainer, startOurServer } from './ourServer'
+import {
+  runInReferenceContainer,
+  startOurServer,
+  startSyncer
+} from './ourServer'
 
 const holder = vi.hoisted(() => ({
   db: null as Database | null,
   // The notices our side sent the reference, with its answers.
-  sent: [] as { url: string; status: number; body: string }[]
+  sent: [] as { url: string; status: number; body: string }[],
+  // Where this process reaches the stand-in sync service.
+  syncer: ''
 }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
 // Our side's outbound calls are https to public hosts only. Here the PLC
 // directory's are answered by the stack's own, whose documents name the
 // reference PDS at a public address that stands for it, calls to that address
-// go to the reference, and nothing else is answered.
+// go to the reference and those to another to the sync service, and nothing
+// else is answered.
 vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
   const REFERENCE_ORIGIN = 'https://pds.reference.example'
+  const SYNCER_ORIGIN = 'https://sync.interop.example'
   const safeRemoteFetch = async ({
     url,
     method,
@@ -97,6 +105,13 @@ vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
       })
       body = await response.text()
       holder.sent.push({ url, status: response.status, body })
+    } else if (origin === SYNCER_ORIGIN) {
+      response = await fetch(`${holder.syncer}${pathname}`, {
+        method,
+        headers,
+        body: requestBody
+      })
+      body = await response.text()
     } else {
       throw new Error(`No ${origin} here`)
     }
@@ -130,6 +145,7 @@ const AB = 'x.a.b'
 const ABC = 'x.a.b.c'
 const NOTIFY = 'com.atproto.space.notifyCredentialsRevoked'
 const REPO_UPDATE = 'com.atproto.space.notifyRepoUpdate'
+const SPACE_UPDATE = 'com.atproto.space.notifySpaceUpdate'
 const POLICY_COLLECTION = 'com.atproto.space.policy'
 // A collection set that crosses `x.a.b` / `x.a.b.c`, where path byte order
 // and collection-then-rkey order differ.
@@ -639,6 +655,14 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     })
     expect(answer.status, JSON.stringify(answer.body)).toBe(200)
     return answer.body.credential as string
+  }
+
+  const newSpace = async (side: Side, skey: string) => {
+    const created = await side.xrpc('POST', 'com.atproto.space.createSpace', {
+      body: { spaceType: TYPE, skey, policy: PERSONAL }
+    })
+    expect(created.status).toBe(200)
+    return created.body.space as string
   }
 
   const latestCommit = (side: Side) =>
@@ -1457,13 +1481,6 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
   })
 
   describe('check 8: a space’s host', () => {
-    const newSpace = async (side: Side, skey: string) => {
-      const created = await side.xrpc('POST', 'com.atproto.space.createSpace', {
-        body: { spaceType: TYPE, skey, policy: PERSONAL }
-      })
-      expect(created.status).toBe(200)
-      return created.body.space as string
-    }
     const removeWriter = (side: Side, body: Record<string, unknown>) =>
       side.xrpc('POST', 'com.atproto.space.removeWriter', {
         body: { space: side.space, repo: side.did, ...body }
@@ -2057,6 +2074,202 @@ console.log(JSON.stringify({
           ['com.atproto.space.getRepo', 200]
         ]
       )
+    })
+  })
+
+  describe('check 10: what a registered sync service is told', () => {
+    let syncer: Awaited<ReturnType<typeof startSyncer>>
+
+    beforeAll(async () => {
+      syncer = await startSyncer()
+      holder.syncer = syncer.localOrigin
+    })
+
+    afterAll(async () => {
+      await syncer?.close()
+    })
+
+    // The syncer's calls about `space` since the last time, once there are
+    // `count`: the reference makes them after it has answered.
+    const told = async (space: string, count: number) => {
+      const about = () =>
+        syncer.calls.filter(({ body }) => body.space === space)
+      await vi.waitFor(() => expect(about()).toHaveLength(count), 20_000)
+      return about()
+    }
+
+    it('gets the same calls from both for a write, a removal and the deletion', async () => {
+      const results = await both(async (side) => {
+        const space = await newSpace(side, 'synced')
+        const token = `token-${side.name}`
+        const authorized = await authorize(side, {
+          space,
+          delegationToken: await delegate(side, space),
+          notify: {
+            // Each side's own way to the one service.
+            endpoint:
+              side.name === 'ours'
+                ? 'https://sync.interop.example'
+                : syncer.origin,
+            token
+          }
+        })
+        expect(authorized.status, JSON.stringify(authorized.body)).toBe(200)
+        const post = async (method: string, body: Record<string, unknown>) => {
+          const answer = await side.xrpc(
+            'POST',
+            `com.atproto.space.${method}`,
+            {
+              body: { space, ...body }
+            }
+          )
+          expect(answer.status, JSON.stringify(answer.body)).toBe(200)
+        }
+        const write = (text: string) =>
+          post('putRecord', {
+            repo: side.did,
+            collection: NOTE,
+            rkey: 'one',
+            record: { $type: NOTE, text }
+          })
+        await write('first')
+        await told(space, 2)
+        const { commit } = (
+          await side.xrpc('GET', 'com.atproto.space.getLatestCommit', {
+            params: { space, repo: side.did }
+          })
+        ).body as { commit: { rev: string; data: unknown } }
+        await write('second')
+        await told(space, 3)
+        // Nothing changed, so there is nothing to tell.
+        await post('deleteRecord', {
+          repo: side.did,
+          collection: NOTE,
+          rkey: 'absent'
+        })
+        await post('removeWriter', { repo: side.did })
+        await told(space, 4)
+        await post('deleteSpace', {})
+        const calls = await told(space, 5)
+
+        const [, first, second, removed] = calls.map(
+          ({ body }) => body.update as Record<string, string>
+        )
+        expect(first).toMatchObject({ repoRev: commit.rev, data: commit.data })
+        // Each names the revision before it, so a missed one shows.
+        expect(second.prevSpaceRev).toBe(first.spaceRev)
+        expect(removed.prevSpaceRev).toBe(second.spaceRev)
+        expect(first.spaceRev < second.spaceRev).toBe(true)
+        expect(second.spaceRev < removed.spaceRev).toBe(true)
+        return {
+          raw: calls,
+          compared: calls.map(({ nsid, body }) => ({
+            nsid,
+            body: JSON.parse(
+              JSON.stringify(body, (key, value) =>
+                ['challenge', 'repoRev', 'spaceRev', 'prevSpaceRev'].includes(
+                  key
+                )
+                  ? `<${key}>`
+                  : value
+              )
+                .replaceAll(space, '<space>')
+                .replaceAll(side.did, '<did>')
+                .replaceAll(token, '<token>')
+            )
+          }))
+        }
+      })
+      expect(results.reference.compared.map(({ nsid }) => nsid)).toEqual([
+        'com.atproto.space.confirmRegistration',
+        ...Array(4).fill(SPACE_UPDATE)
+      ])
+      expect(
+        results.reference.compared
+          .slice(1)
+          .map(({ body }) => (body.update as { $type: string }).$type)
+      ).toEqual([
+        'com.atproto.space.defs#repoWrite',
+        'com.atproto.space.defs#repoWrite',
+        'com.atproto.space.defs#repoRemoved',
+        `${SPACE_UPDATE}#spaceDeleted`
+      ])
+      expect(results.ours.compared).toEqual(results.reference.compared)
+    })
+
+    it('is told once that its registration lapsed, as the reference’s lexicon has it', async () => {
+      const side = sides.ours
+      const space = await newSpace(side, 'lapsing')
+      const authorized = await authorize(side, {
+        space,
+        delegationToken: await delegate(side, space),
+        notify: { endpoint: 'https://sync.interop.example', token: 'lapsing' }
+      })
+      expect(authorized.status, JSON.stringify(authorized.body)).toBe(200)
+      const { id: spaceId } = (await database.getPdsSpace({
+        did: OWNER,
+        uri: space
+      }))!
+      await testDb.db
+        .updateTable('pds_space_notify_registrations')
+        .set({ expiresAt: new Date(Date.now() - 1) })
+        .where('spaceId', '=', spaceId)
+        .execute()
+      for (const text of ['first', 'second']) {
+        const written = await side.xrpc('POST', 'com.atproto.space.putRecord', {
+          body: {
+            space,
+            repo: OWNER,
+            collection: NOTE,
+            rkey: 'one',
+            record: { $type: NOTE, text }
+          }
+        })
+        expect(written.status, JSON.stringify(written.body)).toBe(200)
+      }
+      const [, notice, ...others] = await told(space, 2)
+      expect(others).toEqual([])
+      expect(notice).toEqual({
+        nsid: SPACE_UPDATE,
+        body: {
+          space,
+          token: 'lapsing',
+          update: {
+            $type: `${SPACE_UPDATE}#registrationExpired`,
+            spaceRev: expect.stringMatching(TID_PATTERN)
+          }
+        }
+      })
+      // Everything our side sent the service, and one body that is not good.
+      const bodies = syncer.calls
+        .filter(
+          ({ nsid, body }) =>
+            nsid === SPACE_UPDATE && (body.space as string).includes(OWNER)
+        )
+        .map(({ body }) => body)
+      const valid = await runInReferenceContainer<boolean[]>(
+        `
+import { jsonToLex } from '@atproto/lex-json'
+import * as method from './dist/lexicons/com/atproto/space/notifySpaceUpdate.defs.js'
+console.log(JSON.stringify(
+  INPUT.bodies.map((body) => method.$input.schema.safeParse(jsonToLex(body)).success)
+))
+`,
+        {
+          bodies: [
+            ...bodies,
+            {
+              ...notice.body,
+              update: {
+                $type: `${SPACE_UPDATE}#registrationExpired`,
+                spaceRev: 'soon'
+              }
+            }
+          ]
+        }
+      )
+      expect(bodies).toHaveLength(5)
+      expect(valid).toEqual([...bodies.map(() => true), false])
     })
   })
 })

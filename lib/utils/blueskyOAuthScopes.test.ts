@@ -167,7 +167,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
         nsid: 'com.example.bookmarks'
       },
       {
-        text: 'Create, change or delete Bookmarks spaces',
+        text: 'Create, change or delete your own Bookmarks spaces',
         nsid: 'com.example.bookmarks'
       }
     ])
@@ -218,7 +218,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
       describeBlueskyOAuthScopes(['atproto', 'space:*?manage=delete']).spaces
     ).toEqual([
       { text: 'Read all your private space data', nsid: null },
-      { text: 'Delete any of your spaces', nsid: null }
+      { text: 'Delete any of your own spaces', nsid: null }
     ])
   })
 
@@ -276,19 +276,19 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
     ).toEqual([
       'Read and change your Bookmarks data in any space, whoever runs it',
       "Read other members' Bookmarks data in any space you belong to",
-      'Create Bookmarks spaces'
+      'Create your own Bookmarks spaces'
     ])
     expect(texts('space:*?authority=*&collection=*&manage=delete')).toEqual([
       'Read and change all your data in any space, whoever runs it',
       "Read other members' data in any space you belong to",
-      'Delete any of your spaces'
+      'Delete any of your own spaces'
     ])
+    // Managing another authority's spaces is nothing an account can do.
     expect(
       texts('space:*?authority=did:plc:club&action=read&manage=update')
     ).toEqual([
       'Read all your data in spaces run by club.example',
-      "Read other members' data in spaces run by club.example",
-      'Change spaces run by club.example'
+      "Read other members' data in spaces run by club.example"
     ])
   })
 
@@ -303,7 +303,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
       ).map(({ text }) => text)
     ).toEqual([
       'Read your Bookmarks data in any space, whoever runs it',
-      'Create Bookmarks spaces',
+      'Create your own Bookmarks spaces',
       'Read your private Bookmarks data'
     ])
   })

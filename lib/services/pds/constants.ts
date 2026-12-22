@@ -64,6 +64,9 @@ export const PDS_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
  */
 export const PDS_SPACE_NOTICE_WINDOW_MS = 72 * 60 * 60 * 1000
 
+/** Per-space cap on registrations for its updates that have not lapsed. */
+export const MAX_PDS_SPACE_REGISTRATIONS = 200
+
 /** Per-DID cap on the spaces of other authorities the account has records in. */
 export const MAX_PDS_FOREIGN_SPACES = 1_000
 

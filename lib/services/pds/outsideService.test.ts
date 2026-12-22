@@ -257,10 +257,44 @@ describe('resolveOutsideServiceOrigin', () => {
         {
           message: expect.any(String),
           serviceId: 'atproto_pds',
-          code: 'ECONNREFUSED'
+          error: 'Error',
+          code: 'ECONNREFUSED',
+          statusCode: null
         }
       ]
     ])
+
+    // An answer has no code: its status says what went wrong.
+    vi.mocked(safeRemoteFetch).mockResolvedValue({
+      ...didDocument(did, {}),
+      statusCode: 503
+    })
+    for (const [asked, error] of [
+      ['did:web:private-down.example', 'Error'],
+      [`did:plc:${'p'.repeat(24)}`, 'PlcDirectoryError']
+    ]) {
+      info.mockClear()
+      expect(
+        await resolveOutsideServiceOrigin(
+          asked,
+          'atproto_pds',
+          ACCOUNT,
+          allowed,
+          { isPrivate: true }
+        )
+      ).toBeNull()
+      expect(info.mock.calls).toEqual([
+        [
+          {
+            message: expect.any(String),
+            serviceId: 'atproto_pds',
+            error,
+            code: null,
+            statusCode: 503
+          }
+        ]
+      ])
+    }
   })
 
   it('takes only an https origin on a public host name and the default port', async () => {

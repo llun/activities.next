@@ -519,6 +519,15 @@ export interface PdsSpaceWriter {
   removedAt: number | null
 }
 
+/** One change of a space's writers, as the services that sync it hear of it. */
+export type PdsSpaceUpdate = {
+  /** The authority's own space, never a writer's copy of it. */
+  spaceId: number
+  spaceRev: string
+  /** The space's `spaceRev` before; null for its first change. */
+  prevSpaceRev: string | null
+}
+
 /** The next `spaceRev` after the space's current one (null before any). */
 export type NextPdsSpaceRev = (current: string | null) => string
 
@@ -527,6 +536,15 @@ export type NextPdsSpaceRev = (current: string | null) => string
  * and its token for them.
  */
 export type PdsSpaceNotifyEndpoint = { endpoint: string; token: string }
+
+export type PdsSpaceNotifyRegistration = { id: number } & PdsSpaceNotifyEndpoint
+
+/**
+ * Notices owed to a space's registrations since one moment (the space's
+ * deletion, or an update that found registrations lapsed): the rows they are
+ * pending on share `noticeUntil`, the time they are owed until.
+ */
+export type PdsSpaceNotices = { spaceId: number; noticeUntil: number }
 
 export interface PdsSpaceRecord {
   spaceId: number
@@ -671,6 +689,8 @@ export type CommitPdsSpaceWriteResult =
       committed: true
       /** The account's copy of the space, created by this commit or before. */
       spaceId: number
+      /** The change in the authority's space, when `writer` made one. */
+      update: PdsSpaceUpdate | null
       /** Files of blobs that no public or space record names any more. */
       deletedBlobStorageKeys: string[]
     }
@@ -693,8 +713,10 @@ export type RecordPdsSpaceWriterParams = {
   mayWrite: MayWritePdsSpace
 }
 
-/** `recorded` also when the stored commit was already as new. */
-export type RecordPdsSpaceWriterResult = 'recorded' | 'notFound' | 'forbidden'
+/** `recorded` has no `update` when the stored commit was already as new. */
+export type RecordPdsSpaceWriterResult =
+  | { status: 'recorded'; update: PdsSpaceUpdate | null }
+  | { status: 'notFound' | 'forbidden' }
 
 export interface PdsDatabase {
   createPdsRepo(params: CreatePdsRepoParams): Promise<PdsRepo>
@@ -897,13 +919,18 @@ export interface PdsDatabase {
    * Deletes the space's records, ops and blob references, and the blobs no
    * record names any more, and keeps the row as a tombstone with no policy.
    * Its members and writers go too; each notification registration stays,
-   * marked as owed a deletion notice for `PDS_SPACE_NOTICE_WINDOW_MS`.
+   * marked as owed a deletion notice for `PDS_SPACE_NOTICE_WINDOW_MS`
+   * (`notices`, null when there is none).
    */
   deletePdsSpace(params: {
     did: string
     uri: string
     deletedAt?: Date | number
-  }): Promise<{ deleted: boolean; blobStorageKeys: string[] }>
+  }): Promise<{
+    deleted: boolean
+    blobStorageKeys: string[]
+    notices: PdsSpaceNotices | null
+  }>
   getPdsSpaceRecord(params: {
     spaceId: number
     collection: string
@@ -931,14 +958,19 @@ export interface PdsDatabase {
   /** The space's newest `spaceRev`; null before its first write. */
   getPdsSpaceRev(params: { spaceId: number }): Promise<string | null>
   /**
-   * Marks a writer as removed at the space's next `spaceRev`; false when the
+   * Marks a writer as removed at the space's next `spaceRev`; null when the
    * space is gone or the account is not one of its writers.
    */
   removePdsSpaceWriter(params: {
     spaceId: number
     writerDid: string
     nextSpaceRev: NextPdsSpaceRev
-  }): Promise<boolean>
+  }): Promise<PdsSpaceUpdate | null>
+  /** The writer whose latest change is at `spaceRev`; null once it has a newer. */
+  getPdsSpaceWriterAt(params: {
+    spaceId: number
+    spaceRev: string
+  }): Promise<PdsSpaceWriter | null>
   /** Writers after `cursor` (a `spaceRev`), removed ones too, in that order. */
   listPdsSpaceWriters(params: {
     spaceId: number
@@ -949,16 +981,55 @@ export interface PdsDatabase {
   hasPdsSpaceNotifyRegistration(
     params: { spaceId: number } & PdsSpaceNotifyEndpoint
   ): Promise<boolean>
+  /** The space's registrations that have not lapsed. */
+  countPdsSpaceNotifyRegistrations(params: { spaceId: number }): Promise<number>
   /**
-   * Registers or renews an endpoint until `expiresAt`, with no notice owed;
-   * false when the space is gone.
+   * Registers or renews an endpoint until `expiresAt`, with no notice owed.
+   * Nothing is stored when the space is gone (`notFound`), or when the endpoint
+   * is not registered now and `maxRegistrations` others are (`full`).
    */
   putPdsSpaceNotifyRegistration(
     params: {
       spaceId: number
       expiresAt: Date | number
+      maxRegistrations: number
     } & PdsSpaceNotifyEndpoint
-  ): Promise<boolean>
+  ): Promise<'registered' | 'notFound' | 'full'>
+  /**
+   * Whether an update of the space has anyone to go to: a registration that has
+   * not lapsed, or one that has and was not told so.
+   */
+  hasPdsSpaceUpdateAudience(params: { spaceId: number }): Promise<boolean>
+  /** The registrations that have not lapsed at `now`, at most `limit`. */
+  listPdsSpaceNotifyRegistrations(params: {
+    spaceId: number
+    now: Date | number
+    limit: number
+  }): Promise<PdsSpaceNotifyRegistration[]>
+  /**
+   * Marks each registration that lapsed by `now`, once, as owed an expiry
+   * notice until `noticeUntil`, and answers how many.
+   */
+  claimLapsedPdsSpaceNotifyRegistrations(
+    params: PdsSpaceNotices & { now: Date | number }
+  ): Promise<number>
+  /** Registrations still owed one of `notices`, tried at most `attempt` times. */
+  listPdsSpaceNotices(
+    params: PdsSpaceNotices & { attempt: number; limit: number }
+  ): Promise<PdsSpaceNotifyRegistration[]>
+  /**
+   * Records what a try of `notices` came to. `delivered` owe nothing more,
+   * `dropped` are deleted and `failed` have been tried `attempt + 1` times; a
+   * registration that owes another notice since, or none, is left alone.
+   */
+  settlePdsSpaceNotices(
+    params: PdsSpaceNotices & {
+      attempt: number
+      delivered: number[]
+      dropped: number[]
+      failed: number[]
+    }
+  ): Promise<void>
   deletePdsSpaceRecordOpsBefore(params: {
     before: Date | number
   }): Promise<number>
@@ -984,6 +1055,20 @@ export interface PdsDatabase {
   deleteExpiredPdsSpaceNotifyRegistrations(params: {
     lapsedBefore: Date | number
     noticeBefore: Date | number
+  }): Promise<number>
+  /**
+   * Retention: accounts' copies of other authorities' spaces with no record and
+   * no op, last written before the rev `before`.
+   */
+  listEmptyPdsSpaceCopies(params: {
+    before: string
+    limit: number
+  }): Promise<{ spaceId: number; did: string }[]>
+  /** Deletes the copies among `spaceIds` still so; under the repo's lock. */
+  deleteEmptyPdsSpaceCopies(params: {
+    did: string
+    spaceIds: number[]
+    before: string
   }): Promise<number>
   /** The blob, only while a record of that space names it. */
   getPdsSpaceBlob(params: {

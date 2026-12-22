@@ -121,6 +121,7 @@ import {
   type PdsInboundServiceClaims,
   requirePdsInboundServiceAuth
 } from './serviceAuth'
+import { queuePdsSpaceUpdate } from './syncers'
 
 // The atproto Spaces methods (`com.atproto.space.*`): the account's own spaces
 // and its own records in any space for its session, the seven repo reads also
@@ -1437,8 +1438,10 @@ export const handleNotifySpaceRepoUpdate = spaceNotice(
       nextSpaceRev: nextPdsSpaceRev,
       mayWrite: mayWritePdsSpace({ authorityDid: ref.spaceDid, writerDid: iss })
     })
-    if (outcome === 'recorded') return
-    if (outcome === 'notFound' && iss === ref.spaceDid) {
+    if (outcome.status === 'recorded') {
+      return queuePdsSpaceUpdate(database, outcome.update)
+    }
+    if (outcome.status === 'notFound' && iss === ref.spaceDid) {
       throw new PdsSpaceNotFoundError()
     }
     throw writerForbidden()

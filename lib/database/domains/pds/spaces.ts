@@ -14,9 +14,12 @@ import type {
   PdsListedSpace,
   PdsSpace,
   PdsSpaceCopyCap,
+  PdsSpaceNotices,
   PdsSpaceNotifyEndpoint,
+  PdsSpaceNotifyRegistration,
   PdsSpaceRecord,
   PdsSpaceRecordOp,
+  PdsSpaceUpdate,
   PdsSpaceWriter,
   RecordPdsSpaceWriterParams,
   RecordPdsSpaceWriterResult
@@ -25,6 +28,7 @@ import { type DB, type Db, inTransaction } from '@/lib/database/kysely'
 import type {
   PdsBlobs,
   PdsSpaceRecordOplog,
+  PdsSpaceWriters,
   PdsSpaces
 } from '@/lib/database/kysely/db'
 import { forUpdate, timestampValue } from '@/lib/database/kysely/dialect'
@@ -98,6 +102,14 @@ const toOp = (row: Selectable<PdsSpaceRecordOplog>): PdsSpaceRecordOp => ({
   cid: row.cid ?? null,
   prev: row.prev ?? null,
   createdAt: Number(row.createdAt)
+})
+
+const toWriter = (row: Selectable<PdsSpaceWriters>): PdsSpaceWriter => ({
+  writerDid: row.writerDid,
+  repoRev: row.repoRev,
+  data: toBuffer(row.data),
+  spaceRev: row.spaceRev,
+  removedAt: row.removedAt === null ? null : Number(row.removedAt)
 })
 
 const toBlob = (row: Selectable<PdsBlobs>): PdsBlob => ({
@@ -267,7 +279,11 @@ export const deletePdsSpace = async (
     uri,
     deletedAt
   }: { did: string; uri: string; deletedAt?: Date | number }
-): Promise<{ deleted: boolean; blobStorageKeys: string[] }> =>
+): Promise<{
+  deleted: boolean
+  blobStorageKeys: string[]
+  notices: PdsSpaceNotices | null
+}> =>
   inTransaction(db, async (trx) => {
     // Locked before anything goes, so a writer or registration that got in
     // first is seen by the deletes below, and a later one finds a tombstone.
@@ -280,9 +296,11 @@ export const deletePdsSpace = async (
         .where('uri', '=', uri)
         .where('deletedAt', 'is', null)
     ).executeTakeFirst()
-    if (!space) return { deleted: false, blobStorageKeys: [] }
+    if (!space) return { deleted: false, blobStorageKeys: [], notices: null }
+    const spaceId = Number(space.id)
     const at = toDate(deletedAt)
-    const candidates = await deleteSpaceContent(trx, Number(space.id))
+    const noticeUntil = at.getTime() + PDS_SPACE_NOTICE_WINDOW_MS
+    const candidates = await deleteSpaceContent(trx, spaceId)
     await trx
       .deleteFrom('pds_space_members')
       .where('spaceId', '=', space.id)
@@ -293,15 +311,15 @@ export const deletePdsSpace = async (
       .execute()
     // Every registered syncer, a lapsed one included, is owed one notice that
     // the space is gone. It replaces an expiry notice still pending.
-    await trx
+    const owed = await trx
       .updateTable('pds_space_notify_registrations')
       .set({
         pendingNotice: 'spaceDeleted',
         noticeAttempts: 0,
-        noticeUntil: new Date(at.getTime() + PDS_SPACE_NOTICE_WINDOW_MS)
+        noticeUntil: new Date(noticeUntil)
       })
       .where('spaceId', '=', space.id)
-      .execute()
+      .executeTakeFirst()
     await trx
       .updateTable('pds_spaces')
       .set({
@@ -316,7 +334,11 @@ export const deletePdsSpace = async (
       did,
       cids: candidates
     })
-    return { deleted: true, blobStorageKeys }
+    return {
+      deleted: true,
+      blobStorageKeys,
+      notices: Number(owed.numUpdatedRows) > 0 ? { spaceId, noticeUntil } : null
+    }
   })
 
 export const getPdsSpaceRecord = async (
@@ -536,15 +558,15 @@ export const commitPdsSpaceWrite = async (
     if (!updated) return { committed: false, reason: 'conflict' }
     // The update above holds the account's own copy. No commit waits for
     // another account's copy, so two of them never wait for each other.
-    if (writer) {
-      await recordPdsSpaceWriter(trx, {
-        authorityDid: updated.authorityDid,
-        uri: updated.uri,
-        writerDid: did,
-        repoRev: rev,
-        ...writer
-      })
-    }
+    const recorded = writer
+      ? await recordPdsSpaceWriter(trx, {
+          authorityDid: updated.authorityDid,
+          uri: updated.uri,
+          writerDid: did,
+          repoRev: rev,
+          ...writer
+        })
+      : null
 
     const candidates = new Set<string>(
       clear ? await deleteSpaceContent(trx, spaceId) : []
@@ -621,7 +643,12 @@ export const commitPdsSpaceWrite = async (
       did,
       cids: Array.from(candidates)
     })
-    return { committed: true, spaceId, deletedBlobStorageKeys }
+    return {
+      committed: true,
+      spaceId,
+      update: recorded?.status === 'recorded' ? recorded.update : null,
+      deletedBlobStorageKeys
+    }
   })
 }
 
@@ -723,9 +750,9 @@ export const getPdsSpaceRev = async (
 
 /**
  * Moves the account's writer row to its commit `repoRev` at the space's next
- * `spaceRev`; one that is not newer than the stored commit changes nothing. A
- * removed writer that writes again is a writer again. The caller holds the
- * space's row.
+ * `spaceRev`; one that is not newer than the stored commit changes nothing
+ * (null). A removed writer that writes again is a writer again. The caller holds
+ * the space's row.
  */
 const recordSpaceWriter = async (
   trx: Db,
@@ -742,30 +769,28 @@ const recordSpaceWriter = async (
     data: Uint8Array
     nextSpaceRev: NextPdsSpaceRev
   }
-): Promise<void> => {
+): Promise<PdsSpaceUpdate | null> => {
   const stored = await trx
     .selectFrom('pds_space_writers')
     .select('repoRev')
     .where('spaceId', '=', spaceId)
     .where('writerDid', '=', writerDid)
     .executeTakeFirst()
-  if (stored && stored.repoRev >= repoRev) return
-  const row = {
-    repoRev,
-    data: toBuffer(data),
-    spaceRev: nextSpaceRev(await getPdsSpaceRev(trx, { spaceId })),
-    removedAt: null
-  }
+  if (stored && stored.repoRev >= repoRev) return null
+  const prevSpaceRev = await getPdsSpaceRev(trx, { spaceId })
+  const spaceRev = nextSpaceRev(prevSpaceRev)
+  const row = { repoRev, data: toBuffer(data), spaceRev, removedAt: null }
   await trx
     .insertInto('pds_space_writers')
     .values({ spaceId, writerDid, ...row })
     .onConflict((oc) => oc.columns(['spaceId', 'writerDid']).doUpdateSet(row))
     .execute()
+  return { spaceId, spaceRev, prevSpaceRev }
 }
 
 /**
  * Marks the account as no longer a writer, at the space's next `spaceRev`: the
- * row stays, so a listing reports the removal. False when the space is gone or
+ * row stays, so a listing reports the removal. Null when the space is gone or
  * the account is not one of its writers.
  */
 export const removePdsSpaceWriter = async (
@@ -775,10 +800,11 @@ export const removePdsSpaceWriter = async (
     writerDid,
     nextSpaceRev
   }: { spaceId: number; writerDid: string; nextSpaceRev: NextPdsSpaceRev }
-): Promise<boolean> =>
+): Promise<PdsSpaceUpdate | null> =>
   inTransaction(db, async (trx) => {
-    if (!(await lockLiveSpace(trx, spaceId))) return false
-    const spaceRev = nextSpaceRev(await getPdsSpaceRev(trx, { spaceId }))
+    if (!(await lockLiveSpace(trx, spaceId))) return null
+    const prevSpaceRev = await getPdsSpaceRev(trx, { spaceId })
+    const spaceRev = nextSpaceRev(prevSpaceRev)
     const result = await trx
       .updateTable('pds_space_writers')
       .set({ spaceRev, removedAt: new Date() })
@@ -787,6 +813,8 @@ export const removePdsSpaceWriter = async (
       .where('removedAt', 'is', null)
       .executeTakeFirst()
     return Number(result.numUpdatedRows) > 0
+      ? { spaceId, spaceRev, prevSpaceRev }
+      : null
   })
 
 /**
@@ -808,10 +836,15 @@ export const recordPdsSpaceWriter = async (
         .where('uri', '=', uri)
         .where('deletedAt', 'is', null)
     ).executeTakeFirst()
-    if (!space) return 'notFound'
-    if (!mayWrite(space.policy ?? null)) return 'forbidden'
-    await recordSpaceWriter(trx, { spaceId: Number(space.id), ...commit })
-    return 'recorded'
+    if (!space) return { status: 'notFound' }
+    if (!mayWrite(space.policy ?? null)) return { status: 'forbidden' }
+    return {
+      status: 'recorded',
+      update: await recordSpaceWriter(trx, {
+        spaceId: Number(space.id),
+        ...commit
+      })
+    }
   })
 
 /** The space's writers after `cursor`, removed ones too, in `spaceRev` order. */
@@ -833,13 +866,24 @@ export const listPdsSpaceWriters = async (
     .orderBy('spaceRev', 'asc')
     .limit(clampLimit(limit, 100))
     .execute()
-  return rows.map((row) => ({
-    writerDid: row.writerDid,
-    repoRev: row.repoRev,
-    data: toBuffer(row.data),
-    spaceRev: row.spaceRev,
-    removedAt: row.removedAt === null ? null : Number(row.removedAt)
-  }))
+  return rows.map(toWriter)
+}
+
+/**
+ * The writer whose latest change is the one at `spaceRev`, or null: a later
+ * change moved its row to a `spaceRev` of its own.
+ */
+export const getPdsSpaceWriterAt = async (
+  db: Db,
+  { spaceId, spaceRev }: { spaceId: number; spaceRev: string }
+): Promise<PdsSpaceWriter | null> => {
+  const row = await db
+    .selectFrom('pds_space_writers')
+    .selectAll()
+    .where('spaceId', '=', spaceId)
+    .where('spaceRev', '=', spaceRev)
+    .executeTakeFirst()
+  return row ? toWriter(row) : null
 }
 
 // A URI holds no newline, so the pair has one spelling. The endpoint and token
@@ -862,10 +906,25 @@ export const hasPdsSpaceNotifyRegistration = async (
   return row !== undefined
 }
 
+/** The space's registrations that have not lapsed. */
+export const countPdsSpaceNotifyRegistrations = async (
+  db: Db,
+  { spaceId }: { spaceId: number }
+): Promise<number> => {
+  const row = await db
+    .selectFrom('pds_space_notify_registrations')
+    .select(({ fn }) => fn.countAll().as('count'))
+    .where('spaceId', '=', spaceId)
+    .where('expiresAt', '>', timestampValue(new Date()))
+    .executeTakeFirstOrThrow()
+  return Number(row.count)
+}
+
 /**
  * Registers the endpoint and token until `expiresAt`, or renews them: a renewed
- * registration owes no notice of an earlier lapse. False, with nothing stored,
- * when the space is gone.
+ * registration is owed no notice of an earlier lapse. Nothing is stored when
+ * the space is gone, or when the registration is not live and
+ * `maxRegistrations` others are.
  */
 export const putPdsSpaceNotifyRegistration = async (
   db: Db,
@@ -873,11 +932,28 @@ export const putPdsSpaceNotifyRegistration = async (
     spaceId,
     endpoint,
     token,
-    expiresAt
-  }: { spaceId: number; expiresAt: Date | number } & PdsSpaceNotifyEndpoint
-): Promise<boolean> =>
+    expiresAt,
+    maxRegistrations
+  }: {
+    spaceId: number
+    expiresAt: Date | number
+    maxRegistrations: number
+  } & PdsSpaceNotifyEndpoint
+): Promise<'registered' | 'notFound' | 'full'> =>
   inTransaction(db, async (trx) => {
-    if (!(await lockLiveSpace(trx, spaceId))) return false
+    if (!(await lockLiveSpace(trx, spaceId))) return 'notFound'
+    // The lock above keeps two calls from taking the same last place.
+    if (
+      !(await hasPdsSpaceNotifyRegistration(trx, {
+        spaceId,
+        endpoint,
+        token
+      })) &&
+      (await countPdsSpaceNotifyRegistrations(trx, { spaceId })) >=
+        maxRegistrations
+    ) {
+      return 'full'
+    }
     const renewed = {
       expiresAt: toDate(expiresAt),
       expiryNotified: false,
@@ -898,7 +974,162 @@ export const putPdsSpaceNotifyRegistration = async (
         oc.columns(['spaceId', 'registrationKey']).doUpdateSet(renewed)
       )
       .execute()
-    return true
+    return 'registered'
+  })
+
+/**
+ * Whether an update of the space has anyone to go to: a registration that has
+ * not lapsed, or one that has and was not told so.
+ */
+export const hasPdsSpaceUpdateAudience = async (
+  db: Db,
+  { spaceId }: { spaceId: number }
+): Promise<boolean> =>
+  Boolean(
+    await db
+      .selectFrom('pds_space_notify_registrations')
+      .select('id')
+      .where('spaceId', '=', spaceId)
+      .where('expiryNotified', '=', false)
+      .limit(1)
+      .executeTakeFirst()
+  )
+
+const toRegistration = (row: {
+  id: number | string | bigint
+  endpoint: string
+  token: string
+}): PdsSpaceNotifyRegistration => ({
+  id: Number(row.id),
+  endpoint: row.endpoint,
+  token: row.token
+})
+
+/** The registrations that have not lapsed at `now`, at most `limit`. */
+export const listPdsSpaceNotifyRegistrations = async (
+  db: Db,
+  {
+    spaceId,
+    now,
+    limit
+  }: { spaceId: number; now: Date | number; limit: number }
+): Promise<PdsSpaceNotifyRegistration[]> => {
+  const rows = await db
+    .selectFrom('pds_space_notify_registrations')
+    .select(['id', 'endpoint', 'token'])
+    .where('spaceId', '=', spaceId)
+    .where('expiresAt', '>', timestampValue(now))
+    .orderBy('id', 'asc')
+    .limit(limit)
+    .execute()
+  return rows.map(toRegistration)
+}
+
+/**
+ * Marks each registration that lapsed by `now` as owed an expiry notice until
+ * `noticeUntil`, once, and answers how many there were.
+ */
+export const claimLapsedPdsSpaceNotifyRegistrations = async (
+  db: Db,
+  { spaceId, noticeUntil, now }: PdsSpaceNotices & { now: Date | number }
+): Promise<number> =>
+  inTransaction(db, async (trx) => {
+    if (!(await lockLiveSpace(trx, spaceId))) return 0
+    const result = await trx
+      .updateTable('pds_space_notify_registrations')
+      .set({
+        expiryNotified: true,
+        pendingNotice: 'registrationExpired',
+        noticeAttempts: 0,
+        noticeUntil: new Date(noticeUntil)
+      })
+      .where('spaceId', '=', spaceId)
+      .where('expiresAt', '<=', timestampValue(now))
+      .where('expiryNotified', '=', false)
+      .where('pendingNotice', 'is', null)
+      .executeTakeFirst()
+    return Number(result.numUpdatedRows)
+  })
+
+/** Registrations still owed one of the notices, tried at most `attempt` times. */
+export const listPdsSpaceNotices = async (
+  db: Db,
+  {
+    spaceId,
+    noticeUntil,
+    attempt,
+    limit
+  }: PdsSpaceNotices & { attempt: number; limit: number }
+): Promise<PdsSpaceNotifyRegistration[]> => {
+  const rows = await db
+    .selectFrom('pds_space_notify_registrations')
+    .select(['id', 'endpoint', 'token'])
+    .where('spaceId', '=', spaceId)
+    .where('pendingNotice', 'is not', null)
+    .where('noticeUntil', '=', timestampValue(noticeUntil))
+    .where('noticeAttempts', '<=', attempt)
+    .orderBy('id', 'asc')
+    .limit(limit)
+    .execute()
+  return rows.map(toRegistration)
+}
+
+/**
+ * Records what a try of the notices came to: `delivered` are owed nothing more,
+ * `dropped` are deleted and `failed` have been tried `attempt + 1` times. One
+ * renewed, or owed another notice, while its call was open is left alone.
+ */
+export const settlePdsSpaceNotices = async (
+  db: Db,
+  {
+    spaceId,
+    noticeUntil,
+    attempt,
+    delivered,
+    dropped,
+    failed
+  }: PdsSpaceNotices & {
+    attempt: number
+    delivered: number[]
+    dropped: number[]
+    failed: number[]
+  }
+): Promise<void> =>
+  inTransaction(db, async (trx) => {
+    // Held first, a deleted one too, as everything that changes several of its
+    // registrations does, so no two of them wait for each other.
+    await forUpdate(
+      trx,
+      trx.selectFrom('pds_spaces').select('id').where('id', '=', spaceId)
+    ).execute()
+    const batchSize = getWhereInBatchSize(trx, 8)
+    for (const ids of chunkArray(dropped, batchSize)) {
+      await trx
+        .deleteFrom('pds_space_notify_registrations')
+        .where('id', 'in', ids)
+        .where('spaceId', '=', spaceId)
+        .where('pendingNotice', 'is not', null)
+        .where('noticeUntil', '=', timestampValue(noticeUntil))
+        .execute()
+    }
+    for (const [settled, change] of [
+      [
+        delivered,
+        { pendingNotice: null, noticeAttempts: 0, noticeUntil: null }
+      ],
+      [failed, { noticeAttempts: attempt + 1 }]
+    ] as const) {
+      for (const ids of chunkArray([...settled], batchSize)) {
+        await trx
+          .updateTable('pds_space_notify_registrations')
+          .set(change)
+          .where('id', 'in', ids)
+          .where('spaceId', '=', spaceId)
+          .where('pendingNotice', 'is not', null)
+          .where('noticeUntil', '=', timestampValue(noticeUntil))
+          .execute()
+      }
+    }
   })
 
 /** Retention: ops older than `before`, every space. */
@@ -1004,6 +1235,59 @@ export const deleteExpiredPdsSpaceNotifyRegistrations = async (
     )
     .executeTakeFirst()
   return Number(result.numDeletedRows)
+}
+
+// An account's copy of another authority's space that lost its last record, and
+// whose ops have been pruned: what is left is a name in `listSpaces`.
+const isEmptySpaceCopy =
+  (before: string) => (eb: ExpressionBuilder<DB, 'pds_spaces'>) =>
+    eb.and([
+      eb('pds_spaces.authorityDid', '!=', eb.ref('pds_spaces.did')),
+      eb('pds_spaces.rev', '<', before),
+      ...(['pds_space_records', 'pds_space_record_oplog'] as const).map(
+        (table) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom(table)
+                .select(sql`1`.as('one'))
+                .whereRef(`${table}.spaceId`, '=', 'pds_spaces.id')
+            )
+          )
+      )
+    ])
+
+/** Retention: empty copies last written before the rev `before`. */
+export const listEmptyPdsSpaceCopies = async (
+  db: Db,
+  { before, limit }: { before: string; limit: number }
+): Promise<{ spaceId: number; did: string }[]> => {
+  const rows = await db
+    .selectFrom('pds_spaces')
+    .select(['id', 'did'])
+    .where(isEmptySpaceCopy(before))
+    .orderBy('id', 'asc')
+    .limit(limit)
+    .execute()
+  return rows.map((row) => ({ spaceId: Number(row.id), did: row.did }))
+}
+
+/** Deletes the copies among `spaceIds` that are empty still. */
+export const deleteEmptyPdsSpaceCopies = async (
+  db: Db,
+  { did, spaceIds, before }: { did: string; spaceIds: number[]; before: string }
+): Promise<number> => {
+  let deleted = 0
+  for (const ids of chunkArray(spaceIds, getWhereInBatchSize(db, 2))) {
+    const result = await db
+      .deleteFrom('pds_spaces')
+      .where('did', '=', did)
+      .where('id', 'in', ids)
+      .where(isEmptySpaceCopy(before))
+      .executeTakeFirst()
+    deleted += Number(result.numDeletedRows)
+  }
+  return deleted
 }
 
 export const getPdsSpaceBlob = async (
@@ -1187,13 +1471,22 @@ export const pdsSpaceQueries = {
   recordPdsSpaceWriter,
   removePdsSpaceWriter,
   listPdsSpaceWriters,
+  getPdsSpaceWriterAt,
   hasPdsSpaceNotifyRegistration,
+  countPdsSpaceNotifyRegistrations,
   putPdsSpaceNotifyRegistration,
+  hasPdsSpaceUpdateAudience,
+  listPdsSpaceNotifyRegistrations,
+  claimLapsedPdsSpaceNotifyRegistrations,
+  listPdsSpaceNotices,
+  settlePdsSpaceNotices,
   deletePdsSpaceRecordOpsBefore,
   addPdsSpaceRevokedCredentials,
   isPdsSpaceCredentialRevoked,
   deleteExpiredPdsSpaceRevokedCredentials,
   deleteExpiredPdsSpaceNotifyRegistrations,
+  listEmptyPdsSpaceCopies,
+  deleteEmptyPdsSpaceCopies,
   getPdsSpaceBlob,
   listPdsSpaceBlobs
 }

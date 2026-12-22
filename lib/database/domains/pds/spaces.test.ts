@@ -325,6 +325,7 @@ describe('PDS spaces database domain', () => {
       expect(first).toEqual({
         committed: true,
         spaceId: space.id,
+        update: null,
         deletedBlobStorageKeys: []
       })
 
@@ -507,7 +508,8 @@ describe('PDS spaces database domain', () => {
       const result = await database.deletePdsSpace({ did, uri: space.uri })
       expect(result).toEqual({
         deleted: true,
-        blobStorageKeys: [`pds-blobs/${did}/bafy-space-only`]
+        blobStorageKeys: [`pds-blobs/${did}/bafy-space-only`],
+        notices: null
       })
       expect(
         await database.getPdsBlob({ did, cid: 'bafy-shared' })
@@ -536,7 +538,8 @@ describe('PDS spaces database domain', () => {
       ).toBe(false)
       expect(await database.deletePdsSpace({ did, uri: space.uri })).toEqual({
         deleted: false,
-        blobStorageKeys: []
+        blobStorageKeys: [],
+        notices: null
       })
       // Writes to a deleted space are refused.
       expect(
@@ -709,9 +712,29 @@ describe('PDS spaces database domain', () => {
         { spaceRev: null }
       ])
 
-      await commit(did, space.id, null, '3kaaaaaaaaaa2')
+      const update = { spaceId: space.id, spaceRev: '0001', prevSpaceRev: null }
+      expect(await commit(did, space.id, null, '3kaaaaaaaaaa2')).toMatchObject({
+        update
+      })
+      expect(
+        await database.getPdsSpaceWriterAt({
+          spaceId: space.id,
+          spaceRev: '0001'
+        })
+      ).toMatchObject({ writerDid: did, repoRev: '3kaaaaaaaaaa2' })
       const second = new Uint8Array(32).fill(4)
-      await commit(did, space.id, '3kaaaaaaaaaa2', '3kaaaaaaaaaa3', second)
+      expect(
+        await commit(did, space.id, '3kaaaaaaaaaa2', '3kaaaaaaaaaa3', second)
+      ).toMatchObject({
+        update: { spaceId: space.id, spaceRev: '0002', prevSpaceRev: '0001' }
+      })
+      // The newer commit took the writer's row with it.
+      expect(
+        await database.getPdsSpaceWriterAt({
+          spaceId: space.id,
+          spaceRev: '0001'
+        })
+      ).toBeNull()
       expect(await database.listPdsSpaceWriters({ spaceId: space.id })).toEqual(
         [
           {
@@ -765,9 +788,13 @@ describe('PDS spaces database domain', () => {
       const remove = (writerDid: string, spaceId = space.id) =>
         database.removePdsSpaceWriter({ spaceId, writerDid, nextSpaceRev })
 
-      expect(await remove(did)).toBe(true)
-      expect(await remove(did)).toBe(false)
-      expect(await remove('did:plc:never')).toBe(false)
+      expect(await remove(did)).toEqual({
+        spaceId: space.id,
+        spaceRev: '0003',
+        prevSpaceRev: '0002'
+      })
+      expect(await remove(did)).toBeNull()
+      expect(await remove('did:plc:never')).toBeNull()
       const writers = await database.listPdsSpaceWriters({ spaceId: space.id })
       expect(writers).toMatchObject([
         { writerDid: 'did:plc:friend', spaceRev: '0002', removedAt: null },
@@ -780,7 +807,7 @@ describe('PDS spaces database domain', () => {
       ).toMatchObject({ writerDid: did, spaceRev: '0004', removedAt: null })
 
       await database.deletePdsSpace({ did, uri: space.uri })
-      expect(await remove('did:plc:friend')).toBe(false)
+      expect(await remove('did:plc:friend')).toBeNull()
     })
 
     it('pages writers in spaceRev order from a cursor', async () => {
@@ -1101,18 +1128,25 @@ describe('PDS spaces database domain', () => {
           nextSpaceRev,
           mayWrite: () => mayWrite
         })
-      expect(await record('3kaaaaaaaaaa2', { mayWrite: false })).toBe(
-        'forbidden'
-      )
-      expect(await record('3kaaaaaaaaaa2', { uri: `${space.uri}x` })).toBe(
-        'notFound'
-      )
+      expect(await record('3kaaaaaaaaaa2', { mayWrite: false })).toEqual({
+        status: 'forbidden'
+      })
+      expect(await record('3kaaaaaaaaaa2', { uri: `${space.uri}x` })).toEqual({
+        status: 'notFound'
+      })
       expect(await database.getPdsSpaceRev({ spaceId: space.id })).toBeNull()
 
-      expect(await record('3kaaaaaaaaaa4')).toBe('recorded')
+      expect(await record('3kaaaaaaaaaa4')).toEqual({
+        status: 'recorded',
+        update: { spaceId: space.id, spaceRev: '0001', prevSpaceRev: null }
+      })
       // An older commit, and the same one again, change nothing.
-      expect(await record('3kaaaaaaaaaa3')).toBe('recorded')
-      expect(await record('3kaaaaaaaaaa4')).toBe('recorded')
+      for (const repoRev of ['3kaaaaaaaaaa3', '3kaaaaaaaaaa4']) {
+        expect(await record(repoRev)).toEqual({
+          status: 'recorded',
+          update: null
+        })
+      }
       expect(
         await database.listPdsSpaceWriters({ spaceId: space.id })
       ).toMatchObject([{ repoRev: '3kaaaaaaaaaa4', spaceRev: '0001' }])
@@ -1130,7 +1164,7 @@ describe('PDS spaces database domain', () => {
           nextSpaceRev,
           mayWrite: () => true
         })
-      ).toBe('notFound')
+      ).toEqual({ status: 'notFound' })
     })
 
     it('gives writers noticed at once their own spaceRev, and none to a space deleted meanwhile', async () => {
@@ -1194,9 +1228,10 @@ describe('PDS spaces database domain', () => {
         await database.putPdsSpaceNotifyRegistration({
           spaceId: space.id,
           ...NOTIFY,
-          expiresAt: EXPIRES_AT - 60_000
+          expiresAt: EXPIRES_AT - 60_000,
+          maxRegistrations: 200
         })
-      ).toBe(true)
+      ).toBe('registered')
       expect(await known()).toBe(true)
       expect(await known(other.id)).toBe(false)
       expect(await known(space.id, { ...NOTIFY, token: 'token-b' })).toBe(false)
@@ -1215,7 +1250,8 @@ describe('PDS spaces database domain', () => {
       await database.putPdsSpaceNotifyRegistration({
         spaceId: space.id,
         ...NOTIFY,
-        expiresAt: EXPIRES_AT
+        expiresAt: EXPIRES_AT,
+        maxRegistrations: 200
       })
       const [row, ...rest] = await registrations(space.id)
       expect(rest).toEqual([])
@@ -1236,7 +1272,8 @@ describe('PDS spaces database domain', () => {
       await database.putPdsSpaceNotifyRegistration({
         spaceId: space.id,
         ...NOTIFY,
-        expiresAt: Date.now() - 1_000
+        expiresAt: Date.now() - 1_000,
+        maxRegistrations: 200
       })
       expect(await known()).toBe(false)
     })
@@ -1248,9 +1285,10 @@ describe('PDS spaces database domain', () => {
           spaceId,
           endpoint: NOTIFY.endpoint,
           token,
-          expiresAt: EXPIRES_AT
+          expiresAt: EXPIRES_AT,
+          maxRegistrations: 200
         })
-      expect(await put(999_999_999, 'nowhere')).toBe(false)
+      expect(await put(999_999_999, 'nowhere')).toBe('notFound')
       for (let i = 0; i < 5; i++) {
         const space = await createSpace(did, 'com.example.space', `gone${i}`)
         const stored = await Promise.all([
@@ -1262,12 +1300,19 @@ describe('PDS spaces database domain', () => {
         // Whatever was stored got in before the deletion, which marked it.
         const rows = await registrations(space.id)
         expect(rows).toHaveLength(
-          [stored[0], stored[1], stored[3]].filter(Boolean).length
+          [stored[0], stored[1], stored[3]].filter(
+            (result) => result === 'registered'
+          ).length
         )
         for (const row of rows) {
           expect(row.pendingNotice).toBe('spaceDeleted')
         }
-        expect(await put(space.id, 'late')).toBe(false)
+        expect(stored[2].notices).toEqual(
+          rows.length > 0
+            ? { spaceId: space.id, noticeUntil: Number(rows[0].noticeUntil) }
+            : null
+        )
+        expect(await put(space.id, 'late')).toBe('notFound')
       }
 
       // The same when the whole account goes: no row outlives its space, however
@@ -1287,6 +1332,144 @@ describe('PDS spaces database domain', () => {
         ])
         expect(await registrations(space.id)).toEqual([])
       }
+    })
+
+    it('holds so many live ones per space, however many ask at once', async () => {
+      const space = await createSpace(await createRepo())
+      const put = (token: string, expiresAt = EXPIRES_AT) =>
+        database.putPdsSpaceNotifyRegistration({
+          spaceId: space.id,
+          endpoint: NOTIFY.endpoint,
+          token,
+          expiresAt,
+          maxRegistrations: 3
+        })
+      const count = () =>
+        database.countPdsSpaceNotifyRegistrations({ spaceId: space.id })
+      // Lapsed ones take no place.
+      for (const token of ['old', 'older']) {
+        expect(await put(token, Date.now() - 1_000)).toBe('registered')
+      }
+      expect(await count()).toBe(0)
+      const results = await Promise.all(
+        ['a', 'b', 'c', 'd', 'e', 'f'].map((token) => put(token))
+      )
+      expect(results.toSorted()).toEqual([
+        ...Array(3).fill('full'),
+        ...Array(3).fill('registered')
+      ])
+      expect(await count()).toBe(3)
+      // One that has a place keeps it, and one that lapsed needs a new one.
+      const live = ['a', 'b', 'c', 'd', 'e', 'f'][results.indexOf('registered')]
+      expect(await put(live)).toBe('registered')
+      expect(await put('old')).toBe('full')
+      expect(await count()).toBe(3)
+    })
+
+    it('are claimed once when they lapse, and settled only for the notice that was sent', async () => {
+      const did = await createRepo()
+      const space = await createSpace(did)
+      const spaceId = space.id
+      const now = Date.now()
+      const put = (token: string, expiresAt: number) =>
+        database.putPdsSpaceNotifyRegistration({
+          spaceId,
+          endpoint: NOTIFY.endpoint,
+          token,
+          expiresAt,
+          maxRegistrations: 200
+        })
+      const audience = () => database.hasPdsSpaceUpdateAudience({ spaceId })
+      expect(await audience()).toBe(false)
+      for (const token of ['a', 'b', 'c', 'd']) await put(token, now)
+      expect(await audience()).toBe(true)
+      const notices = { spaceId, noticeUntil: now + 60_000 }
+      const claims = await Promise.all(
+        [1, 2, 3].map(() =>
+          database.claimLapsedPdsSpaceNotifyRegistrations({ ...notices, now })
+        )
+      )
+      expect(claims.toSorted()).toEqual([0, 0, 4])
+      // All were told, or will be, that they lapsed: an update has nobody.
+      expect(await audience()).toBe(false)
+      await put('live', now + 60_000)
+      expect(
+        await database.listPdsSpaceNotifyRegistrations({
+          spaceId,
+          now,
+          limit: 200
+        })
+      ).toEqual([
+        { id: expect.any(Number), endpoint: NOTIFY.endpoint, token: 'live' }
+      ])
+
+      const owed = async (attempt: number, noticeUntil = notices.noticeUntil) =>
+        (
+          await database.listPdsSpaceNotices({
+            spaceId,
+            noticeUntil,
+            attempt,
+            limit: 200
+          })
+        ).map(({ token }) => token)
+      expect(await owed(0)).toEqual(['a', 'b', 'c', 'd'])
+      expect(await owed(0, notices.noticeUntil + 1)).toEqual([])
+      const idOf = Object.fromEntries(
+        (await registrations(spaceId)).map(({ id, token }) => [
+          token,
+          Number(id)
+        ])
+      )
+      // Renewed after its call began, so what came of that says nothing.
+      await put('d', now + 60_000)
+      const settle = (attempt: number, change: Record<string, number[]>) =>
+        database.settlePdsSpaceNotices({
+          ...notices,
+          attempt,
+          delivered: [],
+          dropped: [],
+          failed: [],
+          ...change
+        })
+      await settle(0, {
+        delivered: [idOf.a],
+        dropped: [idOf.b, idOf.d, idOf.live],
+        failed: [idOf.c]
+      })
+      expect(
+        (await registrations(spaceId)).map((row) => [
+          row.token,
+          row.pendingNotice,
+          row.noticeAttempts
+        ])
+      ).toEqual([
+        ['a', null, 0],
+        ['c', 'registrationExpired', 1],
+        ['d', null, 0],
+        ['live', null, 0]
+      ])
+      expect(await owed(0)).toEqual([])
+      expect(await owed(1)).toEqual(['c'])
+
+      // The space goes: every one is owed that instead, by its own deadline.
+      const { notices: deletion } = await database.deletePdsSpace({
+        did,
+        uri: space.uri
+      })
+      await settle(1, { dropped: [idOf.c], delivered: [idOf.a] })
+      expect(await owed(5)).toEqual([])
+      expect(await owed(0, deletion!.noticeUntil)).toEqual([
+        'a',
+        'c',
+        'd',
+        'live'
+      ])
+      expect(
+        await database.claimLapsedPdsSpaceNotifyRegistrations({
+          ...notices,
+          now
+        })
+      ).toBe(0)
     })
   })
 

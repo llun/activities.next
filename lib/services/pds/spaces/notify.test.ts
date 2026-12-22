@@ -384,25 +384,17 @@ describe('Spaces write notices to an authority', () => {
       })
     })
 
-    it('ends at once, with no lookup or budget, for an authority that can have no address', async () => {
-      const warn = vi.spyOn(logger, 'warn').mockReturnValue(undefined)
-      const authorities = ['did:web:localhost', 'did:plc:short']
-      for (const authority of authorities) {
+    it('queues nothing for an authority that can have no address', async () => {
+      for (const authority of ['did:web:localhost', 'did:plc:short']) {
         const ref = new SpaceRef(
           authority as never,
           TYPE as never,
           'x' as never
         )
-        await write(ref)
-        const job = takeJob()
-        const consume = vi.spyOn(database, 'consumeRateLimit')
-        await run(job)
-        expect(consume, authority).not.toHaveBeenCalled()
-        consume.mockRestore()
+        expect((await write(ref)).rev, authority).toBe((await copyOf(ref)).rev)
       }
       expect(publish).not.toHaveBeenCalled()
       expect(safeRemoteFetch).not.toHaveBeenCalled()
-      expect(warn).toHaveBeenCalledTimes(authorities.length)
     })
 
     it('ends on a refusal, and goes on after 429, a server error or no connection', async () => {
