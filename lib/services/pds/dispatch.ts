@@ -292,8 +292,7 @@ export const getPdsXrpcDispatchEntry = (
  * Whether `entry` may run on `pdsDomain`: public reads always, every other
  * category only while the domain's "Sign in from Bluesky apps" switch is on
  * (its row's value, else ACTIVITIES_BLUESKY_PDS's `clientSignIn`), read now.
- * Spaces also need the domain's `oauth` and `spaces.enabled` flags, since
- * only an OAuth session with a `space:` permission may call them.
+ * Spaces also need the domain's `oauth` and `spaces.enabled` flags.
  */
 export const isPdsXrpcCategoryEnabled = async (
   entry: PdsXrpcDispatchEntry,

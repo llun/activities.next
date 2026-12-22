@@ -338,6 +338,16 @@ describe('rateLimit domain', () => {
     )
   })
 
+  it('takes a window with a fraction of a millisecond, rounded up', async () => {
+    await consume('fraction', { windowMs: 1_000.25 })
+    const row = await db
+      .selectFrom('rateLimit')
+      .select('lastRequest')
+      .where('key', '=', `${KEY_PREFIX}test:fraction`)
+      .executeTakeFirstOrThrow()
+    expect(Number(row.lastRequest)).toBe(2_001)
+  })
+
   it('deletes only its own expired rows, bounded by the batch size', async () => {
     const now = 10_000
     await db

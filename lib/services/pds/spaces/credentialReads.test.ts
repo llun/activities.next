@@ -328,7 +328,7 @@ describe('Spaces reads and notices for other servers', () => {
     ).headers
 
   const send = async (
-    method: 'GET' | 'POST',
+    method: 'GET' | 'HEAD' | 'POST',
     nsid: string,
     {
       params = {},
@@ -353,7 +353,8 @@ describe('Spaces reads and notices for other servers', () => {
       { params: Promise.resolve({ nsid: [nsid] }) }
     )
     const bytes = new Uint8Array(await res.arrayBuffer())
-    const isJson = res.headers.get('content-type')?.includes('json')
+    const isJson =
+      bytes.length > 0 && res.headers.get('content-type')?.includes('json')
     return {
       status: res.status,
       headers: res.headers,
@@ -390,7 +391,8 @@ describe('Spaces reads and notices for other servers', () => {
       credential,
       audience = repo,
       headers = {},
-      askMac = true
+      askMac = true,
+      method = 'GET'
     }: {
       uri?: string
       repo?: string
@@ -398,6 +400,7 @@ describe('Spaces reads and notices for other servers', () => {
       audience?: string
       headers?: Record<string, string>
       askMac?: boolean
+      method?: 'GET' | 'HEAD'
     } = {}
   ) => {
     const [, params, profile] = READS.find(([entry]) => entry === name)!
@@ -405,7 +408,7 @@ describe('Spaces reads and notices for other servers', () => {
       repo,
       askMac ? profile : null
     )
-    const answer = await send('GET', `com.atproto.space.${name}`, {
+    const answer = await send(method, `com.atproto.space.${name}`, {
       params: {
         ...params,
         ...(name === 'getBlob' ? { cid: blobCid } : {}),
@@ -523,40 +526,37 @@ describe('Spaces reads and notices for other servers', () => {
     })
 
     it('finds nothing in the repo of an account that does not hold the space', async () => {
-      const credential = await mint(space)
-      for (const [name, , profile, missing] of READS) {
-        const answer = await read(name, { repo: LISTED, credential })
-        if (profile) {
-          // LISTED has no KEM key: asking must not create one.
-          expect(answer, name).toMatchObject({
-            status: 400,
-            body: {
-              error: 'InvalidSpaceMac',
-              message: 'Account has no KEM key'
-            }
-          })
-        } else if (missing) {
-          expect(answer.body.error, name).toBe(missing)
-        } else {
-          expect(answer.status, name).toBe(200)
-          expect(answer.body.records ?? answer.body.cids, name).toEqual([])
+      // LISTED has no KEM key and OWNER has one: anyone can name a space of
+      // their own, so no answer may show which, whatever MAC is asked for.
+      const cases = [
+        { repo: LISTED },
+        { repo: LISTED, askMac: false },
+        { uri: `at:space/${OWNER}/${TYPE}/never` },
+        { uri: `at:space/${OWNER}/${TYPE}/never`, askMac: false }
+      ]
+      for (const options of cases)
+        for (const [name, , , missing] of READS) {
+          const answer = await read(name, options)
+          if (missing) {
+            expect(answer, name).toMatchObject({
+              status: 400,
+              body: { error: missing }
+            })
+          } else {
+            expect(answer.status, name).toBe(200)
+            expect(answer.body.records ?? answer.body.cids, name).toEqual([])
+          }
         }
-      }
       expect(await database.getPdsRepoKemKey({ did: LISTED })).toBeNull()
+    })
 
-      // The same where the account has a KEM key: a space nobody made.
-      const gone = `at:space/${OWNER}/${TYPE}/never`
-      for (const [name, , , missing] of READS) {
-        const answer = await read(name, { uri: gone })
-        if (missing) {
-          expect(answer, name).toMatchObject({
-            status: 400,
-            body: { error: missing }
-          })
-        } else {
-          expect(answer.status, name).toBe(200)
-          expect(answer.body.records ?? answer.body.cids, name).toEqual([])
-        }
+    it('answers HEAD as GET, without the body', async () => {
+      for (const [name, , profile] of READS) {
+        const head = await read(name, { method: 'HEAD' })
+        expect(head.status, name).toBe(200)
+        expect(head.bytes, name).toHaveLength(0)
+        expect(head.headers.get('cache-control')).toBe('private, no-store')
+        expect(head.headers.has('signature'), name).toBe(profile !== null)
       }
     })
 
@@ -1113,12 +1113,12 @@ describe('Spaces reads and notices for other servers', () => {
         status: 401,
         body: { error: 'CredentialRevoked' }
       })
-      // An hour, a credential's longest life, and the clock skew twice.
+      // Twice an hour, a credential's longest life.
       const expiries = await revokedExpiries()
       expect(expiries).toHaveLength(2)
       for (const expiresAt of expiries) {
-        expect(expiresAt).toBeGreaterThanOrEqual(before + 3_610_000)
-        expect(expiresAt).toBeLessThanOrEqual(Date.now() + 3_610_000)
+        expect(expiresAt).toBeGreaterThanOrEqual(before + 7_200_000)
+        expect(expiresAt).toBeLessThanOrEqual(Date.now() + 7_200_000)
       }
       expect(lookups()).toEqual([])
     })
@@ -1126,7 +1126,7 @@ describe('Spaces reads and notices for other servers', () => {
     it('takes an authority elsewhere at its word about its own spaces only', async () => {
       const key = await P256Keypair.create()
       plcAnswers(() => key)
-      const uri = `at:space/${REMOTE}/${TYPE}/revoked`
+      const uri = await holdRemoteSpace(REMOTE, 'revoked')
       expect((await notify({ uri, keypair: key })).status).toBe(200)
       expect(lookups()).toEqual([`https://plc.directory/${REMOTE}/data`])
       expect(await revokedExpiries()).toHaveLength(1)
@@ -1139,6 +1139,46 @@ describe('Spaces reads and notices for other servers', () => {
         }
       })
       expect(await revokedExpiries()).toHaveLength(1)
+    })
+
+    it('stores nothing about a space the account holds no copy of, and answers the same', async () => {
+      const key = await P256Keypair.create()
+      plcAnswers(() => key)
+      const shown = ({
+        status,
+        bytes,
+        headers
+      }: Awaited<ReturnType<typeof notify>>) => ({
+        status,
+        bytes: bytes.length,
+        headers: Array.from(headers)
+          .map(([name]) => name)
+          .sort()
+      })
+      const uri = `at:space/${REMOTE}/${TYPE}/nobodys`
+      const unheld = await notify({ uri, keypair: key })
+      expect(await revokedExpiries()).toEqual([])
+      // OWNER holds it, but the notice is for LISTED.
+      const elsewhere = await notify({ aud: LISTED })
+      expect(await revokedExpiries()).toEqual([])
+
+      const held = await notify()
+      expect(await revokedExpiries()).toHaveLength(1)
+      expect(held.status).toBe(200)
+      expect(shown(unheld)).toEqual(shown(held))
+      expect(shown(elsewhere)).toEqual(shown(held))
+    })
+
+    it('takes a token whose times have a fraction of a second', async () => {
+      const now = Date.now() / 1000
+      const token = await serviceToken(
+        { iss: OWNER, iat: now, exp: now + 60.123456 },
+        signingKeys.get(OWNER)!
+      )
+      expect((await notify({ token })).status).toBe(200)
+      expect(await notify({ token })).toMatchObject({
+        body: { error: 'JwtReplayed' }
+      })
     })
 
     it('is taken for an account that is turned off or taken down', async () => {
@@ -1200,6 +1240,11 @@ describe('Spaces reads and notices for other servers', () => {
           'another algorithm',
           await serviceToken({ ...base, header: { alg: 'none' } }, key),
           'BadJwtSignature'
+        ],
+        [
+          'an empty algorithm',
+          await serviceToken({ ...base, header: { alg: '' } }, key),
+          'BadJwt'
         ]
       ]
       for (const [what, token, error] of cases) {
@@ -1282,12 +1327,17 @@ describe('Spaces reads and notices for other servers', () => {
     const uri = `at:space/${REMOTE}/${TYPE}/logged`
     const credential = await mint(uri, { keypair: signingKeys.get(OWNER)! })
     const headers = await credentialHeaders(credential, OWNER)
-    // An unreadable key, a forged signature, a revoked credential, a failure.
+    // Unreadable keys, a forged signature, a revoked credential, a failure.
     await read('listRecords', { uri, credential })
     await read('listRecords', {
       credential: await mint(space, { keypair: signingKeys.get(LISTED)! })
     })
     await notify({ uri, iss: REMOTE, keypair: signingKeys.get(OWNER)! })
+    const revoked = await mint(space)
+    expect((await notify({ credentials: [jtiOf(revoked)] })).status).toBe(200)
+    expect(
+      (await read('listRecords', { credential: revoked })).body.error
+    ).toBe('CredentialRevoked')
     vi.spyOn(database, 'isPdsSpaceCredentialRevoked').mockRejectedValue(
       new Error('boom')
     )
@@ -1302,6 +1352,8 @@ describe('Spaces reads and notices for other servers', () => {
       credential,
       credential.split('.')[2],
       jtiOf(credential),
+      revoked,
+      jtiOf(revoked),
       headers.signature,
       reader.did(),
       'at:space',

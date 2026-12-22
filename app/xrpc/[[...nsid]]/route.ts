@@ -95,6 +95,12 @@ const traceAttributes = async (
   return nsid && isValidNsid(nsid) ? { nsid } : {}
 }
 
+// A Spaces query names a private space, who holds it and what is in it.
+const isSpacesRequest = (req: NextRequest): boolean =>
+  /^\/xrpc\/com\.atproto\.\w*space\./i.test(
+    decodeURIComponent(req.nextUrl.pathname)
+  )
+
 export const OPTIONS = async (
   req: NextRequest,
   context: { params: Promise<Params> }
@@ -117,13 +123,13 @@ export const OPTIONS = async (
 export const GET = traceApiRoute<Params>(
   'xrpcGet',
   (req, context) => handleGetOrHead(req, context, false),
-  { addAttributes: traceAttributes }
+  { addAttributes: traceAttributes, isPrivateQuery: isSpacesRequest }
 )
 
 export const HEAD = traceApiRoute<Params>(
   'xrpcHead',
   (req, context) => handleGetOrHead(req, context, true),
-  { addAttributes: traceAttributes }
+  { addAttributes: traceAttributes, isPrivateQuery: isSpacesRequest }
 )
 
 const handlePostInner = async (
@@ -155,7 +161,7 @@ export const POST = traceApiRoute<Params>(
   'xrpcPost',
   async (req, context) =>
     finishXrpcResponse(await handlePostInner(req, context), req),
-  { addAttributes: traceAttributes }
+  { addAttributes: traceAttributes, isPrivateQuery: isSpacesRequest }
 )
 
 const handleUnsupportedMethod = async (

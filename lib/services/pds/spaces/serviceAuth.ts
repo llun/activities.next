@@ -36,6 +36,7 @@ const parseToken = (req: Request, lxm: string) => {
     parts.length !== 3 ||
     !header ||
     typeof header.alg !== 'string' ||
+    !header.alg ||
     !claims ||
     typeof claims.iss !== 'string' ||
     typeof claims.aud !== 'string' ||

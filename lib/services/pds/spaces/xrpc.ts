@@ -7,7 +7,6 @@ import {
 } from '@atproto/oauth-scopes'
 import { cborToLexRecord } from '@atproto/repo'
 import {
-  CLOCK_SKEW_SEC,
   COMMIT_MAC_PROFILE,
   type CreateMacParams,
   LtHash,
@@ -688,7 +687,7 @@ type SpaceRepoRead<T> = {
   ref: SpaceRef
   /** Null when `params.repo` holds no live copy of the space. */
   space: PdsSpace | null
-  /** The MAC to answer with; always there for a credential's read. */
+  /** The MAC to answer with; always there for a credential's read of a space the repo holds. */
   mac: CreateMacParams | undefined
 }
 
@@ -714,25 +713,29 @@ const spaceRepoRead =
       if (params instanceof Response) return params
       const ref = toSpaceRef(params.space)
       await authorize(ref, params.repo)
-      const space = await database.getPdsSpace({
+      const row = await database.getPdsSpace({
         did: params.repo,
         uri: ref.toString()
       })
-      const mac = macProfile
-        ? await getPdsSpaceMacRequest(
-            database,
-            context.req,
-            params.repo,
-            macProfile,
-            { required: byCredential }
-          )
-        : undefined
+      const space = row && row.deletedAt === null ? row : null
+      // Anyone may name a space of their own in a credential, so the KEM key
+      // is used (and whether there is one shown) only for a space held here.
+      const mac =
+        macProfile && (space || !byCredential)
+          ? await getPdsSpaceMacRequest(
+              database,
+              context.req,
+              params.repo,
+              macProfile,
+              { required: byCredential }
+            )
+          : undefined
       return run({
         database,
         context,
         params,
         ref,
-        space: space && space.deletedAt === null ? space : null,
+        space,
         mac
       })
     }
@@ -1024,10 +1027,9 @@ export const handleListSpaceBlobs = spaceRepoRead(
 
 // The reference PDS's cap on a JSON body: a notice holds up to 100 `jti`s.
 const MAX_NOTICE_BYTES = 150 * 1024
-// No credential of the space outlives its longest lifetime, with the clock
-// skew allowed to whoever signed it and whoever reads it.
-const REVOKED_CREDENTIAL_TTL_MS =
-  (SPACE_CREDENTIAL_MAX_AGE_SEC + 2 * CLOCK_SKEW_SEC) * 1000
+// Twice a credential's longest lifetime: one dated ahead by an authority whose
+// clock is fast becomes good here later than the notice about it.
+const REVOKED_CREDENTIAL_TTL_MS = 2 * SPACE_CREDENTIAL_MAX_AGE_SEC * 1000
 
 const CredentialsRevokedBody = z.object({
   space: Space,
@@ -1041,7 +1043,9 @@ const forbidden = (message: string) => new PdsError(message, 'Forbidden', 403)
  * credentials (`jti`s) of that space to refuse here from now on. The call's
  * service auth must be the authority's own, for an account hosted on this
  * domain that may use Spaces (turned off or taken down included); any other
- * account is refused as one that is not here, before its key is looked up.
+ * account is refused as one that is not here, before its key is looked up. A
+ * notice about a space the account holds no copy of, not even a deleted one,
+ * stores nothing (any DID may send them) and answers the same.
  */
 export const handleNotifySpaceCredentialsRevoked: PdsXrpcHandler = async ({
   req,
@@ -1090,7 +1094,7 @@ export const handleNotifySpaceCredentialsRevoked: PdsXrpcHandler = async ({
             'Revocation audience does not match a repo hosted here'
           )
         }
-        return { iss, space: ref.toString(), jtis: body.credentials }
+        return { iss, aud, space: ref.toString(), jtis: body.credentials }
       }
     )
     if (notice instanceof Response) return notice
@@ -1102,11 +1106,13 @@ export const handleNotifySpaceCredentialsRevoked: PdsXrpcHandler = async ({
         limit
       )
     }
-    await database.addPdsSpaceRevokedCredentials({
-      space: notice.space,
-      jtis: notice.jtis,
-      expiresAt: Date.now() + REVOKED_CREDENTIAL_TTL_MS
-    })
+    if (await database.getPdsSpace({ did: notice.aud, uri: notice.space })) {
+      await database.addPdsSpaceRevokedCredentials({
+        space: notice.space,
+        jtis: notice.jtis,
+        expiresAt: Date.now() + REVOKED_CREDENTIAL_TTL_MS
+      })
+    }
     return withXrpcRateLimitHeaders(xrpcEmptyResponse(), limit)
   }
   try {

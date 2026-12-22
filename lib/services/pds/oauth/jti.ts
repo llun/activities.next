@@ -4,12 +4,12 @@ import { APP_RATE_LIMIT_KEY_PREFIX } from '@/lib/database/domains/rateLimit/type
 import type { Database } from '@/lib/database/types'
 
 /**
- * Spends a single-use `jti` (a DPoP proof's or a client assertion's), the same
- * way `consumePdsServiceAuthJti` spends a service-auth token's: one row in the
+ * Spends a single-use `jti` (a DPoP proof's, a client assertion's or another
+ * server's service token's), the same way `consumePdsServiceAuthJti` spends a service-auth token's: one row in the
  * rate-limit store, so a replay is refused. `windowMs` covers the token's
  * validity. The stored key is the SHA-256 of `<kind>:<scope>:<jti>`: a long
  * `jti` cannot overflow the unique index, and the same `jti` under two scopes
- * (a DPoP key's thumbprint, a client id) does not collide.
+ * (a DPoP key's thumbprint, a client id, an issuer) does not collide.
  */
 export const consumeOAuthJti = async (
   database: Database,

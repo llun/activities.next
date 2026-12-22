@@ -2337,6 +2337,16 @@ describe('XRPC PDS routes (/xrpc/[[...nsid]])', () => {
           'com.atproto.repo.createRecord'
         )
 
+        // A Spaces query names a private space: only the parameters' names.
+        await callGet('com.atproto.space.getRecord', {
+          query: 'space=at%3Aspace%2Fx&repo=did%3Aplc%3Ax'
+        })
+        expect(recordedSpans.at(-1)?.attributes['url.query']).toBe(
+          'space=REDACTED&repo=REDACTED'
+        )
+        await callGet('com.atproto.repo.getRecord', { query: 'repo=x' })
+        expect(recordedSpans.at(-1)?.attributes['url.query']).toBe('repo=x')
+
         for (const invalidPath of [
           undefined,
           [],

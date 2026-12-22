@@ -24,6 +24,8 @@ export interface TraceApiRouteOptions<P = unknown> {
   ) =>
     | Promise<Record<string, string | number | boolean | undefined>>
     | Record<string, string | number | boolean | undefined>
+  /** Whether every query value of this request is private, whatever its name. */
+  isPrivateQuery?: (req: NextRequest) => boolean
 }
 
 export const parseCloudTraceContext = (
@@ -168,11 +170,17 @@ const isSensitiveQueryName = (name: string) =>
  * is bounded. Spans leave the process through whatever exporter an operator
  * attaches, so they must not carry credentials the request happened to hold.
  */
-export const redactTraceQuery = (search: string): string => {
+export const redactTraceQuery = (
+  search: string,
+  { redactAll = false }: { redactAll?: boolean } = {}
+): string => {
   const params = new URLSearchParams(search)
   const redacted = new URLSearchParams()
   params.forEach((value, name) => {
-    redacted.append(name, isSensitiveQueryName(name) ? REDACTED : value)
+    redacted.append(
+      name,
+      redactAll || isSensitiveQueryName(name) ? REDACTED : value
+    )
   })
   return redacted.toString().slice(0, MAX_TRACE_QUERY_LENGTH)
 }
@@ -217,7 +225,7 @@ export function traceApiRoute<P = unknown>(
   handler: RouteHandler<P>,
   options: TraceApiRouteOptions<P> = {}
 ): RouteHandler<P> {
-  const { op = 'api', addAttributes } = options
+  const { op = 'api', addAttributes, isPrivateQuery } = options
 
   return (req: NextRequest, routeContext: { params: Promise<P> }) => {
     const parentContext = extractTraceContext(req)
@@ -231,7 +239,11 @@ export function traceApiRoute<P = unknown>(
               'url.path',
               templateTracePath(url.pathname, await routeContext?.params)
             )
-            const query = url.search ? redactTraceQuery(url.search) : ''
+            const query = url.search
+              ? redactTraceQuery(url.search, {
+                  redactAll: isPrivateQuery?.(req) ?? false
+                })
+              : ''
             if (query) {
               span.setAttribute('url.query', query)
             }
