@@ -43,7 +43,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@activities/resend@workspace:packages/resend"
   dependencies:
-    resend: "npm:^6.41.0"
+    resend: "npm:^6.50.0"
   languageName: unknown
   linkType: soft
 
@@ -7166,9 +7166,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"resend@npm:^6.41.0":
-  version: 6.41.0
-  resolution: "resend@npm:6.41.0"
+"resend@npm:^6.50.0":
+  version: 6.50.0
+  resolution: "resend@npm:6.50.0"
   dependencies:
     postal-mime: "npm:2.7.6"
     standardwebhooks: "npm:1.1.1"
@@ -7177,7 +7177,7 @@ __metadata:
   peerDependenciesMeta:
     "@react-email/render":
       optional: true
-  checksum: 10c0/67ed683f3fd8c28a527a7331aa9302296b815a6da7e69f0f8d9bed7ccb59d7b735560ac5a77252423a61916fd35cf301b31f68687b8b2bc5530d2388ce187994
+  checksum: 10c0/a78299cddad50eae6463ebd0f388510af7835d5f56221e6f2fc1c46ed5504be877d2c2caa1a0908ad091b852a4f1beee293349b0292aabaa7b1f1733d9e84c7b
   languageName: node
   linkType: hard
 
