@@ -10,7 +10,10 @@ import { NOTIFY_SPACE_REPO_UPDATE_JOB_NAME } from '@/lib/jobs/names'
 import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import { getMovedToHost } from '@/lib/services/pds/moved'
 import {
+  isResolvableDid,
+  isTransientStatus,
   outsideServiceFetch,
+  readErrorCode,
   resolveOutsideServiceOrigin
 } from '@/lib/services/pds/outsideService'
 import {
@@ -65,13 +68,16 @@ export const findPdsSpaceAuthority = async (
     : 'unserved'
 }
 
-const publish = async (job: PdsSpaceRepoUpdateJob, delaySeconds = 0) => {
-  // One id for each minute a job is due in, so a queue that knows ids runs a
-  // retry published twice once.
-  const due = Math.floor((Date.now() + delaySeconds * 1000) / MINUTE_MS)
+// `attempt` tells this publish from every other of the job's space, so that a
+// queue that knows ids runs one published twice once.
+const publish = async (
+  job: PdsSpaceRepoUpdateJob,
+  attempt: string,
+  delaySeconds = 0
+) => {
   await getQueue().publish({
     id: getHashFromString(
-      `${job.did}#space-repo-update/${job.spaceId}/${job.firstAttemptAt}/${due}`
+      `${job.did}#space-repo-update/${job.spaceId}/${job.firstAttemptAt}/${attempt}`
     ),
     name: NOTIFY_SPACE_REPO_UPDATE_JOB_NAME,
     data: job,
@@ -100,7 +106,8 @@ export const queuePdsSpaceRepoUpdate = async ({
     // Never before the rev's own time, which can run ahead of the clock:
     // `isSuperseded` compares the two.
     const firstAttemptAt = Math.max(Date.now(), revTimeMs(rev))
-    await publish({ spaceId, did, firstAttemptAt })
+    // The rev is the commit's own: two commits can share a `firstAttemptAt`.
+    await publish({ spaceId, did, firstAttemptAt }, rev)
   } catch (error) {
     logger.error({
       message: 'Could not queue a Spaces write notice',
@@ -128,7 +135,8 @@ const nextDelaySeconds = (firstAttemptAt: number): number | null => {
   return elapsed + delay >= RETRY_WINDOW_MS ? null : delay / 1000
 }
 
-type Attempt = { done: true } | { done: false; reason: string }
+type Attempt =
+  { done: true } | { done: false; reason: string; isFinal?: boolean }
 
 const retry = (reason: string): Attempt => ({ done: false, reason })
 
@@ -143,19 +151,25 @@ const send = async (
   if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
     return retry('account inactive')
   }
-  if (!(await consumePdsSpaceNotifySendRateLimit(database, did)).allowed) {
-    return retry('send budget spent')
+  // No directory or host is ever asked about it, tomorrow no more than now.
+  if (!isResolvableDid(authorityDid)) {
+    return { done: false, reason: 'no such address', isFinal: true }
   }
   const origin = await resolveOutsideServiceOrigin(
     authorityDid,
     'atproto_pds',
     did,
-    () => consumePdsOutsideLookupRateLimit(database, did)
+    () => consumePdsOutsideLookupRateLimit(database, did),
+    { isPrivate: true }
   )
   if (origin === null) return retry('no address')
   if (typeof origin !== 'string') return retry('lookup budget spent')
 
   const keypair = await loadPdsRepoKeypair(database, did)
+  // Spent last, so a try that calls nobody costs nothing.
+  if (!(await consumePdsSpaceNotifySendRateLimit(database, did)).allowed) {
+    return retry('send budget spent')
+  }
   let statusCode: number
   try {
     const answer = await fetchAtprotoService({
@@ -185,12 +199,10 @@ const send = async (
     })
     statusCode = answer.statusCode
   } catch (error) {
-    // Only a code: the message can name the authority's host.
-    const code = (error as { code?: unknown } | null)?.code
-    return retry(typeof code === 'string' ? code : 'request failed')
+    return retry(readErrorCode(error) ?? 'request failed')
   }
   if (statusCode >= 200 && statusCode < 300) return { done: true }
-  if (statusCode >= 400 && statusCode < 500 && statusCode !== 429) {
+  if (statusCode >= 400 && !isTransientStatus(statusCode)) {
     // The authority's answer about this account and space, a personal space's
     // refusal of a foreign writer for one: asking again changes nothing.
     logger.info({
@@ -239,15 +251,18 @@ export const deliverPdsSpaceRepoUpdate = async (
 
   const attempt = await send(database, space, repo)
   if (attempt.done) return
-  const delaySeconds = nextDelaySeconds(firstAttemptAt)
-  logger.info({
-    message:
-      delaySeconds === null
-        ? 'A Spaces write notice could not be delivered'
-        : 'A Spaces write notice will be sent again',
-    did,
-    spaceId,
-    reason: attempt.reason
-  })
-  if (delaySeconds !== null) await publish(job, delaySeconds)
+  const about = { did, spaceId, reason: attempt.reason }
+  const delaySeconds = attempt.isFinal ? null : nextDelaySeconds(firstAttemptAt)
+  if (delaySeconds === null) {
+    // The authority's list stays behind until the account's next write there.
+    logger.warn({
+      message: 'A Spaces write notice could not be delivered',
+      ...about
+    })
+    return
+  }
+  logger.info({ message: 'A Spaces write notice will be sent again', ...about })
+  // The minute the retry is due in.
+  const due = Math.floor((Date.now() + delaySeconds * 1000) / MINUTE_MS)
+  await publish(job, String(due), delaySeconds)
 }

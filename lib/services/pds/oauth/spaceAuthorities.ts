@@ -1,11 +1,13 @@
 import type { Database } from '@/lib/database/types'
 import { createBlueskyIdentityResolver } from '@/lib/services/bluesky/identityResolver'
-import { isResolvableDid } from '@/lib/services/pds/outsideService'
-import { consumePdsOutsideLookupRateLimit } from '@/lib/services/pds/rateLimit'
+import {
+  isResolvableDid,
+  readErrorCode
+} from '@/lib/services/pds/outsideService'
+import { consumePdsConsentLookupRateLimit } from '@/lib/services/pds/rateLimit'
 import { INVALID_HANDLE } from '@/lib/services/pds/reads'
 import { isHostedPdsRepo } from '@/lib/services/pds/spaces/notify'
 import { logger } from '@/lib/utils/logger'
-import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 // The screen waits for these, so an authority whose server is slow is shown by
 // its DID instead.
@@ -31,7 +33,7 @@ const readOutsideHandle = async (did: string): Promise<string | null> => {
  * The handles of the space `authorities` (DIDs) an app asks a permission for,
  * for the sign-in screen, by DID. An account hosted here answers from its row;
  * any other DID is looked up, once per screen, which spends one of the signed-in
- * `account`'s address lookups. One with no handle that points back at it, or
+ * `account`'s lookups for this screen. One with no handle that points back at it, or
  * that could not be read in time, is left out: the screen shows its DID.
  */
 export const resolvePdsSpaceAuthorityHandles = async (
@@ -43,7 +45,7 @@ export const resolvePdsSpaceAuthorityHandles = async (
       const repo = await database.getPdsRepo({ did })
       if (isHostedPdsRepo(repo)) return repo.handle ? [[did, repo.handle]] : []
       if (!isResolvableDid(did)) return []
-      const limit = await consumePdsOutsideLookupRateLimit(database, account)
+      const limit = await consumePdsConsentLookupRateLimit(database, account)
       if (!limit.allowed) return []
       try {
         const handle = await readOutsideHandle(did)
@@ -51,8 +53,8 @@ export const resolvePdsSpaceAuthorityHandles = async (
       } catch (error) {
         logger.info({
           message: 'A space authority handle could not be read',
-          did,
-          err: toLoggableError(error)
+          // Whom the account deals with is not for the log.
+          code: readErrorCode(error)
         })
         return []
       }

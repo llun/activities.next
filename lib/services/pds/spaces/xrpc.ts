@@ -98,7 +98,11 @@ import {
   withPdsSpaceMac
 } from './mac'
 import { isHostedPdsRepo } from './notify'
-import { assertNotPdsSpacePolicyRecord, mayWritePdsSpace } from './policy'
+import {
+  assertNotPdsSpacePolicyRecord,
+  mayBePdsSpaceWriter,
+  mayWritePdsSpace
+} from './policy'
 import { PdsSpaceNotFoundError, toSpaceRef } from './ref'
 import {
   type PdsSpaceWriteAction,
@@ -1261,6 +1265,9 @@ const CredentialsRevokedBody = z.object({
 
 const forbidden = (message: string) => new PdsError(message, 'Forbidden', 403)
 
+const writerForbidden = () =>
+  forbidden('Repo is not authorized to write to the space')
+
 // One method another server calls about a space: `readNotice` reads the body and
 // refuses a call this server has no use for before the caller's key is looked
 // up (`requirePdsInboundServiceAuth`); once the token is verified, the caller
@@ -1322,8 +1329,8 @@ const spaceNotice =
  * Kept whether or not the account has a copy of another authority's space: it
  * may write its first record there at any time, and a credential revoked before
  * that would read it. Any DID may send such a notice, so those have a budget of
- * the account's too. The account's own space must exist (a deleted one counts):
- * only this server issues its credentials.
+ * the account's too, and each sender a share of it. The account's own space must
+ * exist (a deleted one counts): only this server issues its credentials.
  */
 export const handleNotifySpaceCredentialsRevoked = spaceNotice(
   async (database, req, pdsDomain, { iss, aud }) => {
@@ -1349,10 +1356,10 @@ export const handleNotifySpaceCredentialsRevoked = spaceNotice(
   async (database, { iss, aud, space, jtis }) => {
     if (!(await database.getPdsSpace({ did: aud, uri: space }))) {
       if (iss === aud) return
-      const limit = await consumePdsSpaceUnheldRevocationRateLimit(
-        database,
-        aud
-      )
+      const limit = await consumePdsSpaceUnheldRevocationRateLimit(database, {
+        iss,
+        did: aud
+      })
       if (!limit.allowed) return limit
     }
     await database.addPdsSpaceRevokedCredentials({
@@ -1389,10 +1396,11 @@ const MAX_REV_AHEAD_MS = 5 * 60 * 1000
  * must be the writer's own, for the authority. An authority that is not here,
  * or that `spaces.allowDids` does not list, is `SpaceNotFound` before the
  * writer's key is looked up; one turned off or taken down still tracks its
- * writers. A writer the space's policy refuses, which is every one but the
- * authority of a personal space, is `403 Forbidden`, and so it is about a space
- * that does not exist (the reference answers `SpaceNotFound` there), so it
- * learns nothing about the space.
+ * writers. A writer the space's policy refuses is `403 Forbidden`, and so it is
+ * about a space that does not exist (the reference answers `SpaceNotFound`
+ * there), so it learns nothing about the space. One that no policy here could
+ * allow (`mayBePdsSpaceWriter`) gets the same answer before its key is looked
+ * up, so it costs no outside request.
  */
 export const handleNotifySpaceRepoUpdate = spaceNotice(
   async (database, req, pdsDomain, { iss, aud }) => {
@@ -1410,6 +1418,9 @@ export const handleNotifySpaceRepoUpdate = spaceNotice(
       : null
     if (!isHostedPdsRepo(host) || host.domain !== pdsDomain.domain) {
       throw new PdsSpaceNotFoundError()
+    }
+    if (!mayBePdsSpaceWriter({ authorityDid: ref.spaceDid, writerDid: iss })) {
+      throw writerForbidden()
     }
     return { iss, ref, repoRev: body.repoRev, data: body.data }
   },
@@ -1430,6 +1441,6 @@ export const handleNotifySpaceRepoUpdate = spaceNotice(
     if (outcome === 'notFound' && iss === ref.spaceDid) {
       throw new PdsSpaceNotFoundError()
     }
-    throw forbidden('Repo is not authorized to write to the space')
+    throw writerForbidden()
   }
 )

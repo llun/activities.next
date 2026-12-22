@@ -225,7 +225,12 @@ const spaceLines = (
     for (const op of permission.manage ?? []) entry.manage.add(op)
     groups.set(key, entry)
   }
-  const lines = [...groups.values()].flatMap((entry) => {
+  // The widest reach first, so that no list of narrow lines hides it: any
+  // authority's spaces, then another's, then the account's own.
+  const reach = ({ authority }: { authority: string }) =>
+    authority === '*' ? 0 : authority === 'self' ? 2 : 1
+  const widestFirst = [...groups.values()].sort((a, b) => reach(a) - reach(b))
+  const lines = widestFirst.flatMap((entry) => {
     const { spaceType, authority } = entry
     const every = spaceType === '*'
     const title = every ? null : (titles[spaceType] ?? null)
@@ -291,9 +296,9 @@ const spaceLines = (
  * `account:`, `identity:`, `space:`), with each `include:` already expanded
  * to the permissions it holds. `spaceTitles` names space types by their
  * lexicon titles, `spaceAuthorities` the authorities of spaces (DIDs) by their
- * handles, and `signedInDid` is the DID that signs in, whose spaces are "yours".
- * Account settings never go through OAuth here, so the line
- * on what it can't always names them, and says so when the app asked.
+ * handles, and `signedInDid` is the DID that signs in, whose spaces are
+ * "yours". Account settings never go through OAuth here, so the line on what it
+ * can't always names them, and says so when the app asked.
  */
 export const describeBlueskyOAuthScopes = (
   scopes: string[],

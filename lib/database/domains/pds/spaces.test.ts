@@ -845,12 +845,10 @@ describe('PDS spaces database domain', () => {
       authority: string,
       {
         skey = 'self',
-        maxForeignSpaces = 10,
         ops = [],
         mayWrite
       }: {
         skey?: string
-        maxForeignSpaces?: number
         ops?: CommitPdsSpaceWriteParams['ops']
         mayWrite?: (policy: string | null) => boolean
       } = {}
@@ -861,8 +859,7 @@ describe('PDS spaces database domain', () => {
           uri: spaceUri(authority, TYPE, skey),
           authorityDid: authority,
           spaceType: TYPE,
-          skey,
-          maxForeignSpaces
+          skey
         },
         expectedRev: null,
         rev: '3kaaaaaaaaaa2',
@@ -892,8 +889,7 @@ describe('PDS spaces database domain', () => {
             uri,
             authorityDid: authority,
             spaceType: TYPE,
-            skey: 'self',
-            maxForeignSpaces: 1
+            skey: 'self'
           },
           expectedRev: null,
           rev: null as unknown as string,
@@ -922,20 +918,124 @@ describe('PDS spaces database domain', () => {
       ])
     })
 
-    it('stops at the cap, counting the account’s copies and not its own spaces', async () => {
+    it('stops at each cap, counting the account’s copies that hold a record alone', async () => {
       const did = await createRepo()
       const neighbour = await createRepo()
-      await createSpace(did)
-      await writeCopy(neighbour, 'did:plc:elsewhere', { skey: 'theirs' })
-      const write = (skey: string) =>
-        writeCopy(did, 'did:plc:elsewhere', { skey, maxForeignSpaces: 2 })
-      expect(await write('a')).toMatchObject({ committed: true })
-      expect(await write('b')).toMatchObject({ committed: true })
-      expect(await write('c')).toEqual({
-        committed: false,
-        reason: 'tooManySpaces'
+      const [a, b, c] = ['did:plc:else-a', 'did:plc:else-b', 'did:plc:else-c']
+      const committed = { committed: true }
+      const refused = { committed: false, reason: 'tooManySpaces' }
+      let revs = 0
+      // One op in the account's copy, which is created or found by its row.
+      const write = async (
+        authority: string,
+        skey: string,
+        cid: string | null = 'bafy-a',
+        writer = did
+      ) => {
+        const uri = spaceUri(authority, TYPE, skey)
+        const held = await database.getPdsSpace({ did: writer, uri })
+        return database.commitPdsSpaceWrite({
+          did: writer,
+          space: held
+            ? { id: held.id }
+            : { uri, authorityDid: authority, spaceType: TYPE, skey },
+          copyCap: {
+            authorityDid: authority,
+            maxSpaces: 3,
+            maxSpacesPerAuthority: 2
+          },
+          expectedRev: held?.rev ?? null,
+          rev: `3kaaaaaaaa${String(++revs).padStart(3, '2')}`,
+          setHash: SET_HASH,
+          ops: [
+            {
+              collection: 'com.example.note',
+              rkey: 'one',
+              cid,
+              prev: null,
+              ...(cid ? { value: Buffer.from(cid) } : {})
+            }
+          ]
+        })
+      }
+      // Neither its own space nor another account's copies count.
+      const own = await createSpace(did)
+      await database.commitPdsSpaceWrite({
+        did,
+        space: { id: own.id },
+        expectedRev: null,
+        rev: '3kaaaaaaaaaa2',
+        setHash: SET_HASH,
+        ops: [
+          {
+            collection: 'com.example.note',
+            rkey: 'one',
+            cid: 'bafy-own',
+            prev: null,
+            value: Buffer.from('own')
+          }
+        ]
       })
-      expect(await listUris(did)).toHaveLength(3)
+      for (const skey of ['x', 'y']) await write(a, skey, 'bafy-n', neighbour)
+
+      expect(await write(a, 'one')).toMatchObject(committed)
+      expect(await write(a, 'two')).toMatchObject(committed)
+      expect(await write(a, 'three')).toEqual(refused)
+      expect(await write(b, 'one')).toMatchObject(committed)
+      expect(await write(c, 'one')).toEqual(refused)
+      // A refusal leaves no row, and a copy that holds a record takes more.
+      expect(await listUris(did)).toHaveLength(4)
+      expect(await write(a, 'one', 'bafy-b')).toMatchObject(committed)
+
+      // Its last record gone, the copy gives its place up and must ask again.
+      expect(await write(a, 'two', null)).toMatchObject(committed)
+      expect(await write(c, 'one')).toMatchObject(committed)
+      expect(await write(a, 'two')).toEqual(refused)
+      expect(await write(c, 'one', null)).toMatchObject(committed)
+      expect(await write(a, 'two')).toMatchObject(committed)
+    })
+
+    it('takes writes of two accounts into each other’s spaces at once', async () => {
+      const dids = [await createRepo(), await createRepo()]
+      const spaces = [await createSpace(dids[0]), await createSpace(dids[1])]
+      const revs = Array.from(
+        { length: 15 },
+        (_, round) => `3kaaaaaaaaa${String(round + 10)}`
+      )
+      for (const [round, rev] of revs.entries()) {
+        const results = await Promise.all(
+          dids.map(async (did, index) => {
+            const { uri, id } = spaces[1 - index]
+            const copy = await database.getPdsSpace({ did, uri })
+            expect(copy?.id).not.toBe(id)
+            return database.commitPdsSpaceWrite({
+              did,
+              space: copy
+                ? { id: copy.id }
+                : {
+                    uri,
+                    authorityDid: dids[1 - index],
+                    spaceType: TYPE,
+                    skey: 'self'
+                  },
+              expectedRev: revs[round - 1] ?? null,
+              rev,
+              setHash: SET_HASH,
+              ops: [],
+              writer: { data: DATA, nextSpaceRev, mayWrite: () => true }
+            })
+          })
+        )
+        expect(results).toMatchObject([
+          { committed: true },
+          { committed: true }
+        ])
+      }
+      for (const [index, { id }] of spaces.entries()) {
+        expect(
+          await database.listPdsSpaceWriters({ spaceId: id })
+        ).toMatchObject([{ writerDid: dids[1 - index], repoRev: revs.at(-1) }])
+      }
     })
 
     it('records the write in the authority’s own space only if its policy allows the writer', async () => {
@@ -1431,8 +1531,7 @@ describe('PDS spaces database domain', () => {
           uri: spaceUri('did:plc:elsewhere', 'com.example.space', 'self'),
           authorityDid: 'did:plc:elsewhere',
           spaceType: 'com.example.space',
-          skey: 'self',
-          maxForeignSpaces: 1
+          skey: 'self'
         },
         expectedRev: null,
         rev: '3kaaaaaaaaaa2',

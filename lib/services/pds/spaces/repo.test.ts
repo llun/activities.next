@@ -1,6 +1,7 @@
 import { cidForRawBytes, parseCid } from '@atproto/lex-data'
 import { RepoCommit } from '@atproto/space'
 import {
+  type DidString,
   type NsidString,
   type RecordKeyString,
   SpaceRef
@@ -8,7 +9,10 @@ import {
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { writeStoredBlueskySession } from '@/lib/services/bluesky/client'
-import { MAX_PDS_FOREIGN_SPACES } from '@/lib/services/pds/constants'
+import {
+  MAX_PDS_FOREIGN_SPACES,
+  MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY
+} from '@/lib/services/pds/constants'
 import { deleteMoveOutSession } from '@/lib/services/pds/moveSession'
 import { pruneExpiredPdsSpaceOps } from '@/lib/services/pds/retention'
 import { getQueue } from '@/lib/services/queue'
@@ -384,29 +388,122 @@ describe('Spaces write engine', () => {
       []
     )
     expect(publish).toHaveBeenCalledTimes(3)
+  })
 
-    // The cap counts copies: a held one still takes writes, a new one does not.
-    await db
-      .insertInto('pds_spaces')
-      .values(
-        Array.from({ length: MAX_PDS_FOREIGN_SPACES - 1 }, (_, index) => ({
-          did: OTHER,
-          uri: foreign(`filler${index}`).toString(),
-          authorityDid: ref.spaceDid,
-          spaceType: ref.spaceType,
-          skey: `filler${index}`,
-          createdAt: new Date()
-        }))
+  it('holds records in so many spaces of other authorities, and so many of one', async () => {
+    vi.mocked(getQueue).mockReturnValue({ publish: vi.fn() } as never)
+    const did = OTHER
+    const [one, two, last] = ['a', 'b', 'c'].map(
+      (letter) => `did:plc:spacecap${letter.repeat(16)}`
+    )
+    const type = 'com.example.test.space'
+    const collection = 'com.example.note'
+    const ref = (authority: string, skey: string) =>
+      new SpaceRef(
+        authority as DidString,
+        type as NsidString,
+        skey as RecordKeyString
       )
+    // `count` copies with one record each, as so many first commits leave.
+    const fill = async (authority: string, count: number) => {
+      const skeys = Array.from({ length: count }, (_, index) => `f${index}`)
+      await db
+        .insertInto('pds_spaces')
+        .values(
+          skeys.map((skey) => ({
+            did,
+            uri: ref(authority, skey).toString(),
+            authorityDid: authority,
+            spaceType: type,
+            skey,
+            createdAt: new Date()
+          }))
+        )
+        .execute()
+      const rows = await db
+        .selectFrom('pds_spaces')
+        .select('id')
+        .where('did', '=', did)
+        .where('authorityDid', '=', authority)
+        .where('rev', 'is', null)
+        .execute()
+      await db
+        .insertInto('pds_space_records')
+        .values(
+          rows.map(({ id }) => ({
+            spaceId: id,
+            did,
+            path: `${collection}/one`,
+            collection,
+            rkey: 'one',
+            cid: 'bafy',
+            value: Buffer.from('x'),
+            repoRev: '3kaaaaaaaaaa2',
+            indexedAt: new Date()
+          }))
+        )
+        .execute()
+    }
+    const write = (action: 'create' | 'delete', space: SpaceRef, rkey = 'r') =>
+      applySpaceWrites(database, {
+        did,
+        ref: space,
+        writes: [{ action, collection, rkey, record: {} } as PdsSpaceWriteInput]
+      })
+    const committed = { rev: expect.any(String) }
+    const refused = { code: 'TooManySpaces', statusCode: 400 }
+    // Other tests' copies hold records too.
+    const heldBefore = await db
+      .selectFrom('pds_space_records')
+      .innerJoin('pds_spaces', 'pds_spaces.id', 'pds_space_records.spaceId')
+      .select('pds_spaces.id')
+      .distinct()
+      .where('pds_spaces.did', '=', did)
+      .where('pds_spaces.authorityDid', '!=', did)
       .execute()
-    await expect(create('over')).rejects.toMatchObject({
-      code: 'TooManySpaces',
-      statusCode: 400
-    })
-    expect(await copy('over')).toBeNull()
-    await expect(create('first', 'four')).resolves.toMatchObject({
-      rev: expect.any(String)
-    })
+
+    await fill(one, MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY - 2)
+    await write('create', ref(one, 'x'))
+    await write('create', ref(one, 'y'))
+    await expect(write('create', ref(one, 'z'))).rejects.toMatchObject(refused)
+    expect(
+      await database.getPdsSpace({ did, uri: ref(one, 'z').toString() })
+    ).toBeNull()
+    // One authority's spaces are full; another's still take a record.
+    await expect(write('create', ref(two, 'x'))).resolves.toMatchObject(
+      committed
+    )
+
+    // The last record deleted, or all of them cleared, frees the place once.
+    await write('delete', ref(one, 'x'))
+    await expect(write('create', ref(one, 'z'))).resolves.toMatchObject(
+      committed
+    )
+    await expect(write('create', ref(one, 'x'))).rejects.toMatchObject(refused)
+    await clearSpaceRecords(database, { did, ref: ref(one, 'y') })
+    await expect(write('create', ref(one, 'x'))).resolves.toMatchObject(
+      committed
+    )
+    await expect(write('create', ref(one, 'y'))).rejects.toMatchObject(refused)
+
+    let held = heldBefore.length + MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY + 1
+    for (let index = 0; held < MAX_PDS_FOREIGN_SPACES; index += 1) {
+      const count = Math.min(
+        MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY,
+        MAX_PDS_FOREIGN_SPACES - held
+      )
+      await fill(`did:web:filler${index}.example`, count)
+      held += count
+    }
+    await expect(write('create', ref(last, 'x'))).rejects.toMatchObject(refused)
+    // A copy with a record still takes more.
+    await expect(write('create', ref(two, 'x'), 'r2')).resolves.toMatchObject(
+      committed
+    )
+    await clearSpaceRecords(database, { did, ref: ref(two, 'x') })
+    await expect(write('create', ref(last, 'x'))).resolves.toMatchObject(
+      committed
+    )
   })
 
   it('accepts a blob the account stored with the type and size the record claims, and no other', async () => {

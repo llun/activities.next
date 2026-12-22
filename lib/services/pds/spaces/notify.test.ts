@@ -17,6 +17,7 @@ import {
 } from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { getQueue } from '@/lib/services/queue'
+import { NoQueue } from '@/lib/services/queue/noqueue'
 import type { JobMessage } from '@/lib/services/queue/type'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { logger } from '@/lib/utils/logger'
@@ -363,6 +364,47 @@ describe('Spaces write notices to an authority', () => {
       expect(Date.now() - firstAttemptAt).toBeLessThan(DAY)
     })
 
+    it('is tried once where the queue drops delayed jobs', async () => {
+      vi.spyOn(logger, 'info').mockReturnValue(undefined)
+      const warn = vi.spyOn(logger, 'warn').mockReturnValue(undefined)
+      const queue = new NoQueue()
+      const handle = vi
+        .spyOn(queue, 'handle')
+        .mockImplementation((message) => run(message))
+      vi.mocked(getQueue).mockReturnValue(queue)
+      authorityAnswers(() => answer(503))
+      const { ref } = newSpace()
+      expect((await write(ref)).rev).toBe((await copyOf(ref)).rev)
+      expect(handle).toHaveBeenCalledTimes(1)
+      expect(notices()).toHaveLength(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toEqual({
+        name: NOTIFY_SPACE_REPO_UPDATE_JOB_NAME,
+        delaySeconds: 60
+      })
+    })
+
+    it('ends at once, with no lookup or budget, for an authority that can have no address', async () => {
+      const warn = vi.spyOn(logger, 'warn').mockReturnValue(undefined)
+      const authorities = ['did:web:localhost', 'did:plc:short']
+      for (const authority of authorities) {
+        const ref = new SpaceRef(
+          authority as never,
+          TYPE as never,
+          'x' as never
+        )
+        await write(ref)
+        const job = takeJob()
+        const consume = vi.spyOn(database, 'consumeRateLimit')
+        await run(job)
+        expect(consume, authority).not.toHaveBeenCalled()
+        consume.mockRestore()
+      }
+      expect(publish).not.toHaveBeenCalled()
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledTimes(authorities.length)
+    })
+
     it('ends on a refusal, and goes on after 429, a server error or no connection', async () => {
       const outcomes: [number | Error, boolean][] = [
         [200, false],
@@ -371,6 +413,7 @@ describe('Spaces write notices to an authority', () => {
         [401, false],
         [403, false],
         [404, false],
+        [408, true],
         [429, true],
         [500, true],
         [502, true],
@@ -414,7 +457,13 @@ describe('Spaces write notices to an authority', () => {
             })
           )
         )
+        const consume = vi.spyOn(database, 'consumeRateLimit')
         await run(job)
+        // Nothing left, so none of the day's sends is used up.
+        expect(
+          consume.mock.calls.filter(([{ key }]) => key.includes('notify-send'))
+        ).toEqual([])
+        consume.mockRestore()
         expect(notices()).toEqual([])
         expect(takeJob().delaySeconds, serviceEndpoint).toBe(60)
       }
@@ -563,14 +612,81 @@ describe('Spaces write notices to an authority', () => {
         tokens.add((headers as Record<string, string>).Authorization.slice(7))
       }
       expect(tokens.size).toBe(3)
-      expect(logs.flatMap((log) => log.mock.calls)).toHaveLength(3)
+      // The authority's document itself could not be read.
+      const unread = newSpace()
+      await write(unread.ref)
+      const unreadJob = publish.mock.calls.at(-1)![0]
+      vi.mocked(safeRemoteFetch).mockRejectedValue(
+        new Error(`connect ECONNREFUSED ${unread.host}`)
+      )
+      await run(unreadJob)
+      queued.push(...publish.mock.calls.map(([message]) => message))
+      expect(logs.flatMap((log) => log.mock.calls)).toHaveLength(5)
       const seen = JSON.stringify([
         queued,
         logs.flatMap((log) => log.mock.calls)
       ])
-      for (const secret of [host, 'at:space', 'shared', ...tokens]) {
+      for (const secret of [
+        host,
+        unread.host,
+        'at:space',
+        'shared',
+        ...tokens
+      ]) {
         expect(seen).not.toContain(secret)
       }
+    })
+
+    // These two leave the last TID far ahead of the clock.
+    it('has an id of its own for each commit, also while the rev runs ahead of the clock', async () => {
+      const { ref } = newSpace()
+      const now = Date.now() + 600_000
+      vi.useFakeTimers({ toFake: ['Date'], now })
+      await write(ref)
+      takeJob()
+      // The clock went back; TIDs step on by microseconds, so these commits
+      // fall in one millisecond.
+      vi.setSystemTime(now - 90_000)
+      const jobs: JobMessage[] = []
+      for (const rkey of ['two', 'three', 'four']) {
+        await write(ref, rkey)
+        jobs.push(takeJob())
+      }
+      const times = jobs.map(
+        ({ data }) => (data as { firstAttemptAt: number }).firstAttemptAt
+      )
+      expect(new Set(times).size).toBeLessThan(jobs.length)
+      expect(new Set(jobs.map(({ id }) => id)).size).toBe(jobs.length)
+    })
+
+    it('says so, by ids and a code alone, when it gives up for good', async () => {
+      const info = vi.spyOn(logger, 'info').mockReturnValue(undefined)
+      const warn = vi.spyOn(logger, 'warn').mockReturnValue(undefined)
+      const { ref } = newSpace()
+      const start = Date.now() + 1_200_000
+      vi.useFakeTimers({ toFake: ['Date'], now: start })
+      await write(ref)
+      const { id: spaceId } = await copyOf(ref)
+      const job = takeJob()
+      authorityAnswers(() => answer(503))
+      await run(job)
+      expect(takeJob().delaySeconds).toBe(60)
+      expect(info).toHaveBeenCalledTimes(1)
+      expect(warn).not.toHaveBeenCalled()
+
+      vi.setSystemTime(start + DAY)
+      await run(job)
+      expect(publish).not.toHaveBeenCalled()
+      expect(warn.mock.calls).toEqual([
+        [
+          {
+            message: 'A Spaces write notice could not be delivered',
+            did: WRITER,
+            spaceId,
+            reason: 'status 503'
+          }
+        ]
+      ])
     })
   })
 })

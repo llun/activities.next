@@ -623,9 +623,17 @@ export type PdsSpaceWriteOp = {
 export type NewPdsSpaceCopy = Pick<
   CreatePdsSpaceParams,
   'uri' | 'authorityDid' | 'spaceType' | 'skey'
-> & {
-  /** How many other authorities' spaces the account may hold. */
-  maxForeignSpaces: number
+>
+
+/**
+ * How many copies of other authorities' spaces the account may hold records
+ * in: a copy with none takes no place.
+ */
+export type PdsSpaceCopyCap = {
+  /** The authority of the space written to, never the account itself. */
+  authorityDid: string
+  maxSpaces: number
+  maxSpacesPerAuthority: number
 }
 
 /** Whether the space's `policy` lets the account write. */
@@ -635,6 +643,8 @@ export type CommitPdsSpaceWriteParams = {
   did: string
   /** The account's copy of the space, or what to create it from. */
   space: { id: number } | NewPdsSpaceCopy
+  /** For a space of another authority: checked when its first record comes. */
+  copyCap?: PdsSpaceCopyCap
   /** Commits only while the space's `rev` still equals this. */
   expectedRev: string | null
   rev: string
@@ -668,7 +678,7 @@ export type CommitPdsSpaceWriteResult =
       committed: false
       /**
        * `conflict`: the space is missing, deleted, or its rev moved on.
-       * `tooManySpaces`: a new copy would pass `maxForeignSpaces`.
+       * `tooManySpaces`: one more copy with records would pass `copyCap`.
        */
       reason: 'conflict' | 'tooManySpaces'
     }

@@ -302,9 +302,33 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
         { signedInDid: 'did:plc:club' }
       ).map(({ text }) => text)
     ).toEqual([
-      'Read your private Bookmarks data',
+      'Read your Bookmarks data in any space, whoever runs it',
       'Create Bookmarks spaces',
-      'Read your Bookmarks data in any space, whoever runs it'
+      'Read your private Bookmarks data'
+    ])
+  })
+
+  it('puts the widest reach first, and keeps the asked order within each', () => {
+    const bookmarks = (authority: string) =>
+      `space:com.example.bookmarks?authority=${authority}&action=read_self`
+    const notes = (authority: string) =>
+      `space:com.example.notes?authority=${authority}&action=read_self`
+    expect(
+      linesFor([
+        notes('self'),
+        bookmarks('self'),
+        notes('did:plc:unnamed'),
+        bookmarks('did:plc:club'),
+        notes('*'),
+        bookmarks('*')
+      ]).map(({ text }) => text)
+    ).toEqual([
+      'Read your com.example.notes data in any space, whoever runs it',
+      'Read your Bookmarks data in any space, whoever runs it',
+      'Read your com.example.notes data in spaces run by did:plc:unnamed',
+      'Read your Bookmarks data in spaces run by club.example',
+      'Read your private com.example.notes data',
+      'Read your private Bookmarks data'
     ])
   })
 

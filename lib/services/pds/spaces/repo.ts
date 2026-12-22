@@ -22,7 +22,10 @@ import {
   PDS_BLOB_REPO_LOCK_TTL_MS,
   deletePdsBlobFilesBestEffort
 } from '@/lib/services/pds/blobStorage'
-import { MAX_PDS_FOREIGN_SPACES } from '@/lib/services/pds/constants'
+import {
+  MAX_PDS_FOREIGN_SPACES,
+  MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY
+} from '@/lib/services/pds/constants'
 import { PdsError, PdsValidationError } from '@/lib/services/pds/errors'
 import {
   type PdsValidationStatus,
@@ -269,13 +272,21 @@ const commitLocked = async (
       uri: ref.toString(),
       authorityDid: ref.spaceDid,
       spaceType: ref.spaceType,
-      skey: ref.skey,
-      maxForeignSpaces: MAX_PDS_FOREIGN_SPACES
+      skey: ref.skey
     }
   }
   const result = await database.commitPdsSpaceWrite({
     did,
     space: target,
+    ...(ref.spaceDid === did
+      ? {}
+      : {
+          copyCap: {
+            authorityDid: ref.spaceDid,
+            maxSpaces: MAX_PDS_FOREIGN_SPACES,
+            maxSpacesPerAuthority: MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY
+          }
+        }),
     expectedRev: space?.rev ?? null,
     rev,
     setHash: commit.setHash.state(),
@@ -298,7 +309,7 @@ const commitLocked = async (
   if (!result.committed) {
     if (result.reason === 'tooManySpaces') {
       throw new PdsError(
-        `The account already has records in ${MAX_PDS_FOREIGN_SPACES} spaces of other authorities`,
+        `The account may have records in ${MAX_PDS_FOREIGN_SPACES} spaces of other authorities, ${MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY} of them of one authority`,
         'TooManySpaces'
       )
     }
@@ -326,9 +337,10 @@ const notifyCommit = async (
  * Applies `writes` to the account's own repo in the space at `ref` as one
  * commit (one `rev`, one set-hash update), under the repo lock, and tells the
  * space's authority when another server hosts it. The first commit into another
- * authority's space creates the account's copy of it (`TooManySpaces` past
- * `MAX_PDS_FOREIGN_SPACES`). Each write sees the ones before it, so a batch may
- * create and then update a record; a create over an existing record is
+ * authority's space creates the account's copy of it. A first record there past
+ * `MAX_PDS_FOREIGN_SPACES`, or past `MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY`, is
+ * `TooManySpaces`. Each write sees the ones before it, so a batch may create
+ * and then update a record; a create over an existing record is
  * `RecordAlreadyExists`, an update or delete of a missing one `RecordNotFound`.
  * `authorize` runs once every `put` is resolved, before anything is stored. No
  * write left (an idempotent delete of a missing record): no commit, `rev` null.

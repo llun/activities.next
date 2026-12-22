@@ -403,6 +403,24 @@ export const consumePdsOutsideLookupRateLimit = async (
   reportable: true
 })
 
+/**
+ * Consumes one handle lookup of the sign-in screen for the signed-in account
+ * `did`: as many as `consumePdsOutsideLookupRateLimit` allows, in a bucket of
+ * its own, so opening the screen stops no app's calls or write notices.
+ */
+export const consumePdsConsentLookupRateLimit = async (
+  database: Database,
+  did: string
+): Promise<PdsRateLimitResult> => ({
+  ...(await database.consumeRateLimit({
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-consent-lookup:${digestClientKey(did)}`,
+    keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+    limit: PDS_OUTSIDE_LOOKUP_RATE_LIMIT,
+    windowMs: PDS_PROXY_RATE_LIMIT_WINDOW_MS
+  })),
+  reportable: true
+})
+
 // Repo writes and uploads from a signed-in Bluesky app, per account, as the
 // reference PDS counts them: a create costs 3 points, an update 2 and a delete
 // 1 (applyWrites adds its writes up), checked before any work.
@@ -604,20 +622,37 @@ export const consumePdsSpaceRevocationRateLimit = (
 
 // A notice about a space the account has no copy of is stored too, and any DID
 // can send one: what they may add for one account is counted over all of them.
+// One sender may use no more than its share, so it cannot spend the others'.
 export const PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR = 300
+export const PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER = 60
 
-/** Spends one notice to `did` about a space it holds no copy of. */
-export const consumePdsSpaceUnheldRevocationRateLimit = (
+/** Spends one notice from `iss` to `did` about a space it holds no copy of. */
+export const consumePdsSpaceUnheldRevocationRateLimit = async (
   database: Database,
-  did: string
-): Promise<PdsRateLimitResult> =>
-  consumeWindows(database, 'pds-space-notify-revoked-unheld', did, 1, [
+  { iss, did }: { iss: string; did: string }
+): Promise<PdsRateLimitResult> => {
+  const share = await consumeWindows(
+    database,
+    'pds-space-notify-revoked-unheld-issuer',
+    `${iss} ${did}`,
+    1,
+    [
+      {
+        name: 'hour',
+        limit: PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER,
+        windowMs: HOUR_MS
+      }
+    ]
+  )
+  if (!share.allowed) return share
+  return consumeWindows(database, 'pds-space-notify-revoked-unheld', did, 1, [
     {
       name: 'hour',
       limit: PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR,
       windowMs: HOUR_MS
     }
   ])
+}
 
 // The reference PDS's limits on `notifyRepoUpdate`, per writer. This server
 // holds its own accounts to the same before it calls another one.

@@ -109,8 +109,8 @@ describe('BlueskySignInCard', () => {
     ])
     fireEvent.click(screen.getAllByRole('radio')[1])
     expect(items()).toEqual([
-      'Read your private Bookmarks datacom.example.bookmarks',
-      ...club
+      ...club,
+      'Read your private Bookmarks datacom.example.bookmarks'
     ])
   })
 

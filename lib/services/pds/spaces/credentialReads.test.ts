@@ -40,7 +40,9 @@ import {
   PDS_SPACE_REPO_UPDATES_PER_DAY,
   PDS_SPACE_REPO_UPDATES_PER_HOUR,
   PDS_SPACE_REVOCATIONS_PER_HOUR,
-  PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR
+  PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR,
+  PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER,
+  consumePdsSpaceUnheldRevocationRateLimit
 } from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
@@ -1225,12 +1227,48 @@ describe('Spaces reads and notices for other servers', () => {
         ).toMatchObject({ status: 429, body: { error: 'RateLimitExceeded' } })
       }
       expect(spent).toEqual(
-        Array(2).fill(PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR)
+        Array(2).fill(PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER)
       )
       expect(await revokedExpiries()).toEqual([])
       expect((await notify({ uri: held, keypair: key })).status).toBe(200)
       expect((await notify()).status).toBe(200)
       expect(spent).toHaveLength(2)
+    })
+
+    it('gives each sender a share of that budget, spent first', async () => {
+      const key = await P256Keypair.create()
+      plcAnswers(() => key)
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      const spent = () =>
+        consume.mock.calls.flatMap(([{ key, limit }]) =>
+          key.includes('revoked-unheld') ? [{ key, limit }] : []
+        )
+      const senders = ['one', 'two'].map(
+        (name) => `did:plc:spacecredshare${name}${'x'.repeat(7)}`
+      )
+      const send = (authority: string) =>
+        notify({ uri: `at:space/${authority}/${TYPE}/unheld`, keypair: key })
+      // The first has used its share up; the account's budget is as it was.
+      expect((await send(senders[0])).status).toBe(200)
+      const [share, total] = spent()
+      expect([share.limit, total.limit]).toEqual([
+        PDS_SPACE_UNHELD_REVOCATIONS_PER_ISSUER,
+        PDS_SPACE_UNHELD_REVOCATIONS_PER_HOUR
+      ])
+      for (let used = 1; used < share.limit; used += 1) {
+        await consumePdsSpaceUnheldRevocationRateLimit(database, {
+          iss: senders[0],
+          did: OWNER
+        })
+      }
+      consume.mockClear()
+      expect(await send(senders[0])).toMatchObject({
+        status: 429,
+        body: { error: 'RateLimitExceeded' }
+      })
+      expect(spent().map(({ key }) => key)).toEqual([share.key])
+      expect((await send(senders[1])).status).toBe(200)
+      expect(spent().at(-1)!.key).toBe(total.key)
     })
 
     it('takes a token whose times have a fraction of a second', async () => {
@@ -1450,9 +1488,10 @@ describe('Spaces reads and notices for other servers', () => {
       expect(lookups()).toEqual([])
     })
 
-    it('refuses a writer from elsewhere, once verified, alike for a space that is not there', async () => {
+    it('refuses a writer from elsewhere with no lookup, alike for a space that is not there', async () => {
       const key = await P256Keypair.create()
       plcAnswers(() => key)
+      const record = vi.spyOn(database, 'recordPdsSpaceWriter')
       const writers = await writersOf(space)
       const answers = []
       for (const uri of [space, `at:space/${OWNER}/${TYPE}/nobodys`]) {
@@ -1476,12 +1515,13 @@ describe('Spaces reads and notices for other servers', () => {
       expect(await notifyWrite({ repo: LISTED })).toMatchObject({
         status: 403
       })
-      expect(await writersOf(space)).toEqual(writers)
-      expect(lookups()).toEqual([`https://plc.directory/${REMOTE}/data`])
-
+      // The answer is the same whoever signed: nobody's key is asked for.
       expect(
         await notifyWrite({ repo: REMOTE, keypair: signingKeys.get(OWNER)! })
-      ).toMatchObject({ status: 401, body: { error: 'BadJwtSignature' } })
+      ).toMatchObject({ status: 403 })
+      expect(await writersOf(space)).toEqual(writers)
+      expect(record).not.toHaveBeenCalled()
+      expect(lookups()).toEqual([])
     })
 
     it('answers SpaceNotFound for an authority that is not here or not listed, with no lookup', async () => {

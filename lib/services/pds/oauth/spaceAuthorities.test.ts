@@ -1,5 +1,6 @@
 import type { Database } from '@/lib/database/types'
 import { createBlueskyIdentityResolver } from '@/lib/services/bluesky/identityResolver'
+import { logger } from '@/lib/utils/logger'
 
 import { resolvePdsSpaceAuthorityHandles } from './spaceAuthorities'
 
@@ -59,6 +60,26 @@ describe('resolvePdsSpaceAuthorityHandles', () => {
     // A DID no directory is asked about costs nothing.
     expect(resolve).toHaveBeenCalledTimes(3)
     expect(consumeRateLimit).toHaveBeenCalledTimes(3)
+    // A budget of the screen's own, not the one the account's calls spend.
+    for (const [{ key }] of consumeRateLimit.mock.calls) {
+      expect(key).toContain('pds-consent-lookup:')
+    }
+  })
+
+  it('logs a code for one that could not be read, and not whose it was', async () => {
+    const info = vi.spyOn(logger, 'info').mockReturnValue(undefined)
+    try {
+      resolve.mockRejectedValue(
+        Object.assign(new Error(`${outside('a')} is down`), { code: 'EDOWN' })
+      )
+      expect(await handles(outside('a'))).toEqual({})
+      expect(info.mock.calls).toEqual([
+        [expect.objectContaining({ code: 'EDOWN' })]
+      ])
+      expect(JSON.stringify(info.mock.calls)).not.toContain(outside('a'))
+    } finally {
+      info.mockRestore()
+    }
   })
 
   it('looks nothing up once the account has spent its lookups', async () => {

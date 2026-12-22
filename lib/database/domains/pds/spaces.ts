@@ -9,11 +9,11 @@ import type {
   ListPdsSpaceRecordOpsParams,
   ListPdsSpaceRecordsParams,
   ListPdsSpacesParams,
-  NewPdsSpaceCopy,
   NextPdsSpaceRev,
   PdsBlob,
   PdsListedSpace,
   PdsSpace,
+  PdsSpaceCopyCap,
   PdsSpaceNotifyEndpoint,
   PdsSpaceRecord,
   PdsSpaceRecordOp,
@@ -436,22 +436,46 @@ export const listPdsSpaceCollections = async (
   return rows.map((row) => row.collection)
 }
 
-// The account's copy of another authority's space, for its first commit there.
-// Null when the account already holds as many as it may. The caller holds the
-// account's repo lock, so no other copy is being added.
-const createSpaceCopy = async (
+const holdsPdsSpaceRecord = async (db: Db, spaceId: number): Promise<boolean> =>
+  Boolean(
+    await db
+      .selectFrom('pds_space_records')
+      .select('spaceId')
+      .where('spaceId', '=', spaceId)
+      .limit(1)
+      .executeTakeFirst()
+  )
+
+// Whether one more copy may hold records. Only copies that hold one count, so
+// emptying a copy frees its place. The caller holds the account's repo lock, so
+// no other copy of the account is being filled.
+const hasRoomForSpaceCopy = async (
   trx: Db,
   did: string,
-  { maxForeignSpaces, ...space }: NewPdsSpaceCopy
-): Promise<number | null> => {
-  const { held } = await trx
+  { authorityDid, maxSpaces, maxSpacesPerAuthority }: PdsSpaceCopyCap
+): Promise<boolean> => {
+  const { held, heldOfAuthority } = await trx
     .selectFrom('pds_spaces')
-    .select(({ fn }) => fn.countAll().as('held'))
+    .select(({ fn }) => [
+      fn.countAll().as('held'),
+      fn
+        .countAll()
+        .filterWhere('authorityDid', '=', authorityDid)
+        .as('heldOfAuthority')
+    ])
     .where('did', '=', did)
     .where('authorityDid', '!=', did)
+    .where(({ exists, selectFrom }) =>
+      exists(
+        selectFrom('pds_space_records')
+          .select('pds_space_records.spaceId')
+          .whereRef('pds_space_records.spaceId', '=', 'pds_spaces.id')
+      )
+    )
     .executeTakeFirstOrThrow()
-  if (Number(held) >= maxForeignSpaces) return null
-  return (await createPdsSpace(trx, { did, ...space })).space.id
+  return (
+    Number(held) < maxSpaces && Number(heldOfAuthority) < maxSpacesPerAuthority
+  )
 }
 
 /**
@@ -459,17 +483,19 @@ const createSpaceCopy = async (
  * read each op's `prev` and computed `setHash` and `rev` from the stored
  * state, so this is a compare-and-set on the space's `rev`. Blobs no public or
  * space record names any more are deleted, and their files returned. The first
- * commit into another authority's space creates the account's copy of it. With
- * `writer` (a space whose authority is hosted here) the account's writer row in
- * the authority's space moves to this commit too, unless that space is gone or
- * its policy refuses the account: the account's own records are its own to
- * write, so the commit stands either way.
+ * commit into another authority's space creates the account's copy of it;
+ * `copyCap` is checked when a copy gets its first record, one emptied before
+ * included. With `writer` (a space whose authority is hosted here) the
+ * account's writer row in the authority's space moves to this commit too,
+ * unless that space is gone or its policy refuses the account: the account's
+ * own records are its own to write, so the commit stands either way.
  */
 export const commitPdsSpaceWrite = async (
   db: Db,
   {
     did,
     space,
+    copyCap,
     expectedRev,
     rev,
     setHash,
@@ -486,9 +512,18 @@ export const commitPdsSpaceWrite = async (
   }
   return inTransaction(db, async (trx) => {
     const at = toDate(now)
+    if (
+      copyCap &&
+      ops.some((op) => op.cid !== null) &&
+      !('id' in space && (await holdsPdsSpaceRecord(trx, space.id))) &&
+      !(await hasRoomForSpaceCopy(trx, did, copyCap))
+    ) {
+      return { committed: false, reason: 'tooManySpaces' }
+    }
     const spaceId =
-      'id' in space ? space.id : await createSpaceCopy(trx, did, space)
-    if (spaceId === null) return { committed: false, reason: 'tooManySpaces' }
+      'id' in space
+        ? space.id
+        : (await createPdsSpace(trx, { did, ...space })).space.id
     const updated = await trx
       .updateTable('pds_spaces')
       .set({ setHash: toBuffer(setHash), rev })
@@ -1095,11 +1130,11 @@ const deleteSpaceContent = async (
 
 /**
  * Deletes every space row of the DID: its records, ops, blob references and
- * spaces (its copies of other authorities' too), and the members, writers and notification registrations of the
- * spaces it is the authority of (no notice is sent: a syncer learns of the
- * deletion from the account's own event). For the account deletions in
- * `queries.ts`, inside their transaction; the blob rows and files go with the
- * account's `pds_blobs`.
+ * spaces (its copies of other authorities' too), and the members, writers and
+ * notification registrations of the spaces it is the authority of (no notice is
+ * sent: a syncer learns of the deletion from the account's own event). For the
+ * account deletions in `queries.ts`, inside their transaction; the blob rows
+ * and files go with the account's `pds_blobs`.
  */
 export const deletePdsSpaceRowsForDid = async (
   trx: Db,

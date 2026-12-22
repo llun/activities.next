@@ -5,9 +5,9 @@
 // reference over HTTP with a password session, which it treats as full
 // access; then both with a space credential and as a space's authority; then
 // each writing to a space of the other and telling it so, with ours served to
-// the reference's container by `ourServer.ts`. Run with `yarn test:interop` (docs/setup.md, "Running the atproto
-// Spaces interop suite"); `yarn test` leaves this directory out, and CI never
-// runs it.
+// the reference's container by `ourServer.ts`. Run with `yarn test:interop`
+// (docs/setup.md, "Running the atproto Spaces interop suite"); `yarn test`
+// leaves this directory out, and CI never runs it.
 import { TID } from '@atproto/common'
 import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
 import { jsonToLex } from '@atproto/lex-json'
