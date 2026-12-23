@@ -39,6 +39,7 @@ export const resolveHeldPostReports = async (
       limit: 100
     })
     for (const report of reports) {
+      if (!report.comment.endsWith(heldPostReference(id))) continue
       if ((await getReportedHeldPostId(database, report)) !== id) continue
       await database.setReportResolution({
         reportId: report.id,

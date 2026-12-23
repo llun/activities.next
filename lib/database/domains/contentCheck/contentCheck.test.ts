@@ -272,7 +272,9 @@ describe('ContentCheckDatabase', () => {
       draft: { ...draft, mediaIds: [mediaId] }
     })
     await expect(remove()).resolves.toEqual({ status: 'in-use' })
-    await database.updateHeldPost({ id, from: ['held'], state: 'upheld' })
+    await database.updateHeldPost({ id, from: ['held'], state: 'released' })
+    await expect(remove()).resolves.toEqual({ status: 'in-use' })
+    await database.updateHeldPost({ id, from: ['released'], state: 'upheld' })
     await expect(remove()).resolves.toMatchObject({ status: 'deleted' })
   })
 

@@ -139,10 +139,13 @@ export const decideNewPost = async ({
         key: idempotency.key
       })
     : null
-  if (earlier) {
-    if (earlier.draft.idempotency?.contentHash !== idempotency?.contentHash) {
+  const refuseOtherContent = (post: HeldPost) => {
+    if (post.draft.idempotency?.contentHash !== idempotency?.contentHash) {
       throw new IdempotencyConflictError()
     }
+  }
+  if (earlier) {
+    refuseOtherContent(earlier)
     if (earlier.state === 'waiting') {
       // The first request may have ended before it queued the check.
       await queueHeldPost(earlier, { delaySeconds: HELD_POST_RETRY_DELAYS[0] })
@@ -178,7 +181,10 @@ export const decideNewPost = async ({
         : [...result.reasons, NOT_CHECKED_REASON]
   })
   // Two requests with one key at once: the first one sees to the post.
-  if (post.id !== id) return { action: 'hold', post }
+  if (post.id !== id) {
+    refuseOtherContent(post)
+    return { action: 'hold', post }
+  }
   if (post.state === 'waiting') {
     try {
       await queueHeldPost(post, { delaySeconds: HELD_POST_RETRY_DELAYS[0] })

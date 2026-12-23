@@ -319,13 +319,16 @@ describe('content checks of posts', () => {
     const headers = { 'Idempotency-Key': 'together' }
     const first = await send({ status: 'Bad' }, headers)
     // The other request looked before the first one had stored the post.
-    vi.spyOn(database, 'getHeldPostByIdempotencyKey').mockResolvedValueOnce(
-      null
-    )
+    const lookup = vi.spyOn(database, 'getHeldPostByIdempotencyKey')
+    lookup.mockResolvedValueOnce(null)
     const second = await send({ status: 'Bad' }, headers)
+    lookup.mockResolvedValueOnce(null)
+    const other = await send({ status: 'Worse' }, headers)
 
     expect(first.status).toBe(422)
     expect(second.body).toEqual(first.body)
+    expect(other.status).toBe(422)
+    expect(other.body).not.toEqual(first.body)
     await expect(database.getAdminReports({})).resolves.toHaveLength(1)
     expect(emails()).toHaveLength(1)
   })
