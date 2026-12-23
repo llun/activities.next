@@ -39,7 +39,10 @@ vi.mock('@/lib/services/fitness-files', () => ({
   deleteFitnessFile: vi.fn()
 }))
 
-type MockDatabase = Pick<Database, 'getFitnessFile' | 'getActorFromId'>
+type MockDatabase = Pick<
+  Database,
+  'getFitnessFile' | 'getActorFromId' | 'getBillingSubscription'
+>
 
 let mockDatabase: MockDatabase | null = null
 vi.mock('@/lib/database', () => ({
