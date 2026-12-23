@@ -1,36 +1,40 @@
 import { lexToJson } from '@atproto/lex-json'
 
-import { isPdsSpacesAllowedOnDomain } from '@/lib/config/blueskyPds'
 import type {
   PdsSpace,
-  PdsSpaceNotices,
   PdsSpaceNotifyRegistration,
   PdsSpaceUpdate,
   PdsSpaceWriter
 } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
-import {
-  DELIVER_SPACE_NOTICES_JOB_NAME,
-  DELIVER_SPACE_UPDATE_JOB_NAME
-} from '@/lib/jobs/names'
+import { DELIVER_SPACE_UPDATE_JOB_NAME } from '@/lib/jobs/names'
 import {
   MAX_PDS_SPACE_REGISTRATIONS,
   PDS_SPACE_NOTICE_WINDOW_MS
 } from '@/lib/services/pds/constants'
-import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
 import {
   isTransientStatus,
   outsideServiceFetch,
   readErrorCode,
   toPublicHttpsOrigin
 } from '@/lib/services/pds/outsideService'
-import { consumePdsSpaceSyncerCallRateLimit } from '@/lib/services/pds/rateLimit'
+import {
+  PDS_SPACE_EXPIRY_NOTICES,
+  PDS_SPACE_STRANGERS,
+  type PdsSpaceShare,
+  consumePdsSpaceSyncerCallRateLimit
+} from '@/lib/services/pds/rateLimit'
 import { getQueue } from '@/lib/services/queue'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
-import { toLoggableError } from '@/lib/utils/toLoggableError'
 
-import { isHostedPdsRepo } from './notify'
+import {
+  type PdsSpaceNoticesJob,
+  logUnqueuedPdsSpaceCall,
+  publishPdsSpaceNotices,
+  queuePdsSpaceNotices,
+  readPdsSpaceAuthorityState
+} from './noticeQueue'
 
 // Telling the sync services registered for a space hosted here
 // (`authorizeSpaceSync`) about it, with `com.atproto.space.notifySpaceUpdate`:
@@ -65,32 +69,6 @@ const NOTICE_RETRY_DELAYS_SECONDS = [
   12 * HOUR_SECONDS
 ]
 
-export type PdsSpaceNoticesJob = PdsSpaceNotices & {
-  /** How many times these notices have been tried. */
-  attempt: number
-}
-
-const publishNotices = (
-  job: PdsSpaceNoticesJob,
-  { after = 0, delaySeconds = 0 } = {}
-) =>
-  getQueue().publish({
-    // `after` tells the runs of one attempt apart.
-    id: getHashFromString(
-      `${job.spaceId}#space-notices/${job.noticeUntil}/${job.attempt}/${after}`
-    ),
-    name: DELIVER_SPACE_NOTICES_JOB_NAME,
-    data: job,
-    ...(delaySeconds > 0 ? { delaySeconds } : {})
-  })
-
-const logUnqueued = (spaceId: number, error: unknown) =>
-  logger.error({
-    message: 'Could not queue a call to the services that sync a space',
-    spaceId,
-    err: toLoggableError(error)
-  })
-
 /**
  * Queues an update for the space's sync services, when it has any. The change
  * stands, so nothing here fails the call that made it.
@@ -111,34 +89,8 @@ export const queuePdsSpaceUpdate = async (
       data: update
     })
   } catch (error) {
-    logUnqueued(spaceId, error)
+    logUnqueuedPdsSpaceCall(spaceId, error)
   }
-}
-
-/** Queues the first try of notices stored on a space's registrations. */
-export const queuePdsSpaceNotices = async (
-  notices: PdsSpaceNotices | null
-): Promise<void> => {
-  if (!notices) return
-  try {
-    await publishNotices({ ...notices, attempt: 0 })
-  } catch (error) {
-    logUnqueued(notices.spaceId, error)
-  }
-}
-
-// `suspended` while the authority is turned off, taken down or not allowed
-// Spaces: its spaces are too, and may come back. `gone` once it is not here.
-const readAuthorityState = async (
-  database: Database,
-  did: string
-): Promise<'active' | 'suspended' | 'gone'> => {
-  const repo = await database.getPdsRepo({ did })
-  if (!isHostedPdsRepo(repo)) return 'gone'
-  return isPdsSpacesAllowedOnDomain(repo.domain, did) &&
-    (await getEffectivePdsRepoStatus(database, repo)) === 'active'
-    ? 'active'
-    : 'suspended'
 }
 
 type Outcome =
@@ -182,14 +134,16 @@ const post = async (
 
 /**
  * Calls each registration once, `CONCURRENCY` at a time, and answers what came
- * of each. A host is called for its first registration before any host is for
- * its second, so one with many slow ones holds up only itself.
+ * of each. `share` pays for the calls. A host is called for its first
+ * registration before any host is for its second, so one with many slow ones
+ * holds up only itself.
  */
 const callSyncers = async (
   database: Database,
   space: PdsSpace,
   registrations: PdsSpaceNotifyRegistration[],
-  update: Record<string, unknown>
+  update: Record<string, unknown>,
+  share: PdsSpaceShare
 ): Promise<Map<number, Outcome>> => {
   const outcomes = new Map<number, Outcome>()
   const byOrigin = new Map<string, PdsSpaceNotifyRegistration[]>()
@@ -210,6 +164,7 @@ const callSyncers = async (
       authority: space.authorityDid,
       space: space.uri,
       origin,
+      share,
       calls: group.length
     })
     group.forEach((registration, turn) => {
@@ -261,6 +216,21 @@ const toUpdateBody = (
   ...(prevSpaceRev === null ? {} : { prevSpaceRev })
 })
 
+// Who caused an update, and so pays for telling it: the writer of a write; the
+// authority, of its own and of a writer's removal, which only it can do.
+const readShare = async (
+  database: Database,
+  space: PdsSpace,
+  { writerDid, removedAt }: PdsSpaceWriter
+): Promise<PdsSpaceShare> => {
+  if (writerDid === space.authorityDid || removedAt !== null) return null
+  const member = await database.getPdsSpaceMember({
+    spaceId: space.id,
+    memberDid: writerDid
+  })
+  return member ? writerDid : PDS_SPACE_STRANGERS
+}
+
 /**
  * Tells the space's live registrations about one update, and marks the lapsed
  * ones as owed an expiry notice instead. Nothing happens once its writer has a
@@ -276,7 +246,10 @@ export const deliverPdsSpaceUpdate = async (
   if (!space || space.deletedAt !== null) return
   const writer = await database.getPdsSpaceWriterAt({ spaceId, spaceRev })
   if (!writer) return
-  if ((await readAuthorityState(database, space.authorityDid)) !== 'active') {
+  if (
+    (await readPdsSpaceAuthorityState(database, space.authorityDid)) !==
+    'active'
+  ) {
     return
   }
 
@@ -296,7 +269,8 @@ export const deliverPdsSpaceUpdate = async (
       now,
       limit: MAX_PDS_SPACE_REGISTRATIONS
     }),
-    toUpdateBody(writer, update)
+    toUpdateBody(writer, update),
+    await readShare(database, space, writer)
   )
   const reasons = reasonsOf(outcomes)
   if (reasons.length > 0) {
@@ -346,7 +320,10 @@ const queueNextTry = async (
     spaceId,
     ...about
   })
-  await publishNotices({ ...job, attempt: attempt + 1 }, { delaySeconds })
+  await publishPdsSpaceNotices(
+    { ...job, attempt: attempt + 1 },
+    { delaySeconds }
+  )
 }
 
 /**
@@ -373,7 +350,7 @@ export const deliverPdsSpaceNotices = async (
       attempt: tried,
       limit
     })
-  const state = await readAuthorityState(database, space.authorityDid)
+  const state = await readPdsSpaceAuthorityState(database, space.authorityDid)
   if (state === 'gone') return
   if (state === 'suspended') {
     if ((await listOwed(attempt, 1)).length > 0) {
@@ -387,9 +364,15 @@ export const deliverPdsSpaceNotices = async (
   if (owed.length > 0) {
     const notice = await readNotice(database, space)
     if (!notice) return
-    const outcomes = await callSyncers(database, space, owed, notice)
-    const accepted = idsOf(outcomes, 'accepted')
     const isDeleted = space.deletedAt !== null
+    const outcomes = await callSyncers(
+      database,
+      space,
+      owed,
+      notice,
+      isDeleted ? null : PDS_SPACE_EXPIRY_NOTICES
+    )
+    const accepted = idsOf(outcomes, 'accepted')
     await database.settlePdsSpaceNotices({
       spaceId,
       noticeUntil,
@@ -401,7 +384,7 @@ export const deliverPdsSpaceNotices = async (
     reasons = reasonsOf(outcomes)
   }
   if (owed.length === NOTICES_PER_RUN) {
-    await publishNotices(job, { after: owed[owed.length - 1].id })
+    await publishPdsSpaceNotices(job, { after: owed[owed.length - 1].id })
     return
   }
   if ((await listOwed(attempt + 1, 1)).length > 0) {

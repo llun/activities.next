@@ -10,15 +10,27 @@ import {
   PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS,
   PDS_REPO_READ_ANONYMOUS_RATE_LIMIT,
   PDS_SERVICE_AUTH_ANONYMOUS_LIMIT,
+  PDS_SPACE_CONFIRMATIONS_FOR_OTHERS_PER_AUTHORITY,
+  PDS_SPACE_CONFIRMATIONS_PER_SHARE,
+  PDS_SPACE_CONFIRMATIONS_PER_SPACE_AND_HOST,
+  PDS_SPACE_LOOKUPS_PER_ACCOUNT,
+  PDS_SPACE_LOOKUPS_PER_HOST,
+  PDS_SPACE_LOOKUPS_PER_HOST_AND_CLIENT,
   PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
   PDS_SPACE_LOOKUP_LIMIT,
+  PDS_SPACE_STRANGERS,
   PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY,
   PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST,
   PDS_SPACE_SYNCER_CALLS_PER_HOST,
   PDS_SPACE_SYNCER_CALLS_PER_SPACE,
+  PDS_SPACE_SYNCER_SHARES,
+  PDS_SPACE_SYNC_OTHERS_LIMIT,
+  PDS_SPACE_SYNC_SHARE_LIMIT,
   PDS_SYNC_ANONYMOUS_RATE_LIMIT,
   PDS_SYNC_BLOB_ANONYMOUS_RATE_LIMIT,
   type PdsRateLimitResult,
+  type PdsSpaceLookupHost,
+  type PdsSpaceShare,
   checkPdsSyncRateLimit,
   consumePdsBlobUploadRateLimit,
   consumePdsLoginAccountLimit,
@@ -28,9 +40,13 @@ import {
   consumePdsOutsideLookupRateLimit,
   consumePdsResolveHandleForwardLimit,
   consumePdsServiceAuthClientLimit,
+  consumePdsSpaceConfirmationRateLimit,
+  consumePdsSpaceLookupHostRateLimit,
   consumePdsSpaceLookupRateLimit,
   consumePdsSpaceRevocationRateLimit,
+  consumePdsSpaceSyncRateLimit,
   consumePdsSpaceSyncerCallRateLimit,
+  consumePdsSpaceWriteRateLimit,
   getPdsClientRateLimitKey,
   resetPdsGatewayClientIpWarningForTests
 } from '@/lib/services/pds/rateLimit'
@@ -417,7 +433,9 @@ describe('Spaces limits for other servers', () => {
         testDb.database,
         new NextRequest('https://pds.example/xrpc/x', {
           headers: { 'x-forwarded-for': ip }
-        })
+        }),
+        'did:plc:about',
+        'plcDirectory'
       )
     expect(PDS_SPACE_LOOKUP_LIMIT).toBe(300)
     expect(PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT).toBe(1_500)
@@ -429,6 +447,124 @@ describe('Spaces limits for other servers', () => {
       reportable: true
     })
     expect((await from('198.51.100.21')).allowed).toBe(true)
+  })
+
+  it('charges a Spaces write that does not fit the hour or the day nothing', async () => {
+    const { database } = testDb
+    const spend = (points: number) =>
+      consumePdsSpaceWriteRateLimit(database, 'did:plc:writer', points)
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    try {
+      expect(await spend(4_000)).toMatchObject({ allowed: true })
+      for (let i = 0; i < 3; i++) {
+        expect(await spend(1_001)).toMatchObject({
+          allowed: false,
+          remaining: 1_000
+        })
+      }
+      expect((await spend(1_000)).allowed).toBe(true)
+      for (let hour = 1; hour < 7; hour++) {
+        vi.setSystemTime(Date.now() + 61 * 60_000)
+        expect((await spend(4_900)).allowed).toBe(true)
+      }
+      vi.setSystemTime(Date.now() + 61 * 60_000)
+      // The day has 600 left.
+      expect((await spend(601)).allowed).toBe(false)
+      expect((await spend(600)).allowed).toBe(true)
+      expect((await spend(1)).allowed).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('caps the lookups at one host over every account, but not at the directory', async () => {
+    const lookUp = async (did: string, at: PdsSpaceLookupHost) =>
+      consumePdsSpaceLookupRateLimit(
+        testDb.database,
+        new NextRequest('https://pds.example/xrpc/x'),
+        did,
+        at
+      )
+    const host = 'keys.example'
+    for (let i = 0; i < PDS_SPACE_LOOKUPS_PER_HOST; i++) {
+      expect((await lookUp(`did:plc:h${i % 3}`, { host })).allowed).toBe(true)
+    }
+    const refusal = {
+      allowed: false,
+      reportable: false,
+      retryAfterSeconds: 300
+    }
+    expect(await lookUp('did:plc:h9', { host: 'Keys.Example' })).toMatchObject(
+      refusal
+    )
+    expect((await lookUp('did:plc:h9', { host: 'b.example' })).allowed).toBe(
+      true
+    )
+    // The second call of a lookup is held to the same.
+    expect(
+      await consumePdsSpaceLookupHostRateLimit(
+        testDb.database,
+        new NextRequest('https://pds.example/xrpc/x'),
+        { host }
+      )
+    ).toMatchObject(refusal)
+    const consume = vi.spyOn(testDb.database, 'consumeRateLimit')
+    await lookUp('did:plc:h9', 'plcDirectory')
+    expect(
+      consume.mock.calls.filter(([{ key }]) => key.includes('lookup-host'))
+    ).toEqual([])
+    consume.mockRestore()
+  })
+
+  it('lets no client address use up a host for the others', async () => {
+    process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    const at = { host: 'shared.example' }
+    const from = (ip: string) =>
+      new NextRequest('https://pds.example/xrpc/x', {
+        headers: { 'x-forwarded-for': ip }
+      })
+    // The first call of a lookup, or the one for the keys an app keeps apart.
+    const lookUp = (ip: string, did: string) =>
+      consumePdsSpaceLookupRateLimit(testDb.database, from(ip), did, at)
+    const readKeys = (ip: string) =>
+      consumePdsSpaceLookupHostRateLimit(testDb.database, from(ip), at)
+    const spend = async (ip: string) => {
+      let told = 0
+      for (let i = 0; i < PDS_SPACE_LOOKUPS_PER_HOST; i++) {
+        const { allowed } = await (i % 2
+          ? readKeys(ip)
+          : lookUp(ip, `did:plc:s${i % 3}`))
+        if (allowed) told += 1
+      }
+      return told
+    }
+    expect(await spend('198.51.103.1')).toBe(60)
+    const own = { allowed: false, reportable: true }
+    expect(await lookUp('198.51.103.1', 'did:plc:s9')).toMatchObject(own)
+    expect(await readKeys('198.51.103.1')).toMatchObject(own)
+    // The same address elsewhere, and another at the same host.
+    expect(
+      await consumePdsSpaceLookupRateLimit(
+        testDb.database,
+        from('198.51.103.1'),
+        'did:plc:s9',
+        { host: 'elsewhere.example' }
+      )
+    ).toMatchObject({ allowed: true })
+    expect(await lookUp('198.51.103.2', 'did:plc:s0')).toMatchObject({
+      allowed: true
+    })
+    expect(await readKeys('198.51.103.2')).toMatchObject({ allowed: true })
+    // All of them together still have an end.
+    expect(PDS_SPACE_LOOKUPS_PER_HOST_AND_CLIENT).toBe(60)
+    for (const address of [2, 3, 4, 5]) await spend(`198.51.103.${address}`)
+    expect(await lookUp('198.51.103.6', 'did:plc:s9')).toMatchObject({
+      allowed: false,
+      reportable: false
+    })
+    // One that spent its own is told of that, whatever else is spent.
+    expect(await lookUp('198.51.103.1', 'did:plc:s9')).toMatchObject(own)
   })
 
   it('gives each space authority 1,500 revocation notices an hour and 10,000 a day', async () => {
@@ -452,6 +588,97 @@ describe('Spaces limits for other servers', () => {
     for (const key of keys()) expect(first).not.toContain(key)
   })
 
+  it('counts every lookup about one account, whoever asks', async () => {
+    process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    let hosts = 0
+    const lookUp = async (ip: string, did: string) =>
+      (
+        await consumePdsSpaceLookupRateLimit(
+          testDb.database,
+          new NextRequest('https://pds.example/xrpc/x', {
+            headers: { 'x-forwarded-for': ip }
+          }),
+          did,
+          { host: `h${hosts++}.example` }
+        )
+      ).allowed
+    for (let i = 0; i < PDS_SPACE_LOOKUPS_PER_ACCOUNT; i++) {
+      const ip = `198.51.102.${Math.floor(i / PDS_SPACE_LOOKUP_LIMIT)}`
+      expect(await lookUp(ip, 'did:plc:busy')).toBe(true)
+    }
+    expect(await lookUp('198.51.102.99', 'did:plc:busy')).toBe(false)
+    expect(await lookUp('198.51.102.99', 'did:plc:quiet')).toBe(true)
+  })
+
+  it('leaves the authority of a space, and each member, credentials of their own', async () => {
+    const spend = async (share: string | null, times: number) => {
+      let allowed = 0
+      for (let i = 0; i < times; i++) {
+        const answer = await consumePdsSpaceSyncRateLimit(testDb.database, {
+          space: 'at:space/shares',
+          share
+        })
+        if (answer.allowed) allowed += 1
+      }
+      return allowed
+    }
+    const share = PDS_SPACE_SYNC_SHARE_LIMIT
+    expect(await spend(PDS_SPACE_STRANGERS, share + 10)).toBe(share)
+    expect(await spend('did:plc:a', share + 10)).toBe(share)
+    expect(await spend('did:plc:b', share)).toBe(share)
+    expect(await spend('did:plc:c', share)).toBe(share)
+    // All but the authority together leave it a part.
+    expect(PDS_SPACE_SYNC_OTHERS_LIMIT).toBe(4 * share)
+    expect(await spend('did:plc:d', 1)).toBe(0)
+    expect(await spend(null, share + 10)).toBe(share)
+  })
+
+  it('leaves an authority confirmations that no member or app of its spaces can spend', async () => {
+    const authority = 'did:plc:confirming'
+    const confirm = async (
+      space: string,
+      share: string | null,
+      origin = `https://${crypto.randomUUID()}.example`
+    ) =>
+      (
+        await consumePdsSpaceConfirmationRateLimit(testDb.database, {
+          authority,
+          space,
+          origin,
+          share
+        })
+      ).allowed
+    let spent = 0
+    for (let space = 0; space < 5; space++) {
+      for (let member = 0; member < 5; member++) {
+        for (let i = 0; i < PDS_SPACE_CONFIRMATIONS_PER_SHARE; i++) {
+          if (await confirm(`s${space}`, `did:plc:m${member}`)) spent += 1
+        }
+      }
+    }
+    expect(spent).toBe(PDS_SPACE_CONFIRMATIONS_FOR_OTHERS_PER_AUTHORITY)
+    expect(await confirm('s0', null)).toBe(true)
+    expect(await confirm('new', null)).toBe(true)
+
+    // One address in one space, whoever names it.
+    const origin = 'https://one.example'
+    const other = async (space: string, member: number) =>
+      (
+        await consumePdsSpaceConfirmationRateLimit(testDb.database, {
+          authority: 'did:plc:other',
+          space,
+          origin,
+          share: `did:plc:m${member}`
+        })
+      ).allowed
+    for (let i = 0; i < PDS_SPACE_CONFIRMATIONS_PER_SPACE_AND_HOST; i++) {
+      expect(await other('a', i % 3)).toBe(true)
+    }
+    expect(await other('a', 4)).toBe(false)
+    expect(await other('b', 4)).toBe(true)
+  })
+
   describe('of calls to sync services', () => {
     const { database } = testDb
     let round = 0
@@ -461,12 +688,14 @@ describe('Spaces limits for other servers', () => {
       authority: string,
       origin: string,
       calls = 1,
-      space = `own-${++spaces}`
+      space = `own-${++spaces}`,
+      share: PdsSpaceShare = null
     ) =>
       consumePdsSpaceSyncerCallRateLimit(database, {
         authority: `did:plc:${authority}${round}`,
         space: `ats://did:plc:${authority}${round}/space/com.example.t/${space}`,
         origin: `https://${origin}${round}.example`,
+        share,
         calls
       })
 
@@ -520,6 +749,96 @@ describe('Spaces limits for other servers', () => {
       consume.mockRestore()
       expect((await call('a', 'one', share)).allowed).toBe(true)
     })
+
+    // How many calls `share` gets, `calls` for each update, until refused at
+    // each of `hosts` hosts.
+    const spend = async (
+      share: PdsSpaceShare,
+      space: string | undefined,
+      hosts: string[],
+      calls = 1
+    ) => {
+      let told = 0
+      for (const host of hosts) {
+        while ((await call('a', host, calls, space, share)).allowed) {
+          told += calls
+        }
+      }
+      return told
+    }
+    const named = (name: string, count: number) =>
+      Array.from({ length: count }, (_, i) => `${name}${i}-`)
+
+    it('hold each writer to its updates at each host, however many registered there', async () => {
+      const { space, authorityAndHost } = PDS_SPACE_SYNCER_SHARES
+      expect(authorityAndHost.each).toBe(500)
+      expect(space.each).toBe(600)
+      // One host first: no writer has more of it than its share.
+      expect(await spend('did:plc:m0', 'busy', named('h', 1))).toBe(500)
+      expect(await spend('did:plc:m0', 'busy', named('h', 3))).toBe(100)
+      // An update for two registrations is still one of the writer's.
+      expect(await spend('did:plc:m0', 'two', named('t', 1), 2)).toBe(
+        authorityAndHost.calls
+      )
+      expect((await call('a', 't0-', 2, 'two', 'did:plc:m1')).allowed).toBe(
+        true
+      )
+    })
+
+    it('hold each writer to half of a space’s calls, and leave the authority the rest', async () => {
+      const { space, authorityAndHost } = PDS_SPACE_SYNCER_SHARES
+      const hosts = named('h', 10)
+      // Fifty registrations a host: few updates, but all the calls there are.
+      const busy = (share: PdsSpaceShare) => spend(share, 'busy', hosts, 50)
+      expect(await busy('did:plc:m0')).toBe(space.calls)
+      expect(space.calls).toBe(space.others / 2)
+      expect(authorityAndHost.calls).toBe(authorityAndHost.others / 2)
+      expect((await call('a', 'next', 50, 'busy', 'm1')).allowed).toBe(true)
+      let others = space.calls + 50
+      for (const share of [PDS_SPACE_STRANGERS, 'm1', 'm2']) {
+        others += await busy(share)
+      }
+      expect(others).toBe(space.others)
+      const kept = PDS_SPACE_SYNCER_CALLS_PER_SPACE - space.others
+      expect(kept).toBe(1_000)
+      expect(await busy(null)).toBe(kept)
+    })
+
+    it('hold each writer to its share over all spaces of one authority', async () => {
+      const { authority, authorityAndHost } = PDS_SPACE_SYNCER_SHARES
+      // Each in a space and at a host of its own.
+      const updates = async (share: PdsSpaceShare, calls: number) => {
+        let told = 0
+        for (;;) {
+          const at = `o${++spaces}-`
+          if (!(await call('a', at, calls, undefined, share)).allowed) break
+          told += calls
+        }
+        return told
+      }
+      expect(await updates('did:plc:m0', 1)).toBe(authority.each)
+      expect(authority.calls).toBe(authority.others / 2)
+      expect(authorityAndHost.calls).toBeGreaterThanOrEqual(750)
+      expect(await updates('did:plc:m1', 750)).toBe(authority.calls)
+      let others = authority.each + authority.calls
+      for (const share of [PDS_SPACE_STRANGERS, 'm2']) {
+        others += await updates(share, 750)
+      }
+      expect(others).toBe(authority.others)
+      expect(await updates('m3', 1)).toBe(0)
+      expect(await updates(null, 500)).toBe(
+        PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY - authority.others
+      )
+    })
+
+    it('spend a share only when the shared budgets can pay', async () => {
+      const share = PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST
+      expect((await call('a', 'one', share)).allowed).toBe(true)
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      expect((await call('a', 'one', 1, 's', 'did:plc:m')).allowed).toBe(false)
+      expect(consume).not.toHaveBeenCalled()
+      consume.mockRestore()
+    })
   })
 })
 
@@ -547,11 +866,15 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
       allowed: true,
       retryAfterSeconds: 0,
       limit: 0,
-      remaining: 0,
+      remaining: 1,
       resetAt: 0,
       durationSeconds: 0
     })
-    const database = { consumeRateLimit } as unknown as Database
+    const checkRateLimit = vi.fn().mockResolvedValue({ remaining: 1 })
+    const database = {
+      consumeRateLimit,
+      checkRateLimit
+    } as unknown as Database
     const keysFor = async (ip: string) => {
       consumeRateLimit.mockClear()
       const req = new NextRequest(
@@ -571,17 +894,22 @@ describe('sign-in and service-token limits behind the PDS gateway', () => {
       // The account limits are scoped to this key.
       expect(clientKey).toBe(ip)
       await consumePdsServiceAuthClientLimit(database, req, 'example.test')
-      await consumePdsSpaceLookupRateLimit(database, req)
+      await consumePdsSpaceLookupRateLimit(database, req, 'did:plc:about', {
+        host: 'keys.example'
+      })
       return consumeRateLimit.mock.calls.map(([{ key }]) => key as string)
     }
 
     const first = await keysFor('203.0.113.70')
     const second = await keysFor('203.0.113.71')
-    expect(first).toHaveLength(3)
+    // The DID lookup is counted for the account it is about and the host too.
+    expect(first).toHaveLength(6)
     for (const key of first) expect(key).not.toContain('anonymous')
     expect(second[0]).not.toBe(first[0])
     expect(second[1]).not.toBe(first[1])
     expect(second[2]).not.toBe(first[2])
+    expect(second[3]).not.toBe(first[3])
+    expect(second.slice(4)).toEqual(first.slice(4))
   })
 
   it('reports the login client limit as reportable only with a trusted client key', async () => {

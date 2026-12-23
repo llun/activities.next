@@ -89,15 +89,20 @@ export const requirePdsInboundServiceAuth = async <T>(
   readTarget: (claims: PdsInboundServiceClaims) => Promise<T | Response>
 ): Promise<T | Response> => {
   const token = parseToken(req, lxm)
-  const { iss } = token.claims
+  const { iss, aud } = token.claims
   const target = await readTarget(token.claims)
   if (target instanceof Response) return target
 
   const isSignedBy = (key: string) =>
     isServiceAuthSignedBy(token, key, { alg: token.alg, allowMalleable: true })
-  const key = await resolvePdsSpaceSigningKey(database, req, iss)
+  // A service's audience names the account before the `#`.
+  const about = aud.split('#')[0]
+  const key = await resolvePdsSpaceSigningKey(database, req, iss, { about })
   if (!(await isSignedBy(key))) {
-    const fresh = await resolvePdsSpaceSigningKey(database, req, iss, true)
+    const fresh = await resolvePdsSpaceSigningKey(database, req, iss, {
+      about,
+      forceRefresh: true
+    })
     if (fresh === key || !(await isSignedBy(fresh))) {
       throw authError(
         'jwt signature does not match jwt issuer',

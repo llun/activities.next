@@ -1,5 +1,6 @@
 import { randomStr } from '@atproto/crypto'
 import {
+  CLOCK_SKEW_SEC,
   SpaceTokenError,
   createDelegationToken,
   createSpaceCredential,
@@ -7,7 +8,7 @@ import {
   spaceHostAud,
   verifySpaceToken
 } from '@atproto/space'
-import type { DidString, SpaceRef } from '@atproto/syntax'
+import { type DidString, type SpaceRef, isValidDid } from '@atproto/syntax'
 
 import {
   type BlueskyPdsDomainConfig,
@@ -15,10 +16,16 @@ import {
 } from '@/lib/config/blueskyPds'
 import type {
   PdsRepo,
+  PdsSpace,
+  PdsSpaceMember,
   PdsSpaceNotifyEndpoint
 } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
-import { MAX_PDS_SPACE_REGISTRATIONS } from '@/lib/services/pds/constants'
+import {
+  MAX_PDS_SPACE_REGISTRATIONS,
+  MAX_PDS_SPACE_REGISTRATIONS_PER_HOST,
+  PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY
+} from '@/lib/services/pds/constants'
 import {
   PdsError,
   PdsRepoNotFoundError,
@@ -30,15 +37,24 @@ import {
   toPublicHttpsOrigin
 } from '@/lib/services/pds/outsideService'
 import {
+  PDS_SPACE_STRANGERS,
   type PdsRateLimitResult,
+  type PdsSpaceShare,
   consumePdsSpaceConfirmationRateLimit,
-  consumePdsSpaceSyncRateLimit
+  consumePdsSpaceRegistrationRateLimit,
+  consumePdsSpaceSyncRateLimit,
+  isPdsSpaceRegistrant,
+  rememberPdsSpaceRegistrant
 } from '@/lib/services/pds/rateLimit'
 import { assertPdsRepoAvailable } from '@/lib/services/pds/reads'
 import { loadPdsRepoKeypair } from '@/lib/services/pds/serviceProxy'
 import { xrpcRateLimitExceededResponse } from '@/lib/services/pds/xrpc'
 import { logger } from '@/lib/utils/logger'
 
+import { verifyPdsClientAttestation } from './clientAttestation'
+import { resolvePdsSpaceSigningKey } from './didKeys'
+import { findPdsSpaceAuthority } from './notify'
+import { decidePdsSpaceRead } from './policy'
 import { PdsSpaceNotFoundError, assertPdsSpaceAuthorityLength } from './ref'
 import { nextPdsSpaceRev, requirePdsSpace, withWritableSpaceRepo } from './repo'
 import { queuePdsSpaceUpdate } from './syncers'
@@ -106,38 +122,52 @@ export const requirePdsSpaceHost = async (
 const invalidDelegation = (message: string, cause?: unknown) =>
   new PdsError(message, 'InvalidDelegationToken', 400, { cause })
 
+// How far ahead a delegation token may expire, so that one that leaks is soon
+// worthless and its spent `jti` need not be kept for long. The reference signs
+// for a minute and sets no cap.
+const MAX_DELEGATION_LIFETIME_SECONDS = 5 * 60
+
 /**
- * Refuses the request unless its delegation token lets it read `ref` here.
- * Every space here is a personal space, which only its authority reads, so no
- * token, or a well-formed one another account issued, is `SpaceNotFound`:
- * before that account's key is looked up (the reference looks it up first) and
- * whether or not the space exists. The authority's own token is checked with
- * its key in `host`, and spent.
+ * The account whose delegation token this is, once the token is good for `ref`
+ * here: signed by the account's own key, looked up whoever it is and whether or
+ * not the space exists, so that neither the answer nor its time tells a
+ * stranger anything about the space. The token is spent.
  */
-const requireAuthorityDelegation = async (
+const requireDelegation = async (
   database: Database,
-  host: PdsRepo,
+  req: Request,
   ref: SpaceRef,
-  token: string | undefined
-): Promise<void> => {
-  if (!token) throw new PdsSpaceNotFoundError()
+  token: string
+): Promise<string> => {
   let payload: Awaited<ReturnType<typeof verifySpaceToken>>['payload']
   try {
+    const { exp } = parseSpaceToken('delegation', token).payload
+    if (
+      exp >
+      Date.now() / 1000 + MAX_DELEGATION_LIFETIME_SECONDS + CLOCK_SKEW_SEC
+    ) {
+      throw invalidDelegation('delegation token lifetime is too long')
+    }
     payload = (
       await verifySpaceToken('delegation', token, {
         aud: spaceHostAud(ref.spaceDid),
         sub: ref.toString(),
         // Asked for once the token's form, lifetime, audience and space hold.
-        getSigningKey: async (iss) => {
-          if (iss !== ref.spaceDid) throw new PdsSpaceNotFoundError()
-          return host.signingKeyDid
+        getSigningKey: (iss, forceRefresh) => {
+          if (!isValidDid(iss)) {
+            throw invalidDelegation('delegation token iss is not a DID')
+          }
+          return resolvePdsSpaceSigningKey(database, req, iss, {
+            about: ref.spaceDid,
+            forceRefresh
+          })
         }
       })
     ).payload
   } catch (error) {
-    if (error instanceof PdsError) throw error
+    if (error instanceof PdsError && error.code !== 'BadJwtIss') throw error
     throw invalidDelegation(
-      error instanceof SpaceTokenError
+      error instanceof SpaceTokenError || error instanceof PdsError
         ? error.message
         : 'Invalid delegation token',
       error
@@ -145,13 +175,14 @@ const requireAuthorityDelegation = async (
   }
   const unused = await consumeOAuthJti(database, {
     kind: 'space-delegation',
-    scope: ref.spaceDid,
+    scope: payload.iss,
     jti: payload.jti,
     windowMs: Math.max(0, payload.exp * 1000 - Date.now()) + 60_000
   })
   if (!unused) {
     throw invalidDelegation('delegation token has already been used')
   }
+  return payload.iss
 }
 
 const tooMany = (limit: PdsRateLimitResult) =>
@@ -198,12 +229,14 @@ const toRegistration = ({
 const confirmRegistration = async (
   database: Database,
   ref: SpaceRef,
-  { endpoint: origin, token }: PdsSpaceNotifyEndpoint
+  { endpoint: origin, token }: PdsSpaceNotifyEndpoint,
+  share: PdsSpaceShare
 ): Promise<Response | null> => {
   const limit = await consumePdsSpaceConfirmationRateLimit(database, {
     authority: ref.spaceDid,
     space: ref.toString(),
-    origin
+    origin,
+    share
   })
   if (!limit.allowed) return tooMany(limit)
 
@@ -235,9 +268,9 @@ const confirmRegistration = async (
   return null
 }
 
-const tooManyRegistrations = () =>
+const tooManyRegistrations = (max: number, where = '') =>
   new PdsError(
-    `The space may have ${MAX_PDS_SPACE_REGISTRATIONS} registrations for its updates`,
+    `The space may have ${max} registrations for its updates${where}`,
     'TooManyRegistrations'
   )
 
@@ -247,69 +280,178 @@ export type PdsSpaceSyncAuthorization = {
   spaceRev?: string
 }
 
+// The space as its policy sees the account `did` right now. The member list is
+// asked about a space that is not there too, for the same work either way.
+const readSpaceFor = async (
+  database: Database,
+  ref: SpaceRef,
+  did: string | undefined
+): Promise<{ space: PdsSpace | null; member: PdsSpaceMember | null }> => {
+  const space = await database.getPdsSpace({
+    did: ref.spaceDid,
+    uri: ref.toString()
+  })
+  const member =
+    did === undefined
+      ? null
+      : await database.getPdsSpaceMember({
+          spaceId: space?.id ?? 0,
+          memberDid: did
+        })
+  return { space, member }
+}
+
 /**
  * Lets a sync service read a space hosted here: a credential for its
  * `credentialKey` (a P-256 did:key, already checked) signed by the authority,
  * and, with `notify`, a registration for the space's updates until that
- * credential expires. The caller has no session, so everything that costs
- * nothing is checked first; only an authorised call spends the space's budget,
- * is written, or makes this server call the endpoint, and only for one that is
- * not registered or has lapsed: `TooManyRegistrations` when the space has
- * `MAX_PDS_SPACE_REGISTRATIONS` others. A `Response` is a spent budget's 429.
+ * credential expires. The delegation token says which account asks and the
+ * client attestation which app does; the space's policy decides on both
+ * (`decidePdsSpaceRead`), and an account it refuses hears `SpaceNotFound`, as
+ * about a space that does not exist. A request with neither reads a space that
+ * is open to all.
  *
- * The reference also withdraws a refused request's registration. Not here: the
- * one account a personal space allows cannot lose access, and anyone may send a
- * request that is refused.
+ * The caller has no session, so only an authorised call spends the space's
+ * budgets (its caller's share of them, `PdsSpaceShare`), is written, or makes
+ * this server call the endpoint, and only for one that is not registered or has
+ * lapsed: `TooManyRegistrations` when the space, or the endpoint's host in it,
+ * has all it may. A `Response` is a spent budget's 429. The policy is asked
+ * again with the space's row held as the registration is stored.
+ *
+ * A refused account or app also withdraws the registration it made before, when
+ * the request names it, so a sync service whose access ended is told nothing
+ * more. A credential given before is good until it expires, 10 minutes at most.
  */
 export const authorizePdsSpaceSync = async (
   database: Database,
+  req: Request,
   pdsDomain: BlueskyPdsDomainConfig,
   {
     ref,
     credentialKey,
     delegationToken,
+    clientAttestation,
     notify
   }: {
     ref: SpaceRef
     credentialKey: DidString
     delegationToken?: string
+    clientAttestation?: string
     notify?: PdsSpaceNotifyEndpoint
   }
 ): Promise<PdsSpaceSyncAuthorization | Response> => {
-  const host = await requirePdsSpaceHost(database, pdsDomain, ref)
-  const space = await database.getPdsSpace({
-    did: ref.spaceDid,
-    uri: ref.toString()
-  })
+  await requirePdsSpaceHost(database, pdsDomain, ref)
   // Told to anyone: a sync service that missed the deletion notice learns of it
   // here.
   const deleted = () => new PdsError('Space has been deleted', 'SpaceDeleted')
-  if (space && space.deletedAt !== null) throw deleted()
-  await requireAuthorityDelegation(database, host, ref, delegationToken)
-  if (!space) throw new PdsSpaceNotFoundError()
+  const existing = await database.getPdsSpace({
+    did: ref.spaceDid,
+    uri: ref.toString()
+  })
+  if (existing && existing.deletedAt !== null) throw deleted()
 
-  const limit = await consumePdsSpaceSyncRateLimit(database, space.uri)
+  // Empty is absent, as on the reference.
+  const did = delegationToken
+    ? await requireDelegation(database, req, ref, delegationToken)
+    : undefined
+  const clientId = clientAttestation
+    ? await verifyPdsClientAttestation(database, req, clientAttestation, {
+        audience: spaceHostAud(ref.spaceDid),
+        about: ref.spaceDid
+      })
+    : undefined
+  // An account hosted here that may not use Spaces is nobody to a space.
+  const isServed =
+    did === undefined ||
+    (await findPdsSpaceAuthority(database, did)) !== 'unserved'
+  const decide = decidePdsSpaceRead(
+    { authorityDid: ref.spaceDid, did },
+    clientId
+  )
+  // A sync service may use one endpoint and token for several accounts: only
+  // one that registered them takes the registration with it.
+  const withdraw = async (spaceId: number) => {
+    const endpoint = notify && toPublicHttpsOrigin(notify.endpoint)
+    if (!endpoint) return
+    const registration = { spaceId, endpoint, token: notify.token }
+    if (await isPdsSpaceRegistrant(database, { ...registration, did })) {
+      await database.deletePdsSpaceNotifyRegistration(registration)
+    }
+  }
+
+  const requireRead = async () => {
+    const { space, member } = await readSpaceFor(database, ref, did)
+    if (space && space.deletedAt !== null) throw deleted()
+    const decision =
+      space && isServed ? decide(space.policy, member) : 'accountRefused'
+    if (space && decision === 'allowed') return { space, member }
+    // Asked about a space that is not there too, for the same work either way.
+    await withdraw(space?.id ?? 0)
+    if (decision === 'appRefused') {
+      throw new PdsError(
+        'Application not authorized for this space',
+        'AppNotAuthorized'
+      )
+    }
+    throw new PdsSpaceNotFoundError()
+  }
+  const { space, member } = await requireRead()
+
+  const share: PdsSpaceShare =
+    did === ref.spaceDid ? null : member && did ? did : PDS_SPACE_STRANGERS
+  const limit = await consumePdsSpaceSyncRateLimit(database, {
+    space: space.uri,
+    share
+  })
   if (!limit.allowed) return tooMany(limit)
 
   const registration = notify && toRegistration(notify)
-  if (
-    registration &&
-    !(await database.hasPdsSpaceNotifyRegistration({
-      spaceId: space.id,
-      ...registration
-    }))
-  ) {
-    if (
-      (await database.countPdsSpaceNotifyRegistrations({
-        spaceId: space.id
-      })) >= MAX_PDS_SPACE_REGISTRATIONS
-    ) {
-      throw tooManyRegistrations()
+  // The others leave some places for the authority's own sync services.
+  const [max, maxPerHost] =
+    share === null
+      ? [MAX_PDS_SPACE_REGISTRATIONS, MAX_PDS_SPACE_REGISTRATIONS]
+      : [
+          MAX_PDS_SPACE_REGISTRATIONS - PDS_SPACE_REGISTRATIONS_FOR_AUTHORITY,
+          MAX_PDS_SPACE_REGISTRATIONS_PER_HOST
+        ]
+  if (registration) {
+    if (share !== null) {
+      const spent = await consumePdsSpaceRegistrationRateLimit(database, {
+        space: space.uri,
+        share
+      })
+      if (!spent.allowed) return tooMany(spent)
     }
-    const refusal = await confirmRegistration(database, ref, registration)
-    if (refusal) return refusal
-    // The call above can take seconds: the account may be gone since.
-    await requirePdsSpaceHost(database, pdsDomain, ref)
+    if (
+      !(await database.hasPdsSpaceNotifyRegistration({
+        spaceId: space.id,
+        ...registration
+      }))
+    ) {
+      const live = { spaceId: space.id }
+      if ((await database.countPdsSpaceNotifyRegistrations(live)) >= max) {
+        throw tooManyRegistrations(max)
+      }
+      const { endpoint } = registration
+      if (
+        share !== null &&
+        (await database.countPdsSpaceNotifyRegistrations({
+          ...live,
+          endpoint
+        })) >= maxPerHost
+      ) {
+        throw tooManyRegistrations(maxPerHost, ' at one address')
+      }
+      const refusal = await confirmRegistration(
+        database,
+        ref,
+        registration,
+        share
+      )
+      if (refusal) return refusal
+      // The call above can take seconds: the account may be gone since.
+      await requirePdsSpaceHost(database, pdsDomain, ref)
+    }
   }
 
   const credential = await createSpaceCredential({
@@ -324,10 +466,25 @@ export const authorizePdsSpaceSync = async (
       spaceId: space.id,
       ...registration,
       expiresAt: exp * 1000,
-      maxRegistrations: MAX_PDS_SPACE_REGISTRATIONS
+      maxRegistrations: max,
+      maxRegistrationsPerEndpoint: maxPerHost,
+      reader: {
+        did,
+        mayRead: (policy, reader) => decide(policy, reader) === 'allowed'
+      }
     })
     if (registered === 'notFound') throw deleted()
-    if (registered === 'full') throw tooManyRegistrations()
+    if (registered === 'forbidden') {
+      // Refuses with the reason of the policy as it is now.
+      await requireRead()
+      throw new PdsSpaceNotFoundError()
+    }
+    if (registered === 'full') throw tooManyRegistrations(max)
+    await rememberPdsSpaceRegistrant(database, {
+      spaceId: space.id,
+      ...registration,
+      did
+    })
   }
   // Read after registering, so every later update is notified.
   const spaceRev = await database.getPdsSpaceRev({ spaceId: space.id })

@@ -1,4 +1,5 @@
 import { getPdsConfig } from '@/lib/config/blueskyPds'
+import type { PdsRepo } from '@/lib/database/domains/pds/types'
 
 /**
  * Parses `services.atproto_pds.endpoint` from a stored `did:plc` operation
@@ -79,3 +80,7 @@ export const isPlcOperationPointingAway = (
   if (!localOrigin) return true
   return endpoint.origin !== localOrigin
 }
+
+/** Whether the repo is this server's: not deleted, nor moved to another. */
+export const isHostedPdsRepo = (repo: PdsRepo | null): repo is PdsRepo =>
+  repo !== null && repo.status !== 'deleted' && getMovedToHost(repo) === null

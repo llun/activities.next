@@ -75,8 +75,11 @@ describe('BlueskySignInCard', () => {
       .map((item) => item.textContent)
     expect(items).toEqual([
       'Read and change your private Bookmarks datacom.example.bookmarks',
+      "Read other members' Bookmarks data in your own spacescom.example.bookmarks",
       'Create your own Bookmarks spacescom.example.bookmarks',
-      'Read and change your private com.example.notitle data'
+      'Choose who else can read and write in your own Bookmarks spaces, even everyonecom.example.bookmarks',
+      'Read and change your private com.example.notitle data',
+      "Read other members' com.example.notitle data in your own spaces"
     ])
     // The NSID is the muted line under the title, not part of it.
     const [nsid] = screen.getAllByText('com.example.bookmarks')

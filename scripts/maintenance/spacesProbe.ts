@@ -2,7 +2,8 @@
  * Checks atproto Spaces on a live PDS from outside, as an app and a sync
  * service: creates a space, writes to it, trades a delegation token for a space
  * credential, reads the space back with the credential, verifies every MAC with
- * the KEM key the PLC directory lists, and deletes the space again.
+ * the KEM key the PLC directory lists, reads a second space that is open to all
+ * with no delegation token, and deletes both again.
  *
  * IT CHANGES THE ACCOUNT IT IS POINTED AT, so it only ever works on a test
  * account, and refuses anything it was not told about twice:
@@ -69,6 +70,11 @@ const REDIRECT_URI = 'http://127.0.0.1/callback'
 // its collections from the type's published lexicon and grants no management.
 const SCOPE = `atproto blob:${BLOB_TYPE} space:${SPACE_TYPE}?collection=${COLLECTION}&manage=create&manage=update&manage=delete`
 const POLICY = { $type: 'com.atproto.personalspace.policy' }
+// Anyone reads a space under it: only the probe's own text goes in.
+const PUBLIC_POLICY = {
+  $type: 'com.atproto.memberspace.policy',
+  publicRead: true
+}
 const REQUEST_TIMEOUT_MS = 30_000
 
 type Did = `did:${string}:${string}`
@@ -610,10 +616,28 @@ export const runProbe = async (
   const skey = `${SKEY_PREFIX}${crypto.randomBytes(8).toString('hex')}`
   const space = `at:space/${did}/${SPACE_TYPE}/${skey}`
   const reader = await P256Keypair.create()
-  const authorize = (delegationToken?: string) =>
+  const authorize = (delegationToken?: string, of = space) =>
     callPds(io, identity, 'com.atproto.space.authorizeSpaceSync', {
-      body: { space, credentialKey: reader.did(), delegationToken }
+      body: { space: of, credentialKey: reader.did(), delegationToken }
     })
+  const readAs = async (
+    credential: unknown,
+    name: string,
+    params: Json,
+    headers: Record<string, string> = {}
+  ) => {
+    const signed = await createSpaceSigHeaders({
+      authorization: `Atproto-Space-Credential ${credential as string}`,
+      audience: did as Did,
+      keypair: reader
+    })
+    return expectOk(
+      await callPds(io, identity, `com.atproto.space.${name}`, {
+        params,
+        headers: { ...signed.headers, ...headers }
+      })
+    )
+  }
   const delegate = async () =>
     expectOk(await asApp('getDelegationToken', { space })).body.token as string
 
@@ -675,21 +699,15 @@ export const runProbe = async (
         )
       }
       const mac = profile ? await encapsulate(identity.kemKey!) : null
-      const { headers } = await createSpaceSigHeaders({
-        authorization: `Atproto-Space-Credential ${authorized.credential}`,
-        audience: did as Did,
-        keypair: reader
-      })
-      const answer = await callPds(io, identity, `com.atproto.space.${name}`, {
-        params: { space, ...params },
-        headers: {
-          ...headers,
-          ...(mac && profile
-            ? { 'accept-signature': formatMacRequest(profile, mac.keyShare) }
-            : {})
-        }
-      })
-      return { ...expectOk(answer), mac: mac! }
+      const answer = await readAs(
+        authorized.credential,
+        name,
+        { space, ...params },
+        mac && profile
+          ? { 'accept-signature': formatMacRequest(profile, mac.keyShare) }
+          : {}
+      )
+      return { ...answer, mac: mac! }
     }
 
     await step('listRecords with the credential', async () => {
@@ -756,6 +774,40 @@ export const runProbe = async (
         )
       }
     })
+    await step(
+      'a publicRead space is read with no delegation token',
+      async () => {
+        const open = `${space}-public`
+        expectOk(
+          await asApp('createSpace', {
+            spaceType: SPACE_TYPE,
+            skey: `${skey}-public`,
+            policy: PUBLIC_POLICY
+          })
+        )
+        expectOk(
+          await asApp('applyWrites', {
+            space: open,
+            repo: did,
+            validate: false,
+            writes: [
+              {
+                $type: 'com.atproto.space.applyWrites#create',
+                collection: COLLECTION,
+                rkey: 'open',
+                value: { $type: COLLECTION, text: 'open' }
+              }
+            ]
+          })
+        )
+        const { body } = expectOk(await authorize(undefined, open))
+        const { body: read } = await readAs(body.credential, 'listRecords', {
+          space: open,
+          repo: did
+        })
+        check((read.records as unknown[]).length === 1, 'Expected one record')
+      }
+    )
     if (before) {
       await step('the public repo shows nothing new', async () =>
         check((await readPublicRepo()) === before, 'The public repo changed')

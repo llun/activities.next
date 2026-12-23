@@ -8,7 +8,7 @@ import type { PdsRepo, PdsSpace } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
 import { NOTIFY_SPACE_REPO_UPDATE_JOB_NAME } from '@/lib/jobs/names'
 import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
-import { getMovedToHost } from '@/lib/services/pds/moved'
+import { isHostedPdsRepo } from '@/lib/services/pds/moved'
 import {
   isResolvableDid,
   isTransientStatus,
@@ -47,10 +47,6 @@ export type PdsSpaceRepoUpdateJob = {
   /** When the commit was made, in milliseconds; a retry keeps it. */
   firstAttemptAt: number
 }
-
-/** Whether the repo is this server's: not deleted, nor moved to another. */
-export const isHostedPdsRepo = (repo: PdsRepo | null): repo is PdsRepo =>
-  repo !== null && repo.status !== 'deleted' && getMovedToHost(repo) === null
 
 /**
  * Where a space's authority is: `here` when this server hosts its spaces,

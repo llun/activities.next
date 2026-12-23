@@ -8,6 +8,8 @@ import { consumeHostedBlueskyRateLimit } from '@/lib/services/pds/rateLimit'
 import { requireHostingStillAllowed } from '@/lib/services/pds/sessionXrpc'
 import type { Actor } from '@/lib/types/domain/actor'
 import {
+  currentOAuthApproval,
+  mergeOAuthApproval,
   oauthScopesCover,
   splitOAuthScopes
 } from '@/lib/utils/blueskyOAuthScopes'
@@ -268,8 +270,13 @@ export const getPdsOAuthConsentRequest = async ({
         })
       : null
   const autoApprove =
-    Boolean(authorized && oauthScopesCover(authorized.scope, grantedScopes)) &&
-    mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
+    Boolean(
+      authorized &&
+      oauthScopesCover(
+        currentOAuthApproval(authorized.scope).join(' '),
+        grantedScopes
+      )
+    ) && mayAutoApprove(client, stringParameter(request.parameters, 'prompt'))
   const host = new URL(request.clientId).hostname
   return {
     client: {
@@ -368,15 +375,12 @@ export const submitPdsOAuthConsent = async ({
       did: owned.did,
       clientId: request.clientId
     })
-    const merged = [
-      ...new Set([...splitOAuthScopes(existing?.scope ?? null), ...scopes])
-    ]
     // Record the grant first: if issuing the code then fails, the request is
     // still unanswered and can be retried.
     await database.upsertPdsOAuthAuthorizedClient({
       did: owned.did,
       clientId: request.clientId,
-      scope: merged.join(' ')
+      scope: mergeOAuthApproval(existing?.scope, scopes)
     })
     const authorized = await database.authorizePdsOAuthRequest({
       id: request.id,

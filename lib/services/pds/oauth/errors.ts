@@ -30,6 +30,13 @@ export class PdsOAuthDpopNonceError extends PdsOAuthError {
 export const invalidClientError = (): PdsOAuthError =>
   new PdsOAuthError('invalid_client', 'Client authentication failed')
 
+/** `invalid_client`, for a document that may be good but could not be read. */
+export class PdsOAuthClientUnavailableError extends PdsOAuthError {
+  constructor() {
+    super('invalid_client', 'Client authentication failed')
+  }
+}
+
 export const invalidGrantError = (message: string): PdsOAuthError =>
   new PdsOAuthError('invalid_grant', message)
 

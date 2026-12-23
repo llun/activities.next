@@ -36,6 +36,7 @@ import {
   setPdsOAuthEnv
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
 import {
+  PDS_SPACE_LOOKUPS_PER_ACCOUNT,
   PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
   PDS_SPACE_REPO_UPDATES_PER_DAY,
   PDS_SPACE_REPO_UPDATES_PER_HOUR,
@@ -898,18 +899,15 @@ describe('Spaces reads and notices for other servers', () => {
       await remoteRead()
       await remoteRead()
       expect(
-        consume.mock.calls.filter(([{ key: spent }]) =>
-          spent.includes('pds-space-lookup')
-        )
+        consume.mock.calls
+          .filter(([{ key: spent }]) => spent.includes('pds-space-lookup'))
+          .map(([{ key: spent, limit }]) => [
+            spent.slice(APP_RATE_LIMIT_KEY_PREFIX.length).split(':')[0],
+            limit
+          ])
       ).toEqual([
-        [
-          {
-            key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-space-lookup:anonymous`,
-            keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
-            limit: PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
-            windowMs: 5 * 60_000
-          }
-        ]
+        ['pds-space-lookup-client-5min', PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT],
+        ['pds-space-lookup-account-5min', PDS_SPACE_LOOKUPS_PER_ACCOUNT]
       ])
 
       resetPdsDidKeyCacheForTests()
@@ -1540,13 +1538,14 @@ describe('Spaces reads and notices for other servers', () => {
       expect(lookups()).toEqual([])
     })
 
-    it('refuses a writer from elsewhere with no lookup, alike for a space that is not there', async () => {
+    it('refuses a writer from elsewhere alike, looked up too, for a space that is not there', async () => {
       const key = await P256Keypair.create()
       plcAnswers(() => key)
-      const record = vi.spyOn(database, 'recordPdsSpaceWriter')
       const writers = await writersOf(space)
       const answers = []
-      for (const uri of [space, `at:space/${OWNER}/${TYPE}/nobodys`]) {
+      const missing = `at:space/${OWNER}/${TYPE}/nobodys`
+      for (const uri of [space, missing]) {
+        resetPdsDidKeyCacheForTests()
         const { status, body } = await notifyWrite({
           uri,
           repo: REMOTE,
@@ -1554,6 +1553,7 @@ describe('Spaces reads and notices for other servers', () => {
         })
         answers.push({ status, body })
       }
+      expect(lookups()).toHaveLength(2)
       expect(answers).toEqual(
         Array(2).fill({
           status: 403,
@@ -1567,13 +1567,17 @@ describe('Spaces reads and notices for other servers', () => {
       expect(await notifyWrite({ repo: LISTED })).toMatchObject({
         status: 403
       })
-      // The answer is the same whoever signed: nobody's key is asked for.
-      expect(
-        await notifyWrite({ repo: REMOTE, keypair: signingKeys.get(OWNER)! })
-      ).toMatchObject({ status: 403 })
+      // A forged notice is refused as one, there or not.
+      for (const uri of [space, missing]) {
+        expect(
+          await notifyWrite({
+            uri,
+            repo: REMOTE,
+            keypair: signingKeys.get(OWNER)!
+          })
+        ).toMatchObject({ status: 401, body: { error: 'BadJwtSignature' } })
+      }
       expect(await writersOf(space)).toEqual(writers)
-      expect(record).not.toHaveBeenCalled()
-      expect(lookups()).toEqual([])
     })
 
     it('answers SpaceNotFound for an authority that is not here or not listed, with no lookup', async () => {

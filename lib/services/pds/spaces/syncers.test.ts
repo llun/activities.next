@@ -16,6 +16,11 @@ import {
   TEST_PDS_HOSTNAME,
   setPdsOAuthEnv
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
+import {
+  PDS_SPACE_EXPIRY_NOTICES,
+  PDS_SPACE_SYNCER_SHARES,
+  consumePdsSpaceSyncerCallRateLimit
+} from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { getQueue } from '@/lib/services/queue'
 import { NoQueue } from '@/lib/services/queue/noqueue'
@@ -29,6 +34,7 @@ import {
 } from '@/lib/utils/safeRemoteFetch'
 
 import { removePdsSpaceWriterForAccount } from './hosting'
+import { requeueLostPdsSpaceNotices } from './noticeQueue'
 import {
   applySpaceWrites,
   createPdsSpaceForAccount,
@@ -624,6 +630,36 @@ describe('Notices to the services that sync a space', () => {
       expect(publish).not.toHaveBeenCalled()
     })
 
+    it('have a share of the calls of their own, but a deletion the authority’s', async () => {
+      const { ref, id } = await newSpace()
+      await register(id, 'lapsed.example', 'old', Date.now() - 1)
+      answers()
+      await write(ref)
+      await run(takeJob(DELIVER_SPACE_UPDATE_JOB_NAME))
+      const job = takeJob(DELIVER_SPACE_NOTICES_JOB_NAME)
+      const { others, calls } = PDS_SPACE_SYNCER_SHARES.authorityAndHost
+      const spend = async (share: string) =>
+        (
+          await consumePdsSpaceSyncerCallRateLimit(database, {
+            authority: OWNER,
+            space: ref.toString(),
+            origin: 'https://lapsed.example',
+            share,
+            calls
+          })
+        ).allowed
+      expect(await spend(PDS_SPACE_EXPIRY_NOTICES)).toBe(true)
+      await run(job)
+      expect(told()).toEqual([])
+      expect(others).toBe(2 * calls)
+      expect(await spend('did:plc:a')).toBe(true)
+      expect(await spend('did:plc:b')).toBe(false)
+      takeJobs()
+      await deletePdsSpaceForAccount(database, { did: OWNER, ref })
+      await run(takeJob(DELIVER_SPACE_NOTICES_JOB_NAME))
+      expect(told()).toEqual([['lapsed.example', 'spaceDeleted']])
+    })
+
     it('are retried after 1 and 10 minutes, 1, 6 and 12 hours, then every 12 hours for 72', async () => {
       const info = vi.spyOn(logger, 'info').mockReturnValue(undefined)
       const warn = vi.spyOn(logger, 'warn').mockReturnValue(undefined)
@@ -745,6 +781,162 @@ describe('Notices to the services that sync a space', () => {
       expect(told()).toEqual([['sync.example', 'spaceDeleted']])
       expect(await rows(id)).toEqual([])
       expect(publish).not.toHaveBeenCalled()
+    })
+
+    it('are queued again by the sweep when the first publish was lost, and only then', async () => {
+      vi.spyOn(logger, 'error').mockReturnValue(undefined)
+      const lost = await newSpace()
+      const tried = await newSpace()
+      for (const { ref, id } of [lost, tried]) {
+        await register(id)
+        publish.mockRejectedValueOnce(new Error('queue down'))
+        await deletePdsSpaceForAccount(database, { did: OWNER, ref })
+      }
+      const [{ noticeUntil }] = await rows(lost.id)
+      await db
+        .updateTable('pds_space_notify_registrations')
+        .set({ noticeAttempts: 1 })
+        .where('spaceId', '=', tried.id)
+        .execute()
+      const first = publish.mock.calls[0][0]
+      takeJobs()
+      const sweep = async (after: number) => {
+        await requeueLostPdsSpaceNotices(database, { now: Date.now() + after })
+        return takeJobs().filter(({ data }) =>
+          [lost.id, tried.id].includes((data as { spaceId: number }).spaceId)
+        )
+      }
+      // Its first job may still be on its way.
+      expect(await sweep(59 * MINUTE)).toEqual([])
+      expect(await sweep(HOUR + MINUTE)).toEqual([
+        {
+          ...first,
+          data: {
+            spaceId: lost.id,
+            noticeUntil: Number(noticeUntil),
+            attempt: 0
+          }
+        }
+      ])
+      expect(await sweep(WINDOW + MINUTE)).toEqual([])
+      await setStatus('deactivated')
+      expect(await sweep(HOUR + MINUTE)).toEqual([])
+    })
+
+    // Spaces of `authorityDid`, each owed a notice never tried, until `window`.
+    const lose = async (
+      uris: string[],
+      authorityDid: string,
+      window: number
+    ) => {
+      for (let i = 0; i < uris.length; i += 50) {
+        const some = uris.slice(i, i + 50)
+        await db
+          .insertInto('pds_spaces')
+          .values(
+            some.map((uri) => ({
+              did: OWNER,
+              uri,
+              authorityDid,
+              spaceType: TYPE,
+              skey: uri
+            }))
+          )
+          .execute()
+        const ids = await db
+          .selectFrom('pds_spaces')
+          .select('id')
+          .where('uri', 'in', some)
+          .execute()
+        await db
+          .insertInto('pds_space_notify_registrations')
+          .values(
+            ids.map(({ id: spaceId }) => ({
+              spaceId,
+              registrationKey: `k${spaceId}`,
+              endpoint: 'https://sync.example',
+              token: 't',
+              expiresAt: new Date(),
+              expiryNotified: true,
+              pendingNotice: 'registrationExpired',
+              noticeAttempts: 0,
+              noticeUntil: new Date(window)
+            }))
+          )
+          .execute()
+      }
+    }
+    const forget = async () => {
+      await db
+        .deleteFrom('pds_space_notify_registrations')
+        .where('registrationKey', 'like', 'k%')
+        .where('token', '=', 't')
+        .execute()
+      await db
+        .deleteFrom('pds_spaces')
+        .where('uri', 'like', 'at:waiting/%')
+        .execute()
+    }
+
+    it('are queued again 500 a sweep', async () => {
+      const window = Date.now() + WINDOW
+      const uris = Array.from({ length: 502 }, (_, i) => `at:waiting/${i}`)
+      await lose(uris, OWNER, window)
+      try {
+        const now = window - WINDOW + 2 * HOUR
+        const sweep = async () => {
+          const queued = await requeueLostPdsSpaceNotices(database, { now })
+          const ids = takeJobs().map(
+            ({ data }) => (data as { spaceId: number }).spaceId
+          )
+          expect(ids).toHaveLength(queued)
+          await db
+            .updateTable('pds_space_notify_registrations')
+            .set({ noticeAttempts: 1 })
+            .where('spaceId', 'in', ids.length > 0 ? ids : [0])
+            .execute()
+          return ids
+        }
+        const first = await sweep()
+        expect(first).toHaveLength(500)
+        // The rest once those were tried.
+        const rest = await sweep()
+        expect(rest.length).toBeGreaterThanOrEqual(2)
+        expect(new Set([...first, ...rest]).size).toBe(500 + rest.length)
+        expect(await sweep()).toEqual([])
+      } finally {
+        await forget()
+      }
+    })
+
+    it('are queued again whatever waits for suspended accounts before them', async () => {
+      const window = Date.now() + WINDOW
+      // More than one page of them, whose notices end at the same time.
+      const waiting = Array.from({ length: 1_001 }, (_, i) => `at:waiting/${i}`)
+      await lose(waiting, 'did:plc:gonegonegonegonegonegone', window)
+      try {
+        const { ref, id } = await newSpace()
+        await register(id)
+        publish.mockRejectedValueOnce(new Error('queue down'))
+        vi.spyOn(logger, 'error').mockReturnValue(undefined)
+        vi.useFakeTimers({ toFake: ['Date'], now: window - WINDOW })
+        await deletePdsSpaceForAccount(database, { did: OWNER, ref })
+        takeJobs()
+        const states = vi.spyOn(database, 'getPdsRepo')
+        await requeueLostPdsSpaceNotices(database, {
+          now: window - WINDOW + 2 * HOUR
+        })
+        expect(
+          takeJobs().map(({ data }) => (data as { spaceId: number }).spaceId)
+        ).toContain(id)
+        // Each account is asked about once.
+        expect(
+          states.mock.calls.filter(([{ did }]) => did?.includes('gone'))
+        ).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+        await forget()
+      }
     })
 
     it('are queued after the files of a deleted space are gone', async () => {

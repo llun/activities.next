@@ -24,7 +24,8 @@ import {
   xrpcRateLimitExceededResponse
 } from '@/lib/services/pds/xrpc'
 
-import { PdsSpaceLookupLimitError, resolvePdsSpaceSigningKey } from './didKeys'
+import { resolvePdsSpaceSigningKey } from './didKeys'
+import { PdsSpaceLookupLimitError } from './rememberedKeys'
 
 // A sync service reads a space with a space credential: a short-lived JWT the
 // space's authority signs (`Authorization: Atproto-Space-Credential`), bound
@@ -150,7 +151,10 @@ export const requirePdsSpaceCredential = async (
   try {
     await verifySpaceToken('credential', token, {
       getSigningKey: (iss, forceRefresh) =>
-        resolvePdsSpaceSigningKey(database, req, iss, forceRefresh)
+        resolvePdsSpaceSigningKey(database, req, iss, {
+          about: audience,
+          forceRefresh
+        })
     })
   } catch (error) {
     if (error instanceof SpaceTokenError) {
