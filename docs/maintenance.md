@@ -87,7 +87,8 @@ left in progress remains eligible for stalled-job recovery.
 The server runs its periodic clean-ups (`runActorDeletionSweepSteps` in
 `lib/services/actors/actorDeletion.ts`: due scheduled actor deletions, expired
 idempotency keys, queued Bluesky replies that have not moved, Bluesky post edits stuck for 30 minutes, remote signature schemes and account archives, stuck archive
-exports and imports, the PDS retention prunes, the queue retention in
+exports and imports, the PDS retention prunes, accounts whose plan is not paid,
+the queue retention in
 `lib/services/queue/retention.ts`, and, last, stored Bluesky posts older than 30 days that nothing here uses (`lib/services/bluesky/prune.ts`)) plus the Bluesky Home sync publish and the
 served-domain refresh on in-process timers. On a host that freezes the CPU
 between requests, such as Cloud Run with request-based billing, those timers
