@@ -54,6 +54,7 @@ const sessionRecord = () => ({
 
 const getAccountFromId = vi.fn()
 const getActorsForAccount = vi.fn()
+const getBillingSubscription = vi.fn()
 
 const sessionCreateBefore = async () => {
   const { getAuth } = await import('@/lib/services/auth/auth')
@@ -80,7 +81,8 @@ describe('session create hook actor selection', () => {
     vi.clearAllMocks()
     holder.database = {
       getAccountFromId,
-      getActorsForAccount
+      getActorsForAccount,
+      getBillingSubscription
     }
     getAccountFromId.mockResolvedValue(account())
     getActorsForAccount.mockResolvedValue([
@@ -121,6 +123,28 @@ describe('session create hook actor selection', () => {
 
     // Every actor suspended: sign-in is refused outright.
     expect(result).toBe(false)
+  })
+
+  it('signs in an unapproved account only to pay for its plan', async () => {
+    const before = await sessionCreateBefore()
+    getAccountFromId.mockResolvedValue(account({ approvedAt: null }))
+
+    getBillingSubscription.mockResolvedValue(null)
+    await expect(before(sessionRecord())).resolves.toBe(false)
+
+    getBillingSubscription.mockResolvedValue({ status: 'pending' })
+    await expect(before(sessionRecord())).resolves.toMatchObject({
+      data: { actorId: 'https://test.example.com/users/one' }
+    })
+
+    getBillingSubscription.mockRejectedValue(new Error('gone'))
+    await expect(before(sessionRecord())).resolves.toBe(false)
+  })
+
+  it('looks for no plan when the account is approved', async () => {
+    const before = await sessionCreateBefore()
+    await before(sessionRecord())
+    expect(getBillingSubscription).not.toHaveBeenCalled()
   })
 
   it('notes a new session as live, so its first page is not counted as signed out', async () => {

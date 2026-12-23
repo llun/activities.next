@@ -29,7 +29,8 @@ export const refuseBilling = (
 
 /**
  * A route the member manages the own plan through: signed in on the web, and
- * asking Stripe something on every call, so limited in how often. A suspended
+ * asking Stripe something on every call, so limited in how often. An account
+ * that has not paid yet gets through, as this is where it pays. A suspended
  * member gets through where `allowModerationBlocked` says so: who cannot use
  * the account must still be able to stop paying for it.
  */
@@ -40,49 +41,52 @@ export const billingRoute = (
   ) => Promise<BillingAnswer>,
   options: { allowModerationBlocked?: boolean } = {}
 ) =>
-  AuthenticatedGuard(async (req, { database, currentActor }) => {
-    const answer = ({ data, status = HTTP_STATUS.OK }: BillingAnswer) => {
-      const response = apiResponse({
-        req,
-        allowedMethods: METHODS,
-        data,
-        responseStatusCode: status
-      })
-      // The addresses Stripe answers with open this member's payment pages.
-      response.headers.set('Cache-Control', 'no-store')
-      return response
-    }
+  AuthenticatedGuard(
+    async (req, { database, currentActor }) => {
+      const answer = ({ data, status = HTTP_STATUS.OK }: BillingAnswer) => {
+        const response = apiResponse({
+          req,
+          allowedMethods: METHODS,
+          data,
+          responseStatusCode: status
+        })
+        // The addresses Stripe answers with open this member's payment pages.
+        response.headers.set('Cache-Control', 'no-store')
+        return response
+      }
 
-    const accountId = currentActor.account?.id
-    if (!accountId || !getBillingConfig().secretKey) {
-      return answer(refuseBilling(HTTP_STATUS.NOT_FOUND, 'Not Found'))
-    }
-    const rateLimit = await checkBillingRateLimit(req, accountId)
-    if (!rateLimit.allowed) {
-      return apiRateLimitedResponse(req, rateLimit.retryAfterSeconds, METHODS)
-    }
-    try {
-      return answer(await handle(req, { database, currentActor, accountId }))
-    } catch (error) {
-      if (error instanceof ImportLockTimeoutError) {
+      const accountId = currentActor.account?.id
+      if (!accountId || !getBillingConfig().secretKey) {
+        return answer(refuseBilling(HTTP_STATUS.NOT_FOUND, 'Not Found'))
+      }
+      const rateLimit = await checkBillingRateLimit(req, accountId)
+      if (!rateLimit.allowed) {
+        return apiRateLimitedResponse(req, rateLimit.retryAfterSeconds, METHODS)
+      }
+      try {
+        return answer(await handle(req, { database, currentActor, accountId }))
+      } catch (error) {
+        if (error instanceof ImportLockTimeoutError) {
+          return answer(
+            refuseBilling(
+              HTTP_STATUS.CONFLICT,
+              'Your plan is being updated. Try again in a moment.'
+            )
+          )
+        }
+        if (!(error instanceof StripeError)) throw error
+        logger.error({
+          message: 'A member could not manage the plan',
+          accountId,
+          err: toLoggableError(error)
+        })
         return answer(
           refuseBilling(
-            HTTP_STATUS.CONFLICT,
-            'Your plan is being updated. Try again in a moment.'
+            HTTP_STATUS.BAD_GATEWAY,
+            'The payment provider did not answer. Try again in a few minutes.'
           )
         )
       }
-      if (!(error instanceof StripeError)) throw error
-      logger.error({
-        message: 'A member could not manage the plan',
-        accountId,
-        err: toLoggableError(error)
-      })
-      return answer(
-        refuseBilling(
-          HTTP_STATUS.BAD_GATEWAY,
-          'The payment provider did not answer. Try again in a few minutes.'
-        )
-      )
-    }
-  }, options)
+    },
+    { ...options, allowUnpaidAccount: true }
+  )

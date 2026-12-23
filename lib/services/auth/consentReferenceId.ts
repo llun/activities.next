@@ -1,4 +1,7 @@
+import { APIError } from 'better-auth/api'
+
 import { Database } from '@/lib/database/types'
+import { isAccountApprovalPending } from '@/lib/services/guards/accountState'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -61,6 +64,13 @@ export const resolveConsentReferenceId = async ({
       database.getAccountFromId({ id: accountId }),
       database.getActorsForAccount({ accountId })
     ])
+    // An account that still has to pay signs in only for that: it may not tell
+    // another site who it is, or hand out a token.
+    if (account && isAccountApprovalPending(account)) {
+      throw new APIError('FORBIDDEN', {
+        message: 'This account is not active yet'
+      })
+    }
     if (session.actorId) {
       const selected = actors.find(
         (actor) => actor.id === session.actorId && isUsableAccountActor(actor)
@@ -69,6 +79,7 @@ export const resolveConsentReferenceId = async ({
     }
     return selectAccountActor(actors, account?.defaultActorId)?.id
   } catch (e) {
+    if (e instanceof APIError) throw e
     logger.error({
       message: 'Failed to resolve the OAuth consent actor reference',
       error: e

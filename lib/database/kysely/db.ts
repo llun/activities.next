@@ -567,6 +567,7 @@ export interface Domains {
   name: Nullable<string>
   privacyPolicy: Nullable<string>
   privacyPolicyUpdatedAt: Nullable<Timestamp>
+  signupDailyLimit: Nullable<number>
   signupPlan: Nullable<string>
   signupsOpen: WithDefault<boolean>
   status: WithDefault<string>

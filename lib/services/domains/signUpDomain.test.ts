@@ -60,7 +60,9 @@ describe('signUpDomain', () => {
         source: 'primary',
         open: true,
         allowEmails: ['boss@mail.example'],
-        plan: null
+        plan: null,
+        full: false,
+        dailyLimit: null
       })
     })
 
@@ -85,7 +87,9 @@ describe('signUpDomain', () => {
         source: 'database',
         open: true,
         allowEmails: ['ana@mail.example'],
-        plan: null
+        plan: null,
+        full: false,
+        dailyLimit: null
       })
     })
 

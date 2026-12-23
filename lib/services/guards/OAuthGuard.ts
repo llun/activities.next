@@ -29,6 +29,7 @@ import { selectAccountActor } from '@/lib/utils/selectAccountActor'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import {
+  isActorApprovalPending,
   isActorConfirmationPending,
   isActorModerationBlocked
 } from './accountState'
@@ -411,11 +412,24 @@ const resolveTokenContext = async ({
 //   had been sent, which is what `OptionalOAuthGuard` needs: refusing there made
 //   presenting a valid token FAIL a public read that succeeds with no
 //   Authorization header at all.
+//
+// An account that has not paid for its plan yet (`isActorApprovalPending`) gets
+// the same three answers: it usually has to confirm its address first, so the
+// resend endpoint has to reach it too. A cookie session never gets here with
+// one, because `getActorFromSession` resolves no actor for it.
 export type UnconfirmedAccountDisposition = 'reject' | 'allow' | 'anonymous'
 
 export type AccountStateOptions = {
   unconfirmedAccount?: UnconfirmedAccountDisposition
 }
+
+// Why an account may not act yet, or null when it may.
+const getPendingReason = (actor: Actor) =>
+  isActorConfirmationPending(actor)
+    ? 'account_unconfirmed'
+    : isActorApprovalPending(actor)
+      ? 'account_unapproved'
+      : null
 
 const resolveAuthenticatedContext = async <P>({
   req,
@@ -485,7 +499,8 @@ const resolveAuthenticatedContext = async <P>({
           })
         }
       }
-      if (isActorConfirmationPending(parsedActor)) {
+      const pendingReason = getPendingReason(parsedActor)
+      if (pendingReason) {
         // No `response` on the anonymous disposition: that is the same shape a
         // missing session returns, which is exactly what makes the caller fall
         // through to its unauthenticated path.
@@ -495,7 +510,7 @@ const resolveAuthenticatedContext = async <P>({
         if (unconfirmedAccount === 'reject') {
           return {
             authenticated: false,
-            response: rejectBearer('account_unconfirmed', 403, {
+            response: rejectBearer(pendingReason, 403, {
               actor_id: parsedActor.id
             })
           }
@@ -700,11 +715,9 @@ export const OAuthAppGuard =
         if (isActorModerationBlocked(currentActor)) {
           return fail(rejectBearer('actor_moderation_blocked', 403))
         }
-        if (
-          options.unconfirmedAccount !== 'allow' &&
-          isActorConfirmationPending(currentActor)
-        ) {
-          return fail(rejectBearer('account_unconfirmed', 403))
+        const pendingReason = getPendingReason(currentActor)
+        if (options.unconfirmedAccount !== 'allow' && pendingReason) {
+          return fail(rejectBearer(pendingReason, 403))
         }
       }
 

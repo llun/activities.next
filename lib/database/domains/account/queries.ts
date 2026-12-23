@@ -1,4 +1,5 @@
 import {
+  countSignUps,
   createAccount,
   createActorForAccount,
   getAccountBirthDate,
@@ -35,6 +36,7 @@ import {
 export const accountQueries = {
   isAccountExists,
   isUsernameExists,
+  countSignUps,
   createAccount,
   getAccountFromId,
   getAccountFromEmail,

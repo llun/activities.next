@@ -203,6 +203,55 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
     await expect(response.json()).resolves.toMatchObject({ field })
   })
 
+  it('sells a plan on a domain, with a daily limit, and says what is missing', async () => {
+    const response = await patch('run.example', {
+      signupPlan: 'shared',
+      signupDailyLimit: 20
+    })
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({
+      signupPlan: 'shared',
+      signupDailyLimit: 20,
+      paidSignUpSetup: {
+        ready: false,
+        requirements: expect.arrayContaining([
+          { key: 'secret-key', done: false }
+        ])
+      }
+    })
+
+    const cleared = await patch('run.example', {
+      signupPlan: null,
+      signupDailyLimit: null
+    })
+    await expect(cleared.json()).resolves.toMatchObject({
+      signupPlan: null,
+      signupDailyLimit: null,
+      paidSignUpSetup: null
+    })
+  })
+
+  it.each([
+    ['the plan for an own domain', { signupPlan: 'domain' }, 'signupPlan'],
+    ['no sign-ups a day', { signupDailyLimit: 0 }, 'signupDailyLimit'],
+    ['part of a sign-up', { signupDailyLimit: 1.5 }, 'signupDailyLimit']
+  ])('does not sell %s', async (_, body, field) => {
+    const response = await patch('run.example', body)
+    expect(response.status).toBe(422)
+    await expect(response.json()).resolves.toMatchObject({ field })
+  })
+
+  it('sells no plan on the primary, nor together with a status change', async () => {
+    const primary = await patch('social.example', { signupPlan: 'shared' })
+    expect(primary.status).toBe(422)
+    await expect(primary.json()).resolves.toMatchObject({ code: 'primary' })
+    const mixed = await patch('run.example', {
+      status: 'on',
+      signupPlan: 'shared'
+    })
+    expect(mixed.status).toBe(422)
+  })
+
   it('clears a field with null', async () => {
     await patch('run.example', { description: 'Running together' })
     const response = await patch('run.example', { description: null })

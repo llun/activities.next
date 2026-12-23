@@ -228,8 +228,8 @@ export interface SQLAccount {
   role?: string | null
 
   // Moderation/registration state (Admin moderation API). `disabledAt` freezes
-  // login-wide; `approvedAt` gates sign-in (backfilled to createdAt for every
-  // existing account, set at creation while no approval-required mode exists).
+  // login-wide; `approvedAt` is set at creation, except for an account that
+  // has to pay for a plan first: null until its first payment.
   disabledAt?: number | Date | null
   approvedAt?: number | Date | null
   // The normalised domain the account signed up on; null on accounts created

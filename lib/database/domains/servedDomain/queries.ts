@@ -89,6 +89,7 @@ const SERVED_DOMAIN_COLUMNS = [
   'allowedEmails',
   'allowExistingUsers',
   'signupPlan',
+  'signupDailyLimit',
   'blueskyHostingPolicy',
   'blueskyHostingAllowEmails',
   'blueskyHostingAllowActors',
@@ -128,6 +129,7 @@ const toServedDomain = (row: ServedDomainRow): ServedDomainData => {
     allowedEmails,
     allowExistingUsers: Boolean(row.allowExistingUsers),
     signupPlan: (row.signupPlan ?? null) as BillingPlan | null,
+    signupDailyLimit: row.signupDailyLimit ?? null,
     blueskyHostingPolicy: parseHostingPolicy(row.blueskyHostingPolicy),
     blueskyHostingAllowEmails: parseHostingList(row.blueskyHostingAllowEmails),
     blueskyHostingAllowActors: parseHostingList(row.blueskyHostingAllowActors),
@@ -305,6 +307,7 @@ export const createServedDomain = async (
     allowedEmails = [],
     allowExistingUsers = false,
     signupPlan = null,
+    signupDailyLimit = null,
     check = null
   } = params
   const currentTime = new Date()
@@ -321,6 +324,7 @@ export const createServedDomain = async (
       allowedEmails: JSON.stringify(allowedEmails),
       allowExistingUsers,
       signupPlan,
+      signupDailyLimit,
       lastCheckedAt: check ? currentTime : null,
       lastCheckStatus: check ? (check.passed ? 'passed' : 'failed') : null,
       lastCheckResult: check ? JSON.stringify(check) : null,
@@ -354,6 +358,7 @@ export const updateServedDomain = async (
     allowedEmails,
     allowExistingUsers,
     signupPlan,
+    signupDailyLimit,
     check
   } = params
   const currentTime = new Date()
@@ -369,6 +374,7 @@ export const updateServedDomain = async (
         : null),
       ...(allowExistingUsers !== undefined ? { allowExistingUsers } : null),
       ...(signupPlan !== undefined ? { signupPlan } : null),
+      ...(signupDailyLimit !== undefined ? { signupDailyLimit } : null),
       ...(check !== undefined
         ? {
             lastCheckedAt: currentTime,

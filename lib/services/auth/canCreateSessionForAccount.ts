@@ -2,10 +2,11 @@ import { isAccountConfirmationPending } from '@/lib/services/guards/accountState
 
 // The gate applied when better-auth is about to create a session (sign-in). An
 // account may sign in only when its e-mail confirmation is done, it is not
-// disabled by a moderator, and it is approved for registration. `approvedAt` is
-// set for every account at creation while no approval-required registration
-// mode exists, so the approval check is a no-op today — but the machinery is
-// wired and tested so enabling such a mode needs no auth-flow change.
+// disabled by a moderator, and it is approved. Only an account on a domain that
+// sells a plan is not approved from the start: it signs in to pay, so
+// `awaitingPayment` lets it through, and everything but the billing routes
+// treats it as signed out until the payment approves it
+// (`isAccountApprovalPending`).
 type SessionAccountState = {
   verificationCode?: string | null
   emailVerified?: boolean | number | null
@@ -24,13 +25,15 @@ export { isAccountConfirmationPending }
 
 export const canCreateSessionForAccount = (
   account: SessionAccountState,
-  actors?: SessionActorState[]
+  actors?: SessionActorState[],
+  // The account has a plan to pay for. Matters only while it is not approved.
+  { awaitingPayment = false }: { awaitingPayment?: boolean } = {}
 ): boolean => {
   if (
     isAccountConfirmationPending(account) ||
     !account.verifiedAt ||
     account.disabledAt ||
-    !account.approvedAt
+    (!account.approvedAt && !awaitingPayment)
   ) {
     return false
   }

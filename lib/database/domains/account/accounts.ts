@@ -2,6 +2,7 @@
 // provider links and profile fields. E-mail change and password reset live in
 // ./credentials.ts and sessions in ./sessions.ts; ./queries.ts binds all three.
 import {
+  type CountSignUpsParams,
   type CreateAccountParams,
   type CreateActorForAccountParams,
   type GetAccountBirthDateParams,
@@ -12,6 +13,7 @@ import {
   type IsUsernameExistsParams,
   ProfileLimitReachedError,
   type SetDefaultActorParams,
+  SignUpLimitReachedError,
   type UpdateAccountBirthDateParams,
   type UpdateAccountImageParams,
   type UpdateAccountNameParams,
@@ -25,7 +27,7 @@ import {
   increaseCounterValue
 } from '@/lib/database/kysely/counter'
 import { incrementBucket } from '@/lib/database/kysely/counterBucket'
-import { forUpdate } from '@/lib/database/kysely/dialect'
+import { forUpdate, timestampValue } from '@/lib/database/kysely/dialect'
 import { findActorRowByUsername } from '@/lib/database/kysely/usernameMatch'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey } from '@/lib/database/utils/counter'
@@ -125,6 +127,19 @@ export const isUsernameExists = async (
     })
   )
 
+export const countSignUps = async (
+  db: Db,
+  { domain, since }: CountSignUpsParams
+): Promise<number> => {
+  const { count } = await db
+    .selectFrom('accounts')
+    .select((eb) => eb.fn.countAll().as('count'))
+    .where('signUpDomain', '=', domain)
+    .where('createdAt', '>', timestampValue(since))
+    .executeTakeFirstOrThrow()
+  return Number(count)
+}
+
 export const createAccount = async (
   db: Db,
   {
@@ -135,7 +150,9 @@ export const createAccount = async (
     verificationCode,
     domain,
     privateKey,
-    publicKey
+    publicKey,
+    plan = null,
+    signUpLimit = null
   }: CreateAccountParams
 ): Promise<string> => {
   const normalizedEmail = normalizeEmail(email)
@@ -163,7 +180,24 @@ export const createAccount = async (
 
   // The account, its actor, the credential provider, the service counters and
   // the actor's search document commit together or not at all.
+  const signUpDomain = normalizeServedDomainChoice(domain)
   await inTransaction(db, async (trx) => {
+    if (signUpLimit && signUpDomain) {
+      // Locked, so that sign-ups at the same moment are counted one after the
+      // other. SQLite runs one transaction at a time.
+      await forUpdate(
+        trx,
+        trx
+          .selectFrom('domains')
+          .select('id')
+          .where('domain', '=', signUpDomain)
+      ).executeTakeFirst()
+      const count = await countSignUps(trx, {
+        domain: signUpDomain,
+        since: signUpLimit.since
+      })
+      if (count >= signUpLimit.max) throw new SignUpLimitReachedError()
+    }
     await trx
       .insertInto('accounts')
       .values({
@@ -183,18 +217,30 @@ export const createAccount = async (
         ...(verificationCode
           ? { verificationCode, verifiedAt: null }
           : { verifiedAt: currentTime, emailVerified: true }),
-        // No approval-required registration mode exists yet (Admin moderation
-        // API, Decision 4): every account is approved at creation, so the
-        // sign-in hook's approvedAt gate stays a no-op until such a mode lands.
-        approvedAt: currentTime,
+        // A free account is approved at creation. One that has to pay is
+        // approved by its first payment (lib/services/billing/stripe).
+        approvedAt: plan ? null : currentTime,
         // The domain of the first actor, written with it: the sign-in
         // allowed-emails gate reads this rather than the account's oldest
         // remaining actor, which deleting the first one would change.
-        signUpDomain: normalizeServedDomainChoice(domain),
+        signUpDomain,
         createdAt: currentTime,
         updatedAt: currentTime
       })
       .execute()
+    if (plan) {
+      await trx
+        .insertInto('billing_subscriptions')
+        .values({
+          accountId,
+          plan,
+          status: 'pending',
+          provider: 'stripe',
+          createdAt: currentTime,
+          updatedAt: currentTime
+        })
+        .execute()
+    }
     await trx.insertInto('actors').values(actor).execute()
     // The current handle ledger row commits with the actor. A handle any
     // ledger row already holds — current or retired, of any actor — refuses

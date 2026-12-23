@@ -8,6 +8,7 @@ import type {
 } from '@/lib/database/domains/servedDomain/types'
 import { Database } from '@/lib/database/types'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
+import { getPaidSignUpSetup } from '@/lib/services/billing/setup'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
 import {
   getInstanceContactAccount,
@@ -71,6 +72,7 @@ const emptyRow = (domain: string): ServedDomainData => ({
   allowedEmails: [],
   allowExistingUsers: false,
   signupPlan: null,
+  signupDailyLimit: null,
   blueskyHostingPolicy: null,
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,
@@ -180,7 +182,13 @@ export const getAdminDomain = async (
       database,
       row?.blueskyBareHandleActorId ?? null
     ),
-    blueskyClientSignIn: row?.blueskyClientSignIn ?? null
+    blueskyClientSignIn: row?.blueskyClientSignIn ?? null,
+    signupPlan: isPrimary ? null : (row?.signupPlan ?? null),
+    signupDailyLimit: isPrimary ? null : (row?.signupDailyLimit ?? null),
+    paidSignUpSetup:
+      !isPrimary && row?.signupPlan
+        ? await getPaidSignUpSetup(database, normalized)
+        : null
   }
 }
 
@@ -537,6 +545,12 @@ export const updateDomainSettings = async (
       : null),
     ...(patch.blueskyClientSignIn !== undefined
       ? { blueskyClientSignIn: patch.blueskyClientSignIn }
+      : null),
+    ...(patch.signupPlan !== undefined
+      ? { signupPlan: patch.signupPlan }
+      : null),
+    ...(patch.signupDailyLimit !== undefined
+      ? { signupDailyLimit: patch.signupDailyLimit }
       : null),
     ...(endsAppSignIn(domain, existing, patch)
       ? { endPdsSessions: true }

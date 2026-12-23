@@ -21,6 +21,7 @@ import {
 } from '@/lib/services/auth/routeRateLimits'
 import { getActiveServedDomainNames } from '@/lib/services/domains/servedDomainSnapshot'
 import type { WindowCounterResult } from '@/lib/services/gallery/lookups/rateLimit'
+import { isAccountApprovalPending } from '@/lib/services/guards/accountState'
 import { UsableScopes } from '@/lib/types/database/operations'
 import { getTrustedClientIp } from '@/lib/utils/getTrustedClientIp'
 import { logger } from '@/lib/utils/logger'
@@ -234,7 +235,41 @@ const checkRateLimitOrFailClosed = async (
   }
 }
 
-const signInEmailRateLimitHook = createAuthMiddleware(async (ctx) => {
+// What a session that may only pay (`isAccountApprovalPending`) still reaches
+// here: reading itself, signing out and signing in, to this or another account.
+// The authorize and consent endpoints refuse it themselves
+// (`resolveConsentReferenceId`), after better-auth has read their session.
+const UNPAID_ACCOUNT_PATHS = [
+  /^\/get-session$/,
+  /^\/sign-out$/,
+  /^\/sign-in\//,
+  /^\/two-factor\/(send-otp|verify-(backup-code|otp|totp))$/,
+  /^\/passkey\/(generate-authenticate-options|verify-authentication)$/,
+  /^\/oauth2\/(authorize|consent)$/
+]
+
+// Every endpoint better-auth serves takes a session as it is, so an account
+// that has not paid for its plan would change its settings or register an app.
+const refuseUnpaidAccount = async (
+  ctx: Parameters<typeof getSessionFromCtx>[0] & { path?: string }
+) => {
+  if (UNPAID_ACCOUNT_PATHS.some((path) => path.test(ctx.path ?? ''))) return
+  // Null without a query when the request has no session cookie. The endpoint
+  // reuses what this read.
+  const session = await getSessionFromCtx(ctx)
+  if (!session) return
+  const account = await getDatabase()?.getAccountFromId({
+    id: session.user.id
+  })
+  if (account && isAccountApprovalPending(account)) {
+    throw new APIError('FORBIDDEN', {
+      message: 'This account is not active yet'
+    })
+  }
+}
+
+const beforeAuthEndpointHook = createAuthMiddleware(async (ctx) => {
+  await refuseUnpaidAccount(ctx)
   if (PASSWORD_CHALLENGE_PATHS.has(ctx.path)) {
     // The user id is the account id (`account.fields.userId: 'accountId'`), the
     // key the app's own password routes use.
@@ -345,7 +380,7 @@ const buildAuth = (baseURL: string, serviceName: string) => {
       }
     },
     hooks: {
-      before: signInEmailRateLimitHook
+      before: beforeAuthEndpointHook
     },
     // Better-auth 1.7.4 added experimental OpenTelemetry instrumentation for
     // endpoints, hooks, and database operations, enabled by default. Disable it
@@ -548,22 +583,33 @@ const buildAuth = (baseURL: string, serviceName: string) => {
               return false
             }
             if (!account) return false
-            // Email-verified, not disabled, and approved (see the helper).
+            // Email-verified, not disabled, and approved or here to pay (see
+            // the helper).
             // Every actor suspended is refused too: the session would be
             // minted only for every guarded route to refuse it.
             let actors
+            let awaitingPayment: boolean
             try {
               actors = await database.getActorsForAccount({
                 accountId: account.id
               })
+              awaitingPayment =
+                isAccountApprovalPending(account) &&
+                (await database.getBillingSubscription({
+                  accountId: account.id
+                })) !== null
             } catch (e) {
               logger.error({
-                message: 'Failed to load account actors in session hook',
+                message: 'Failed to load account state in session hook',
                 error: e
               })
               return false
             }
-            if (!canCreateSessionForAccount(account, actors)) return false
+            if (
+              !canCreateSessionForAccount(account, actors, { awaitingPayment })
+            ) {
+              return false
+            }
             return {
               data: {
                 ...session,
