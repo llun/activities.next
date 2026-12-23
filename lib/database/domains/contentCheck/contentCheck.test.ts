@@ -1,7 +1,8 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { CONTENT_OK } from '@/lib/services/contentChecks/verdict'
 import * as contentChecksMigration from '@/migrations/20261223100500_add_content_checks'
 
-import type { PostDraft } from './types'
+import type { MediaCheck, PostDraft } from './types'
 
 const draft: PostDraft = {
   text: 'Hello',
@@ -56,7 +57,7 @@ describe('ContentCheckDatabase', () => {
       ...params
     })
 
-  it('keeps the strictest finding of a file', async () => {
+  it('keeps the first finding of a file until a moderator releases it', async () => {
     const media = await database.createMedia({
       actorId,
       original: {
@@ -67,24 +68,46 @@ describe('ContentCheckDatabase', () => {
       }
     })
     const mediaId = String(media!.id)
-    await expect(
-      database.getMediaChecks({ mediaIds: [mediaId, 'not-an-id'] })
-    ).resolves.toEqual([])
-    await database.saveMediaCheck({
-      mediaId,
+    const checks = () =>
+      database.getMediaChecks({ paths: ['a.png', 'b.png', 'avatar.png'] })
+    await expect(checks()).resolves.toEqual([])
+    await expect(database.getMediaChecks({ paths: [] })).resolves.toEqual([])
+
+    const held: MediaCheck = {
+      path: 'a.png',
+      verdict: 'hold',
+      reasons: ['gore']
+    }
+    const blood: MediaCheck = {
+      path: 'b.png',
       verdict: 'sensitive',
       reasons: ['blood']
+    }
+    await database.saveMediaCheck({ ...held, mediaId })
+    await database.saveMediaCheck({ ...blood, mediaId })
+    await database.saveMediaCheck({
+      path: 'avatar.png',
+      mediaId: null,
+      verdict: 'ok',
+      reasons: []
     })
+    const ok = CONTENT_OK
     await expect(
-      database.saveMediaCheck({ mediaId, verdict: 'ok', reasons: [] })
-    ).resolves.toEqual({ mediaId, verdict: 'sensitive', reasons: ['blood'] })
-    await expect(
-      database.getMediaChecks({ mediaIds: [mediaId] })
-    ).resolves.toEqual([{ mediaId, verdict: 'sensitive', reasons: ['blood'] }])
+      database.saveMediaCheck({ path: 'a.png', mediaId, ...ok })
+    ).resolves.toEqual(held)
+
+    await database.releaseMedia({ paths: ['a.png', 'b.png'] })
+    expect(await checks()).toHaveLength(3)
+    expect(await checks()).toEqual(
+      expect.arrayContaining([
+        { path: 'a.png', ...ok },
+        blood,
+        { path: 'avatar.png', ...ok }
+      ])
+    )
+
     await database.deleteMedia({ mediaId })
-    await expect(
-      database.getMediaChecks({ mediaIds: [mediaId] })
-    ).resolves.toEqual([])
+    await expect(checks()).resolves.toEqual([{ path: 'avatar.png', ...ok }])
   })
 
   it('stores one post for one idempotency key of an actor', async () => {
@@ -152,7 +175,7 @@ describe('ContentCheckDatabase', () => {
         id,
         from: ['released'],
         state: 'upheld',
-        decidedByActorId: otherId
+        decision: { actorId: otherId, at: Date.now() }
       })
     ).resolves.toMatchObject({
       state: 'upheld',
@@ -170,7 +193,7 @@ describe('ContentCheckDatabase', () => {
       id,
       from: ['held'],
       state: 'upheld',
-      decidedByActorId: otherId
+      decision: { actorId: otherId, at: Date.now() }
     })
     await expect(
       database.appealHeldPost({ id, actorId, text: 'Please' })
@@ -195,10 +218,21 @@ describe('ContentCheckDatabase', () => {
       id,
       from: ['held'],
       state: 'upheld',
-      decidedByActorId: otherId
+      decision: { actorId: otherId, at: Date.now() }
     })
     await expect(latest()).resolves.toBe(upheld!.decidedAt)
     await database.appealHeldPost({ id, actorId: sanctioned, text: 'Please' })
+    // An appeal lifts nothing, and does not let the author delete the post.
+    await expect(latest()).resolves.toBe(upheld!.decidedAt)
+    await expect(
+      database.deleteHeldPost({ id, actorId: sanctioned })
+    ).resolves.toBe(false)
+    await database.updateHeldPost({
+      id,
+      from: ['held'],
+      state: 'released',
+      decision: { actorId: otherId, at: Date.now() }
+    })
     await expect(latest()).resolves.toBeNull()
   })
 

@@ -4,7 +4,6 @@ import {
   actionLimitResponse,
   checkMediaUploadLimit
 } from '@/lib/services/billing/checkActionLimits'
-import { queueMediaCheck } from '@/lib/services/contentChecks/queueMediaCheck'
 import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import {
@@ -98,7 +97,20 @@ export const POST = traceApiRoute(
         allowedMethods: CORS_HEADERS,
         data: { presigned }
       })
-    } catch {
+    } catch (error) {
+      if (error instanceof ContentCheckUnavailableError) {
+        logger.error({
+          message: 'An upload could not be checked and was not signed',
+          actorId: currentActor.id,
+          err: error
+        })
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: ERROR_503,
+          responseStatusCode: 503
+        })
+      }
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
@@ -146,10 +158,6 @@ export const PATCH = traceApiRoute(
         })
       }
 
-      await queueMediaCheck(database, {
-        accountId: currentActor.account?.id,
-        mediaId: media.id
-      })
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,

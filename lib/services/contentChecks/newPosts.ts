@@ -49,7 +49,12 @@ export const getDraftContent = async (
       text,
       summary,
       ...(poll?.options ?? []),
-      ...medias.map(({ description }) => description)
+      ...medias.flatMap(({ description, details }) => [
+        description,
+        // Can become hashtags of the post (`appendSubjectHashtags`).
+        details?.subjectName,
+        details?.subjectScientificName
+      ])
     ],
     mediaIds
   }
@@ -57,14 +62,14 @@ export const getDraftContent = async (
 
 /** Queues the next step of a kept-back post; `attempt` counts its checks. */
 export const queueHeldPost = (
-  { id, state }: HeldPost,
+  { id, state, updatedAt }: HeldPost,
   {
     attempt = 0,
     delaySeconds
   }: { attempt?: number; delaySeconds?: number } = {}
 ) =>
   getQueue().publish({
-    id: getHashFromString(`${id}#${state}/${attempt}`),
+    id: getHashFromString(`${id}#${state}/${updatedAt}/${attempt}`),
     name: PROCESS_HELD_POST_JOB_NAME,
     data: { heldPostId: id, attempt },
     ...(delaySeconds ? { delaySeconds } : {})
@@ -80,7 +85,9 @@ export const reportHeldPost = (
   })
 
 export type NewPostDecision =
-  { action: 'publish'; sensitive: boolean } | { action: 'hold'; post: HeldPost }
+  // `checked`: `recheckIfNeeded` has to follow once the post is made.
+  | { action: 'publish'; sensitive: boolean; checked: boolean }
+  | { action: 'hold'; post: HeldPost }
 
 /**
  * Checks a post before it is made. One the checks object to, or could not
@@ -100,19 +107,26 @@ export const decideNewPost = async ({
   // The post's audience, also when `draft` leaves it to the post replied to.
   visibility: MastodonVisibility
 }): Promise<NewPostDecision> => {
-  const publish = { action: 'publish', sensitive: draft.sensitive } as const
+  const publish = {
+    action: 'publish',
+    sensitive: draft.sensitive,
+    checked: false
+  } as const
   if (!(await getCheckedAuthor(database, actor, visibility))) return publish
 
   // A repeated request gets the answer the first one got.
   const { idempotency } = draft
-  if (
+  const made =
     idempotency &&
     (await database.getIdempotencyKey({
       actorId: actor.id,
       key: idempotency.key
     }))
-  ) {
-    // Made already: the create answers with that post.
+  if (made) {
+    if (made.contentHash !== idempotency.contentHash) {
+      throw new IdempotencyConflictError()
+    }
+    // The create answers with that post.
     return publish
   }
   const earlier = idempotency
@@ -125,6 +139,10 @@ export const decideNewPost = async ({
     if (earlier.draft.idempotency?.contentHash !== idempotency?.contentHash) {
       throw new IdempotencyConflictError()
     }
+    if (earlier.state === 'waiting') {
+      // The first request may have ended before it queued the check.
+      await queueHeldPost(earlier, { delaySeconds: HELD_POST_RETRY_DELAYS[0] })
+    }
     return { action: 'hold', post: earlier }
   }
 
@@ -133,20 +151,25 @@ export const decideNewPost = async ({
     actor,
     await getDraftContent(database, actor, draft)
   )
-  if (result && result.verdict !== 'hold') {
+  if (result.complete && result.verdict !== 'hold') {
     return {
       action: 'publish',
-      sensitive: draft.sensitive || result.verdict === 'sensitive'
+      sensitive: draft.sensitive || result.verdict === 'sensitive',
+      checked: true
     }
   }
 
   // Without a queue that can wait there is no later try.
-  const waits = !result && !getQueue().dropsDelayedJobs
+  const waits = !result.complete && !getQueue().dropsDelayedJobs
   let post = await database.createHeldPost({
     actorId: actor.id,
     draft,
     state: waits ? 'waiting' : 'held',
-    reasons: result ? result.reasons : waits ? [] : [NOT_CHECKED_REASON]
+    reasons: result.complete
+      ? result.reasons
+      : waits
+        ? []
+        : [...result.reasons, NOT_CHECKED_REASON]
   })
   if (post.state === 'waiting') {
     try {

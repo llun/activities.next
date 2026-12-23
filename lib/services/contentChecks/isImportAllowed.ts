@@ -7,12 +7,13 @@ import {
 } from '@/lib/utils/getVisibility'
 
 import {
+  type ContentCheck,
   type PostContent,
   checkContent,
   getCheckedAuthor
 } from './checkContent'
 import { reportContent } from './reportContent'
-import { type ContentCheckResult, combineResults } from './verdict'
+import { CONTENT_OK } from './verdict'
 
 /** The audience of a stored post; everyone's when it is not there. */
 export const getStoredStatusVisibility = async (
@@ -24,21 +25,21 @@ export const getStoredStatusVisibility = async (
 }
 
 /**
- * What the checks find in a post of an import, or null when they could not be
- * made. Always fine for an account or an audience without checks.
+ * What the checks find in a post of an import. Always fine for an account or an
+ * audience without checks.
  */
 export const checkImport = async (
   database: Database,
   actor: Actor,
   getVisibility: () => MastodonVisibility | Promise<MastodonVisibility>,
   content: PostContent
-): Promise<ContentCheckResult | null> => {
+): Promise<ContentCheck> => {
   const trust = await getAccountTrust(database, actor)
   if (
     trust?.plan !== 'shared' ||
     !(await getCheckedAuthor(database, actor, await getVisibility()))
   ) {
-    return combineResults([])
+    return { ...CONTENT_OK, complete: true }
   }
   return checkContent(database, actor, content)
 }
@@ -56,11 +57,11 @@ export const isImportAllowed = async (
   content: PostContent
 ): Promise<boolean> => {
   const result = await checkImport(database, actor, getVisibility, content)
-  if (result?.verdict === 'hold') {
+  if (result.verdict === 'hold') {
     await reportContent(database, {
       actorId: actor.id,
       comment: `Something in an import was not published. Reason: ${result.reasons.join(', ')}`
     })
   }
-  return result?.verdict === 'ok'
+  return result.complete && result.verdict === 'ok'
 }

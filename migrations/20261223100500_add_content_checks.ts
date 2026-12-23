@@ -2,8 +2,8 @@ import { type Kysely, SqliteAdapter, sql } from 'kysely'
 
 // Adds the storage behind the checks of what accounts on a paid plan post
 // (off unless an admin sets paid plans up):
-// - `media_checks`: what the check of an uploaded file found. A file without a
-//   row was not checked yet.
+// - `media_checks`: what the check of a stored file found, by its path. A file
+//   without a row was not checked yet.
 // - `held_posts`: posts kept back from everyone but their author, waiting for
 //   the checks or for a moderator. They are not in `statuses`, so no feed,
 //   search or federation path can show one. `params` is the post as it will be
@@ -19,14 +19,24 @@ export const up = async (db: Kysely<any>): Promise<void> => {
   await db.schema
     .createTable('media_checks')
     .ifNotExists()
+    .addColumn('path', 'varchar(255)', (col) => col.primaryKey())
+    // Null for a file known by its URL alone (an avatar).
     .addColumn('mediaId', 'integer', (col) =>
-      col.primaryKey().references('medias.id').onDelete('cascade')
+      col.references('medias.id').onDelete('cascade')
     )
     .addColumn('verdict', 'varchar(16)', (col) => col.notNull())
     .addColumn('reasons', 'text', (col) => col.notNull())
     .addColumn('createdAt', timestampType, (col) =>
       col.notNull().defaultTo(sql`CURRENT_TIMESTAMP`)
     )
+    .execute()
+
+  // For the cascade.
+  await db.schema
+    .createIndex('media_checks_media_id')
+    .ifNotExists()
+    .on('media_checks')
+    .column('mediaId')
     .execute()
 
   await db.schema

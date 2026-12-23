@@ -333,8 +333,8 @@ The amounts and the currency live in Stripe only: create one recurring price per
 Optional, for [paid plans](#paid-plans) only: an account without a plan is never checked. A domain that sells a plan stays closed until the checks its plan needs are set up: the file check for both plans, the text and image checks for `shared`.
 
 - **Text** (`shared`): body, content warning, alt texts and poll choices of public and unlisted posts, sent to [Mistral's moderation API](https://docs.mistral.ai/capabilities/guardrailing/) or a service with the same request and answer.
-- **Images** (`shared`): the images of those posts, a frame of their videos, avatars and headers, sent to an OpenAI-compatible vision chat-completions endpoint.
-- **Files** (both plans): the MD5, SHA-1 and SHA-256 of every upload, looked up in a list of known illegal files. Only the hashes leave the server. The endpoint is a `POST` that takes `{"hashes": [{"md5": "…", "sha1": "…", "sha256": "…"}]}` and answers `{"matches": [false]}`, one entry per hash in the same order; put a small adapter in front of a service that speaks otherwise. Uploads by accounts on a plan are refused with a 503 while it does not answer.
+- **Images** (`shared`): the images of those posts (a frame of their videos), avatars and headers, sent to an OpenAI-compatible vision chat-completions endpoint.
+- **Files** (both plans): the MD5, SHA-1 and SHA-256 of every picture and video, looked up in a list of known illegal files. Only the hashes leave the server. The endpoint is a `POST` that takes `{"hashes": [{"md5": "…", "sha1": "…", "sha256": "…"}]}` and answers `{"matches": [false]}`, one entry per file in the same order. An entry has the SHA-1 alone when the file is about to go to the object storage directly; put a small adapter in front of a service that speaks otherwise. Uploads by accounts on a plan are refused with a 503 while it does not answer.
 
 What a check finds decides what happens to a post: nothing (it goes out), something sensitive (it goes out marked as sensitive), or something a moderator has to look at (it is kept back, and the moderators get a report).
 

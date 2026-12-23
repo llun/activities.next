@@ -10,6 +10,7 @@ import {
   hasDiscoveryOptOutChange,
   hasFederatedProfileChange
 } from '@/lib/services/actors/hasFederatedProfileChange'
+import { checkProfilePictureUrls } from '@/lib/services/contentChecks/checkPicture'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import { headerHost } from '@/lib/services/guards/headerHost'
@@ -107,6 +108,11 @@ export const POST = traceApiRoute(
     if (!iconUrl.valid || !headerImageUrl.valid) {
       return apiErrorResponse(HTTP_STATUS.UNPROCESSABLE_ENTITY)
     }
+    const refusal = await checkProfilePictureUrls(database, currentActor, [
+      iconUrl.value,
+      headerImageUrl.value
+    ])
+    if (refusal) return apiErrorResponse(refusal.status)
 
     const profileFields = parseProfileFieldsForm(json)
     if (profileFields.status === 'invalid') {
@@ -345,6 +351,18 @@ export const PATCH = traceApiRoute(
       before.headerImageUrl
     )
     if (!headerImageUrl.valid) return invalid('Invalid headerImageUrl')
+    const refusal = await checkProfilePictureUrls(database, currentActor, [
+      iconUrl.value,
+      headerImageUrl.value
+    ])
+    if (refusal) {
+      return apiResponse({
+        req,
+        allowedMethods: ['PATCH'],
+        data: { error: refusal.error },
+        responseStatusCode: refusal.status
+      })
+    }
 
     const profileFields =
       submittedFields === undefined

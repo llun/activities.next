@@ -1097,7 +1097,8 @@ CREATE TABLE public.markers (
 );
 
 CREATE TABLE public.media_checks (
-    "mediaId" integer NOT NULL,
+    path character varying(255) NOT NULL,
+    "mediaId" integer,
     verdict character varying(16) NOT NULL,
     reasons text NOT NULL,
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -2393,7 +2394,7 @@ ALTER TABLE ONLY public.markers
     ADD CONSTRAINT markers_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.media_checks
-    ADD CONSTRAINT media_checks_pkey PRIMARY KEY ("mediaId");
+    ADD CONSTRAINT media_checks_pkey PRIMARY KEY (path);
 
 ALTER TABLE ONLY public.media_edit_files
     ADD CONSTRAINT media_edit_files_media_slot_unique UNIQUE ("mediaId", slot);
@@ -2893,6 +2894,8 @@ CREATE INDEX link_previews_status_updated_idx ON public.link_previews USING btre
 CREATE INDEX list_accounts_target ON public.list_accounts USING btree ("targetActorId");
 
 CREATE INDEX lists_actor_created ON public.lists USING btree ("actorId", "createdAt");
+
+CREATE INDEX media_checks_media_id ON public.media_checks USING btree ("mediaId");
 
 CREATE INDEX media_edit_files_actor_id_idx ON public.media_edit_files USING btree ("actorId");
 

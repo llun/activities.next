@@ -24,7 +24,10 @@ import { readTopLevelJsonFields } from '@/lib/services/accountImport/json/topLev
 import { readTopLevelStringFields } from '@/lib/services/accountImport/json/topLevelStringFields'
 import { mapMastodonItem } from '@/lib/services/accountImport/mappers/mapMastodonItem'
 import { mapOwnStatus } from '@/lib/services/accountImport/mappers/mapOwnStatus'
-import type { ImportedStatusInput } from '@/lib/services/accountImport/mappers/types'
+import type {
+  ImportedAttachment,
+  ImportedStatusInput
+} from '@/lib/services/accountImport/mappers/types'
 import { AccountImportArchiveChangedError } from '@/lib/services/accountImport/objectStore'
 import type { AccountImportObjectStore } from '@/lib/services/accountImport/objectStore'
 import {
@@ -836,11 +839,16 @@ const collectStatusReferenceIds = (
 ): { statusIds: string[]; mediaIds: string[] } => {
   const statusIds: string[] = []
   const mediaIds: string[] = []
+  // A copy: the edits' own are added.
+  const attachments: { url: string }[] = [...statusAttachments(value, kind)]
   if (kind === 'activities.next') {
     const parsed = ownStatusRecordSchema.safeParse(value)
     if (parsed.success && parsed.data.type !== 'Announce') {
       if (parsed.data.inReplyTo) statusIds.push(parsed.data.inReplyTo)
       if (parsed.data.quote) statusIds.push(parsed.data.quote.quotedStatusId)
+      for (const edit of parsed.data.edits) {
+        attachments.push(...(edit.attachments ?? []))
+      }
     }
   } else {
     const parsed = mastodonActivitySchema.safeParse(value)
@@ -853,7 +861,7 @@ const collectStatusReferenceIds = (
       if (quoteTarget) statusIds.push(quoteTarget)
     }
   }
-  for (const attachment of statusAttachments(value, kind)) {
+  for (const attachment of attachments) {
     const archivePath = sourceIdForAttachment(attachment)
     if (archivePath) mediaIds.push(archivePath)
     if ('mediaId' in attachment && attachment.mediaId) {
@@ -867,18 +875,10 @@ const statusInputWithTargetReferences = (
   input: ImportedStatusInput,
   mediaByArchivePath: Map<string, string>,
   targetBySourceId: Map<string, string>
-): ImportedStatusInput => ({
-  ...input,
-  replyToStatusId: input.replyToStatusId
-    ? (targetBySourceId.get(input.replyToStatusId) ?? null)
-    : null,
-  quoteSourceId: input.quoteSourceId
-    ? (targetBySourceId.get(input.quoteSourceId) ?? null)
-    : null,
-  quoteStatusId: input.quoteStatusId
-    ? (targetBySourceId.get(input.quoteStatusId) ?? null)
-    : null,
-  attachments: input.attachments.map((attachment) => ({
+): ImportedStatusInput => {
+  // A media id in an archive is the archive's own: unmapped, it could name
+  // another file of the account here.
+  const withImportedMedia = (attachment: ImportedAttachment) => ({
     ...attachment,
     mediaId:
       mediaByArchivePath.get(
@@ -887,8 +887,25 @@ const statusInputWithTargetReferences = (
       (attachment.mediaId
         ? (mediaByArchivePath.get(attachment.mediaId) ?? null)
         : null)
-  }))
-})
+  })
+  return {
+    ...input,
+    replyToStatusId: input.replyToStatusId
+      ? (targetBySourceId.get(input.replyToStatusId) ?? null)
+      : null,
+    quoteSourceId: input.quoteSourceId
+      ? (targetBySourceId.get(input.quoteSourceId) ?? null)
+      : null,
+    quoteStatusId: input.quoteStatusId
+      ? (targetBySourceId.get(input.quoteStatusId) ?? null)
+      : null,
+    attachments: input.attachments.map(withImportedMedia),
+    edits: input.edits.map((edit) => ({
+      ...edit,
+      attachments: edit.attachments?.map(withImportedMedia) ?? null
+    }))
+  }
+}
 
 const terminalItemState = async (
   context: AccountImportPhaseContext,
@@ -1266,11 +1283,14 @@ const importStatusItem = async (
           ]
         )
       ],
-      mediaIds: input.attachments.flatMap(({ mediaId }) => mediaId ?? [])
+      mediaIds: [
+        ...input.attachments,
+        ...input.edits.flatMap(({ attachments }) => attachments ?? [])
+      ].flatMap(({ mediaId }) => mediaId ?? [])
     }
   )
   // A failed item, which a later import of the archive tries again.
-  if (!check) {
+  if (!check.complete) {
     throw new ContentCheckUnavailableError('A post could not be checked')
   }
   if (check.verdict === 'hold') {
@@ -2320,8 +2340,7 @@ const importProfileImage = async (
   let saved: Awaited<ReturnType<typeof saveMedia>>
   try {
     const refusal = await checkProfilePicture(context.database, actor, {
-      read: async () => buffer,
-      mimeType: mediaType
+      read: async () => ({ buffer, mimeType: mediaType })
     })
     if (refusal?.status === 503) {
       throw new ContentCheckUnavailableError(refusal.error)

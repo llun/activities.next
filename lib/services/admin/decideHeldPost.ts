@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 
 import type { Database } from '@/lib/database/types'
+import { getMediaFiles } from '@/lib/services/contentChecks/checkMedia'
 import { queueHeldPost } from '@/lib/services/contentChecks/newPosts'
 import { serializeHeldPost } from '@/lib/services/contentChecks/serializeHeldPosts'
 import type { AdminModerator } from '@/lib/services/guards/AdminApiGuard'
@@ -43,10 +44,11 @@ export const decideHeldPost = async ({
     id,
     from:
       decision === 'released'
-        ? ['waiting', 'held', 'upheld']
+        ? // 'released' too: its job may have been lost, and it makes one post.
+          ['waiting', 'held', 'upheld', 'released']
         : ['waiting', 'held'],
     state: decision,
-    decidedByActorId: moderator.actorId
+    decision: { actorId: moderator.actorId, at: Date.now() }
   })
   if (!post) return refuse('This post was decided already.')
   if (decision === 'released') {
@@ -59,7 +61,12 @@ export const decideHeldPost = async ({
         err: toLoggableError(error)
       })
       // Back in front of the moderators, so that it can be released again.
-      await database.updateHeldPost({ id, from: ['released'], state: 'held' })
+      await database.updateHeldPost({
+        id,
+        from: ['released'],
+        state: before.state === 'upheld' ? 'upheld' : 'held',
+        decision: { actorId: before.decidedByActorId, at: before.decidedAt }
+      })
       return apiResponse({
         req,
         allowedMethods,
@@ -67,6 +74,17 @@ export const decideHeldPost = async ({
         responseStatusCode: 503
       })
     }
+    // So that an edit of the post is not refused for the same picture.
+    const author = await database.getActorFromId({ id: post.actorId })
+    const medias = author?.account
+      ? await database.getMediaByIdsForAccount({
+          mediaIds: post.draft.mediaIds,
+          accountId: author.account.id
+        })
+      : []
+    await database.releaseMedia({
+      paths: medias.flatMap(getMediaFiles).map(({ path }) => path)
+    })
   }
   await database.createModerationAction({
     targetActorId: post.actorId,

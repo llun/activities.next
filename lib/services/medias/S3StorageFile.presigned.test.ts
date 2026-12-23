@@ -10,12 +10,14 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { Readable } from 'stream'
 
 import { MediaStorageType } from '@/lib/config/mediaStorage'
+import { checkAnnouncedUpload } from '@/lib/services/contentChecks/checkUploads'
 import { S3FileStorage } from '@/lib/services/medias/S3StorageFile'
 import {
   ONE_PIXEL_PNG,
   arrangePresignedDefaults,
   createPresignedFixtures
 } from '@/lib/services/medias/S3StorageFile.helpers'
+import { MediaValidationError } from '@/lib/services/medias/errors'
 
 vi.mock('@aws-sdk/client-s3', () => {
   const makeCommand = (name: string) =>
@@ -47,6 +49,11 @@ vi.mock('@/lib/services/medias/extractVideoMeta', () => ({
 
 vi.mock('@/lib/services/medias/extractVideoImage', () => ({
   extractVideoImage: vi.fn()
+}))
+
+vi.mock('@/lib/services/contentChecks/checkUploads', () => ({
+  checkAnnouncedUpload: vi.fn(),
+  checkUploads: vi.fn()
 }))
 
 const mockGetConfig = vi.fn().mockReturnValue({})
@@ -131,6 +138,33 @@ describe('S3FileStorage presigned uploads', () => {
         'x-amz-meta-checksumsha1': checksumHex
       }
     })
+  })
+
+  it('signs no upload of a known illegal file', async () => {
+    const storage = new S3FileStorage(
+      { type: MediaStorageType.ObjectStorage, bucket: 'b', region: 'auto' },
+      'llun.test',
+      database
+    )
+    vi.mocked(checkAnnouncedUpload).mockRejectedValueOnce(
+      new MediaValidationError('This file cannot be uploaded')
+    )
+    await expect(
+      storage.getPresigedForSaveFileUrl(actor, {
+        fileName: 'upload.png',
+        checksum: checksumHex,
+        width: 10,
+        height: 10,
+        contentType: 'image/png',
+        size: 1024
+      })
+    ).rejects.toThrow('This file cannot be uploaded')
+    expect(checkAnnouncedUpload).toHaveBeenCalledWith(
+      database,
+      actor,
+      checksumHex
+    )
+    expect(getSignedUrl).not.toHaveBeenCalled()
   })
 
   // Regression (F030): the presigner leaves Content-Type out of the signature

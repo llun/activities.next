@@ -78,7 +78,7 @@ export const POST = traceApiRoute(
       const result = await revertMediaEdit({
         database,
         accountId: account.id,
-        actorId: currentActor.id,
+        actor: currentActor,
         mediaId: id,
         host: headerHost(req.headers),
         baseVersion: parsed.data.base_version,

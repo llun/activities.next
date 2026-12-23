@@ -3,6 +3,7 @@ import { RECHECK_POST_JOB_NAME } from '@/lib/jobs/names'
 import { getQueue } from '@/lib/services/queue'
 import type { Actor } from '@/lib/types/domain/actor'
 import {
+  type Status,
   type StatusNote,
   type StatusPoll,
   StatusType
@@ -17,6 +18,7 @@ import {
   checkContent,
   getCheckedAuthor
 } from './checkContent'
+import { getAttachmentFiles, hasUncheckedFile } from './checkMedia'
 import { reportContent } from './reportContent'
 
 // Seconds until a post that went out unchecked is checked again: after an
@@ -37,15 +39,54 @@ export const getStatusContent = (
   mediaIds: status.attachments.flatMap(({ mediaId, isRouteMap }) =>
     // The server drew the route map itself.
     mediaId && !isRouteMap ? [String(mediaId)] : []
-  )
+  ),
+  files: getAttachmentFiles(status.attachments)
 })
 
+/** What a post showed before its edits, which its history still does. */
+export const getHistoryContent = async (
+  database: Database,
+  actor: Actor,
+  statusId: string
+): Promise<Required<Pick<PostContent, 'texts' | 'files'>>> => {
+  const revisions = await database.getStatusEditHistory({ statusId })
+  const attachments = revisions.flatMap(({ attachments }) => attachments ?? [])
+  const mediaIds = attachments.flatMap(({ mediaId }) =>
+    mediaId ? [String(mediaId)] : []
+  )
+  const medias =
+    mediaIds.length > 0
+      ? await database.getMediaByIdsForAccount({
+          mediaIds,
+          accountId: actor.account!.id
+        })
+      : []
+  const stored = new Set(medias.map(({ id }) => String(id)))
+  return {
+    texts: revisions.flatMap(({ text, summary, pollOptions, attachments }) => [
+      text,
+      summary,
+      ...(pollOptions ?? []),
+      ...(attachments ?? []).map(({ name }) => name)
+    ]),
+    // A deleted upload has no files left to look at.
+    files: getAttachmentFiles(
+      attachments.filter(
+        ({ mediaId }) => !mediaId || stored.has(String(mediaId))
+      )
+    )
+  }
+}
+
+/** @throws when nothing would check the post again. */
 export const queueRecheck = async (
   statusId: string,
   attempt: number = 0
 ): Promise<void> => {
   const queue = getQueue()
-  if (queue.dropsDelayedJobs) return
+  if (queue.dropsDelayedJobs) {
+    throw new Error('This queue cannot check a post again later')
+  }
   await queue.publish({
     id: getHashFromString(`${statusId}#recheck/${attempt}/${Date.now()}`),
     name: RECHECK_POST_JOB_NAME,
@@ -78,11 +119,40 @@ export const recheckSavedPost = async (
   }
 }
 
+/**
+ * Has a post that was just saved checked again when it went out unchecked, or
+ * when it shows a file nobody looked at: a photo can be edited between the
+ * check of its post and the post.
+ */
+export const recheckIfNeeded = async (
+  database: Database,
+  { checked, recheck = false }: { checked: boolean; recheck?: boolean },
+  status: Status | null | undefined
+): Promise<void> => {
+  if (!checked || !status || status.type === StatusType.enum.Announce) return
+  const needed =
+    recheck ||
+    // The post is saved, so this must not fail the request.
+    (await hasUncheckedFile(database, status.attachments).catch(() => true))
+  if (!needed) return
+  await recheckSavedPost(database, {
+    actorId: status.actorId,
+    statusId: status.id
+  })
+}
+
 export type ChangeDecision =
-  // `sensitive`: the post has to be marked so. `recheck`: it went unchecked,
-  // and `recheckSavedPost` has to follow once the change is saved.
-  | { allowed: true; sensitive: boolean; recheck: boolean }
+  // `sensitive`: the post has to be marked so. `checked`: `recheckIfNeeded` has
+  // to follow once the change is saved; `recheck` when it goes out unchecked.
+  | { allowed: true; sensitive: boolean; checked: boolean; recheck: boolean }
   | { allowed: false; error: string; status: 422 | 503 }
+
+export const CHANGE_NOT_CHECKED: ChangeDecision = {
+  allowed: true,
+  sensitive: false,
+  checked: false,
+  recheck: false
+}
 
 /**
  * Checks content that cannot be kept back for a while: an edit of a post that
@@ -96,11 +166,16 @@ export const decideChange = async (
   getContent: () => PostContent | Promise<PostContent>
 ): Promise<ChangeDecision> => {
   const author = await getCheckedAuthor(database, actor, visibility)
-  if (!author) return { allowed: true, sensitive: false, recheck: false }
+  if (!author) return CHANGE_NOT_CHECKED
   const result = await checkContent(database, actor, await getContent())
-  if (!result) {
+  if (!result.complete) {
     return author.trustLevel > 0
-      ? { allowed: true, sensitive: false, recheck: true }
+      ? {
+          allowed: true,
+          sensitive: result.verdict === 'sensitive',
+          checked: true,
+          recheck: true
+        }
       : {
           allowed: false,
           error:
@@ -117,6 +192,7 @@ export const decideChange = async (
     : {
         allowed: true,
         sensitive: result.verdict === 'sensitive',
+        checked: true,
         recheck: false
       }
 }

@@ -28,9 +28,17 @@ import {
   deleteOwnBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import {
+  type PostContent,
+  isCheckedAudience
+} from '@/lib/services/contentChecks/checkContent'
+import { getAttachmentFiles } from '@/lib/services/contentChecks/checkMedia'
+import {
+  CHANGE_NOT_CHECKED,
+  type ChangeDecision,
   decideChange,
+  getHistoryContent,
   getStatusContent,
-  recheckSavedPost
+  recheckIfNeeded
 } from '@/lib/services/contentChecks/existingPosts'
 import { getDraftContent } from '@/lib/services/contentChecks/newPosts'
 import {
@@ -344,45 +352,87 @@ export const PUT = traceApiRoute(
           }))
 
         // The whole post as the change makes it, and not only what changes: a
-        // post marked sensitive by an earlier check stays so.
-        const decideEdit = (
+        // post marked sensitive by an earlier check stays so. What the change
+        // takes out is not read, so that a post can be put right.
+        const getEditedContent = async (
           status: StatusNote | StatusPoll,
           newMediaIds?: string[]
-        ) =>
-          decideChange(
+        ): Promise<PostContent> => {
+          const described = new Set(
+            resolveStatusAttachmentMediaIds(
+              status,
+              (mediaAttributes ?? []).flatMap(({ id, description }) =>
+                description === undefined ? [] : [id]
+              )
+            ).map(toCanonicalMediaId)
+          )
+          const ids = resolveStatusAttachmentMediaIds(
+            status,
+            newMediaIds ?? getStatusContent(status).mediaIds
+          ).map(toCanonicalMediaId)
+          const named = ids.filter((id) => !described.has(id))
+          const kept = status.attachments.filter(
+            ({ mediaId }) =>
+              mediaId == null ||
+              ids.includes(toCanonicalMediaId(String(mediaId)))
+          )
+          // More people get to see its earlier versions too.
+          const history = isCheckedAudience(getStatusVisibility(status))
+            ? null
+            : await getHistoryContent(database, currentActor, status.id)
+          const { texts } = await getDraftContent(database, currentActor, {
+            text: changes.status ?? status.text,
+            summary:
+              changes.spoiler_text === undefined
+                ? status.summary
+                : changes.spoiler_text,
+            poll: changes.poll ?? null,
+            mediaIds: named
+          })
+          return {
+            texts: [
+              ...texts,
+              ...(mediaAttributes ?? []).map(({ description }) => description),
+              ...status.attachments.flatMap(({ mediaId, name }) =>
+                mediaId == null ||
+                named.includes(toCanonicalMediaId(String(mediaId)))
+                  ? [name]
+                  : []
+              ),
+              ...(status.type === StatusType.enum.Poll && !changes.poll
+                ? status.choices.map(({ title }) => title)
+                : []),
+              ...(history?.texts ?? [])
+            ],
+            mediaIds: ids,
+            files: [...getAttachmentFiles(kept), ...(history?.files ?? [])]
+          }
+        }
+        const decideEdit = async (
+          status: StatusNote | StatusPoll,
+          newMediaIds?: string[]
+        ): Promise<ChangeDecision> => {
+          const before = getStatusVisibility(status)
+          const saysTheSame =
+            isCheckedAudience(before) &&
+            changes.status === undefined &&
+            changes.spoiler_text === undefined &&
+            changes.poll === undefined &&
+            newMediaIds === undefined &&
+            mediaAttributes === undefined &&
+            changes.sensitive !== false
+          // Marking a post as sensitive, say: a moderator may have let it out
+          // against the checks.
+          if (saysTheSame) {
+            return CHANGE_NOT_CHECKED
+          }
+          return decideChange(
             database,
             currentActor,
-            visibility ?? getStatusVisibility(status),
-            async () => {
-              const before = getStatusContent(status)
-              const { texts, mediaIds } = await getDraftContent(
-                database,
-                currentActor,
-                {
-                  text: changes.status ?? status.text,
-                  summary:
-                    changes.spoiler_text === undefined
-                      ? status.summary
-                      : changes.spoiler_text,
-                  poll: changes.poll ?? null,
-                  mediaIds: newMediaIds ?? before.mediaIds
-                }
-              )
-              return {
-                texts: [
-                  ...texts,
-                  ...(mediaAttributes ?? []).map(
-                    ({ description }) => description
-                  ),
-                  ...status.attachments.map(({ name }) => name),
-                  ...(status.type === StatusType.enum.Poll && !changes.poll
-                    ? status.choices.map(({ title }) => title)
-                    : [])
-                ],
-                mediaIds
-              }
-            }
+            visibility ?? before,
+            () => getEditedContent(status, newMediaIds)
           )
+        }
         const refuseEdit = (error: string, status: 422 | 503) =>
           apiResponse({
             req,
@@ -485,12 +535,7 @@ export const PUT = traceApiRoute(
               responseStatusCode: 500
             })
           }
-          if (decision?.recheck) {
-            await recheckSavedPost(database, {
-              actorId: currentActor.id,
-              statusId
-            })
-          }
+          if (decision) await recheckIfNeeded(database, decision, edited)
           // The post as the edit makes it: stored once Bluesky shows it.
           const mastodonEdited = await getMastodonStatus(
             database,
@@ -571,12 +616,7 @@ export const PUT = traceApiRoute(
               responseStatusCode: 403
             })
           }
-          if (decision.recheck) {
-            await recheckSavedPost(database, {
-              actorId: currentActor.id,
-              statusId
-            })
-          }
+          await recheckIfNeeded(database, decision, updatedPoll)
           // Re-read with the viewer so the owner's cross-post state is
           // hydrated (the edit's status was loaded without one).
           const ownerPoll =
@@ -981,12 +1021,7 @@ export const PUT = traceApiRoute(
           })
         }
 
-        if (decision.recheck) {
-          await recheckSavedPost(database, {
-            actorId: currentActor.id,
-            statusId
-          })
-        }
+        await recheckIfNeeded(database, decision, updatedNote)
 
         // Re-read with the viewer: the edit's status was hydrated without one,
         // so the owner's cross-post state would otherwise serialize as null.

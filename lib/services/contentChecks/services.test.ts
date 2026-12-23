@@ -4,6 +4,7 @@ import { classifyImage } from './classifyImage'
 import { classifyText } from './classifyText'
 import { findKnownFiles, hashFile } from './knownFiles'
 import {
+  NO_SCORES,
   checkServices,
   createPng,
   fetchChecks,
@@ -23,7 +24,7 @@ const respondWith = (body: unknown, statusCode = 200) =>
   } as never)
 
 const scores = (category_scores: Record<string, number>) => ({
-  results: [{ category_scores }]
+  results: [{ category_scores: { ...NO_SCORES, ...category_scores } }]
 })
 
 const visionAnswer = (content: string | null) => ({
@@ -95,7 +96,12 @@ describe('content check services', () => {
       ['an error status', {}, 500],
       ['no JSON', 'oops', 200],
       ['another shape', { ok: true }, 200],
-      ['too few results', { results: [] }, 200]
+      ['too few results', { results: [] }, 200],
+      [
+        'a missing category',
+        { results: [{ category_scores: { sexual: 0 } }] },
+        200
+      ]
     ])('is unavailable after %s', async (_, body, status) => {
       respondWith(body, status)
       await expect(classifyText(['hello'])).rejects.toThrow(
@@ -130,17 +136,24 @@ describe('content check services', () => {
       ).resolves.toEqual({ verdict: 'sensitive', reasons: ['gore'] })
     })
 
-    it('holds an image the model refuses to describe', async () => {
-      respondWith(visionAnswer(null))
+    it.each([
+      ['an empty answer', visionAnswer(null), 200],
+      ['a refusal in words', visionAnswer("I can't help with that."), 200],
+      ['an unknown verdict', visionAnswer('{"verdict":"fine"}'), 200],
+      ['a filter of the provider', {}, 400],
+      ['an image it cannot take', {}, 422]
+    ])('holds an image after %s', async (_, body, status) => {
+      respondWith(body, status)
       await expect(
         classifyImage(await createPng(), 'image/png')
       ).resolves.toMatchObject({ verdict: 'hold' })
     })
 
     it.each([
-      ['an unusable answer', visionAnswer('Nice picture!'), 200],
-      ['an unknown verdict', visionAnswer('{"verdict":"fine"}'), 200],
-      ['an error status', {}, 500]
+      ['an error status', {}, 500],
+      ['too many requests', {}, 429],
+      ['a wrong key', {}, 401],
+      ['no JSON', 'oops', 200]
     ])('is unavailable after %s', async (_, body, status) => {
       respondWith(body, status)
       await expect(

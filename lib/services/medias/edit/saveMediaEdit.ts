@@ -794,12 +794,8 @@ export const saveMediaEdit = async ({
     }
     throw error
   }
-  const refusal = await checkReplacementPicture(database, actor, {
-    mediaId: media.id,
-    // The posts it would show in at once.
-    statusIds: choice === 'update' ? usage.statusIds : [],
-    read: async () => file.buffer,
-    mimeType: 'image/jpeg'
+  const refusal = await checkReplacementPicture(database, actor, media.id, {
+    read: async () => ({ buffer: file.buffer, mimeType: 'image/jpeg' })
   })
   if (refusal) return fail(refusal.status, refusal.error)
 
@@ -872,7 +868,7 @@ export interface RevertMediaEditInput {
   database: Database
   accountId: string
   /** The actor the person is acting as. */
-  actorId: string
+  actor: Actor
   mediaId: string
   host: string
   baseVersion: number
@@ -884,7 +880,7 @@ export interface RevertMediaEditInput {
 export const revertMediaEdit = async ({
   database,
   accountId,
-  actorId: _actorId,
+  actor,
   mediaId,
   host,
   baseVersion,
@@ -909,6 +905,14 @@ export const revertMediaEdit = async ({
   if (usage.statusCount > 0 && !applyToPosts) {
     return fail(422, ERROR_APPLY_TO_POSTS_REQUIRED)
   }
+
+  // Only the edited photo was looked at while it was the one shown.
+  const refusal = await checkReplacementPicture(database, actor, media.id, {
+    path: state.original.path,
+    mimeType: 'image/*',
+    mediaId: media.id
+  })
+  if (refusal) return fail(refusal.status, refusal.error)
 
   const result = await database.revertMediaEdit({
     mediaId: media.id,

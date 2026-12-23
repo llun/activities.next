@@ -20,54 +20,59 @@ import { toMediaRowId } from '@/lib/database/domains/media/rows'
 import type { Db } from '@/lib/database/kysely'
 import type { HeldPosts, MediaChecks } from '@/lib/database/kysely/db'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
-import {
-  type ContentVerdict,
-  combineResults
-} from '@/lib/services/contentChecks/verdict'
+import type { ContentVerdict } from '@/lib/services/contentChecks/verdict'
 
 const toMediaCheck = (
-  row: Pick<Selectable<MediaChecks>, 'mediaId' | 'verdict' | 'reasons'>
+  row: Pick<Selectable<MediaChecks>, 'path' | 'verdict' | 'reasons'>
 ): MediaCheck => ({
-  mediaId: String(row.mediaId),
+  path: row.path,
   verdict: row.verdict as ContentVerdict,
   reasons: JSON.parse(row.reasons)
 })
 
 export const getMediaChecks = async (
   db: Db,
-  { mediaIds }: GetMediaChecksParams
+  { paths }: GetMediaChecksParams
 ): Promise<MediaCheck[]> => {
-  const rowIds = mediaIds.map(toMediaRowId).filter((id) => id !== null)
-  if (rowIds.length === 0) return []
+  if (paths.length === 0) return []
   const rows = await db
     .selectFrom('media_checks')
-    .select(['mediaId', 'verdict', 'reasons'])
-    .where('mediaId', 'in', rowIds)
+    .select(['path', 'verdict', 'reasons'])
+    .where('path', 'in', paths)
     .execute()
   return rows.map(toMediaCheck)
 }
 
 export const saveMediaCheck = async (
   db: Db,
-  { mediaId, verdict, reasons }: SaveMediaCheckParams
+  { path, mediaId, verdict, reasons }: SaveMediaCheckParams
 ): Promise<MediaCheck> => {
-  const rowId = toMediaRowId(mediaId)
-  if (rowId === null) throw new Error(`Not a media id: ${mediaId}`)
-  const [earlier] = await getMediaChecks(db, { mediaIds: [mediaId] })
-  const result = combineResults([
-    ...(earlier ? [earlier] : []),
-    { verdict, reasons }
-  ])
-  const values = {
-    verdict: result.verdict,
-    reasons: JSON.stringify(result.reasons)
-  }
   await db
     .insertInto('media_checks')
-    .values({ mediaId: rowId, ...values })
-    .onConflict((oc) => oc.column('mediaId').doUpdateSet(values))
+    .values({
+      path,
+      mediaId: mediaId === null ? null : toMediaRowId(mediaId),
+      verdict,
+      reasons: JSON.stringify(reasons)
+    })
+    // One recorded meanwhile can be a moderator's.
+    .onConflict((oc) => oc.column('path').doNothing())
     .execute()
-  return { mediaId: String(rowId), ...result }
+  const [stored] = await getMediaChecks(db, { paths: [path] })
+  return stored ?? { path, verdict, reasons }
+}
+
+export const releaseMedia = async (
+  db: Db,
+  { paths }: GetMediaChecksParams
+): Promise<void> => {
+  if (paths.length === 0) return
+  await db
+    .updateTable('media_checks')
+    .set({ verdict: 'ok', reasons: '[]' })
+    .where('path', 'in', paths)
+    .where('verdict', '=', 'hold')
+    .execute()
 }
 
 const toHeldPost = (row: Selectable<HeldPosts>): HeldPost => ({
@@ -167,15 +172,7 @@ export const getHeldPosts = async (
 
 export const updateHeldPost = async (
   db: Db,
-  {
-    id,
-    from,
-    state,
-    draft,
-    reasons,
-    statusId,
-    decidedByActorId
-  }: UpdateHeldPostParams
+  { id, from, state, draft, reasons, statusId, decision }: UpdateHeldPostParams
 ): Promise<HeldPost | null> => {
   const now = new Date()
   const row = await db
@@ -186,7 +183,12 @@ export const updateHeldPost = async (
       ...(draft ? { params: JSON.stringify(draft) } : null),
       ...(reasons ? { reasons: JSON.stringify(reasons) } : null),
       ...(statusId ? { statusId } : null),
-      ...(decidedByActorId ? { decidedByActorId, decidedAt: now } : null)
+      ...(decision
+        ? {
+            decidedByActorId: decision.actorId,
+            decidedAt: decision.at === null ? null : new Date(decision.at)
+          }
+        : null)
     })
     .where('id', '=', id)
     .where('state', 'in', from)
@@ -220,7 +222,16 @@ export const deleteHeldPost = async (
     .deleteFrom('held_posts')
     .where('id', '=', id)
     .where('actorId', '=', actorId)
-    .where('state', 'in', ['waiting', 'held', 'failed'])
+    .where((eb) =>
+      eb.or([
+        // One a moderator decided on and the author appealed stays.
+        eb.and([
+          eb('state', 'in', ['waiting', 'held']),
+          eb('decidedAt', 'is', null)
+        ]),
+        eb('state', '=', 'failed')
+      ])
+    )
     .returning(sql`1`.as('deleted'))
     .executeTakeFirst()
   return Boolean(row)
@@ -234,6 +245,7 @@ export const contentCheckQueries = {
   getHeldPostByIdempotencyKey,
   getHeldPosts,
   getMediaChecks,
+  releaseMedia,
   saveMediaCheck,
   updateHeldPost
 }

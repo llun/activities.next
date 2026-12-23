@@ -6,6 +6,7 @@ import {
   IdempotencyDeletedError
 } from '@/lib/database/domains/idempotency/types'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
+import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import { decideNewPost } from '@/lib/services/contentChecks/newPosts'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getQueue } from '@/lib/services/queue'
@@ -160,6 +161,7 @@ export const publishScheduledStatusJob = createJobHandle(
         draft: { ...draft, sensitive: decision.sensitive },
         idempotency
       })
+      await recheckIfNeeded(database, decision, status)
     } catch (error) {
       // The key already belongs to a deleted status or to different content:
       // this scheduled post can never publish, so drop it instead of retrying.

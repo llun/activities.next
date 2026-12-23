@@ -93,6 +93,14 @@ describe('POST /api/v1/medias/presigned under a used-up plan', () => {
     expect(mockGetPresignedUrl).not.toHaveBeenCalled()
   })
 
+  it('answers 503 when the file could not be looked up', async () => {
+    mockCheckMediaUploadLimit.mockResolvedValue(null)
+    mockGetPresignedUrl.mockRejectedValueOnce(
+      new ContentCheckUnavailableError('The list does not answer')
+    )
+    expect((await send()).status).toBe(503)
+  })
+
   it('counts nothing on storage without presigned uploads, where the client uploads again directly', async () => {
     mockSupportsPresignedUploads.mockReturnValue(false)
     mockGetPresignedUrl.mockResolvedValue(null)

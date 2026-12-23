@@ -19,7 +19,10 @@ import { getConfig } from '@/lib/config'
 import { MediaStorageS3Config } from '@/lib/config/mediaStorage'
 import { Database } from '@/lib/database/types'
 import { generateAltText } from '@/lib/services/altText/openai'
-import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
+import {
+  checkAnnouncedUpload,
+  checkUploads
+} from '@/lib/services/contentChecks/checkUploads'
 import { publishPlaceLookup } from '@/lib/services/gallery/lookups/publishLookups'
 import {
   buildUploadMediaDetails,
@@ -280,6 +283,7 @@ export class S3FileStorage implements MediaStorage {
         `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
       )
     }
+    await checkAnnouncedUpload(this._database, actor, presignedMedia.checksum)
 
     const { bucket } = this._config
     // The client supplies this one directly (there is no multipart part to read

@@ -5,7 +5,7 @@ import type { Actor } from '@/lib/types/domain/actor'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
 import { logger } from '@/lib/utils/logger'
 
-import { checkMedia } from './checkMedia'
+import { type StoredFile, checkFiles, getMediaFiles } from './checkMedia'
 import { classifyText } from './classifyText'
 import {
   type ContentCheckResult,
@@ -17,8 +17,15 @@ import {
 export type PostContent = {
   // Body, content warning, alt texts, poll choices.
   texts: (string | null | undefined)[]
+  // Uploads, looked at as they are now.
   mediaIds: string[]
+  // Files the post shows already (`getAttachmentFiles`).
+  files?: StoredFile[]
 }
+
+/** Whether posts to this audience are read: everyone can see them. */
+export const isCheckedAudience = (visibility: MastodonVisibility) =>
+  visibility === 'public' || visibility === 'unlisted'
 
 /**
  * How far to trust the author of a post that has to be checked; null when it
@@ -31,24 +38,33 @@ export const getCheckedAuthor = async (
   actor: Actor,
   visibility: MastodonVisibility
 ): Promise<{ trustLevel: TrustLevel } | null> => {
-  if (visibility !== 'public' && visibility !== 'unlisted') return null
+  if (!isCheckedAudience(visibility)) return null
   const trust = await getAccountTrust(database, actor)
   return trust?.plan === 'shared' ? { trustLevel: trust.trustLevel } : null
 }
 
 /**
- * What the checks find in a post, or null when they could not be made. Text
- * and pictures are checked at the same time; what one finds counts even when
- * the other could not be made.
+ * `complete` is false when a check that could still change the verdict could
+ * not be made: only what the other one found is known then.
  */
+export type ContentCheck = ContentCheckResult & { complete: boolean }
+
+/** What the checks find in a post: its text and its pictures, side by side. */
 export const checkContent = async (
   database: Database,
   actor: Actor,
-  { texts, mediaIds }: PostContent
-): Promise<ContentCheckResult | null> => {
+  { texts, mediaIds, files = [] }: PostContent
+): Promise<ContentCheck> => {
+  const medias =
+    mediaIds.length > 0
+      ? await database.getMediaByIdsForAccount({
+          mediaIds,
+          accountId: actor.account!.id
+        })
+      : []
   const results = await Promise.allSettled([
     classifyText(texts.filter((text) => text !== null && text !== undefined)),
-    checkMedia(database, { accountId: actor.account!.id, mediaIds })
+    checkFiles(database, [...files, ...medias.flatMap(getMediaFiles)])
   ])
   const found: ContentCheckResult[] = []
   let unavailable = false
@@ -64,5 +80,5 @@ export const checkContent = async (
     } else throw result.reason
   }
   const combined = combineResults(found)
-  return unavailable && combined.verdict !== 'hold' ? null : combined
+  return { ...combined, complete: !unavailable || combined.verdict === 'hold' }
 }

@@ -8,14 +8,11 @@ import { PUT as updateMedia } from '@/app/api/v1/media/[id]/route'
 import { POST as upload } from '@/app/api/v1/media/route'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
-import { checkMediaJob } from '@/lib/jobs/checkMediaJob'
-import { CHECK_MEDIA_JOB_NAME } from '@/lib/jobs/names'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import type { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
-import { checkReplacementPicture } from './checkPicture'
 import { getStoredStatusVisibility, isImportAllowed } from './isImportAllowed'
 import {
   checkServices,
@@ -157,17 +154,31 @@ describe('content checks of uploads', () => {
     return { rows: Number(count), files: files.length }
   }
   const reports = () => db.selectFrom('reports').select('comment').execute()
-  const checkJobs = () =>
-    queue.publish.mock.calls
-      .map(([job]) => job)
-      .filter(({ name }) => name === CHECK_MEDIA_JOB_NAME)
-  const findings = (mediaId: string) =>
-    database.getMediaChecks({ mediaIds: [mediaId] })
-  const uploadChecked = async () => {
-    const { body } = await send()
-    await checkMediaJob(database, checkJobs()[0])
-    return body.id as string
+  // A post that shows the upload.
+  const post = async (
+    mediaId: string,
+    { to = ACTIVITY_STREAM_PUBLIC, sensitive = false } = {}
+  ) => {
+    const statusId = `${actor.id}/statuses/shows-${mediaId}`
+    await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: actor.id,
+      to: [to],
+      cc: [],
+      text: 'A photo',
+      sensitive
+    })
+    await database.createAttachment({
+      actorId: actor.id,
+      statusId,
+      mediaType: 'image/png',
+      url: 'https://llun.test/api/v1/files/a.png',
+      name: '',
+      mediaId
+    })
   }
+  const uploadPhoto = async () => (await send()).body.id as string
 
   it.each(['shared', 'domain'] as const)(
     'refuses a known illegal file on the %s plan and keeps nothing of it',
@@ -198,32 +209,16 @@ describe('content checks of uploads', () => {
     expect(await reports()).toEqual([])
   })
 
-  it('checks an upload once, before it is posted', async () => {
-    checkServices.image = 'sensitive'
-    const { status, body } = await send()
-    expect(status).toBe(200)
+  it('shows an upload to nobody before it is posted', async () => {
+    expect((await send()).status).toBe(200)
+    expect(requestsTo('hash')).toHaveLength(1)
     expect(requestsTo('image')).toEqual([])
-
-    const [job] = checkJobs()
-    expect(job.data).toEqual({ accountId, mediaId: body.id })
-    await checkMediaJob(database, job)
-    await checkMediaJob(database, job)
-
-    expect(requestsTo('image')).toHaveLength(1)
-    expect(await findings(body.id)).toMatchObject([{ verdict: 'sensitive' }])
-  })
-
-  it('leaves an upload without a finding when the check is down', async () => {
-    checkServices.image = 'down'
-    const mediaId = await uploadChecked()
-    expect(await findings(mediaId)).toEqual([])
   })
 
   it('only looks up the files of the domain plan', async () => {
     await setPlan('domain')
     expect((await send()).status).toBe(200)
     expect(requestsTo('hash')).toHaveLength(1)
-    expect(checkJobs()).toEqual([])
     expect((await setAvatar()).status).toBe(200)
     expect(requestsTo('image')).toEqual([])
   })
@@ -234,7 +229,6 @@ describe('content checks of uploads', () => {
     expect((await send()).status).toBe(200)
     expect((await setAvatar()).status).toBe(200)
     expect(checkServices.requests).toEqual([])
-    expect(checkJobs()).toEqual([])
   })
 
   it.each([
@@ -259,58 +253,48 @@ describe('content checks of uploads', () => {
     expect(requestsTo('image')).toEqual([])
   })
 
-  it('checks a new thumbnail and adds to what is known of its file', async () => {
-    const mediaId = await uploadChecked()
+  it.each([
+    { image: 'ok', status: 200 },
+    { image: 'sensitive', status: 422 },
+    { image: 'hold', status: 422 },
+    { image: 'down', status: 503 }
+  ] as const)(
+    'answers a new thumbnail of a posted photo that is $image with $status',
+    async ({ image, status }) => {
+      const mediaId = await uploadPhoto()
+      await post(mediaId)
+      checkServices.image = image
+      expect((await setThumbnail(mediaId)).status).toBe(status)
+    }
+  )
+
+  it('takes a sensitive thumbnail for a post that is marked', async () => {
+    const mediaId = await uploadPhoto()
+    await post(mediaId, { sensitive: true })
+    checkServices.image = 'sensitive'
+    expect((await setThumbnail(mediaId)).status).toBe(200)
+  })
+
+  it('leaves a photo that not everyone can see to the check of its post', async () => {
     checkServices.image = 'hold'
-    expect((await setThumbnail(mediaId)).status).toBe(422)
-    expect(await findings(mediaId)).toMatchObject([{ verdict: 'ok' }])
-    checkServices.image = 'down'
-    expect((await setThumbnail(mediaId)).status).toBe(503)
-
-    checkServices.image = 'sensitive'
+    const mediaId = await uploadPhoto()
     expect((await setThumbnail(mediaId)).status).toBe(200)
-    expect(await findings(mediaId)).toMatchObject([{ verdict: 'sensitive' }])
-    checkServices.image = 'ok'
+    await post(mediaId, { to: `${actor.id}/followers` })
     expect((await setThumbnail(mediaId)).status).toBe(200)
-    expect(await findings(mediaId)).toMatchObject([{ verdict: 'sensitive' }])
+    expect(requestsTo('image')).toEqual([])
   })
 
-  it('leaves a file nobody checked to the check of its post', async () => {
-    const { body } = await send()
-    expect((await setThumbnail(body.id)).status).toBe(200)
-    expect(await findings(body.id)).toEqual([])
-  })
-
-  it('does not put a sensitive photo in a post that is not marked', async () => {
-    const mediaId = await uploadChecked()
-    const statusId = `${actor.id}/statuses/shows-photo`
-    await database.createNote({
-      id: statusId,
-      url: statusId,
-      actorId: actor.id,
-      to: [ACTIVITY_STREAM_PUBLIC],
-      cc: [],
-      text: 'A photo'
+  it('counts a new thumbnail as an upload', async () => {
+    const mediaId = await uploadPhoto()
+    vi.mocked(database.consumeRateLimit).mockResolvedValueOnce({
+      allowed: false,
+      retryAfterSeconds: 60,
+      limit: 1,
+      remaining: 0,
+      resetAt: 0,
+      durationSeconds: 3600
     })
-    checkServices.image = 'sensitive'
-    const replace = () =>
-      checkReplacementPicture(database, actor, {
-        mediaId,
-        statusIds: [statusId],
-        read: async () => png,
-        mimeType: 'image/png'
-      })
-
-    expect(await replace()).toMatchObject({ status: 422 })
-    expect(await findings(mediaId)).toMatchObject([{ verdict: 'ok' }])
-
-    await database.updateNote({
-      statusId,
-      text: 'A photo',
-      summary: null,
-      sensitive: true
-    })
-    expect(await replace()).toBeNull()
+    expect((await setThumbnail(mediaId)).status).toBe(429)
   })
 
   describe('imports', () => {

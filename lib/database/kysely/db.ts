@@ -1085,7 +1085,8 @@ export interface Markers {
 
 export interface MediaChecks {
   createdAt: WithDefault<Timestamp>
-  mediaId: number
+  mediaId: Nullable<number>
+  path: string
   reasons: string
   verdict: string
 }

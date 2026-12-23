@@ -422,7 +422,9 @@ export const getLatestSanctionAt = async (
       .where('actorId', 'in', (eb) =>
         eb.selectFrom('actors').select('id').where('accountId', '=', accountId)
       )
-      .where('state', '=', 'upheld')
+      // Also while the author's appeal is not decided.
+      .where('state', 'in', ['upheld', 'held'])
+      .where('decidedAt', 'is not', null)
       .orderBy('decidedAt', 'desc')
       .limit(1)
       .executeTakeFirst()

@@ -2,12 +2,15 @@ import type { MediaCheck } from '@/lib/database/domains/contentCheck/types'
 import type { Media } from '@/lib/database/domains/media/types'
 import type { Database } from '@/lib/database/types'
 import { PLAN_LIMITS } from '@/lib/services/billing/plans'
+import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
 import { getStoredMediaExtension } from '@/lib/services/medias/fileName'
+import { getMediaPathFromFileUrl } from '@/lib/services/medias/mediaFileUrl'
 import {
   type StoredImage,
   readStoredImage
 } from '@/lib/services/medias/readStoredMedia'
 import { extractVideoPreviewFrame } from '@/lib/services/medias/videoPreview'
+import type { Attachment } from '@/lib/types/domain/attachment'
 
 import { classifyImage } from './classifyImage'
 import {
@@ -18,6 +21,54 @@ import {
 
 // The largest video any plan takes.
 const MAX_VIDEO_BYTES = PLAN_LIMITS.domain.maxVideoBytes
+
+/** One stored file. An edited photo has several, each with its own path. */
+export type StoredFile = {
+  path: string
+  mimeType: string
+  // The upload it belongs to, when that is known.
+  mediaId: string | null
+}
+
+/** The files a new post of this upload shows: it and its thumbnail. */
+export const getMediaFiles = ({
+  id,
+  original,
+  thumbnail
+}: Pick<Media, 'id' | 'original' | 'thumbnail'>): StoredFile[] =>
+  [original, ...(thumbnail ? [thumbnail] : [])].map(({ path, mimeType }) => ({
+    path,
+    mimeType,
+    mediaId: String(id)
+  }))
+
+/**
+ * The files a stored post shows. They can be other ones than those its uploads
+ * have now: a photo can be edited for the gallery only.
+ */
+export const getAttachmentFiles = (attachments: Attachment[]): StoredFile[] =>
+  attachments.flatMap(
+    ({ url, thumbnailUrl, mediaType, mediaId, isRouteMap }) => {
+      // The server drew the route map itself.
+      if (isRouteMap) return []
+      return [
+        { url, mimeType: mediaType },
+        { url: thumbnailUrl, mimeType: 'image/*' }
+      ].flatMap((file) => {
+        const path =
+          file.url && getMediaPathFromFileUrl(file.url, getServedHostConfig())
+        return path
+          ? [
+              {
+                path,
+                mimeType: file.mimeType,
+                mediaId: mediaId == null ? null : String(mediaId)
+              }
+            ]
+          : []
+      })
+    }
+  )
 
 const readStored = async (
   database: Database,
@@ -37,78 +88,70 @@ const readStored = async (
   return stored
 }
 
-// What a viewer sees: the image, or a frame of the video, and the thumbnail,
-// which can be a picture of the uploader's own choice. Null when there is
+// What a viewer sees: the image, or a frame of the video. Null when there is
 // nothing to look at.
-const readPictures = async (
+const readPicture = async (
   database: Database,
-  { original, thumbnail }: Media
-): Promise<StoredImage[] | null> => {
-  const pictures = thumbnail ? [await readStored(database, thumbnail.path)] : []
-  if (original.mimeType.startsWith('image')) {
-    pictures.push(await readStored(database, original.path))
-  } else if (original.mimeType.startsWith('video')) {
-    const { buffer } = await readStored(
-      database,
-      original.path,
-      MAX_VIDEO_BYTES
-    )
-    const frame = await extractVideoPreviewFrame(
-      buffer,
-      getStoredMediaExtension(original.mimeType, original.fileName ?? 'video')
-    ).catch(() => null)
-    if (!frame) return null
-    pictures.push({ buffer: frame, mimeType: 'image/jpeg' })
-  }
-  return pictures.length > 0 ? pictures : null
+  { path, mimeType }: StoredFile
+): Promise<StoredImage | null> => {
+  if (mimeType.startsWith('image')) return readStored(database, path)
+  if (!mimeType.startsWith('video')) return null
+  const { buffer } = await readStored(database, path, MAX_VIDEO_BYTES)
+  const frame = await extractVideoPreviewFrame(
+    buffer,
+    getStoredMediaExtension(mimeType, path)
+  ).catch(() => null)
+  return frame && { buffer: frame, mimeType: 'image/jpeg' }
 }
 
-const checkOne = async (
+const checkFile = async (
   database: Database,
-  media: Media
+  file: StoredFile
 ): Promise<ContentCheckResult> => {
-  const pictures = await readPictures(database, media)
-  if (!pictures) {
-    return { verdict: 'hold', reasons: ['the file could not be assessed'] }
-  }
-  return combineResults(
-    await Promise.all(
-      pictures.map(({ buffer, mimeType }) => classifyImage(buffer, mimeType))
-    )
-  )
+  const picture = await readPicture(database, file)
+  return picture
+    ? classifyImage(picture.buffer, picture.mimeType)
+    : { verdict: 'hold', reasons: ['the file could not be assessed'] }
 }
 
 /**
- * What the pictures of these uploads show. A finding is stored, so a file is
- * looked at once however often it is posted.
+ * What these files show. A finding is stored by path, and a path never gets
+ * another file, so each is looked at once however often it is posted.
  *
  * @throws ContentCheckUnavailableError
  */
-export const checkMedia = async (
+export const checkFiles = async (
   database: Database,
-  { accountId, mediaIds }: { accountId: string; mediaIds: string[] }
+  files: StoredFile[]
 ): Promise<ContentCheckResult> => {
-  if (mediaIds.length === 0) return combineResults([])
-  const [checks, medias] = await Promise.all([
-    database.getMediaChecks({ mediaIds }),
-    database.getMediaByIdsForAccount({ mediaIds, accountId })
-  ])
-  const checkedIds = new Set(checks.map(({ mediaId }) => mediaId))
+  const byPath = new Map(files.map((file) => [file.path, file]))
+  const checks = await database.getMediaChecks({ paths: [...byPath.keys()] })
+  for (const { path } of checks) byPath.delete(path)
   // Settled one by one, so that a file that could be checked is not checked
   // again because another one could not.
   const results = await Promise.allSettled(
-    medias
-      .filter(({ id }) => !checkedIds.has(String(id)))
-      .map(async (media): Promise<MediaCheck> =>
-        database.saveMediaCheck({
-          mediaId: String(media.id),
-          ...(await checkOne(database, media))
-        })
-      )
+    [...byPath.values()].map(async (file): Promise<MediaCheck> => {
+      const result = await checkFile(database, file)
+      return database.saveMediaCheck({
+        path: file.path,
+        mediaId: file.mediaId,
+        ...result
+      })
+    })
   )
   for (const result of results) {
     if (result.status === 'rejected') throw result.reason
     checks.push(result.value)
   }
   return combineResults(checks)
+}
+
+/** Whether a stored post shows a file that nothing has looked at. */
+export const hasUncheckedFile = async (
+  database: Database,
+  attachments: Attachment[]
+): Promise<boolean> => {
+  const paths = new Set(getAttachmentFiles(attachments).map(({ path }) => path))
+  const checks = await database.getMediaChecks({ paths: [...paths] })
+  return checks.length < paths.size
 }

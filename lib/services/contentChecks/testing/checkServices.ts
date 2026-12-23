@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { vi } from 'vitest'
 
 // Stand-ins for the three check services, behind the one function that reaches
 // them. A test file mocks `@/lib/utils/safeRemoteFetch` with `fetchChecks`.
@@ -19,6 +20,15 @@ export const checkServices = {
   }
 }
 
+/** The categories the text check has to answer for. */
+export const NO_SCORES = {
+  sexual: 0,
+  hate_and_discrimination: 0,
+  violence_and_threats: 0,
+  dangerous_and_criminal_content: 0,
+  selfharm: 0
+}
+
 const SCORES = { ok: 0, sensitive: 0.7, hold: 0.99 }
 
 const answer = (url: string, body: string): unknown => {
@@ -27,7 +37,7 @@ const answer = (url: string, body: string): unknown => {
     const score = SCORES[checkServices.text]
     return {
       results: (JSON.parse(body).input as string[]).map(() => ({
-        category_scores: { violence_and_threats: score }
+        category_scores: { ...NO_SCORES, violence_and_threats: score }
       }))
     }
   }

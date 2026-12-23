@@ -351,8 +351,7 @@ export const updateCredentialsHandler = (
         for (const { file } of imageUploads) {
           const buffer = await readValidThumbnail(file)
           const refusal = await checkProfilePicture(database, currentActor, {
-            read: async () => buffer,
-            mimeType: file.type
+            read: async () => ({ buffer, mimeType: file.type })
           })
           if (refusal) {
             return apiResponse({

@@ -73,12 +73,10 @@ export type HeldPost = {
   updatedAt: number
 }
 
-export type SaveMediaCheckParams = { mediaId: string } & ContentCheckResult
-export type GetMediaChecksParams = { mediaIds: string[] }
-export type MediaCheck = { mediaId: string; verdict: ContentVerdict } & Pick<
-  ContentCheckResult,
-  'reasons'
->
+// By the path the file is stored at.
+export type MediaCheck = { path: string } & ContentCheckResult
+export type SaveMediaCheckParams = MediaCheck & { mediaId: string | null }
+export type GetMediaChecksParams = { paths: string[] }
 
 export type CreateHeldPostParams = {
   actorId: string
@@ -104,16 +102,18 @@ export type UpdateHeldPostParams = {
   draft?: PostDraft
   reasons?: string[]
   statusId?: string
-  // A moderator's decision.
-  decidedByActorId?: string
+  // The moderator who decided, and when; both null to take a decision back.
+  decision?: { actorId: string | null; at: number | null }
 }
 export type AppealHeldPostParams = { id: string; actorId: string; text: string }
 export type DeleteHeldPostParams = { id: string; actorId: string }
 
 export interface ContentCheckDatabase {
   getMediaChecks(params: GetMediaChecksParams): Promise<MediaCheck[]>
-  /** Records what a check of the file found. A stricter earlier finding stays. */
+  /** Records what a check of the file found, unless one is recorded already. */
   saveMediaCheck(params: SaveMediaCheckParams): Promise<MediaCheck>
+  /** A moderator found nothing wrong with files a check would keep back. */
+  releaseMedia(params: GetMediaChecksParams): Promise<void>
   /**
    * Keeps a post back. A second call with the same idempotency key returns the
    * post the first one stored.
@@ -132,6 +132,6 @@ export interface ContentCheckDatabase {
    * again. Null when the post cannot be appealed (again).
    */
   appealHeldPost(params: AppealHeldPostParams): Promise<HeldPost | null>
-  /** The author gives the post up. False once it was decided. */
+  /** The author gives the post up. False once a moderator decided on it. */
   deleteHeldPost(params: DeleteHeldPostParams): Promise<boolean>
 }

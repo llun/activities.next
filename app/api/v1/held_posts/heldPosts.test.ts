@@ -133,7 +133,7 @@ describe('held posts API', () => {
         id: post.id,
         from: ['held'],
         state,
-        decidedByActorId: moderator.id
+        decision: { actorId: moderator.id, at: Date.now() }
       })
     }
     return post.id
@@ -239,8 +239,11 @@ describe('held posts API', () => {
     expect(await actions()).toContainEqual({
       text: expect.stringContaining(id)
     })
-    expect((await call(release, { id })).status).toBe(422)
     expect((await call(uphold, { id })).status).toBe(422)
+    // Its job may have been lost: a second release queues it again.
+    expect((await call(release, { id })).status).toBe(200)
+    const [[first], [second]] = queue.publish.mock.calls
+    expect(second.id).not.toBe(first.id)
   })
 
   it('puts a post it could not send back in front of the moderators', async () => {
@@ -248,6 +251,8 @@ describe('held posts API', () => {
     queue.publish.mockRejectedValue(new Error('queue down'))
     expect((await call(release, { id })).status).toBe(503)
     expect(await stateOf(id)).toBe('held')
+    // Nobody decided anything yet: its author can still give it up.
+    expect(await database.deleteHeldPost({ id, actorId: author.id })).toBe(true)
   })
 
   it('upholds a post, and can still release it later', async () => {

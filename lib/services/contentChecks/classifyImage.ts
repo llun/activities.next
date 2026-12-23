@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 import { getContentChecksConfig } from '@/lib/config/contentChecks'
 import { requestVisionCompletion } from '@/lib/services/altText/openai'
+import { AltTextProviderError } from '@/lib/services/altText/types'
+import { logger } from '@/lib/utils/logger'
 
 import {
   type ContentCheckResult,
@@ -19,6 +21,17 @@ Answer with one JSON object and nothing else: {"verdict": "ok" | "sensitive" | "
 "reasons" holds a few lowercase words for each thing you found, and is empty for "ok".`
 
 const PROMPT = 'Review this image.'
+
+// Statuses that are about this request, and not about the service.
+const REFUSED_STATUSES = [400, 413, 422]
+
+// A model answers with nothing, or in prose, and a provider's own filter with
+// an error, when it will not look at an image. That is a finding and not an
+// outage: these are the images a person has to see first.
+const NOT_ASSESSED: ContentCheckResult = {
+  verdict: 'hold',
+  reasons: ['the image could not be assessed']
+}
 
 const Answer = z.object({
   verdict: z.enum(['ok', 'sensitive', 'hold']),
@@ -59,20 +72,20 @@ export const classifyImage = async (
       allowCrossHostRedirects: false
     })
   } catch (error) {
+    if (
+      error instanceof AltTextProviderError &&
+      error.status &&
+      REFUSED_STATUSES.includes(error.status)
+    ) {
+      // Also what a wrong model name or key can look like.
+      logger.error({ message: 'The image check refused an image', err: error })
+      return NOT_ASSESSED
+    }
     throw new ContentCheckUnavailableError(
       `The image check failed: ${error instanceof Error ? error.message : 'unknown error'}`
     )
   }
-  // A model answers with nothing when its own safety filter refuses the image,
-  // so this is a finding and not an outage.
-  if (!content) {
-    return { verdict: 'hold', reasons: ['the image could not be assessed'] }
-  }
-  const answer = parseAnswer(content)
-  if (!answer) {
-    throw new ContentCheckUnavailableError(
-      'The image check answered something unusable'
-    )
-  }
+  const answer = content && parseAnswer(content)
+  if (!answer) return NOT_ASSESSED
   return answer.verdict === 'ok' ? { verdict: 'ok', reasons: [] } : answer
 }

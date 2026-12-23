@@ -9,6 +9,8 @@ import { ContentCheckUnavailableError } from './verdict'
 const TIMEOUT_MS = 10_000
 
 export type FileHashes = { md5: string; sha1: string; sha256: string }
+/** At least one of them: all that is known of a file that is not here yet. */
+export type KnownHashes = Partial<FileHashes>
 
 /** Reads the file in pieces: a video is not held in memory. */
 export const hashFile = async (
@@ -44,8 +46,8 @@ const Answer = z.object({ matches: z.array(z.boolean()) })
  * @throws ContentCheckUnavailableError
  */
 export const findKnownFiles = async (
-  hashes: FileHashes[]
-): Promise<FileHashes[]> => {
+  hashes: KnownHashes[]
+): Promise<KnownHashes[]> => {
   if (hashes.length === 0) return []
   const { hash: config } = getContentChecksConfig()
   if (!config) {

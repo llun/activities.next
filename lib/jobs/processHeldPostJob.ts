@@ -9,7 +9,7 @@ import type { Database } from '@/lib/database/types'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { getAccountTrust } from '@/lib/services/billing/accountTrust'
 import { checkContent } from '@/lib/services/contentChecks/checkContent'
-import { queueRecheck } from '@/lib/services/contentChecks/existingPosts'
+import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import {
   HELD_POST_RETRY_DELAYS,
   NOT_CHECKED_REASON,
@@ -56,8 +56,8 @@ const checkWaiting = async (
     actor,
     await getDraftContent(database, actor, draft)
   )
-  if (result?.verdict === 'hold') return hold(result.reasons)
-  if (!result) {
+  if (result.verdict === 'hold') return hold(result.reasons)
+  if (!result.complete) {
     const delaySeconds = HELD_POST_RETRY_DELAYS[attempt + 1]
     if (delaySeconds) {
       await queueHeldPost(post, { attempt: attempt + 1, delaySeconds })
@@ -66,7 +66,8 @@ const checkWaiting = async (
     // The checks are down for longer: a new account's post is a moderator's to
     // decide, anybody else's goes out and is checked later.
     const trust = await getAccountTrust(database, actor)
-    if (trust?.trustLevel === 0) return hold([NOT_CHECKED_REASON])
+    if (trust?.trustLevel === 0)
+      return hold([...result.reasons, NOT_CHECKED_REASON])
   }
   return database.updateHeldPost({
     id: post.id,
@@ -74,9 +75,11 @@ const checkWaiting = async (
     state: 'released',
     draft: {
       ...draft,
-      sensitive: draft.sensitive || result?.verdict === 'sensitive'
+      sensitive: draft.sensitive || result.verdict === 'sensitive'
     },
-    reasons: result ? result.reasons : [NOT_CHECKED_REASON]
+    reasons: result.complete
+      ? result.reasons
+      : [...result.reasons, NOT_CHECKED_REASON]
   })
 }
 
@@ -110,14 +113,16 @@ const publish = async (database: Database, actor: Actor, post: HeldPost) => {
       })
     }
   }
-  // Nobody checked it: not the checks, and no moderator.
-  if (
-    status &&
-    !post.decidedByActorId &&
-    post.reasons.includes(NOT_CHECKED_REASON)
-  ) {
-    await queueRecheck(status.id)
-  }
+  await recheckIfNeeded(
+    database,
+    {
+      checked: true,
+      // Nobody checked it: not the checks, and no moderator.
+      recheck:
+        !post.decidedByActorId && post.reasons.includes(NOT_CHECKED_REASON)
+    },
+    status
+  )
   await database.updateHeldPost({
     id: post.id,
     from: ['released'],

@@ -131,7 +131,8 @@ export const requestVisionCompletion = async (
 
   if (response.statusCode !== 200) {
     throw new AltTextProviderError(
-      `Alt text backend request failed with status ${response.statusCode}`
+      `Alt text backend request failed with status ${response.statusCode}`,
+      response.statusCode
     )
   }
 

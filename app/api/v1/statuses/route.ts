@@ -36,7 +36,7 @@ import {
 import { BLUESKY_REPLY_REFUSED_MESSAGE } from '@/lib/services/bluesky/replyWrite'
 import {
   decideChange,
-  recheckSavedPost
+  recheckIfNeeded
 } from '@/lib/services/contentChecks/existingPosts'
 import {
   decideNewPost,
@@ -777,16 +777,11 @@ export const POST = traceApiRoute(
                 responseStatusCode: 503
               })
             }
-            if (check.recheck) {
-              await recheckSavedPost(database, {
-                actorId: currentActor.id,
-                statusId: replyResult.statusId
-              })
-            }
             const blueskyStatus = await database.getStatus({
               statusId: replyResult.statusId,
               currentActorId: currentActor.id
             })
+            await recheckIfNeeded(database, check, blueskyStatus)
             if (!blueskyStatus) {
               // Under the inline NoQueue the write runs in the request, so Bluesky
               // may already have refused it and the reply be gone: say why,
@@ -1077,6 +1072,7 @@ export const POST = traceApiRoute(
             blueskyCrosspost: note.bluesky_crosspost,
             database
           })
+          await recheckIfNeeded(database, decision, status)
         }
         if (!status)
           return apiResponse({

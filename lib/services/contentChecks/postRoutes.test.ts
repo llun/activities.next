@@ -237,7 +237,7 @@ describe('content checks of posts', () => {
       id: post.id,
       from: ['held'],
       state: 'released',
-      decidedByActorId: actor.id
+      decision: { actorId: actor.id, at: Date.now() }
     })
     await process(released!)
     const published = await database.getHeldPost({ id: post.id })
@@ -484,6 +484,13 @@ describe('content checks of posts', () => {
           status: 200
         })
         await expect(reports()).resolves.toHaveLength(1)
+        // A queue that drops the job without a word leaves nothing either.
+        queue.publish.mockReset()
+        queue.dropsDelayedJobs = true
+        await expect(change(id, { status: 'Thrice' })).resolves.toMatchObject({
+          status: 200
+        })
+        await expect(reports()).resolves.toHaveLength(2)
       } finally {
         count.mockRestore()
       }

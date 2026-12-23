@@ -466,9 +466,9 @@ describe('/api/v1/media/[id]/edit', () => {
       expect(saveEditedImage).not.toHaveBeenCalled()
     })
 
-    it('checks the render against the posts it would show in at once', async () => {
+    it('stores no render the picture check refuses', async () => {
       const id = await createMediaFor(ACTOR1_ID)
-      const statusId = await postWithMedia(id)
+      await postWithMedia(id)
       vi.mocked(checkReplacementPicture).mockResolvedValueOnce({
         error: 'Mark the posts first',
         status: 422
@@ -480,13 +480,6 @@ describe('/api/v1/media/[id]/edit', () => {
         error: 'Mark the posts first'
       })
       expect(saveEditedImage).not.toHaveBeenCalled()
-
-      expect((await save(id, { apply_to_posts: 'gallery' })).status).toBe(200)
-      expect(
-        vi
-          .mocked(checkReplacementPicture)
-          .mock.calls.map(([, , { statusIds }]) => statusIds)
-      ).toEqual([[statusId], []])
     })
 
     it('answers 401 without a session', async () => {

@@ -40,11 +40,11 @@ export const recheckPostJob = createJobHandle(
     }
 
     const result = await checkContent(database, actor, getStatusContent(status))
-    if (!result && RECHECK_DELAYS[attempt + 1]) {
+    if (!result.complete && RECHECK_DELAYS[attempt + 1]) {
       await queueRecheck(statusId, attempt + 1)
       return
     }
-    const reason = !result
+    const reason = !result.complete
       ? 'it could not be checked before or after it was published'
       : result.verdict === 'hold' ||
           (result.verdict === 'sensitive' && !status.sensitive)

@@ -7,7 +7,6 @@ import {
   actionLimitResponse,
   checkMediaUploadLimit
 } from '@/lib/services/billing/checkActionLimits'
-import { queueMediaCheck } from '@/lib/services/contentChecks/queueMediaCheck'
 import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
 import { publishPlaceLookup } from '@/lib/services/gallery/lookups/publishLookups'
@@ -137,11 +136,6 @@ export const handleSyncMediaUpload = async (
         responseStatusCode: 422
       })
     }
-
-    await queueMediaCheck(database, {
-      accountId: currentActor.account?.id,
-      mediaId: response.id
-    })
 
     if (
       response.description === null &&

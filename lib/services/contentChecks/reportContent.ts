@@ -31,7 +31,7 @@ export const reportContent = async (
     logger.error({
       message: 'Failed to report what a content check found',
       actorId,
-      comment,
+      statusIds,
       err: toLoggableError(error)
     })
   }

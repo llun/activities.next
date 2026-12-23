@@ -16,15 +16,14 @@ const MAX_INPUT_CHARS = 6_000
 // So that words split by the cut are read whole in one of the two inputs.
 const INPUT_OVERLAP_CHARS = 200
 
+type Threshold = { reason: string; sensitive: number; hold?: number }
+
 // From which score a category counts. One without `hold` never keeps a post
 // back: adult content is allowed when marked, and somebody writing about
 // hurting themselves needs help, not a moderator's silence. The service also
 // scores health, law, financial advice and personal data, which are no reason
 // to act on a post.
-const THRESHOLDS: Record<
-  string,
-  { reason: string; sensitive: number; hold?: number }
-> = {
+const THRESHOLDS = {
   sexual: { reason: 'sexual content', sensitive: 0.5 },
   hate_and_discrimination: { reason: 'hate', sensitive: 0.5, hold: 0.85 },
   violence_and_threats: { reason: 'violence', sensitive: 0.6, hold: 0.9 },
@@ -34,12 +33,19 @@ const THRESHOLDS: Record<
     hold: 0.95
   },
   selfharm: { reason: 'self-harm', sensitive: 0.5 }
-}
+} satisfies Record<string, Threshold>
+type Category = keyof typeof THRESHOLDS
+const CATEGORIES = Object.keys(THRESHOLDS) as Category[]
 
 const Answer = z.object({
   results: z.array(
     z.object({
-      category_scores: z.record(z.string(), z.number())
+      // Every category that counts: one left out is not a score of zero.
+      category_scores: z.object(
+        Object.fromEntries(
+          CATEGORIES.map((category) => [category, z.number()])
+        ) as Record<Category, z.ZodNumber>
+      )
     })
   )
 })
@@ -56,19 +62,18 @@ const splitText = (text: string): string[] => {
   return parts
 }
 
-const judge = (scores: Record<string, number>): ContentCheckResult =>
+const judge = (scores: Record<Category, number>): ContentCheckResult =>
   combineResults(
-    Object.entries(THRESHOLDS).flatMap(
-      ([category, { reason, sensitive, hold }]): ContentCheckResult[] => {
-        const score = scores[category] ?? 0
-        if (hold !== undefined && score >= hold) {
-          return [{ verdict: 'hold', reasons: [reason] }]
-        }
-        return score >= sensitive
-          ? [{ verdict: 'sensitive', reasons: [reason] }]
-          : []
+    CATEGORIES.flatMap((category): ContentCheckResult[] => {
+      const { reason, sensitive, hold }: Threshold = THRESHOLDS[category]
+      const score = scores[category]
+      if (hold !== undefined && score >= hold) {
+        return [{ verdict: 'hold', reasons: [reason] }]
       }
-    )
+      return score >= sensitive
+        ? [{ verdict: 'sensitive', reasons: [reason] }]
+        : []
+    })
   )
 
 /**

@@ -1,6 +1,10 @@
 import { NextRequest } from 'next/server'
 
 import { Database } from '@/lib/database/types'
+import {
+  actionLimitResponse,
+  checkMediaUploadLimit
+} from '@/lib/services/billing/checkActionLimits'
 import { checkReplacementPicture } from '@/lib/services/contentChecks/checkPicture'
 import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import {
@@ -456,11 +460,19 @@ const updateMediaHandler: AuthenticatedApiHandle<Params> = async (
     }
     const thumbnailFile = rawThumbnail as File
     try {
-      const refusal = await checkReplacementPicture(database, currentActor, {
-        mediaId: id,
-        read: () => readValidThumbnail(thumbnailFile),
-        mimeType: thumbnailFile.type
-      })
+      const planLimit = await checkMediaUploadLimit(database, currentActor)
+      if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
+      const refusal = await checkReplacementPicture(
+        database,
+        currentActor,
+        id,
+        {
+          read: async () => ({
+            buffer: await readValidThumbnail(thumbnailFile),
+            mimeType: thumbnailFile.type
+          })
+        }
+      )
       if (refusal) {
         return apiResponse({
           req,
