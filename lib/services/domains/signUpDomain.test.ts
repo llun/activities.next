@@ -1,16 +1,19 @@
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
+import * as billingSetup from '@/lib/services/billing/setup'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { logger } from '@/lib/utils/logger'
 
 import {
+  filterActorDomainsForAccount,
   isEmailAllowedForAccount,
   isEmailAllowedForSignUpDomain,
   resolveSignUpDomain,
   resolveSignUpOpenSafely
 } from './signUpDomain'
 
+const setup = vi.spyOn(billingSetup, 'getPaidSignUpSetup')
 const baseConfig = vi.mocked(getConfig)()
 
 describe('signUpDomain', () => {
@@ -56,7 +59,8 @@ describe('signUpDomain', () => {
         displayName: 'Activities.next',
         source: 'primary',
         open: true,
-        allowEmails: ['boss@mail.example']
+        allowEmails: ['boss@mail.example'],
+        plan: null
       })
     })
 
@@ -80,7 +84,8 @@ describe('signUpDomain', () => {
         displayName: 'Activities.next',
         source: 'database',
         open: true,
-        allowEmails: ['ana@mail.example']
+        allowEmails: ['ana@mail.example'],
+        plan: null
       })
     })
 
@@ -125,6 +130,137 @@ describe('signUpDomain', () => {
         expect(result.open).toBe(false)
         expect(result.domain).toBe(host)
       }
+    })
+
+    it('keeps a domain that sells a plan closed until paid hosting is set up', async () => {
+      await database.createServedDomain({
+        domain: 'pay.example',
+        status: 'on',
+        signupsOpen: true,
+        signupPlan: 'shared'
+      })
+      await expect(
+        resolveSignUpDomain(database, 'pay.example')
+      ).resolves.toMatchObject({ open: false, plan: 'shared' })
+
+      setup.mockResolvedValueOnce({ requirements: [], ready: true })
+      await expect(
+        resolveSignUpDomain(database, 'pay.example')
+      ).resolves.toMatchObject({ open: true, plan: 'shared' })
+
+      // Set up, but the domain's own switch is off.
+      await database.updateServedDomain({
+        domain: 'pay.example',
+        signupsOpen: false
+      })
+      setup.mockClear()
+      await expect(
+        resolveSignUpDomain(database, 'pay.example')
+      ).resolves.toMatchObject({ open: false, plan: 'shared' })
+      // The setup is not even read, so it cannot matter.
+      expect(setup).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('filterActorDomainsForAccount on a domain that sells a plan', () => {
+    const domains = ['social.example', 'club.example', 'pay.example']
+
+    const createAccount = async (username: string, domain: string) =>
+      database.createAccount({
+        email: `${username}@mail.example`,
+        username,
+        domain,
+        passwordHash: 'hash',
+        privateKey: 'private',
+        publicKey: 'public'
+      })
+
+    beforeEach(async () => {
+      // The primary would admit anyone.
+      await database.setServerSettings([
+        { key: 'registrations.allowEmails', value: [] }
+      ])
+      invalidateServerSettingsCache(database)
+      await database.createServedDomain({
+        domain: 'pay.example',
+        status: 'on',
+        allowExistingUsers: true,
+        signupPlan: 'shared'
+      })
+    })
+
+    it('keeps an account that signed up there on that domain', async () => {
+      const accountId = await createAccount('paying', 'pay.example')
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(['pay.example'])
+    })
+
+    it('offers it to an admin only, not to other accounts', async () => {
+      const accountId = await createAccount('member', 'social.example')
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(['social.example', 'club.example'])
+
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', accountId)
+        .execute()
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(domains)
+    })
+
+    it('refuses a member of another domain, with or without a profile there', async () => {
+      await database.createServedDomain({
+        domain: 'club.example',
+        signupsOpen: true
+      })
+      const accountId = await createAccount('clubber', 'club.example')
+      const others = ['social.example', 'club.example']
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(others)
+
+      await database.createActorForAccount({
+        accountId,
+        username: 'clubber',
+        domain: 'pay.example',
+        privateKey: 'private',
+        publicKey: 'public'
+      })
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(others)
+    })
+
+    it('offers a trusted host that sells a plan to an admin of another domain', async () => {
+      vi.mocked(getConfig).mockReturnValue({
+        ...baseConfig,
+        host: 'social.example',
+        trustedHosts: ['club.example', 'pay.example']
+      })
+      const accountId = await createAccount('clubadmin', 'club.example')
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', accountId)
+        .execute()
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(domains)
+    })
+
+    it('never treats the primary as selling a plan', async () => {
+      await database.createServedDomain({
+        domain: 'social.example',
+        signupPlan: 'shared'
+      })
+      const accountId = await createAccount('primary', 'social.example')
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(['social.example', 'club.example'])
     })
   })
 
@@ -310,6 +446,37 @@ describe('signUpDomain', () => {
       await expect(
         isEmailAllowedForAccount(database, 'max@mail.example', accountId)
       ).resolves.toBe(false)
+    })
+
+    it('does not count a paid domain as open before paid hosting is set up', async () => {
+      const accountId = await database.createAccount({
+        email: 'pia@mail.example',
+        username: 'pia',
+        domain: 'social.example',
+        passwordHash: 'hash',
+        privateKey: 'private',
+        publicKey: 'public'
+      })
+      await database.createActorForAccount({
+        accountId,
+        username: 'pia',
+        domain: 'toll.example',
+        privateKey: 'private',
+        publicKey: 'public'
+      })
+      await database.createServedDomain({
+        domain: 'toll.example',
+        status: 'on',
+        signupsOpen: true,
+        signupPlan: 'shared'
+      })
+      await expect(
+        isEmailAllowedForAccount(database, 'pia@mail.example', accountId)
+      ).resolves.toBe(false)
+      setup.mockResolvedValueOnce({ requirements: [], ready: true })
+      await expect(
+        isEmailAllowedForAccount(database, 'pia@mail.example', accountId)
+      ).resolves.toBe(true)
     })
 
     // The sign-up domain is stored on the account, so deleting the first

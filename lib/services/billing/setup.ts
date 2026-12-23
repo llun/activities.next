@@ -1,0 +1,62 @@
+import { getConfig } from '@/lib/config'
+import { getBillingConfig } from '@/lib/config/billing'
+import type { Database } from '@/lib/database/types'
+import { getEnvDomainKind } from '@/lib/services/domains/envDomains'
+
+/**
+ * Everything that has to be set up before a domain takes paid sign-ups. A
+ * step that adds a part of paid hosting adds its requirement here.
+ */
+export type PaidSignUpRequirement =
+  | 'secret-key'
+  | 'webhook-secret'
+  | 'prices'
+  | 'checkout'
+  | 'email'
+  | 'domain-check'
+  | 'terms-of-service'
+  | 'privacy-policy'
+  | 'contact-email'
+
+export type PaidSignUpSetup = {
+  // Every requirement in the order an admin meets them.
+  requirements: { key: PaidSignUpRequirement; done: boolean }[]
+  ready: boolean
+}
+
+/**
+ * What is done and what is missing for paid sign-ups on `domain`, whose row
+ * names the plan (`signupPlan`). Until `ready`, visitors are shown nothing
+ * about paid plans: `resolveSignUpDomain` keeps sign-ups there closed. The
+ * terms, privacy policy and contact have to be the domain's own, because the
+ * server's do not cover what a paying member buys.
+ */
+export const getPaidSignUpSetup = async (
+  database: Pick<Database, 'getServedDomainWithPolicies'>,
+  domain: string
+): Promise<PaidSignUpSetup> => {
+  const row = await database.getServedDomainWithPolicies({ domain })
+  const billing = getBillingConfig()
+  const prices = row?.signupPlan ? billing.prices[row.signupPlan] : null
+
+  const requirements: PaidSignUpSetup['requirements'] = [
+    { key: 'secret-key', done: Boolean(billing.secretKey) },
+    { key: 'webhook-secret', done: Boolean(billing.webhookSecret) },
+    { key: 'prices', done: Boolean(prices?.month && prices.year) },
+    // Nothing takes a payment yet, so no configuration can open paid sign-ups.
+    { key: 'checkout', done: false },
+    { key: 'email', done: Boolean(getConfig().email) },
+    // Admin checks only the domains it added: a concrete ACTIVITIES_TRUSTED_HOSTS
+    // entry is wired up by whoever runs the server.
+    {
+      key: 'domain-check',
+      done:
+        row?.lastCheckStatus === 'passed' ||
+        (row !== null && getEnvDomainKind(domain) === 'env')
+    },
+    { key: 'terms-of-service', done: Boolean(row?.termsOfService?.trim()) },
+    { key: 'privacy-policy', done: Boolean(row?.privacyPolicy?.trim()) },
+    { key: 'contact-email', done: Boolean(row?.contactEmail?.trim()) }
+  ]
+  return { requirements, ready: requirements.every(({ done }) => done) }
+}

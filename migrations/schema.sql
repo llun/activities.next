@@ -218,6 +218,35 @@ CREATE TABLE public.attachments (
     "isRouteMap" boolean DEFAULT false NOT NULL
 );
 
+CREATE TABLE public.billing_events (
+    provider character varying(32) NOT NULL,
+    "eventId" character varying(255) NOT NULL,
+    type character varying(128) NOT NULL,
+    status character varying(16) NOT NULL,
+    "accountId" character varying(255),
+    error text,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.billing_subscriptions (
+    "accountId" character varying(255) NOT NULL,
+    plan character varying(32) NOT NULL,
+    "billingInterval" character varying(16),
+    status character varying(32) NOT NULL,
+    provider character varying(32) NOT NULL,
+    "providerCustomerId" character varying(255),
+    "providerSubscriptionId" character varying(255),
+    "currentPeriodEnd" timestamp with time zone,
+    "cancelAtPeriodEnd" boolean DEFAULT false NOT NULL,
+    "paidPeriods" integer DEFAULT 0 NOT NULL,
+    "lapsedAt" timestamp with time zone,
+    "lapseNotice" character varying(32),
+    "eventAt" timestamp with time zone,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.blocks (
     id character varying(255) NOT NULL,
     "actorId" character varying(255) NOT NULL,
@@ -533,7 +562,8 @@ CREATE TABLE public.domains (
     "blueskyHostingAllowEmails" text,
     "blueskyHostingAllowActors" text,
     "blueskyBareHandleActorId" character varying(255),
-    "blueskyClientSignIn" boolean
+    "blueskyClientSignIn" boolean,
+    "signupPlan" character varying(32)
 );
 
 CREATE TABLE public.endorsements (
@@ -2045,6 +2075,12 @@ ALTER TABLE ONLY public.announcements
 ALTER TABLE ONLY public.attachments
     ADD CONSTRAINT attachments_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.billing_events
+    ADD CONSTRAINT billing_events_pkey PRIMARY KEY (provider, "eventId");
+
+ALTER TABLE ONLY public.billing_subscriptions
+    ADD CONSTRAINT billing_subscriptions_pkey PRIMARY KEY ("accountId");
+
 ALTER TABLE ONLY public.blocks
     ADD CONSTRAINT blocks_actor_target_unique UNIQUE ("actorId", "targetActorId");
 
@@ -2652,6 +2688,12 @@ CREATE INDEX "attachments_actorId_idx" ON public.attachments USING btree ("actor
 
 CREATE INDEX "attachments_mediaId_idx" ON public.attachments USING btree ("mediaId");
 
+CREATE INDEX billing_events_account_id_created_at_idx ON public.billing_events USING btree ("accountId", "createdAt");
+
+CREATE INDEX billing_subscriptions_lapsed_at_idx ON public.billing_subscriptions USING btree ("lapsedAt");
+
+CREATE UNIQUE INDEX billing_subscriptions_provider_subscription_unique ON public.billing_subscriptions USING btree (provider, "providerSubscriptionId");
+
 CREATE INDEX blocks_actor_created ON public.blocks USING btree ("actorId", "createdAt");
 
 CREATE INDEX blocks_target ON public.blocks USING btree ("targetActorId");
@@ -3031,6 +3073,9 @@ ALTER TABLE ONLY public.account_imports
 
 ALTER TABLE ONLY public.actors
     ADD CONSTRAINT actors_accountid_foreign FOREIGN KEY ("accountId") REFERENCES public.accounts(id);
+
+ALTER TABLE ONLY public.billing_subscriptions
+    ADD CONSTRAINT "billing_subscriptions_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES public.accounts(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.bookmark_folders
     ADD CONSTRAINT "bookmark_folders_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;

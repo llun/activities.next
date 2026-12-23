@@ -313,6 +313,21 @@ Optional. Automatically generates accessibility descriptions (alt text) for uplo
 | `ACTIVITIES_ALT_TEXT_API_KEY`  | API key for the chat-completions endpoint. Required.                                                           |
 | `ACTIVITIES_ALT_TEXT_MODEL`    | Model name supporting vision (e.g. `gpt-4o-mini`). Required.                                                   |
 
+## Paid Plans
+
+Optional, off by default. Sells a plan to people who sign up on a served domain, charged through [Stripe](https://stripe.com). There are two plans: `shared`, a profile on a domain you run, and `domain`, a profile on the member's own domain. Nothing about paid plans is shown to visitors, and sign-ups on a domain that sells one stay closed, until everything the domain needs is set up: these values, email, a passed domain check (not for an `ACTIVITIES_TRUSTED_HOSTS` entry, which Admin does not check), and the domain's own terms of service, privacy policy and contact email. Taking payments is not built yet, so no configuration opens paid sign-ups for now.
+
+The amounts and the currency live in Stripe only: create one recurring price per plan and billing interval there and put its id (`price_…`) here.
+
+| Variable                                       | Description                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------- |
+| `ACTIVITIES_BILLING_STRIPE_SECRET_KEY`         | Stripe secret (or restricted) API key.                              |
+| `ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET`     | Signing secret (`whsec_…`) of the webhook endpoint added in Stripe. |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH` | Price id of the `shared` plan, billed monthly.                      |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR`  | Price id of the `shared` plan, billed yearly.                       |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH` | Price id of the `domain` plan, billed monthly.                      |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR`  | Price id of the `domain` plan, billed yearly.                       |
+
 ## Gallery Lookups
 
 Optional. Smart subjects and place names for photos in the media gallery. Every variable is optional and the defaults work out of the box.

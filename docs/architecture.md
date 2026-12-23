@@ -1510,6 +1510,7 @@ Other tables: sessions, notifications, medias, deleted_attachment_media,
               domain federation rules, relays, federated_timeline,
               status_detected_languages, recipients, counters, poll_choices,
               server_settings, domains (Admin › Served domains),
+              billing_subscriptions, billing_events,
               oauthClient, oauthAccessToken, oauthRefreshToken,
               oauthConsent (better-auth OAuth provider)
 ```

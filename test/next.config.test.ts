@@ -159,6 +159,33 @@ describe('next config runtime isolation', () => {
   )
 
   it.each([
+    ['set', 'build-billing-value'],
+    ['blank', '  '],
+    ['missing', undefined]
+  ])(
+    'does not consume the billing values when they are %s',
+    async (_, value) => {
+      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', value)
+      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET', value)
+      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', value)
+      try {
+        const { default: loadedNextConfig } = await loadNextConfig()
+        expect(loadedNextConfig.env).toEqual({
+          NEXT_PUBLIC_BUILD_VERSION: packageJson.version
+        })
+        expect(
+          JSON.stringify({
+            ...loadedNextConfig,
+            headers: await loadedNextConfig.headers?.()
+          })
+        ).not.toContain('build-billing-value')
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    }
+  )
+
+  it.each([
     ['set', '{"kid":"build-key-kid","kty":"EC","d":"secret-d"}'],
     ['invalid', 'not-json'],
     ['missing', undefined]

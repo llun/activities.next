@@ -1,0 +1,36 @@
+import { getBillingConfig } from './billing'
+
+describe('getBillingConfig', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('has nothing set by default', () => {
+    expect(getBillingConfig()).toEqual({
+      secretKey: null,
+      webhookSecret: null,
+      prices: {
+        shared: { month: null, year: null },
+        domain: { month: null, year: null }
+      }
+    })
+  })
+
+  it('reads every value, counting a blank one as missing', () => {
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', ' sk_test_1 ')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET', '  ')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', 'price_sm')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR', 'price_sy')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH', 'price_dm')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR', 'price_dy')
+
+    expect(getBillingConfig()).toEqual({
+      secretKey: 'sk_test_1',
+      webhookSecret: null,
+      prices: {
+        shared: { month: 'price_sm', year: 'price_sy' },
+        domain: { month: 'price_dm', year: 'price_dy' }
+      }
+    })
+  })
+})

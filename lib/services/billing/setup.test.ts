@@ -1,0 +1,107 @@
+import { getConfig } from '@/lib/config'
+import type { ServedDomainWithPoliciesData } from '@/lib/database/domains/servedDomain/types'
+
+import { getPaidSignUpSetup } from './setup'
+
+const databaseWith = (row: Partial<ServedDomainWithPoliciesData> | null) => ({
+  getServedDomainWithPolicies: vi.fn(
+    async () => row as ServedDomainWithPoliciesData | null
+  )
+})
+
+const completeRow: Partial<ServedDomainWithPoliciesData> = {
+  domain: 'pay.example',
+  signupPlan: 'shared',
+  contactEmail: 'help@pay.example',
+  lastCheckStatus: 'passed',
+  termsOfService: 'Terms',
+  privacyPolicy: 'Privacy'
+}
+
+const missing = async (
+  row: Partial<ServedDomainWithPoliciesData> | null
+): Promise<string[]> => {
+  const setup = await getPaidSignUpSetup(databaseWith(row), 'pay.example')
+  return setup.requirements.filter(({ done }) => !done).map(({ key }) => key)
+}
+
+describe('getPaidSignUpSetup', () => {
+  const baseConfig = vi.mocked(getConfig)()
+
+  beforeEach(() => {
+    vi.mocked(getConfig).mockReturnValue({
+      ...baseConfig,
+      email: {
+        type: 'smtp',
+        host: 'mail.example',
+        serviceFromAddress: 'noreply@pay.example'
+      } as NonNullable<typeof baseConfig.email>
+    })
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_1')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET', 'whsec_1')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', 'price_m')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR', 'price_y')
+  })
+
+  afterEach(() => {
+    vi.mocked(getConfig).mockReturnValue(baseConfig)
+    vi.unstubAllEnvs()
+  })
+
+  it('is not ready while nothing can take a payment, even fully configured', async () => {
+    const setup = await getPaidSignUpSetup(
+      databaseWith(completeRow),
+      'pay.example'
+    )
+    expect(setup.ready).toBe(false)
+    expect(await missing(completeRow)).toEqual(['checkout'])
+  })
+
+  it.each([
+    ['secret-key', 'ACTIVITIES_BILLING_STRIPE_SECRET_KEY'],
+    ['webhook-secret', 'ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET'],
+    ['prices', 'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH'],
+    ['prices', 'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR']
+  ])('misses %s without %s', async (key, variable) => {
+    vi.stubEnv(variable, '')
+    expect(await missing(completeRow)).toContain(key)
+  })
+
+  it.each([
+    ['domain-check', { lastCheckStatus: 'failed' as const }],
+    ['terms-of-service', { termsOfService: ' ' }],
+    ['privacy-policy', { privacyPolicy: null }],
+    ['contact-email', { contactEmail: null }],
+    // The other plan's prices are not set.
+    ['prices', { signupPlan: 'domain' as const }]
+  ])('misses %s when the domain has none', async (key, change) => {
+    expect(await missing({ ...completeRow, ...change })).toContain(key)
+  })
+
+  it('takes a trusted host as reachable, which Admin never checks', async () => {
+    const row = { ...completeRow, lastCheckStatus: null }
+    expect(await missing(row)).toContain('domain-check')
+    vi.mocked(getConfig).mockReturnValue({
+      ...vi.mocked(getConfig)(),
+      host: 'social.example',
+      trustedHosts: ['pay.example']
+    })
+    expect(await missing(row)).not.toContain('domain-check')
+  })
+
+  it('misses email when the server sends none', async () => {
+    vi.mocked(getConfig).mockReturnValue({ ...baseConfig, email: undefined })
+    expect(await missing(completeRow)).toContain('email')
+  })
+
+  it('misses everything the domain provides without a row', async () => {
+    expect(await missing(null)).toEqual([
+      'prices',
+      'checkout',
+      'domain-check',
+      'terms-of-service',
+      'privacy-policy',
+      'contact-email'
+    ])
+  })
+})

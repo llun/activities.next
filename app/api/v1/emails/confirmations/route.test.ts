@@ -563,6 +563,7 @@ describe('POST /api/v1/emails/confirmations', () => {
         signupsOpen: true,
         allowedEmails: ['ana@club.test'],
         allowExistingUsers: false,
+        signupPlan: null,
         blueskyHostingPolicy: null,
         blueskyHostingAllowEmails: null,
         blueskyHostingAllowActors: null,

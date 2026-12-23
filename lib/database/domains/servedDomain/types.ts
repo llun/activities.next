@@ -1,5 +1,6 @@
 // Parameter and result types of the served-domain domain: the `domains` table
 // behind Admin › Served domains. lib/types/database/operations.ts re-exports them.
+import type { BillingPlan } from '@/lib/services/billing/plans'
 import type { DomainFeature } from '@/lib/services/domains/domainFeatures'
 import type { BlueskyHostingPolicy } from '@/lib/services/pds/hostingPolicyTypes'
 
@@ -46,6 +47,9 @@ export type ServedDomainData = {
   // empty, so no caller may treat it as "anyone" (`signupsOpen` is then false).
   allowedEmails: string[] | null
   allowExistingUsers: boolean
+  // The plan a new account on this domain has to pay for; null means sign-ups
+  // here are free.
+  signupPlan: BillingPlan | null
   // Who may host a Bluesky account on this domain; null means the domain has
   // no setting of its own and ACTIVITIES_BLUESKY_PDS's allowlists decide.
   blueskyHostingPolicy: BlueskyHostingPolicy | null
@@ -117,6 +121,7 @@ export type CreateServedDomainParams = ServedDomainIdentityParams &
     signupsOpen?: boolean
     allowedEmails?: string[]
     allowExistingUsers?: boolean
+    signupPlan?: BillingPlan | null
     check?: DomainCheckResult | null
   }
 
@@ -127,6 +132,7 @@ export type UpdateServedDomainParams = ServedDomainIdentityParams &
     signupsOpen?: boolean
     allowedEmails?: string[]
     allowExistingUsers?: boolean
+    signupPlan?: BillingPlan | null
     check?: DomainCheckResult
   }
 
