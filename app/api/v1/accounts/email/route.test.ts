@@ -63,6 +63,7 @@ type MockDatabase = Pick<
   Database,
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
+  | 'getPaidDomainNames'
   | 'getActorFromId'
   | 'requestEmailChange'
   | 'consumeRateLimit'
@@ -112,6 +113,7 @@ describe('POST /api/v1/accounts/email', () => {
     ...createInMemoryRateLimitDatabase(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
+    getPaidDomainNames: vi.fn().mockResolvedValue([]),
     getActorFromId: vi.fn(),
     requestEmailChange: vi.fn()
   }

@@ -37,6 +37,9 @@ vi.mock('@/app/(timeline)/[actor]/(profile)/localSignIn', () => ({
 }))
 
 vi.mock('@/lib/database', () => ({ getDatabase: () => mockDatabase }))
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ host: 'visited.example' })
+}))
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   usePathname: () => '/@maya@example.com'

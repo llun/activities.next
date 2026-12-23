@@ -21,6 +21,7 @@ const mockDatabase = {
 vi.mock('@/lib/config', () => ({
   getConfig: () => ({
     host: 'llun.social',
+    trustedHosts: ['visited.example'],
     mediaStorage: null
   }),
   getBaseURL: () => 'https://llun.social'
@@ -40,6 +41,9 @@ vi.mock('@/lib/database', () => ({
   getDatabase: () => mockDatabase
 }))
 
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ host: 'visited.example' })
+}))
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   usePathname: () => '/@clairenony@pouet.chapril.org'
@@ -196,7 +200,7 @@ describe('[actor] page redirects and non-local handles', () => {
       expect.anything(),
       '@clairenony@pouet.chapril.org',
       false,
-      expect.anything()
+      expect.objectContaining({ visitedDomain: 'visited.example' })
     )
   })
 

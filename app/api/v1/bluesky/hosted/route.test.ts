@@ -61,7 +61,7 @@ vi.mock('@/lib/services/auth/routeRateLimits', () => ({
 }))
 vi.mock('@/lib/services/email', () => ({ sendMail: vi.fn() }))
 vi.mock('@/lib/services/email/sender', () => ({
-  resolveEmailIdentity: async () => ({
+  resolveMemberEmailIdentity: async () => ({
     brand: { name: 'Social', domain: 'social.example' },
     from: 'noreply@social.example',
     contactEmail: ''

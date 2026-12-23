@@ -83,7 +83,10 @@ describe('getProfileData persists only a document served by its own id', () => {
 
   const renderProfile = (handle: string, selfId: string) => {
     vi.mocked(getWebfingerSelf).mockResolvedValue(selfId)
-    return getProfileData(database, handle, true, { currentActor: null })
+    return getProfileData(database, handle, true, {
+      currentActor: null,
+      visitedDomain: undefined
+    })
   }
 
   // Regression: WebFinger for @x@evil.test names the upload as `self`, the

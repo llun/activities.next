@@ -70,6 +70,9 @@ vi.mock('@/lib/config', () => ({
   getBaseURL: () => 'https://example.com'
 }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => mockDatabase }))
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ host: 'visited.example' })
+}))
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   redirect: vi.fn(() => {

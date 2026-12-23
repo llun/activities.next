@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react'
 import { Metadata } from 'next'
+import { headers } from 'next/headers'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { FC, ReactNode } from 'react'
@@ -28,6 +29,7 @@ import {
   encodeBlueskyGraphCursor,
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import {
   getMergedBlueskyActor,
@@ -196,7 +198,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     database,
     decodedActorHandle,
     isLoggedIn,
-    { currentActor }
+    { currentActor, visitedDomain: headerHost(await headers()) }
   )
   if (!actorProfile) {
     return notFound()

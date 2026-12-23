@@ -1,4 +1,3 @@
-import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import {
@@ -30,7 +29,6 @@ import {
 } from '@/lib/services/federation/serverSoftware'
 import { toGalleryAudience } from '@/lib/services/gallery/galleryAudience'
 import { GallerySubview } from '@/lib/services/gallery/galleryEntities'
-import { headerHost } from '@/lib/services/guards/headerHost'
 import { MAX_PINNED_STATUSES } from '@/lib/services/mastodon/constants'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import {
@@ -150,6 +148,10 @@ type ProfileDataOptions = {
   // must now say `null` rather than say nothing, which the compiler checks at
   // every call site, including ones a lint or test-time scan would never see.
   currentActor: DomainActor | null
+  // The domain the request came in on (`headerHost`): its instance actor signs
+  // what is fetched for a viewer without a profile. Required for the same
+  // reason: left out, a paid domain would sign as the primary.
+  visitedDomain: string | undefined
   // A merged profile's switch (default All); ignored by any other profile.
   network?: ProfileNetwork
 }
@@ -365,7 +367,7 @@ export const getProfileIdentity = async (
   database: Database,
   actorHandle: string,
   isLoggedIn: boolean,
-  options: Pick<ProfileDataOptions, 'currentActor'>
+  options: Pick<ProfileDataOptions, 'currentActor' | 'visitedDomain'>
 ): Promise<ProfileIdentity | null> => {
   const localActor = await findLocalProfileActor(database, actorHandle)
   if (localActor) {
@@ -765,7 +767,7 @@ const getRemoteProfileData = async (
     getFederationSigningActorSafe(
       database,
       'for remote profile fetch',
-      options.currentActor ?? { domain: headerHost(await headers()) }
+      options.currentActor ?? { domain: options.visitedDomain }
     )
   ])
   if (!actorId) return null

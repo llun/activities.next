@@ -200,7 +200,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@localuser@example.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -231,7 +231,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@localuser@example.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result?.profileFields).toEqual([
@@ -249,7 +249,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@localuser@example.com',
         false,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -268,7 +268,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@localuser@example.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result?.serverSoftware).toEqual({
@@ -282,7 +282,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@localuser@example.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -300,7 +300,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@localuser@example.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -315,7 +315,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@localuser@example.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -325,7 +325,8 @@ describe('getProfileData', () => {
     describe('profile tab visibility', () => {
       const load = (isLoggedIn = true) =>
         getProfileData(mockDatabase, '@localuser@example.com', isLoggedIn, {
-          currentActor: null
+          currentActor: null,
+          visitedDomain: undefined
         })
 
       it('shows every tab when the owner set no flag', async () => {
@@ -438,7 +439,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@localuser@example.com',
           false,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(mockDatabase.getActorStatuses).toHaveBeenCalledWith(
@@ -461,7 +462,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@localuser@example.com',
           false,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result?.statusPagination.nextMaxStatusId).toBeNull()
@@ -505,7 +506,8 @@ describe('getProfileData', () => {
 
       it('restricts a logged-out visitor to publicly readable statuses', async () => {
         await getProfileData(mockDatabase, '@localuser@example.com', false, {
-          currentActor: null
+          currentActor: null,
+          visitedDomain: undefined
         })
 
         expect(
@@ -520,7 +522,8 @@ describe('getProfileData', () => {
 
       it('restricts a logged-out visitor to publicly readable attachments', async () => {
         await getProfileData(mockDatabase, '@localuser@example.com', false, {
-          currentActor: null
+          currentActor: null,
+          visitedDomain: undefined
         })
 
         expect(
@@ -539,7 +542,8 @@ describe('getProfileData', () => {
 
       it('scopes a signed-in non-follower to what is addressed to them', async () => {
         await getProfileData(mockDatabase, '@localuser@example.com', true, {
-          currentActor: viewer
+          currentActor: viewer,
+          visitedDomain: undefined
         })
 
         expect(
@@ -558,7 +562,8 @@ describe('getProfileData', () => {
         ).mockResolvedValue({ status: FollowStatus.enum.Accepted })
 
         await getProfileData(mockDatabase, '@localuser@example.com', true, {
-          currentActor: viewer
+          currentActor: viewer,
+          visitedDomain: undefined
         })
 
         expect(
@@ -577,7 +582,8 @@ describe('getProfileData', () => {
         ).mockResolvedValue({ status: FollowStatus.enum.Requested })
 
         await getProfileData(mockDatabase, '@localuser@example.com', true, {
-          currentActor: viewer
+          currentActor: viewer,
+          visitedDomain: undefined
         })
 
         expect(
@@ -591,7 +597,8 @@ describe('getProfileData', () => {
       // that must NOT be narrowed.
       it('leaves the owner viewing their own profile unfiltered', async () => {
         await getProfileData(mockDatabase, '@localuser@example.com', true, {
-          currentActor: owner
+          currentActor: owner,
+          visitedDomain: undefined
         })
 
         expect(
@@ -610,7 +617,8 @@ describe('getProfileData', () => {
       // actor with only private activities has fitness data at all.
       it('asks whether fitness data exists for the logged-out audience only', async () => {
         await getProfileData(mockDatabase, '@localuser@example.com', false, {
-          currentActor: null
+          currentActor: null,
+          visitedDomain: undefined
         })
 
         expect(
@@ -629,7 +637,8 @@ describe('getProfileData', () => {
         ).mockResolvedValue({ status: FollowStatus.enum.Accepted })
 
         await getProfileData(mockDatabase, '@localuser@example.com', true, {
-          currentActor: viewer
+          currentActor: viewer,
+          visitedDomain: undefined
         })
 
         expect(
@@ -644,7 +653,8 @@ describe('getProfileData', () => {
 
       it('leaves the owner fitness-data check unfiltered', async () => {
         await getProfileData(mockDatabase, '@localuser@example.com', true, {
-          currentActor: owner
+          currentActor: owner,
+          visitedDomain: undefined
         })
 
         expect(
@@ -705,7 +715,7 @@ describe('getProfileData', () => {
             mockDatabase,
             '@localuser@example.com',
             isLoggedIn,
-            { currentActor }
+            { currentActor, visitedDomain: undefined }
           )
 
           expect(mockDatabase.getActorHasGalleryMedia).toHaveBeenCalledWith({
@@ -720,7 +730,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@localuser@example.com',
           false,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result?.gallerySubviews).toEqual([])
@@ -761,7 +771,7 @@ describe('getProfileData', () => {
             mockDatabase,
             '@localuser@example.com',
             true,
-            { currentActor }
+            { currentActor, visitedDomain: undefined }
           )
 
           expect(result?.gallerySubviews).toEqual(expected)
@@ -785,7 +795,7 @@ describe('getProfileData', () => {
             mockDatabase,
             '@localuser@example.com',
             false,
-            { currentActor: null }
+            { currentActor: null, visitedDomain: undefined }
           )
 
           expect(result?.gallerySubviews).toEqual([
@@ -805,7 +815,7 @@ describe('getProfileData', () => {
             mockDatabase,
             '@localuser@example.com',
             false,
-            { currentActor: null }
+            { currentActor: null, visitedDomain: undefined }
           )
 
           expect(result?.gallerySubviews).not.toContain('albums')
@@ -823,7 +833,8 @@ describe('getProfileData', () => {
           ).mockResolvedValue({ status: FollowStatus.enum.Accepted })
 
           await getProfileData(mockDatabase, '@localuser@example.com', true, {
-            currentActor: viewer
+            currentActor: viewer,
+            visitedDomain: undefined
           })
 
           expect(
@@ -847,7 +858,8 @@ describe('getProfileData', () => {
           })
 
           await getProfileData(mockDatabase, '@localuser@example.com', false, {
-            currentActor: null
+            currentActor: null,
+            visitedDomain: undefined
           })
 
           expect(
@@ -867,7 +879,7 @@ describe('getProfileData', () => {
             mockDatabase,
             '@localuser@example.com',
             false,
-            { currentActor: null }
+            { currentActor: null, visitedDomain: undefined }
           )
 
           expect(result?.gallerySubviews).toEqual(['albums'])
@@ -877,7 +889,8 @@ describe('getProfileData', () => {
 
       it('still hydrates viewer interaction state from the signed-in actor', async () => {
         await getProfileData(mockDatabase, '@localuser@example.com', true, {
-          currentActor: viewer
+          currentActor: viewer,
+          visitedDomain: undefined
         })
 
         expect(mockDatabase.getActorStatuses).toHaveBeenCalledWith(
@@ -905,7 +918,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@localuser@example.com',
           false,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result?.statuses).toEqual([])
@@ -951,7 +964,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@localuser@example.com',
           true,
-          { currentActor: viewer }
+          { currentActor: viewer, visitedDomain: undefined }
         )
 
         expect(nonFollowerResult?.pinnedStatuses).toEqual([publicPinnedNote])
@@ -964,7 +977,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@localuser@example.com',
           true,
-          { currentActor: viewer }
+          { currentActor: viewer, visitedDomain: undefined }
         )
 
         expect(followerResult?.pinnedStatuses).toEqual([
@@ -1003,7 +1016,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -1053,7 +1066,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result?.profileFields).toEqual([
@@ -1078,7 +1091,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result?.profileFields).toEqual([
@@ -1097,7 +1110,8 @@ describe('getProfileData', () => {
         })
 
         await getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
-          currentActor: null
+          currentActor: null,
+          visitedDomain: undefined
         })
 
         expect(queueProfileLinkVerification).toHaveBeenCalledWith({
@@ -1123,7 +1137,8 @@ describe('getProfileData', () => {
         })
 
         await getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
-          currentActor: null
+          currentActor: null,
+          visitedDomain: undefined
         })
 
         expect(queueProfileLinkVerification).toHaveBeenCalledWith(
@@ -1139,13 +1154,14 @@ describe('getProfileData', () => {
       // which may be absent or unservable — so the profile resolves instead of
       // 404ing. See getFederationSigningActor.
       await getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
-        currentActor: null
+        currentActor: null,
+        visitedDomain: 'visited.example'
       })
 
       expect(getFederationSigningActorSafe).toHaveBeenCalledWith(
         mockDatabase,
         expect.any(String),
-        null
+        { domain: 'visited.example' }
       )
       expect(getActorPerson).toHaveBeenCalledWith({
         actorId: 'https://remote.com/users/remoteuser',
@@ -1173,7 +1189,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(getServerSoftwareInfo).toHaveBeenCalledWith('remote.com')
@@ -1194,7 +1210,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).toMatchObject({
@@ -1231,7 +1247,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).toMatchObject({
@@ -1261,7 +1277,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -1285,6 +1301,7 @@ describe('getProfileData', () => {
     it('passes the requested remote status page cursor to the outbox loader', async () => {
       await getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
         currentActor: null,
+        visitedDomain: undefined,
         statusPageUrl:
           'https://remote.com/users/remoteuser/outbox?page=true&max_id=1'
       })
@@ -1361,7 +1378,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: viewer }
+          { currentActor: viewer, visitedDomain: undefined }
         )
 
         expect(mockDatabase.getStatusesByIds).toHaveBeenCalledWith({
@@ -1382,7 +1399,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(mockDatabase.getStatusesByIds).not.toHaveBeenCalled()
@@ -1436,7 +1453,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: viewer }
+          { currentActor: viewer, visitedDomain: undefined }
         )
 
         expect(result).not.toBeNull()
@@ -1489,7 +1506,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: viewer }
+        { currentActor: viewer, visitedDomain: undefined }
       )
 
       expect(mockDatabase.getStatusesByIds).toHaveBeenCalled()
@@ -1510,7 +1527,8 @@ describe('getProfileData', () => {
       } as unknown as DomainActor
 
       await getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
-        currentActor: viewer
+        currentActor: viewer,
+        visitedDomain: undefined
       })
 
       expect(mockDatabase.getAttachmentsForActor).toHaveBeenCalledWith({
@@ -1524,7 +1542,8 @@ describe('getProfileData', () => {
 
     it('restricts a remote actor gallery to public attachments with no viewer', async () => {
       await getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
-        currentActor: null
+        currentActor: null,
+        visitedDomain: undefined
       })
 
       expect(mockDatabase.getAttachmentsForActor).toHaveBeenCalledWith(
@@ -1541,7 +1560,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result?.gallerySubviews).toEqual([])
@@ -1553,7 +1572,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -1610,7 +1629,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -1670,7 +1689,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -1741,7 +1760,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -1753,7 +1772,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         false,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).toBeNull()
@@ -1781,7 +1800,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -1823,7 +1842,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@llun@llun.dev',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result).not.toBeNull()
@@ -1853,7 +1872,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result).not.toBeNull()
@@ -1893,7 +1912,7 @@ describe('getProfileData', () => {
             mockDatabase,
             '@setup@evil.example',
             true,
-            { currentActor: null }
+            { currentActor: null, visitedDomain: undefined }
           )
 
           expect(result).not.toBeNull()
@@ -1918,7 +1937,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@x@evil.example',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result?.person).toBe(mockPerson)
@@ -1938,7 +1957,8 @@ describe('getProfileData', () => {
 
         await expect(
           getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
-            currentActor: null
+            currentActor: null,
+            visitedDomain: undefined
           })
         ).rejects.toThrow('connection reset')
       })
@@ -1950,7 +1970,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result).toBeNull()
@@ -1968,7 +1988,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result).toBeNull()
@@ -1982,7 +2002,8 @@ describe('getProfileData', () => {
 
         await expect(
           getProfileData(mockDatabase, '@remoteuser@remote.com', true, {
-            currentActor: null
+            currentActor: null,
+            visitedDomain: undefined
           })
         ).rejects.toThrow('settings exploded')
       })
@@ -2007,7 +2028,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@llun@llun.dev',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result).toBeNull()
@@ -2045,7 +2066,7 @@ describe('getProfileData', () => {
           mockDatabase,
           '@remoteuser@remote.com',
           true,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(result?.person).toEqual(personWithAlias)
@@ -2067,7 +2088,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@nonexistent@example.com',
         true,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).toBeNull()
@@ -2081,7 +2102,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@nonexistent@example.com',
         false,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).toBeNull()
@@ -2117,7 +2138,7 @@ describe('getProfileData', () => {
         mockDatabase,
         '@remoteuser@remote.com',
         undefined,
-        { currentActor: null }
+        { currentActor: null, visitedDomain: undefined }
       )
 
       expect(result).not.toBeNull()
@@ -2198,7 +2219,8 @@ describe('getProfileData gallery presence', () => {
         ? await database.getActorFromId({ id: viewerId })
         : null
       const result = await getProfileData(database, handle, true, {
-        currentActor
+        currentActor,
+        visitedDomain: undefined
       })
       return {
         gallerySubviews: result?.gallerySubviews
@@ -2297,7 +2319,7 @@ describe('getProfileData album presence', () => {
         database,
         handle,
         Boolean(currentActor),
-        { currentActor }
+        { currentActor, visitedDomain: undefined }
       )
       return {
         gallerySubviews: result?.gallerySubviews
@@ -2842,7 +2864,7 @@ describe('getProfileData replies tab audience', () => {
         database,
         owner.handle,
         Boolean(currentActor),
-        { currentActor }
+        { currentActor, visitedDomain: undefined }
       )
       expect(result?.statuses.map((status) => status.id)).toContain(
         owner.leafId
@@ -2999,7 +3021,7 @@ describe('getProfileData reply-parent previews', () => {
         database,
         handle,
         Boolean(currentActor),
-        { currentActor }
+        { currentActor, visitedDomain: undefined }
       )
       expect(result?.statuses).toHaveLength(2)
       return [

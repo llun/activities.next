@@ -8,6 +8,7 @@ import {
   Users
 } from 'lucide-react'
 import { Metadata } from 'next'
+import { headers } from 'next/headers'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { FC } from 'react'
@@ -42,6 +43,7 @@ import { getDatabase } from '@/lib/database'
 import { getRelationship } from '@/lib/services/accounts/relationship'
 import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
 import { getFediverseCreatorMetadata } from '@/lib/services/fediverseCreator/metadata'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import { getMastodonFeaturedTag } from '@/lib/services/mastodon/getMastodonFeaturedTag'
 import {
@@ -206,6 +208,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
     isLoggedIn,
     {
       currentActor,
+      visitedDomain: headerHost(await headers()),
       network: parseProfileNetwork(search?.network)
     }
   )
