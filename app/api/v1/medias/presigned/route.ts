@@ -1,10 +1,15 @@
 import { z } from 'zod'
 
+import {
+  actionLimitResponse,
+  checkMediaUploadLimit
+} from '@/lib/services/billing/checkActionLimits'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import {
   PresignedUploadValidationError,
   completePresignedMediaUpload,
-  getPresignedUrl
+  getPresignedUrl,
+  supportsPresignedUploads
 } from '@/lib/services/medias'
 import { PresigedMediaInput } from '@/lib/services/medias/types'
 import { exceedsMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
@@ -62,6 +67,13 @@ export const POST = traceApiRoute(
           responseStatusCode: 422
         })
       }
+
+      // Without presigned uploads the client sends the file to the media
+      // endpoint next, which counts it.
+      const planLimit = supportsPresignedUploads()
+        ? await checkMediaUploadLimit(database, currentActor)
+        : null
+      if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
 
       const presigned = await getPresignedUrl(
         database,

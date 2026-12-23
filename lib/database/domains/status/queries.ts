@@ -58,6 +58,7 @@ import {
   recordPollVotes
 } from '@/lib/database/domains/status/polls'
 import {
+  countActorPosts,
   getActorStatuses,
   getActorStatusesCount,
   getStatusReblogsCount,
@@ -194,6 +195,7 @@ export const createStatusQueries = (
   getStatusReplies,
   getStatusReplyRefs,
   getStatusEditHistory,
+  countActorPosts,
   getActorStatusesCount,
   getActorStatuses,
   getRepliesTabStatusIds,

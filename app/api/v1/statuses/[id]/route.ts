@@ -5,6 +5,10 @@ import { updateNoteFromUserInput } from '@/lib/actions/updateNote'
 import { updateNoteVisibilityFromUserInput } from '@/lib/actions/updateNoteVisibility'
 import { updatePollFromUserInput } from '@/lib/actions/updatePoll'
 import { movedAccountResponse } from '@/lib/services/accounts/movedAccount'
+import {
+  actionLimitResponse,
+  checkPostLimits
+} from '@/lib/services/billing/checkActionLimits'
 import { blueskyActionFailure } from '@/lib/services/bluesky/actionErrors'
 import {
   blueskyInteractionFailure,
@@ -61,6 +65,8 @@ import { TimelineFormat } from '@/lib/services/timelines/const'
 import { Scope } from '@/lib/types/database/operations'
 import { isFitnessAttachment } from '@/lib/types/domain/attachment'
 import {
+  type StatusNote,
+  type StatusPoll,
   StatusType,
   getOriginalStatus,
   isBlueskyStatus
@@ -313,6 +319,24 @@ export const PUT = traceApiRoute(
           })
         }
 
+        const checkEditLimits = (status: StatusNote | StatusPoll) =>
+          checkPostLimits(database, currentActor, async () => ({
+            text: changes.status ?? status.text,
+            summary: changes.spoiler_text ?? status.summary,
+            visibility: visibility ?? getStatusVisibility(status),
+            previous: {
+              text: status.text,
+              summary: status.summary,
+              visibility: getStatusVisibility(status),
+              mentionedActorIds: status.tags
+                .filter((tag) => tag.type === 'mention')
+                .map((tag) => tag.value)
+            },
+            parent: status.reply
+              ? await database.getStatus({ statusId: status.reply })
+              : null
+          }))
+
         const existingStatus = await database.getStatus({ statusId })
         if (existingStatus && isBlueskyStatus(existingStatus)) {
           const refused = (error = BLUESKY_EDIT_REFUSED_MESSAGE) =>
@@ -332,6 +356,12 @@ export const PUT = traceApiRoute(
             changes.poll !== undefined
           ) {
             return refused()
+          }
+          if (existingStatus.type !== StatusType.enum.Announce) {
+            const planLimit = await checkEditLimits(existingStatus)
+            if (planLimit) {
+              return actionLimitResponse(req, CORS_HEADERS, planLimit)
+            }
           }
           let edited
           try {
@@ -408,6 +438,9 @@ export const PUT = traceApiRoute(
             responseStatusCode: 403
           })
         }
+
+        const planLimit = await checkEditLimits(existingStatus)
+        if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
 
         if (existingStatus.type === StatusType.enum.Poll) {
           // Poll statuses carry no media, and visibility editing is only

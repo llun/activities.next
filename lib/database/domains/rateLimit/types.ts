@@ -33,6 +33,8 @@ export interface CheckRateLimitParams {
   // The window length, for the `RateLimit-*` headers when the caller reports
   // them; a peek does not know it from the row alone.
   windowMs?: number
+  // How many hits the caller means to spend (default 1).
+  cost?: number
   // Injectable clock so tests can exercise window resets deterministically.
   now?: number
 }

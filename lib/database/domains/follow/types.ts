@@ -114,6 +114,7 @@ export interface FollowDatabase {
   getLocalActorsFromFollowerUrl(
     params: GetLocalActorsFromFollowerUrlParams
   ): Promise<Actor[]>
+  countSentFollowRequests(params: { actorId: string }): Promise<number>
   getAcceptedOrRequestedFollow(
     params: GetAcceptedOrRequestedFollowParams
   ): Promise<Follow | null>

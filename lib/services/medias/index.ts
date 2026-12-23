@@ -107,6 +107,15 @@ export const saveMediaImageRendition = async (
   }
 }
 
+/** Whether the configured storage takes uploads straight from the browser. */
+export const supportsPresignedUploads = (): boolean => {
+  const type = getConfig().mediaStorage?.type
+  return (
+    type === MediaStorageType.S3Storage ||
+    type === MediaStorageType.ObjectStorage
+  )
+}
+
 export const getPresignedUrl = async (
   database: Database,
   actor: Actor,

@@ -307,6 +307,26 @@ describe('importRow', () => {
       expect(follow).toHaveBeenCalledTimes(1)
     })
 
+    it.each(['following', 'lists'] as const)(
+      'fails a %s row past the number of people the plan may follow',
+      async (type) => {
+        await database.createList({ actorId: actor.id, title: 'Friends' })
+        await database.saveBillingSubscription({
+          accountId: actor.account!.id,
+          plan: 'shared',
+          status: 'active',
+          provider: 'manual'
+        })
+        vi.spyOn(database, 'getActorFollowingCount').mockResolvedValue(500)
+        const data = { list_name: 'Friends', acct: 'bob@remote.test' }
+        expect(await run(type, data)).toEqual({
+          imported: false,
+          error: 'You can follow up to 500 people.'
+        })
+        expect(follow).not.toHaveBeenCalled()
+      }
+    )
+
     it('fails a row with an empty or over-long list name', async () => {
       await database.createList({ actorId: actor.id, title: 'Friends' })
       for (const list_name of ['', 'x'.repeat(256)]) {
