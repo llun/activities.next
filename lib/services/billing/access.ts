@@ -10,7 +10,7 @@ export const LAPSE_DELETE_DAYS = 90
 /**
  * What an account on a plan may do:
  * - `unpaid`: signed up, never paid. Nothing but paying.
- * - `full`: paid, or a plan an admin granted.
+ * - `full`: paid, a charge still being retried, or a plan an admin granted.
  * - `grace`: payment stopped, nothing restricted yet.
  * - `read_only`: signs in, reads, exports, moves away and pays; posts nothing.
  * - `frozen`: as read-only, and its profiles are no longer served.
@@ -24,7 +24,10 @@ export const getBillingAccess = (
   now: number
 ): BillingAccess => {
   if (subscription.status === 'pending') return 'unpaid'
-  if (subscription.lapsedAt === null) return 'full'
+  if (subscription.status !== 'canceled') return 'full'
+  // `saveBillingSubscription` dates every canceled row, so null is only for the
+  // type; it must not read as paid.
+  if (subscription.lapsedAt === null) return 'grace'
   const days = (now - subscription.lapsedAt) / DAY_MS
   if (days < LAPSE_READ_ONLY_DAYS) return 'grace'
   if (days < LAPSE_FROZEN_DAYS) return 'read_only'

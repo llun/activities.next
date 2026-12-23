@@ -78,6 +78,17 @@ describe('getPaidSignUpSetup', () => {
     expect(await missing({ ...completeRow, ...change })).toContain(key)
   })
 
+  it('takes a trusted host as reachable, which Admin never checks', async () => {
+    const row = { ...completeRow, lastCheckStatus: null }
+    expect(await missing(row)).toContain('domain-check')
+    vi.mocked(getConfig).mockReturnValue({
+      ...vi.mocked(getConfig)(),
+      host: 'social.example',
+      trustedHosts: ['pay.example']
+    })
+    expect(await missing(row)).not.toContain('domain-check')
+  })
+
   it('misses email when the server sends none', async () => {
     vi.mocked(getConfig).mockReturnValue({ ...baseConfig, email: undefined })
     expect(await missing(completeRow)).toContain('email')

@@ -6,8 +6,8 @@ import { type Kysely, SqliteAdapter, sql } from 'kysely'
 //   the payment provider, or `manual` for a plan an admin granted. `lapsedAt`
 //   is when payment stopped; how far the account is then restricted is worked
 //   out from it (lib/services/billing/access.ts), never stored. `eventAt` is
-//   the provider's time of the newest event applied, so an older event that
-//   arrives late changes nothing.
+//   for the provider's time of the newest event applied, to tell an older event
+//   that arrives late, and `lapseNotice` for the last lapse email sent.
 // - `billing_events`: every provider event received, keyed by the provider's
 //   own event id so a redelivery is applied once.
 // - `domains.signupPlan`: the plan a new account on the domain has to pay for;

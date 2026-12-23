@@ -487,9 +487,9 @@ describe('schema invariants', () => {
 
   describe('foreign keys', () => {
     // An account delete must detach or remove what refers to it: better-auth's
-    // passkeys, two-factor rows, account exports and archive imports go with
-    // it, the others block it.
-    it('keeps the nine foreign keys to accounts and their delete rules', async () => {
+    // passkeys, two-factor rows, account exports, archive imports and the
+    // billing subscription go with it, the others block it.
+    it('keeps the ten foreign keys to accounts and their delete rules', async () => {
       expect(await getForeignKeysTo('accounts')).toEqual(
         [
           { table: 'account_archives', from: 'accountId', onDelete: 'CASCADE' },
@@ -499,6 +499,11 @@ describe('schema invariants', () => {
             onDelete: 'CASCADE'
           },
           { table: 'actors', from: 'accountId', onDelete: 'NO ACTION' },
+          {
+            table: 'billing_subscriptions',
+            from: 'accountId',
+            onDelete: 'CASCADE'
+          },
           { table: 'oauthAccessToken', from: 'userId', onDelete: 'NO ACTION' },
           { table: 'oauthClient', from: 'userId', onDelete: 'NO ACTION' },
           { table: 'oauthConsent', from: 'userId', onDelete: 'NO ACTION' },

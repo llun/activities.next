@@ -1,6 +1,7 @@
 import { getConfig } from '@/lib/config'
 import { getBillingConfig } from '@/lib/config/billing'
 import type { Database } from '@/lib/database/types'
+import { getEnvDomainKind } from '@/lib/services/domains/envDomains'
 
 /**
  * Everything that has to be set up before a domain takes paid sign-ups. A
@@ -45,7 +46,14 @@ export const getPaidSignUpSetup = async (
     // Nothing takes a payment yet, so no configuration can open paid sign-ups.
     { key: 'checkout', done: false },
     { key: 'email', done: Boolean(getConfig().email) },
-    { key: 'domain-check', done: row?.lastCheckStatus === 'passed' },
+    // Admin checks only the domains it added: a concrete ACTIVITIES_TRUSTED_HOSTS
+    // entry is wired up by whoever runs the server.
+    {
+      key: 'domain-check',
+      done:
+        row?.lastCheckStatus === 'passed' ||
+        (row !== null && getEnvDomainKind(domain) === 'env')
+    },
     { key: 'terms-of-service', done: Boolean(row?.termsOfService?.trim()) },
     { key: 'privacy-policy', done: Boolean(row?.privacyPolicy?.trim()) },
     { key: 'contact-email', done: Boolean(row?.contactEmail?.trim()) }

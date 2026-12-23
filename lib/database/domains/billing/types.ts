@@ -25,7 +25,7 @@ export type BillingSubscription = {
   cancelAtPeriodEnd: boolean
   // How many periods were paid for.
   paidPeriods: number
-  // When payment stopped; null while the account is paid for.
+  // When payment stopped: set while `status` is 'canceled', null otherwise.
   lapsedAt: number | null
   createdAt: number
   updatedAt: number
@@ -44,7 +44,8 @@ export type SaveBillingSubscriptionParams = {
   currentPeriodEnd?: number | null
   cancelAtPeriodEnd?: boolean
   paidPeriods?: number
-  lapsedAt?: number | null
+  // Used with status 'canceled' only.
+  lapsedAt?: number
 }
 
 export interface BillingDatabase {
@@ -53,7 +54,9 @@ export interface BillingDatabase {
   ): Promise<BillingSubscription | null>
   /**
    * Creates or updates the account's one subscription row. On an existing row
-   * an omitted optional field keeps its value; null clears it.
+   * an omitted optional field keeps its value; null clears it. `lapsedAt`
+   * follows the status: a canceled row keeps the time it already had (now when
+   * it had none) unless one is given, and any other status clears it.
    */
   saveBillingSubscription(
     params: SaveBillingSubscriptionParams

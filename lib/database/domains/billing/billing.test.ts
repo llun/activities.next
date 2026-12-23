@@ -89,11 +89,32 @@ describe('BillingDatabase', () => {
       database.saveBillingSubscription({
         accountId,
         plan: 'shared',
+        status: 'canceled',
+        provider: 'stripe'
+      })
+    ).resolves.toMatchObject({ lapsedAt })
+
+    // An admin grant over a lapsed subscription must not stay lapsed.
+    await expect(
+      database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
         status: 'active',
-        provider: 'stripe',
-        lapsedAt: null
+        provider: 'manual'
       })
     ).resolves.toMatchObject({ status: 'active', lapsedAt: null })
+  })
+
+  it('dates a cancellation that comes without a time', async () => {
+    const accountId = await createAccount('undated')
+    const before = Date.now()
+    const canceled = await database.saveBillingSubscription({
+      accountId,
+      plan: 'shared',
+      status: 'canceled',
+      provider: 'stripe'
+    })
+    expect(canceled.lapsedAt).toBeGreaterThanOrEqual(before)
   })
 
   it('refuses one provider subscription on two accounts', async () => {

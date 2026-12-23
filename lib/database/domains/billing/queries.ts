@@ -60,13 +60,31 @@ export const saveBillingSubscription = async (
   const values = {
     ...params,
     currentPeriodEnd: toDate(currentPeriodEnd),
-    lapsedAt: toDate(lapsedAt),
     updatedAt
   }
+  const canceled = params.status === 'canceled'
+  const lapse = toDate(lapsedAt) ?? updatedAt
   await db
     .insertInto('billing_subscriptions')
-    .values({ accountId, ...values, createdAt: updatedAt })
-    .onConflict((oc) => oc.column('accountId').doUpdateSet(values))
+    .values({
+      accountId,
+      ...values,
+      lapsedAt: canceled ? lapse : null,
+      createdAt: updatedAt
+    })
+    .onConflict((oc) =>
+      oc.column('accountId').doUpdateSet((eb) => ({
+        ...values,
+        lapsedAt: !canceled
+          ? null
+          : lapsedAt === undefined
+            ? eb.fn.coalesce(
+                'billing_subscriptions.lapsedAt',
+                'excluded.lapsedAt'
+              )
+            : lapse
+      }))
+    )
     .execute()
   const saved = await getBillingSubscription(db, { accountId })
   if (!saved) throw new Error('Billing subscription was not saved')

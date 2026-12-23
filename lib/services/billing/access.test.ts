@@ -19,6 +19,18 @@ describe('getBillingAccess', () => {
     )
   })
 
+  it('ignores an old lapse once the plan is active again', () => {
+    expect(
+      getBillingAccess({ status: 'active', lapsedAt: daysAgo(100) }, NOW)
+    ).toBe('full')
+  })
+
+  it('is never full once payment stopped, even without its time', () => {
+    expect(getBillingAccess({ status: 'canceled', lapsedAt: null }, NOW)).toBe(
+      'grace'
+    )
+  })
+
   it.each([
     [0, 'grace'],
     [13.99, 'grace'],

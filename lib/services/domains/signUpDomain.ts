@@ -1,4 +1,5 @@
 import { getConfig } from '@/lib/config'
+import type { ServedDomainData } from '@/lib/database/domains/servedDomain/types'
 import { Database } from '@/lib/database/types'
 import type { BillingPlan } from '@/lib/services/billing/plans'
 import { getPaidSignUpSetup } from '@/lib/services/billing/setup'
@@ -44,6 +45,15 @@ export type SignUpDomain = {
   plan: BillingPlan | null
 }
 
+// A usable row's sign-up switch, which on a domain that sells a plan counts
+// only once paid hosting is set up.
+const takesSignUps = async (
+  database: Database,
+  row: Pick<ServedDomainData, 'domain' | 'signupsOpen' | 'signupPlan'>
+): Promise<boolean> =>
+  row.signupsOpen &&
+  (!row.signupPlan || (await getPaidSignUpSetup(database, row.domain)).ready)
+
 export const resolveSignUpDomain = async (
   database: Database,
   // The request's served host (`headerHost`), which is already trust-filtered.
@@ -75,16 +85,13 @@ export const resolveSignUpDomain = async (
   // an admin added counts only while it is on.
   const usable = row && (kind === 'env' || row.status === 'on')
   const plan = (usable && row.signupPlan) || null
-  const switchedOn = Boolean(usable && row.signupsOpen)
   return {
     domain,
     // The identity name, from the row this read already has (the same
     // usable-row rule as resolveDomainIdentity).
     displayName: (usable && row.name) || settings.instance.name || domain,
     source: kind === 'env' ? 'env' : row ? 'database' : 'other',
-    open:
-      switchedOn &&
-      (!plan || (await getPaidSignUpSetup(database, domain)).ready),
+    open: Boolean(usable && (await takesSignUps(database, row))),
     // An unreadable list leaves `open` false, so empty refuses everyone.
     allowEmails: (usable && row.allowedEmails) || [],
     plan
@@ -142,7 +149,7 @@ export const isEmailAllowedForAccount = async (
       row.allowedEmails &&
       isEmailAllowedOnDomain(
         row.allowedEmails,
-        row.signupsOpen || domain === signUpDomain,
+        domain === signUpDomain || (await takesSignUps(database, row)),
         email
       )
     ) {
@@ -201,7 +208,11 @@ export const filterActorDomainsForAccount = async (
   const signUpDomain = normalizeServedDomainChoice(account.signUpDomain)
   const paidDomains = new Set(
     (await database.getServedDomains())
-      .filter((row) => row.signupPlan)
+      .filter(
+        (row) =>
+          // The primary follows the server's settings and never sells a plan.
+          row.signupPlan && getEnvDomainKind(row.domain, env) !== 'primary'
+      )
       .map((row) => row.domain)
   )
   if (signUpDomain && paidDomains.has(signUpDomain)) {
@@ -224,7 +235,9 @@ export const filterActorDomainsForAccount = async (
     if (
       !getEnvDomainKind(domain, env) ||
       domain === signUpDomain ||
-      owned.has(domain)
+      owned.has(domain) ||
+      // Only an admin still has one of these among the candidates.
+      paidDomains.has(domain)
     ) {
       allowed.push(domain)
       continue

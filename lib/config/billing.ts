@@ -2,8 +2,8 @@ import type { BillingInterval, BillingPlan } from '@/lib/services/billing/plans'
 
 // Paid plans through Stripe (see docs/environment-variables.md → Paid Plans).
 // Read from the environment on every call, at runtime. A missing value is
-// null rather than an error: Admin lists it as still to be set up and paid
-// sign-up stays closed. The secrets are kept out of the memoized `Config`
+// null rather than an error: it is a requirement still to be set up, and paid
+// sign-up stays closed (lib/services/billing/setup.ts). The secrets are kept out of the memoized `Config`
 // object so they cannot be logged with the rest of it.
 export type BillingConfig = {
   secretKey: string | null
