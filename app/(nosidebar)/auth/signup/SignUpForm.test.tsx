@@ -35,9 +35,21 @@ const submit = () =>
 
 describe('SignUpForm', () => {
   beforeEach(() => {
+    // The radio buttons measure themselves.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
     push.mockReset()
     refresh.mockReset()
     vi.mocked(signUp).mockReset()
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('previews the handle the server creates', () => {
@@ -177,5 +189,44 @@ describe('SignUpForm', () => {
       'Registration is closed'
     )
     expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
+  })
+
+  describe('where an account has to be paid for', () => {
+    const renderPaidForm = (hasPrices = true) =>
+      render(
+        <SignUpForm
+          domain="paid.example"
+          displayName="Paid"
+          agreement={null}
+          payment={{
+            prices: hasPrices
+              ? {
+                  month: { amount: 100, currency: 'USD' },
+                  year: { amount: 1200, currency: 'USD' }
+                }
+              : null
+          }}
+        />
+      )
+
+    it('sends how to pay and says what the next page asks for', async () => {
+      vi.mocked(signUp).mockResolvedValue({ type: 'created', next: '/next' })
+      renderPaidForm()
+      expect(screen.getByRole('radio', { name: /\$12 a year/ })).toBeChecked()
+      expect(screen.getByText(/You pay \$12 on the next page/)).toBeVisible()
+
+      fireEvent.click(screen.getByRole('radio', { name: /\$1 a month/ }))
+      expect(screen.getByText(/You pay \$1 on the next page/)).toBeVisible()
+      submit()
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/next'))
+      const sent = vi.mocked(signUp).mock.calls[0][0]
+      expect(sent.get('billing_interval')).toBe('month')
+    })
+
+    it('still asks when Stripe does not say what it costs', () => {
+      renderPaidForm(false)
+      expect(screen.getByRole('radio', { name: /Every year/ })).toBeChecked()
+      expect(screen.getByText(/You pay on the next page/)).toBeVisible()
+    })
   })
 })

@@ -55,8 +55,8 @@ export const getPaidSignUpSetup = async (
     { key: 'secret-key', done: Boolean(billing.secretKey) },
     { key: 'webhook-secret', done: Boolean(billing.webhookSecret) },
     { key: 'prices', done: Boolean(prices?.month && prices.year) },
-    // Payments work, but there is no page to sign up and pay on yet, so no
-    // configuration can open paid sign-ups.
+    // The admin pages for it are not all there yet, so no configuration can
+    // open paid sign-ups.
     { key: 'checkout', done: false },
     // Every file is looked up; what is posted on a shared domain is read too.
     { key: 'file-check', done: Boolean(checks.hash) },

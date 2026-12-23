@@ -135,7 +135,11 @@ const Page: FC<Props> = async ({ searchParams }) => {
     <AuthCard
       logoSrc={getAuthLogoSrc()}
       title={`Sign in to ${serviceName}`}
-      description="Your self-hosted corner of the Fediverse."
+      description={
+        identity.isPaid
+          ? undefined
+          : 'Your self-hosted corner of the Fediverse.'
+      }
     >
       {credentialEnabled ? (
         <CredentialForm

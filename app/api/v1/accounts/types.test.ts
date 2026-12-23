@@ -91,4 +91,20 @@ describe('CreateAccountRequest', () => {
       expect(parsed.agreement).toBe(expected)
     }
   )
+
+  it.each([
+    ['month', true],
+    ['year', true],
+    [undefined, true],
+    ['week', false]
+  ])('takes billing_interval %s: %s', (billing_interval, isValid) => {
+    const parsed = CreateAccountRequest.safeParse({
+      username: 'mira',
+      name: '',
+      email: 'mira@example.com',
+      password: 'password123',
+      billing_interval
+    })
+    expect(parsed.success).toBe(isValid)
+  })
 })

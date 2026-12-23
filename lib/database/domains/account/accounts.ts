@@ -152,6 +152,7 @@ export const createAccount = async (
     privateKey,
     publicKey,
     plan = null,
+    billingInterval = null,
     signUpLimit = null
   }: CreateAccountParams
 ): Promise<string> => {
@@ -234,6 +235,7 @@ export const createAccount = async (
         .values({
           accountId,
           plan,
+          billingInterval,
           status: 'pending',
           provider: 'stripe',
           createdAt: currentTime,

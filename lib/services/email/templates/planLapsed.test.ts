@@ -38,7 +38,7 @@ describe('buildPlanLapsedEmail', () => {
 
   it('links to the billing page of the account’s own domain', () => {
     expect(build('stopped').html).toContain(
-      'https://pay.example/settings/billing'
+      'https://pay.example/account/billing'
     )
   })
 })

@@ -397,4 +397,17 @@ describe('/auth/signin heading', () => {
 
     expect(element.props.title).toBe(`Sign in to ${expected}`)
   })
+
+  it.each([
+    [false, 'Your self-hosted corner of the Fediverse.'],
+    // Nobody's own server.
+    [true, undefined]
+  ])('on a paid domain (%s) says: %s', async (isPaid, description) => {
+    vi.mocked(getVisitedDomainIdentity).mockResolvedValue({
+      ...anIdentity('Paid', 'paid.example'),
+      isPaid
+    })
+    const element = await render()
+    expect(element.props).toMatchObject({ description })
+  })
 })

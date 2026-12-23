@@ -1,4 +1,5 @@
 import type { LapseNotice } from '@/lib/database/domains/billing/types'
+import { BILLING_PATH } from '@/lib/services/billing/plans'
 import {
   type EmailBrand,
   brandBaseURL,
@@ -43,7 +44,7 @@ export const buildPlanLapsedEmail = ({
   brand
 }: PlanLapsedParams): RenderedEmail => {
   const host = brandHost(brand)
-  const url = `${brandBaseURL(brand)}/settings/billing`
+  const url = `${brandBaseURL(brand)}${BILLING_PATH}`
   const deleteDay = formatDay(deleteAt)
   const { subject, title, body } = {
     stopped: {

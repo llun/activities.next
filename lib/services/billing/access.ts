@@ -7,6 +7,16 @@ export const LAPSE_DELETE_DAYS = 90
 
 export const DAY_MS = 24 * 60 * 60 * 1000
 
+/** When an account whose payment stopped at `lapsedAt` loses what. */
+export const getLapseDates = (lapsedAt: number) => ({
+  readOnlyAt: lapsedAt + LAPSE_READ_ONLY_DAYS * DAY_MS,
+  deleteAt: lapsedAt + LAPSE_DELETE_DAYS * DAY_MS
+})
+
+/** The web app shows only paying, exporting, moving away and signing out. */
+export const isPausedAccess = (access: BillingAccess): boolean =>
+  access === 'frozen' || access === 'expired'
+
 /**
  * What an account on a plan may do:
  * - `unpaid`: signed up, never paid. Nothing but paying.

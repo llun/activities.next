@@ -3,6 +3,8 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import { Button } from '@/lib/components/ui/button'
+import { describePlanPrice } from '@/lib/services/billing/planPrice'
+import type { PlanPrices } from '@/lib/services/billing/plans'
 
 interface LandingAuthPanelProps {
   serviceName: string
@@ -12,6 +14,10 @@ interface LandingAuthPanelProps {
    * notice. Defaults to open.
    */
   signupOpen?: boolean
+  /** Closed only until tomorrow: the domain took all it may today. */
+  signupFull?: boolean
+  /** What an account costs; null where sign-up is free. */
+  prices?: PlanPrices | null
   /** The visited domain, for the closed notice ("birds.example isn't …"). */
   domain?: string
 }
@@ -29,6 +35,8 @@ interface LandingAuthPanelProps {
 export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
   serviceName,
   signupOpen = true,
+  signupFull = false,
+  prices = null,
   domain
 }) => {
   if (!signupOpen) {
@@ -48,11 +56,14 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
             </span>
             <div>
               <p className="text-sm font-medium">
-                Sign-ups on {serviceName} are closed
+                {signupFull
+                  ? 'Sign-ups are full for today'
+                  : `Sign-ups on ${serviceName} are closed`}
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                {domain ?? 'This server'} isn&apos;t accepting new members right
-                now.
+                {signupFull
+                  ? 'Come back tomorrow.'
+                  : `${domain ?? 'This server'} isn't accepting new members right now.`}
               </p>
             </div>
           </div>
@@ -68,9 +79,12 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
             </Button>
           </div>
 
-          <p className="mt-7 text-xs leading-relaxed text-muted-foreground">
-            Want to join {serviceName}? Ask the people who run it for an invite.
-          </p>
+          {signupFull ? null : (
+            <p className="mt-7 text-xs leading-relaxed text-muted-foreground">
+              Want to join {serviceName}? Ask the people who run it for an
+              invite.
+            </p>
+          )}
         </div>
       </div>
     )
@@ -83,7 +97,9 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
           Join {serviceName}
         </h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          Create an account or sign in to continue.
+          {prices
+            ? `${describePlanPrice(prices.month, 'month')} or ${describePlanPrice(prices.year, 'year')}. No ads, cancel any time.`
+            : 'Create an account or sign in to continue.'}
         </p>
 
         <div className="mt-7 flex flex-col gap-2.5">

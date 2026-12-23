@@ -11,11 +11,14 @@ import {
   AuthCardFooter
 } from '@/app/(nosidebar)/AuthCard'
 import { SignUpField, signUp } from '@/lib/client'
+import { PlanIntervalField } from '@/lib/components/billing/PlanIntervalField'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
 import { Checkbox } from '@/lib/components/ui/checkbox'
 import { Input } from '@/lib/components/ui/input'
+import { formatPlanPrice } from '@/lib/services/billing/planPrice'
+import type { BillingInterval, PlanPrices } from '@/lib/services/billing/plans'
 import { normalizeUsername } from '@/lib/utils/normalizeUsername'
 
 import { AgreementLabel } from './AgreementLabel'
@@ -27,6 +30,8 @@ interface Props {
   displayName: string
   /** Which of the domain's documents the agreement names; none hides it. */
   agreement: { terms: boolean; privacy: boolean } | null
+  /** Set where an account has to be paid for, with what it costs if known. */
+  payment?: { prices: PlanPrices | null } | null
 }
 
 const FIELD_ORDER: SignUpField[] = [
@@ -73,7 +78,12 @@ const describedBy = (
 // to instead of leaving the browser on a JSON page. Created, it goes where the
 // server sent it: the "Check your email" page, or sign-in when this server
 // sends no email.
-export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
+export const SignUpForm: FC<Props> = ({
+  domain,
+  displayName,
+  agreement,
+  payment = null
+}) => {
   const router = useRouter()
   const formRef = useRef<HTMLFormElement>(null)
   const [username, setUsername] = useState('')
@@ -81,6 +91,7 @@ export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
     Partial<Record<SignUpField, string>>
   >({})
   const [error, setError] = useState('')
+  const [interval, setBillingInterval] = useState<BillingInterval>('year')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // The server lowercases the handle and refuses a leading @, so show it as made.
@@ -185,6 +196,14 @@ export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
     >
       <AuthCardBody>
         {error ? <Alert title={error} /> : null}
+        {payment ? (
+          <PlanIntervalField
+            name="billing_interval"
+            value={interval}
+            onChange={setBillingInterval}
+            prices={payment.prices}
+          />
+        ) : null}
         {textField(
           'username',
           'Username',
@@ -261,6 +280,15 @@ export const SignUpForm: FC<Props> = ({ domain, displayName, agreement }) => {
         <Button type="submit" className="w-full" disabled={isSubmitting}>
           {isSubmitting ? 'Creating account…' : 'Create account'}
         </Button>
+        {payment ? (
+          <p className="text-muted-foreground text-center text-xs">
+            You pay
+            {payment.prices
+              ? ` ${formatPlanPrice(payment.prices[interval])}`
+              : ''}{' '}
+            on the next page, after you confirm your email.
+          </p>
+        ) : null}
         <AuthCardFooter>
           Already have an account?{' '}
           <Link

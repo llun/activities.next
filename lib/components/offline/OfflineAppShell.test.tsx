@@ -64,7 +64,9 @@ const mockGetClientBootstrapSnapshot = vi.fn()
 const mockGetOfflineTimeline = vi.fn()
 const mockSaveClientBootstrapSnapshot = vi.fn().mockResolvedValue(undefined)
 
+const mockClearAllOfflineData = vi.fn().mockResolvedValue(undefined)
 vi.mock('@/lib/client/offline', () => ({
+  clearAllOfflineData: () => mockClearAllOfflineData(),
   getActiveOfflineSession: () => mockGetActiveOfflineSession(),
   getClientBootstrapSnapshot: (actorId: string) =>
     mockGetClientBootstrapSnapshot(actorId),
@@ -145,6 +147,7 @@ vi.mock('@/lib/components/connection/ConnectionStatus', () => ({
   )
 }))
 vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
+  useDrafts: () => null,
   DraftsProvider: ({
     accountId,
     actorId,
@@ -1046,5 +1049,100 @@ describe('OfflineAppShell', () => {
     )
     expect(provider).toHaveAttribute('data-media-display', 'hide_all')
     expect(provider).toContainElement(linkedTimeline)
+  })
+
+  // The worker serves this shell for Home, so what the server Home and layout
+  // say about a plan that ended has to be here too.
+  describe('for a member whose plan ended', () => {
+    const lapsedAt = Date.UTC(2027, 0, 1, 12)
+    const openWith = async (access: 'read_only' | 'frozen', path = '/') => {
+      mockPathname = path
+      mockGetActiveOfflineSession.mockResolvedValue({
+        actorId: 'actor-1',
+        accountId: 'account-1'
+      })
+      mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+      // Cached while the plan was paid; the server knows better.
+      mockGetClientBootstrapSnapshot.mockResolvedValue(dummyBootstrap)
+      mockGetAccountBootstrap.mockResolvedValue({
+        ...dummyBootstrap,
+        planLapsed: { access, lapsedAt, interval: 'month' }
+      })
+      render(<OfflineAppShell />)
+      await waitFor(() => expect(mockGetAccountBootstrap).toHaveBeenCalled())
+    }
+
+    it('says so above the timeline', async () => {
+      await openWith('read_only')
+      expect(await screen.findByText(/Your plan ended on/)).toBeInTheDocument()
+      expect(screen.getByTestId('main-timeline')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Pay now' })).toHaveAttribute(
+        'href',
+        '/account/billing'
+      )
+    })
+
+    it('shows the paused page in place of the timeline', async () => {
+      await openWith('frozen')
+      expect(
+        await screen.findByRole('heading', { name: 'Your account is paused' })
+      ).toBeInTheDocument()
+      expect(screen.queryByTestId('main-timeline')).toBeNull()
+      expect(screen.queryByTestId('desktop-sidebar')).toBeNull()
+      // Signing out has to know of the posts this device has not sent.
+      expect(screen.getByTestId('drafts-provider')).toContainElement(
+        screen.getByRole('button', { name: 'Sign out' })
+      )
+    })
+
+    describe('with a paused page in the cache', () => {
+      const openCached = () => {
+        mockGetActiveOfflineSession.mockResolvedValue({
+          accountId: dummyBootstrap.accountId,
+          actorId: dummyBootstrap.actorId
+        })
+        mockGetOfflineTimeline.mockResolvedValue(dummyTimeline)
+        mockGetClientBootstrapSnapshot.mockResolvedValue({
+          ...dummyBootstrap,
+          planLapsed: { access: 'frozen', lapsedAt, interval: 'month' }
+        })
+        render(<OfflineAppShell />)
+      }
+
+      it('opens the timeline once it was paid, without the paused page first', async () => {
+        const answer = createDeferred<typeof dummyBootstrap>()
+        mockGetAccountBootstrap.mockReturnValue(answer.promise)
+        openCached()
+        await waitFor(() => expect(mockGetAccountBootstrap).toHaveBeenCalled())
+        expect(screen.queryByText('Your account is paused')).toBeNull()
+
+        answer.resolve(dummyBootstrap)
+        expect(await screen.findByTestId('main-timeline')).toBeInTheDocument()
+      })
+
+      it('leads to the sign-in when the session is gone, and forgets the cache', async () => {
+        mockGetAccountBootstrap.mockRejectedValue(
+          new TimelineRequestError('Unauthorized', 401)
+        )
+        openCached()
+        expect(await screen.findByText('Not signed in')).toBeInTheDocument()
+        expect(mockClearAllOfflineData).toHaveBeenCalledTimes(1)
+      })
+
+      it('stays paused when the server does not answer', async () => {
+        mockGetAccountBootstrap.mockRejectedValue(new TypeError('offline'))
+        openCached()
+        expect(
+          await screen.findByText('Your account is paused')
+        ).toBeInTheDocument()
+        expect(mockClearAllOfflineData).not.toHaveBeenCalled()
+      })
+    })
+
+    it('keeps the drafts of this device readable', async () => {
+      await openWith('frozen', '/drafts')
+      expect(await screen.findByTestId('desktop-sidebar')).toBeInTheDocument()
+      expect(screen.queryByText('Your account is paused')).toBeNull()
+    })
   })
 })

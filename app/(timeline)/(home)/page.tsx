@@ -1,11 +1,16 @@
 import { Metadata } from 'next'
+import { redirect } from 'next/navigation'
 
 import { MainPageTimeline } from '@/app/(timeline)/MainPageTimeline'
 import { Landing } from '@/app/(timeline)/landing/Landing'
+import { PlanLapsedNotice } from '@/lib/components/billing/PlanLapsedNotice'
 import { OfflineCacheSeeder } from '@/lib/components/offline/OfflineCacheSeeder'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getAccountPlan } from '@/lib/services/billing/accountPlan'
+import { BILLING_PATH } from '@/lib/services/billing/plans'
+import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
@@ -32,7 +37,10 @@ import { Timeline, parseTimelineNetwork } from '@/lib/services/timelines/types'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import { cleanJson } from '@/lib/utils/cleanJson'
-import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+import {
+  getActorFromSession,
+  getPayingActorFromSession
+} from '@/lib/utils/getActorFromSession'
 import { logger } from '@/lib/utils/logger'
 
 // Number of recent public posts previewed in the logged-out landing feed.
@@ -64,6 +72,12 @@ const Page = async ({ searchParams }: PageProps = {}) => {
   const session = await getServerAuthSession()
   const actor = await getActorFromSession(database, session)
   if (!actor) {
+    // Signed in, but the plan is not paid yet: every sign-in page sends people
+    // here, and this is as far as they get.
+    const payer = await getPayingActorFromSession(database, session)
+    if (payer?.account && (await getAccountPlan(database, payer.account.id))) {
+      return redirect(BILLING_PATH)
+    }
     // Logged-out visitors get the landing. The landing only previews the public
     // timeline once the server has a healthy number of public posts
     // (LANDING_FEED_MIN_POSTS); below that it shows the brand hero so a sparse
@@ -106,7 +120,12 @@ const Page = async ({ searchParams }: PageProps = {}) => {
       })
     }
     // The visited domain's name, the same one the page title uses.
-    const serviceName = getDomainDisplayName(await getVisitedDomainIdentity())
+    const identity = await getVisitedDomainIdentity()
+    const serviceName = getDomainDisplayName(identity)
+    const prices =
+      signUpDomain.open && signUpDomain.plan
+        ? await getPlanPrices(signUpDomain.plan)
+        : null
     return (
       <Landing
         host={host}
@@ -116,14 +135,20 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         )}
         serviceName={serviceName}
         signupOpen={signUpDomain.open}
+        signupFull={signUpDomain.full}
+        prices={prices}
+        paidDomain={
+          identity.isPaid ? { description: identity.description } : null
+        }
         domain={signUpDomain.domain}
       />
     )
   }
 
-  const [settings, blueskyAccount] = await Promise.all([
+  const [settings, blueskyAccount, plan] = await Promise.all([
     database.getActorSettings({ actorId: actor.id }),
-    database.getBlueskyAccount({ actorId: actor.id })
+    database.getBlueskyAccount({ actorId: actor.id }),
+    actor.account ? getAccountPlan(database, actor.account.id) : null
   ])
   // Opening Home keeps its Bluesky Home syncing, and catches up when it had
   // stopped (lib/services/bluesky/homeOpened.ts).
@@ -189,6 +214,11 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         profile={getActorProfile(actor)}
         isMediaUploadEnabled={Boolean(mediaStorage)}
         initialMedia={initialMedia}
+        composerNotice={
+          plan && plan.lapsedAt !== null ? (
+            <PlanLapsedNotice access={plan.access} lapsedAt={plan.lapsedAt} />
+          ) : null
+        }
         postLineLimit={settings?.postLineLimit}
       />
     </>

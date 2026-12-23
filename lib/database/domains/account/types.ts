@@ -2,7 +2,7 @@
 // actors minted for them, e-mail change and password reset).
 // lib/types/database/operations.ts re-exports them, so existing imports keep
 // working.
-import type { BillingPlan } from '@/lib/services/billing/plans'
+import type { BillingInterval, BillingPlan } from '@/lib/services/billing/plans'
 import type { Account } from '@/lib/types/domain/account'
 import type { Actor } from '@/lib/types/domain/actor'
 import type { Session } from '@/lib/types/domain/session'
@@ -21,6 +21,8 @@ export type CreateAccountParams = {
   // The plan the account has to pay for: it is then created unapproved, with
   // its pending plan row. Absent or null for a free sign-up.
   plan?: BillingPlan | null
+  // How the person chose to pay for it, when they were asked.
+  billingInterval?: BillingInterval | null
   // Refuses with SignUpLimitReachedError when this many accounts already
   // signed up on the domain since `since` (epoch ms); absent for no limit.
   signUpLimit?: { max: number; since: number } | null

@@ -55,6 +55,8 @@ export interface InstanceLimits {
   minPollExpirationSeconds: number
   /** Resolved `polls.maxExpirationSeconds` — bounds the duration picker. */
   maxPollExpirationSeconds: number
+  /** How many profiles the account's plan includes; null without a plan. */
+  maxProfiles: number | null
 }
 
 export const DEFAULT_INSTANCE_LIMITS: InstanceLimits = {
@@ -64,7 +66,8 @@ export const DEFAULT_INSTANCE_LIMITS: InstanceLimits = {
   maxPollOptions: MAX_POLL_OPTIONS,
   maxPollOptionCharacters: MAX_POLL_OPTION_CHARS,
   minPollExpirationSeconds: MIN_POLL_EXPIRATION_SECONDS,
-  maxPollExpirationSeconds: MAX_POLL_EXPIRATION_SECONDS
+  maxPollExpirationSeconds: MAX_POLL_EXPIRATION_SECONDS,
+  maxProfiles: null
 }
 
 // Rendering without a provider yields the defaults, so a consumer is never left
@@ -90,6 +93,7 @@ interface ProviderProps {
   maxPollOptionCharacters?: number
   minPollExpirationSeconds?: number
   maxPollExpirationSeconds?: number
+  maxProfiles?: number | null
   children: ReactNode
 }
 
@@ -101,6 +105,7 @@ export const InstanceLimitsProvider: FC<ProviderProps> = ({
   maxPollOptionCharacters,
   minPollExpirationSeconds,
   maxPollExpirationSeconds,
+  maxProfiles = null,
   children
 }) => {
   // Memoized so the context reference is stable across unrelated re-renders of
@@ -134,7 +139,8 @@ export const InstanceLimitsProvider: FC<ProviderProps> = ({
       maxPollExpirationSeconds: positiveIntegerOr(
         maxPollExpirationSeconds,
         DEFAULT_INSTANCE_LIMITS.maxPollExpirationSeconds
-      )
+      ),
+      maxProfiles
     }),
     [
       maxStatusCharacters,
@@ -143,7 +149,8 @@ export const InstanceLimitsProvider: FC<ProviderProps> = ({
       maxPollOptions,
       maxPollOptionCharacters,
       minPollExpirationSeconds,
-      maxPollExpirationSeconds
+      maxPollExpirationSeconds,
+      maxProfiles
     ]
   )
 

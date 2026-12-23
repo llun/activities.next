@@ -1,4 +1,4 @@
-import { getBillingAccess } from './access'
+import { getBillingAccess, getLapseDates } from './access'
 
 const NOW = Date.UTC(2027, 0, 31)
 const daysAgo = (days: number) => NOW - days * 24 * 60 * 60 * 1000
@@ -60,5 +60,19 @@ describe('getBillingAccess', () => {
         NOW
       )
     ).toBe(access)
+  })
+})
+
+describe('getLapseDates', () => {
+  it('names the moments the restrictions of getBillingAccess start', () => {
+    const lapsedAt = Date.UTC(2027, 0, 1)
+    const { readOnlyAt, deleteAt } = getLapseDates(lapsedAt)
+    const at = (now: number) =>
+      getBillingAccess(
+        { status: 'canceled', provider: 'stripe', lapsedAt },
+        now
+      )
+    expect([at(readOnlyAt - 1), at(readOnlyAt)]).toEqual(['grace', 'read_only'])
+    expect([at(deleteAt - 1), at(deleteAt)]).toEqual(['frozen', 'expired'])
   })
 })

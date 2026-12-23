@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 
 import { Status } from '@/lib/types/domain/status'
 
@@ -147,5 +148,53 @@ describe('Landing', () => {
       screen.getByText(/birds\.example isn.t accepting new members right now/)
     ).toBeInTheDocument()
     expect(screen.getByText(/Want to join Bird Notes\?/)).toBeInTheDocument()
+  })
+
+  describe('on a domain that sells a plan', () => {
+    const renderPaid = (props: Partial<ComponentProps<typeof Landing>> = {}) =>
+      render(
+        <Landing
+          host="paid.example"
+          currentTime={1_700_000_000_000}
+          statuses={[]}
+          serviceName="Paid"
+          prices={{
+            month: { amount: 100, currency: 'USD' },
+            year: { amount: 1200, currency: 'USD' }
+          }}
+          paidDomain={{ description: 'A calm place for photos.' }}
+          {...props}
+        />
+      )
+
+    it("names the price, and is nobody's own server", () => {
+      renderPaid()
+      expect(
+        screen.getByText('$1 a month or $12 a year. No ads, cancel any time.')
+      ).toBeInTheDocument()
+      expect(screen.getByText('A calm place for photos.')).toBeInTheDocument()
+      expect(screen.queryByText('Self-hosted')).toBeNull()
+      expect(screen.queryByText(/a server you own/)).toBeNull()
+    })
+
+    it('does without a description and a price', () => {
+      renderPaid({ prices: null, paidDomain: { description: '' } })
+      expect(
+        screen.getByText('Posts and fitness activity.')
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText('Create an account or sign in to continue.')
+      ).toBeInTheDocument()
+    })
+
+    it('says to come back tomorrow when today is full', () => {
+      renderPaid({ signupOpen: false, signupFull: true, prices: null })
+      expect(
+        screen.getByText('Sign-ups are full for today')
+      ).toBeInTheDocument()
+      expect(screen.getByText('Come back tomorrow.')).toBeInTheDocument()
+      expect(screen.queryByText(/invite/)).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Create account' })).toBeNull()
+    })
   })
 })

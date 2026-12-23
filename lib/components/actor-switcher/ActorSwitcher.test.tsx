@@ -15,6 +15,7 @@ import type { AnchorHTMLAttributes, ReactNode } from 'react'
 
 import { cancelActorDeletion, switchActor } from '@/lib/client'
 import { setActiveOfflineSession } from '@/lib/client/offline'
+import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import {
   isProfileUnloadAllowed,
   setDiscardProfileChangesPrompt,
@@ -226,6 +227,25 @@ describe('ActorSwitcher', () => {
 
       // No other profiles to switch to, and no visible label
       expect(screen.queryByText('Switch profile')).not.toBeInTheDocument()
+    })
+
+    it('does not offer another profile the plan has no room for', async () => {
+      render(
+        <InstanceLimitsProvider maxProfiles={1}>
+          <ActorSwitcher currentActor={alice} actors={[alice]} />
+        </InstanceLimitsProvider>
+      )
+      fireEvent.keyDown(
+        screen.getByRole('button', { name: 'Account menu for Alice' }),
+        { key: 'ArrowDown' }
+      )
+      await screen.findByRole('menu')
+      expect(
+        screen.getByRole('menuitem', { name: /View profile/ })
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('menuitem', { name: /Add another profile/ })
+      ).toBeNull()
     })
 
     it('strips custom emoji shortcodes from trigger accessible name', () => {

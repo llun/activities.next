@@ -1,6 +1,7 @@
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
+import type { BillingInterval } from '@/lib/services/billing/plans'
 import * as billingSetup from '@/lib/services/billing/setup'
 import {
   isEmailAllowedForSignUpDomain,
@@ -24,14 +25,15 @@ describe('signing up on a domain that sells a plan', () => {
   let database: Database
   let sequence = 0
 
-  const signUp = (host: string) => {
+  const signUp = (host: string, billingInterval?: BillingInterval) => {
     sequence += 1
     return registerAccount({
       database,
       username: `member${sequence}`,
       email: `member${sequence}@mail.example`,
       password: 'password123',
-      host
+      host,
+      billingInterval
     })
   }
   const accountOf = async (result: Awaited<ReturnType<typeof signUp>>) => {
@@ -96,8 +98,16 @@ describe('signing up on a domain that sells a plan', () => {
     })
   })
 
+  it.each([undefined, 'month', 'year'] as const)(
+    'keeps how the person chose to pay (%s)',
+    async (interval) => {
+      const { subscription } = await signUp(PAID, interval).then(accountOf)
+      expect(subscription?.billingInterval).toBe(interval ?? null)
+    }
+  )
+
   it('approves an account on a free domain at once, without a plan', async () => {
-    await expect(signUp(FREE).then(accountOf)).resolves.toMatchObject({
+    await expect(signUp(FREE, 'year').then(accountOf)).resolves.toMatchObject({
       approvedAt: expect.any(Number),
       subscription: null
     })

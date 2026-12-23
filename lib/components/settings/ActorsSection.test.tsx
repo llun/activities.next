@@ -13,6 +13,7 @@ import {
 
 import { cancelActorDeletion, setDefaultActor, switchActor } from '@/lib/client'
 import { setActiveOfflineSession } from '@/lib/client/offline/offlineDb'
+import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 
 import { ActorsSection } from './ActorsSection'
 
@@ -422,4 +423,26 @@ describe('ActorsSection', () => {
     ).toBeInTheDocument()
     expect(window.location.reload).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [null, true],
+    [3, true],
+    [2, false]
+  ])(
+    'with a plan of %s profiles, offers another next to two: %s',
+    (maxProfiles, isOffered) => {
+      render(
+        <InstanceLimitsProvider maxProfiles={maxProfiles}>
+          <ActorsSection
+            currentActor={actors[0]}
+            actors={actors}
+            currentDefault="actor-1"
+          />
+        </InstanceLimitsProvider>
+      )
+      expect(
+        screen.queryAllByRole('button', { name: 'Add profile' })
+      ).toHaveLength(isOffered ? 1 : 0)
+    }
+  )
 })

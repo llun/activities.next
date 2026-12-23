@@ -17,6 +17,7 @@ const mockGetAllServerSettings = vi.fn()
 const mockGetActorSettings = vi.fn()
 const mockCountOpenReports = vi.fn()
 const mockGetBlueskyAccount = vi.fn()
+const mockGetBillingSubscription = vi.fn()
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -32,7 +33,7 @@ vi.mock('@/lib/database', () => ({
     getActorSettings: mockGetActorSettings,
     countOpenReports: mockCountOpenReports,
     getBlueskyAccount: mockGetBlueskyAccount,
-    getBillingSubscription: async () => null
+    getBillingSubscription: mockGetBillingSubscription
   }))
 }))
 
@@ -64,16 +65,19 @@ vi.mock('@/lib/components/instance-limits', () => ({
   InstanceLimitsProvider: ({
     maxStatusCharacters,
     maxMediaAttachments,
+    maxProfiles,
     children
   }: {
     maxStatusCharacters?: number
     maxMediaAttachments?: number
+    maxProfiles?: number | null
     children: ReactNode
   }) => (
     <div
       data-testid="instance-limits"
       data-max={maxStatusCharacters}
       data-max-media-attachments={maxMediaAttachments}
+      data-max-profiles={String(maxProfiles)}
     >
       {children}
     </div>
@@ -132,6 +136,21 @@ vi.mock('@/lib/components/connection/ConnectionStatus', () => ({
   ConnectionStatusStrip: () => <div data-testid="connection-strip" />,
   ConnectionStatusHeaderStrip: () => (
     <div data-testid="connection-header-strip" />
+  )
+}))
+vi.mock('@/app/(timeline)/PausedAccount', () => ({
+  PausedAccount: ({
+    access,
+    interval,
+    children
+  }: {
+    access: string
+    interval: string
+    children: ReactNode
+  }) => (
+    <div data-testid="paused" data-access={access} data-interval={interval}>
+      {children}
+    </div>
   )
 }))
 vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
@@ -223,6 +242,7 @@ describe('(timeline) Layout', () => {
     mockGetLists.mockResolvedValue([])
     mockGetActorSettings.mockResolvedValue(undefined)
     mockGetBlueskyAccount.mockResolvedValue(null)
+    mockGetBillingSubscription.mockResolvedValue(null)
     mockGetAllServerSettings.mockResolvedValue([
       { key: 'posts.maxCharacters', value: 1000 }
     ])
@@ -469,5 +489,63 @@ describe('(timeline) Layout', () => {
     // The count belongs to the drawer's Notifications row, not the menu
     // button, so it reaches the drawer and nothing else.
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute('data-unread', '5')
+  })
+
+  describe('for an account on a plan', () => {
+    const DAY = 24 * 60 * 60 * 1000
+    const lapsed = (days: number) => ({
+      plan: 'shared',
+      status: 'canceled',
+      provider: 'stripe',
+      billingInterval: 'month',
+      lapsedAt: Date.now() - days * DAY
+    })
+
+    beforeEach(() => {
+      mockGetActorFromSession.mockResolvedValue(signedInActor as never)
+    })
+
+    it('publishes how many profiles the plan includes', async () => {
+      mockGetBillingSubscription.mockResolvedValue({
+        ...lapsed(0),
+        status: 'active',
+        lapsedAt: null
+      })
+      await renderLayout()
+      expect(screen.getByTestId('instance-limits')).toHaveAttribute(
+        'data-max-profiles',
+        '1'
+      )
+      expect(screen.queryByTestId('paused')).toBeNull()
+    })
+
+    it('publishes no such cap without a plan', async () => {
+      await renderLayout()
+      expect(screen.getByTestId('instance-limits')).toHaveAttribute(
+        'data-max-profiles',
+        'null'
+      )
+    })
+
+    it('keeps the app while the account is only read-only', async () => {
+      mockGetBillingSubscription.mockResolvedValue(lapsed(44))
+      await renderLayout()
+      expect(screen.getByTestId('sidebar')).toBeInTheDocument()
+      expect(screen.queryByTestId('paused')).toBeNull()
+    })
+
+    it.each([
+      [46, 'frozen'],
+      [91, 'expired']
+    ])('pauses the app %i days after the plan ended', async (days, access) => {
+      mockGetBillingSubscription.mockResolvedValue(lapsed(days))
+      await renderLayout()
+      const paused = screen.getByTestId('paused')
+      expect(paused).toHaveAttribute('data-access', access)
+      expect(paused).toHaveAttribute('data-interval', 'month')
+      expect(paused).toContainElement(screen.getByTestId('child'))
+      expect(screen.queryByTestId('sidebar')).toBeNull()
+      expect(screen.queryByTestId('mobile-nav')).toBeNull()
+    })
   })
 })

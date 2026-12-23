@@ -194,7 +194,8 @@ describe('GET /api/v1/accounts/bootstrap', () => {
       maxPollOptions: 4,
       maxPollOptionCharacters: 50,
       minPollExpirationSeconds: 300,
-      maxPollExpirationSeconds: 2592000
+      maxPollExpirationSeconds: 2592000,
+      maxProfiles: null
     })
     expect(data.features).toEqual({ fitness: true })
 
@@ -415,5 +416,36 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     expect(data).toEqual({ error: 'Internal Server Error' })
     expect(errorSpy).toHaveBeenCalled()
     errorSpy.mockRestore()
+  })
+
+  it("tells the member's own app that the plan ended, and no other", async () => {
+    const lapsedAt = Date.now() - 50 * 24 * 60 * 60 * 1000
+    mockDatabase.getBillingSubscription.mockResolvedValue({
+      plan: 'shared',
+      status: 'canceled',
+      provider: 'stripe',
+      billingInterval: 'month',
+      lapsedAt
+    })
+    const get = async (headers?: HeadersInit) =>
+      (
+        await GET(
+          new NextRequest('https://llun.test/api/v1/accounts/bootstrap', {
+            headers
+          }),
+          { params: Promise.resolve({}) }
+        )
+      ).json()
+
+    const own = await get()
+    expect(own.planLapsed).toEqual({
+      access: 'frozen',
+      lapsedAt,
+      interval: 'month'
+    })
+    expect(own.instanceLimits.maxProfiles).toBe(1)
+    expect(await get({ Authorization: 'Bearer token' })).not.toHaveProperty(
+      'planLapsed'
+    )
   })
 })

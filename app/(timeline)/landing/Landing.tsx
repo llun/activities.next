@@ -1,6 +1,7 @@
 import { FC } from 'react'
 
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
+import type { PlanPrices } from '@/lib/services/billing/plans'
 import type { Status } from '@/lib/types/domain/status'
 
 import { LandingAuthPanel } from './LandingAuthPanel'
@@ -19,6 +20,12 @@ interface LandingProps {
    * closed" notice. Defaults to open.
    */
   signupOpen?: boolean
+  /** Closed only because the domain took as many sign-ups today as it may. */
+  signupFull?: boolean
+  /** What an account costs where sign-ups have to be paid for. */
+  prices?: PlanPrices | null
+  /** A domain that sells a plan, which is nobody's own server. */
+  paidDomain?: { description: string } | null
   /** The visited domain, named in the "sign-ups are closed" notice. */
   domain?: string
 }
@@ -37,6 +44,9 @@ export const Landing: FC<LandingProps> = ({
   statuses,
   serviceName,
   signupOpen = true,
+  signupFull = false,
+  prices = null,
+  paidDomain = null,
   domain
 }) => {
   const hasPublicPosts = statuses.length > 0
@@ -53,13 +63,15 @@ export const Landing: FC<LandingProps> = ({
             statuses={statuses}
           />
         ) : (
-          <LandingHero serviceName={serviceName} />
+          <LandingHero serviceName={serviceName} paidDomain={paidDomain} />
         )}
       </div>
       <div className="flex min-h-0 flex-col bg-background/80 md:overflow-y-auto">
         <LandingAuthPanel
           serviceName={serviceName}
           signupOpen={signupOpen}
+          signupFull={signupFull}
+          prices={prices}
           domain={domain}
         />
       </div>

@@ -101,7 +101,7 @@ describe('Stripe subscriptions', () => {
         'subscription_data[metadata][accountId]': accountId,
         'managed_payments[enabled]': 'true',
         success_url:
-          'https://pay.example/settings/billing?checkout={CHECKOUT_SESSION_ID}'
+          'https://pay.example/account/billing?checkout={CHECKOUT_SESSION_ID}'
       })
       expect(sent).not.toHaveProperty('customer')
       // Nothing is given before it is paid.
@@ -186,7 +186,7 @@ describe('Stripe subscriptions', () => {
     await expect(createPortalUrl(database, actor)).resolves.toContain('portal')
     expect(Object.fromEntries(fake.calls.at(-1)!.params)).toEqual({
       customer: 'cus_p',
-      return_url: 'https://pay.example/settings/billing'
+      return_url: 'https://pay.example/account/billing'
     })
   })
 

@@ -136,4 +136,16 @@ describe('useInstanceLimits', () => {
       )
     }
   )
+
+  it('has no profile cap unless the plan sets one', () => {
+    const Probe: FC = () => <>{String(useInstanceLimits().maxProfiles)}</>
+    const { container, rerender } = render(<Probe />)
+    expect(container).toHaveTextContent('null')
+    rerender(
+      <InstanceLimitsProvider maxProfiles={1}>
+        <Probe />
+      </InstanceLimitsProvider>
+    )
+    expect(container).toHaveTextContent('1')
+  })
 })

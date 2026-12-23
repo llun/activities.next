@@ -5,6 +5,7 @@ import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import type { DomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
@@ -25,6 +26,10 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 
 vi.mock('@/lib/services/domains/visitedSignUpDomain', () => ({
   getVisitedSignUpDomain: vi.fn()
+}))
+
+vi.mock('@/lib/services/billing/stripe/prices', () => ({
+  getPlanPrices: vi.fn()
 }))
 
 vi.mock('@/lib/services/domains/domainIdentity', () => ({
@@ -59,12 +64,24 @@ const renderPage = async (overrides: Partial<DomainIdentity> = {}) => {
 
 describe('sign-up page', () => {
   beforeEach(() => {
+    // The radio buttons measure themselves.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
     vi.mocked(getServerAuthSession).mockResolvedValue(null)
     vi.mocked(getVisitedSignUpDomain).mockResolvedValue({
       open: true,
       domain: 'run.example',
       displayName: 'Run Club'
     } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('has no agreement checkbox when the domain has neither document', async () => {
@@ -113,5 +130,58 @@ describe('sign-up page', () => {
       })
     ).toBeRequired()
     expect(screen.queryByRole('link', { name: 'terms of service' })).toBeNull()
+  })
+
+  it('says nothing of paying on a domain that sells no plan', async () => {
+    await renderPage()
+
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.queryByText(/You pay/)).toBeNull()
+    expect(getPlanPrices).not.toHaveBeenCalled()
+  })
+
+  it('asks how to pay on a domain that sells a plan', async () => {
+    vi.mocked(getVisitedSignUpDomain).mockResolvedValue({
+      open: true,
+      full: false,
+      plan: 'shared',
+      domain: 'paid.example',
+      displayName: 'Paid'
+    } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+    vi.mocked(getPlanPrices).mockResolvedValue({
+      month: { amount: 100, currency: 'USD' },
+      year: { amount: 1200, currency: 'USD' }
+    })
+    await renderPage()
+
+    expect(getPlanPrices).toHaveBeenCalledWith('shared')
+    expect(screen.getByRole('radio', { name: /\$12 a year/ })).toBeChecked()
+  })
+
+  it('says to come back when the domain took all it may today', async () => {
+    vi.mocked(getVisitedSignUpDomain).mockResolvedValue({
+      open: false,
+      full: true,
+      plan: 'shared',
+      domain: 'paid.example',
+      displayName: 'Paid'
+    } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+    await renderPage()
+
+    expect(
+      screen.getByRole('heading', { name: 'Sign-ups are full for today' })
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Email')).toBeNull()
+    expect(
+      screen.getByRole('link', { name: 'Back to sign in' })
+    ).toHaveAttribute('href', '/auth/signin')
+  })
+
+  it('leads to the start page when sign-ups are closed', async () => {
+    vi.mocked(getVisitedSignUpDomain).mockResolvedValue({
+      open: false,
+      full: false
+    } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+    await expect(renderPage()).rejects.toThrow('REDIRECT:/')
   })
 })

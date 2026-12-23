@@ -3,15 +3,15 @@ import { z } from 'zod'
 import { buildBaseURL, getBaseURL, getConfig } from '@/lib/config'
 import { getBillingConfig } from '@/lib/config/billing'
 import type { Database } from '@/lib/database/types'
-import type { BillingInterval } from '@/lib/services/billing/plans'
+import {
+  BILLING_PATH,
+  type BillingInterval
+} from '@/lib/services/billing/plans'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import type { Actor } from '@/lib/types/domain/actor'
 
 import { StripeError, type StripeParams, requestStripe } from './request'
-
-/** The page that Stripe sends people back to. */
-export const BILLING_PATH = '/settings/billing'
 
 // Stripe allows 30 minutes to a day.
 const CHECKOUT_SECONDS = 60 * 60

@@ -13,9 +13,11 @@ vi.mock('next/navigation', () => ({
   usePathname: vi.fn()
 }))
 
+const getBillingSubscription = vi.fn()
 vi.mock('@/lib/database', () => ({
   getDatabase: vi.fn(() => ({
-    getActorsForAccount: vi.fn().mockResolvedValue([{}, {}, {}])
+    getActorsForAccount: vi.fn().mockResolvedValue([{}, {}, {}]),
+    getBillingSubscription
   }))
 }))
 
@@ -159,5 +161,19 @@ describe('Account Layout', () => {
     expect(screen.getByRole('link', { name: /Profiles/ })).toHaveTextContent(
       '3 profiles: switch, set the default, add one'
     )
+  })
+
+  it('lists Plan & payment only for an account on a plan', async () => {
+    getBillingSubscription.mockResolvedValueOnce({
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      lapsedAt: null
+    })
+    await renderLayout('/account/security')
+    const menu = await openMenu()
+    expect(
+      within(menu).getByRole('menuitem', { name: /Plan & payment/ })
+    ).toHaveAttribute('href', '/account/billing')
   })
 })
