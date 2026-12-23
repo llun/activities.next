@@ -4,6 +4,7 @@ import {
   arePdsSpaceMembersPublished,
   assertNotPdsSpacePolicyRecord,
   decidePdsSpaceRead,
+  doesPdsSpacePolicyOnlyClose,
   isPdsMemberspace,
   isPdsSpacePolicyPublished,
   isSamePdsSpacePolicyType,
@@ -168,6 +169,79 @@ it('says what a policy publishes, and whether two are of one type', () => {
   }
   expect(isSamePdsSpacePolicyType(both, memberspace())).toBe(true)
   expect(isSamePdsSpacePolicyType(both, personal)).toBe(false)
+})
+
+describe('doesPdsSpacePolicyOnlyClose', () => {
+  const personal = JSON.stringify(PERSONAL)
+  const open = { publicRead: true, publicWrite: true }
+  const [A, B] = [APP, 'https://b.example/client.json']
+
+  it.each<[string, string, string]>([
+    ['reading ends', memberspace(open), memberspace({ publicWrite: true })],
+    ['writing ends', memberspace(open), memberspace({ publicRead: true })],
+    ['only some apps', memberspace(), memberspace({ allowedApps: [A] })],
+    [
+      'fewer apps',
+      memberspace({ allowedApps: [A, B] }),
+      memberspace({ allowedApps: [B] })
+    ],
+    [
+      'nobody but the authority',
+      memberspace({ publishMembers: true }),
+      personal
+    ],
+    [
+      'and less is shown',
+      memberspace({ ...open, publishPolicy: true, publishMembers: true }),
+      memberspace()
+    ]
+  ])('is true when %s', (_, from, to) => {
+    expect(doesPdsSpacePolicyOnlyClose(from, to)).toBe(true)
+    expect(doesPdsSpacePolicyOnlyClose(to, from)).toBe(false)
+  })
+
+  it.each<[string, string | null, string]>([
+    ['nothing changes', memberspace(open), memberspace(open)],
+    [
+      'the apps change order',
+      memberspace({ allowedApps: [A, B] }),
+      memberspace({ allowedApps: [B, A] })
+    ],
+    [
+      'one app replaces another',
+      memberspace({ allowedApps: [A] }),
+      memberspace({ allowedApps: [B] })
+    ],
+    [
+      'any app may come in',
+      memberspace({ publicRead: true, allowedApps: [A] }),
+      memberspace()
+    ],
+    [
+      'reading ends and writing starts',
+      memberspace({ publicRead: true }),
+      memberspace({ publicWrite: true })
+    ],
+    [
+      'the policy is published too',
+      memberspace(open),
+      memberspace({ publishPolicy: true })
+    ],
+    [
+      'the members are published too',
+      memberspace(open),
+      memberspace({ publishMembers: true })
+    ],
+    [
+      'only less is shown',
+      memberspace({ publishMembers: true }),
+      memberspace()
+    ],
+    ['the space was personal', personal, memberspace()],
+    ['the old policy cannot be read', '{', memberspace()]
+  ])('is false when %s', (_, from, to) => {
+    expect(doesPdsSpacePolicyOnlyClose(from, to)).toBe(false)
+  })
 })
 
 it('spells the record key of a member', () => {

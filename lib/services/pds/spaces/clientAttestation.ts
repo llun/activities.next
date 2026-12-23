@@ -41,9 +41,15 @@ const MAX_LIFETIME_SECONDS = 5 * 60
 const MAX_KEYS = 20
 const MAX_KEY_LENGTH = 512
 
+type ClientKeys = {
+  keys: JWK[]
+  /** Where they were read, when not in the app's document. */
+  at: { host: string } | null
+}
+
 // Read again at most once a minute for a key the app does not publish: anyone
 // can sign with one.
-const remembered = new PdsRememberedKeys<JWK[]>({
+const remembered = new PdsRememberedKeys<ClientKeys>({
   max: 5_000,
   refreshEveryMs: 60 * 1000
 })
@@ -94,22 +100,25 @@ const toSigningKeys = (keys: JWK[]): JWK[] | null => {
 }
 
 // The client's keys now, null for none, or undefined when its site could not
-// say. Its document may name another host for its keys, which is counted too.
+// say. Its document may name another host for its keys, which is counted too:
+// `PdsSpaceLookupLimitError` when that one has no lookup left.
 const readKeys = async (
   database: Database,
+  req: Request,
   clientId: string
-): Promise<JWK[] | null | undefined> => {
+): Promise<ClientKeys | null | undefined> => {
   try {
     const client = await readPdsOAuthClient(clientId)
     const { jwks, jwks_uri: uri } = client.metadata
-    if (!jwks && uri) {
-      const limit = await consumePdsSpaceLookupHostRateLimit(database, {
-        host: new URL(uri).hostname
-      })
-      if (!limit.allowed) return undefined
+    const at = !jwks && uri ? { host: new URL(uri).hostname } : null
+    if (at) {
+      const limit = await consumePdsSpaceLookupHostRateLimit(database, req, at)
+      if (!limit.allowed) throw new PdsSpaceLookupLimitError(limit)
     }
-    const keys = await readClientJwks(client)
-    return keys && toSigningKeys(keys)
+    const published = await readClientJwks(client)
+    if (!published) return undefined
+    const keys = toSigningKeys(published)
+    return keys && { keys, at }
   } catch (error) {
     // Its own log line says why.
     if (error instanceof PdsOAuthClientUnavailableError) return undefined
@@ -120,10 +129,10 @@ const readKeys = async (
 
 // The one key the token names, or the only one that could have signed it.
 const findKey = (
-  keys: JWK[] | null,
+  known: ClientKeys | null,
   { alg, kid }: { alg: string; kid?: unknown }
 ): JWK | null => {
-  const matches = (keys ?? []).filter(
+  const matches = (known?.keys ?? []).filter(
     (key) =>
       (kid === undefined || key.kid === kid) &&
       (key.alg === undefined || key.alg === alg) &&
@@ -167,9 +176,13 @@ export const verifyPdsClientAttestation = async (
   }
 
   const at = { host: new URL(clientId).hostname }
-  const check = () => checkPdsSpaceLookupRateLimit(database, req, about, at)
+  const check = (known: ClientKeys | null) =>
+    checkPdsSpaceLookupRateLimit(database, req, about, [
+      at,
+      ...(known?.at ? [known.at] : [])
+    ])
   const refuse = async (message: string, cause?: unknown) => {
-    const refusal = await check()
+    const refusal = await check(known)
     return refusal
       ? new PdsSpaceLookupLimitError(refusal)
       : invalid(message, cause)
@@ -179,12 +192,12 @@ export const verifyPdsClientAttestation = async (
       forceRefresh,
       spend: () => consumePdsSpaceLookupRateLimit(database, req, about, at),
       check,
-      read: () => readKeys(database, clientId)
+      read: () => readKeys(database, req, clientId)
     })
-  const keys = await resolve(false)
+  const known = await resolve(false)
   // Read again once for a key not seen before: the client may have added it.
   const key =
-    keys && (findKey(keys, header) ?? findKey(await resolve(true), header))
+    known && (findKey(known, header) ?? findKey(await resolve(true), header))
   if (!key) throw await refuse('Could not resolve a key of the client')
   try {
     await verifyJwtWithJwk(token, key, { alg, typ: CLIENT_ATTESTATION_TYP })

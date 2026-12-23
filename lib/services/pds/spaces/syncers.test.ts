@@ -637,20 +637,23 @@ describe('Notices to the services that sync a space', () => {
       await write(ref)
       await run(takeJob(DELIVER_SPACE_UPDATE_JOB_NAME))
       const job = takeJob(DELIVER_SPACE_NOTICES_JOB_NAME)
-      const spend = (share: string) =>
-        consumePdsSpaceSyncerCallRateLimit(database, {
-          authority: OWNER,
-          space: ref.toString(),
-          origin: 'https://lapsed.example',
-          share,
-          calls: PDS_SPACE_SYNCER_SHARES.authorityAndHost.each
-        })
-      expect((await spend(PDS_SPACE_EXPIRY_NOTICES)).allowed).toBe(true)
+      const { others, calls } = PDS_SPACE_SYNCER_SHARES.authorityAndHost
+      const spend = async (share: string) =>
+        (
+          await consumePdsSpaceSyncerCallRateLimit(database, {
+            authority: OWNER,
+            space: ref.toString(),
+            origin: 'https://lapsed.example',
+            share,
+            calls
+          })
+        ).allowed
+      expect(await spend(PDS_SPACE_EXPIRY_NOTICES)).toBe(true)
       await run(job)
       expect(told()).toEqual([])
-      expect((await spend('did:plc:a')).allowed).toBe(true)
-      expect((await spend('did:plc:b')).allowed).toBe(true)
-      expect((await spend('did:plc:c')).allowed).toBe(false)
+      expect(others).toBe(2 * calls)
+      expect(await spend('did:plc:a')).toBe(true)
+      expect(await spend('did:plc:b')).toBe(false)
       takeJobs()
       await deletePdsSpaceForAccount(database, { did: OWNER, ref })
       await run(takeJob(DELIVER_SPACE_NOTICES_JOB_NAME))
@@ -820,19 +823,21 @@ describe('Notices to the services that sync a space', () => {
       expect(await sweep(HOUR + MINUTE)).toEqual([])
     })
 
-    it('are queued again whatever waits for suspended accounts before them', async () => {
-      const window = Date.now() + WINDOW
-      // More than one page of them, whose notices end at the same time.
-      const waiting = Array.from({ length: 1_001 }, (_, i) => `at:waiting/${i}`)
-      for (let i = 0; i < waiting.length; i += 50) {
-        const uris = waiting.slice(i, i + 50)
+    // Spaces of `authorityDid`, each owed a notice never tried, until `window`.
+    const lose = async (
+      uris: string[],
+      authorityDid: string,
+      window: number
+    ) => {
+      for (let i = 0; i < uris.length; i += 50) {
+        const some = uris.slice(i, i + 50)
         await db
           .insertInto('pds_spaces')
           .values(
-            uris.map((uri) => ({
+            some.map((uri) => ({
               did: OWNER,
               uri,
-              authorityDid: 'did:plc:gonegonegonegonegonegone',
+              authorityDid,
               spaceType: TYPE,
               skey: uri
             }))
@@ -841,7 +846,7 @@ describe('Notices to the services that sync a space', () => {
         const ids = await db
           .selectFrom('pds_spaces')
           .select('id')
-          .where('uri', 'in', uris)
+          .where('uri', 'in', some)
           .execute()
         await db
           .insertInto('pds_space_notify_registrations')
@@ -860,6 +865,55 @@ describe('Notices to the services that sync a space', () => {
           )
           .execute()
       }
+    }
+    const forget = async () => {
+      await db
+        .deleteFrom('pds_space_notify_registrations')
+        .where('registrationKey', 'like', 'k%')
+        .where('token', '=', 't')
+        .execute()
+      await db
+        .deleteFrom('pds_spaces')
+        .where('uri', 'like', 'at:waiting/%')
+        .execute()
+    }
+
+    it('are queued again 500 a sweep', async () => {
+      const window = Date.now() + WINDOW
+      const uris = Array.from({ length: 502 }, (_, i) => `at:waiting/${i}`)
+      await lose(uris, OWNER, window)
+      try {
+        const now = window - WINDOW + 2 * HOUR
+        const sweep = async () => {
+          const queued = await requeueLostPdsSpaceNotices(database, { now })
+          const ids = takeJobs().map(
+            ({ data }) => (data as { spaceId: number }).spaceId
+          )
+          expect(ids).toHaveLength(queued)
+          await db
+            .updateTable('pds_space_notify_registrations')
+            .set({ noticeAttempts: 1 })
+            .where('spaceId', 'in', ids.length > 0 ? ids : [0])
+            .execute()
+          return ids
+        }
+        const first = await sweep()
+        expect(first).toHaveLength(500)
+        // The rest once those were tried.
+        const rest = await sweep()
+        expect(rest.length).toBeGreaterThanOrEqual(2)
+        expect(new Set([...first, ...rest]).size).toBe(500 + rest.length)
+        expect(await sweep()).toEqual([])
+      } finally {
+        await forget()
+      }
+    })
+
+    it('are queued again whatever waits for suspended accounts before them', async () => {
+      const window = Date.now() + WINDOW
+      // More than one page of them, whose notices end at the same time.
+      const waiting = Array.from({ length: 1_001 }, (_, i) => `at:waiting/${i}`)
+      await lose(waiting, 'did:plc:gonegonegonegonegonegone', window)
       try {
         const { ref, id } = await newSpace()
         await register(id)
@@ -881,15 +935,7 @@ describe('Notices to the services that sync a space', () => {
         ).toHaveLength(1)
       } finally {
         vi.useRealTimers()
-        await db
-          .deleteFrom('pds_space_notify_registrations')
-          .where('registrationKey', 'like', 'k%')
-          .where('token', '=', 't')
-          .execute()
-        await db
-          .deleteFrom('pds_spaces')
-          .where('uri', 'like', 'at:waiting/%')
-          .execute()
+        await forget()
       }
     })
 

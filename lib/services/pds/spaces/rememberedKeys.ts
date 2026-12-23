@@ -4,8 +4,8 @@ import { xrpcRateLimitExceededResponse } from '@/lib/services/pds/xrpc'
 
 // The keys others sign Spaces calls with, a DID's or an app's, as they were
 // last read. Anyone can name a DID or an app and so spend the lookups of an
-// account: once they are gone, those whose key was read within the hour are
-// still served and only the others are refused.
+// account or a host: once they are gone, those whose key was read within the
+// hour are still served and only the others are refused.
 
 const FOUND_TTL_MS = 10 * 60 * 1000
 const MISSING_TTL_MS = 60 * 1000
@@ -41,9 +41,12 @@ type Resolve<T> = {
   forceRefresh: boolean
   /** Spends one lookup. */
   spend: () => Promise<PdsRateLimitResult>
-  /** The refusal `spend` would answer, spending nothing. */
-  check: () => Promise<PdsRateLimitResult | null>
-  /** The key now, null for none, or undefined when nobody could say. */
+  /** The refusal reading `known` again would answer, spending nothing. */
+  check: (known: T | null) => Promise<PdsRateLimitResult | null>
+  /**
+   * The key now, null for none, or undefined when nobody could say. Throws
+   * `PdsSpaceLookupLimitError` when another host it must ask has no lookup left.
+   */
   read: () => Promise<T | null | undefined>
 }
 
@@ -82,10 +85,11 @@ export class PdsRememberedKeys<T> {
    * for one), else as `read` finds it, for one lookup. When it cannot be read,
    * the last one found counts for an hour after it was; it is asked for again
    * each minute while the directory or host fails, and on each call while
-   * there is no lookup to spend. An answer, another key or none, always
-   * replaces it. `PdsSpaceLookupLimitError` when there is no lookup for a key
-   * that is not remembered, is known to be missing or did not match
-   * (`forceRefresh`), so they all read the same.
+   * there is no lookup to spend. It does not count for a caller that spent its
+   * own lookups, who could keep a replaced key good that way. An answer, another
+   * key or none, always replaces it. `PdsSpaceLookupLimitError` when there is no
+   * lookup for a key that is not remembered, is known to be missing or did not
+   * match (`forceRefresh`), so they all read the same.
    */
   async resolve(
     id: string,
@@ -100,19 +104,28 @@ export class PdsRememberedKeys<T> {
         : entry.expiresAt > now)
     if (isRecent) {
       if (entry.found && !forceRefresh) return entry.found
-      const refusal = await check()
+      const refusal = await check(entry.found)
       if (refusal) throw new PdsSpaceLookupLimitError(refusal)
       return entry.found
     }
 
     const limit = await spend()
     if (!limit.allowed) {
-      const known = forceRefresh ? null : this.#stillGood(id)
+      const known =
+        forceRefresh || limit.reportable ? null : this.#stillGood(id)
       if (known) return known.found
       throw new PdsSpaceLookupLimitError(limit)
     }
     if (entry) entry.askedAt = now
-    const found = await read()
+    let found: T | null | undefined
+    let refused: PdsSpaceLookupLimitError | null = null
+    try {
+      found = await read()
+    } catch (error) {
+      if (!(error instanceof PdsSpaceLookupLimitError)) throw error
+      if (error.limit.reportable) throw error
+      refused = error
+    }
     const readAt = Date.now()
     if (found === undefined) {
       // Read again: another call may have got an answer since.
@@ -126,6 +139,8 @@ export class PdsRememberedKeys<T> {
         }
         return known.found
       }
+      // Not known to be missing.
+      if (refused) throw refused
     }
     this.#put(id, {
       found: found ?? null,

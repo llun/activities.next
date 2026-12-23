@@ -114,6 +114,36 @@ export const isPdsSpacePolicyPublished = (policy: string | null): boolean =>
 export const arePdsSpaceMembersPublished = (policy: string | null): boolean =>
   readMemberspace(policy)?.publishMembers === true
 
+/**
+ * Whether going from the stored policy `current` to `next` only takes access
+ * away: from anyone, from an app, or from the whole member list, with nobody
+ * let in and nothing more shown to the space's readers.
+ */
+export const doesPdsSpacePolicyOnlyClose = (
+  current: string | null,
+  next: string
+): boolean => {
+  const from = readMemberspace(current)
+  if (!from) return false
+  const to = readMemberspace(next)
+  // Only the authority is left.
+  if (!to) return readPolicy(next) !== null
+  const opens = (['publicRead', 'publicWrite'] as const).map(
+    (key) => Number(to[key]) - Number(from[key])
+  )
+  const isEveryIn = (apps?: string[], others?: string[]) =>
+    !others || (apps?.every((app) => others.includes(app)) ?? false)
+  const mayGain =
+    opens.includes(1) ||
+    !isEveryIn(to.allowedApps, from.allowedApps) ||
+    (to.publishPolicy && !from.publishPolicy) ||
+    (to.publishMembers && !from.publishMembers)
+  return (
+    !mayGain &&
+    (opens.includes(-1) || !isEveryIn(from.allowedApps, to.allowedApps))
+  )
+}
+
 /** An account as a space's policy sees it. */
 export type PdsSpaceCaller = {
   authorityDid: string

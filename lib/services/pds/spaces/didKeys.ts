@@ -113,7 +113,7 @@ const readRemoteKey = async (
  * last key read stays good for an hour after it was read
  * (`PdsRememberedKeys`), so nobody can push a good key out with bad signatures.
  * Each read spends one of the lookups of the client behind `req`, of the hosted
- * account the call is `about` and of the host asked
+ * account the call is `about` and of the did:web host asked
  * (`PdsSpaceLookupLimitError` once any of them has none).
  */
 export const resolvePdsSpaceSigningKey = async (
@@ -140,7 +140,7 @@ export const resolvePdsSpaceSigningKey = async (
   const key = await remembered.resolve(did, {
     forceRefresh,
     spend: () => consumePdsSpaceLookupRateLimit(database, req, about, at),
-    check: () => checkPdsSpaceLookupRateLimit(database, req, about, at),
+    check: () => checkPdsSpaceLookupRateLimit(database, req, about, [at]),
     read: () => readRemoteKey(did)
   })
   if (!key) throw unresolved()

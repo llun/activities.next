@@ -43,6 +43,7 @@ import { preparePdsRecordPayload } from '@/lib/services/pds/prepare'
 import {
   PDS_WRITE_POINTS,
   type PdsRateLimitResult,
+  consumePdsSpaceMemberRemovalRateLimit,
   consumePdsSpaceWriteRateLimit
 } from '@/lib/services/pds/rateLimit'
 import { assertPdsRepoAvailable } from '@/lib/services/pds/reads'
@@ -57,6 +58,7 @@ import {
   PUBLISHED_COLLECTIONS,
   arePdsSpaceMembersPublished,
   assertNotPdsSpacePolicyRecord,
+  doesPdsSpacePolicyOnlyClose,
   isPdsMemberspace,
   isPdsSpacePolicyPublished,
   isSamePdsSpacePolicyType,
@@ -743,21 +745,47 @@ type SpaceConfiguration = Pick<
   'policy' | 'clearMembers' | 'putMembers' | 'removeMembers'
 > & { ops: PdsSpaceWriteOp[] }
 
+/** What a change of a space costs the account that makes it. */
+type SpaceChangeCost = {
+  points: number
+  /**
+   * Whether it only takes access away: paid from the budget for that, which is
+   * still there when the write points are spent.
+   */
+  isRemoval: boolean
+}
+
 /**
- * Changes an own space's configuration as `change` reads it from the stored
+ * Changes an own space's configuration as `plan` reads it from the stored
  * space, publishes it in the same commit, and tells the space's sync services
- * of that commit and of each writer the change removed. Nothing happens when
- * `change` answers null.
+ * of that commit and of each writer the change removed. What it costs is
+ * decided and spent with the repo locked, before `change` makes any record: a
+ * call the budget does not cover changes nothing and costs nothing. The answer
+ * is the refusal, or what is left. Nothing is stored when `change` answers null.
  */
 const configureSpace = async (
   database: Database,
-  { did, ref }: { did: string; ref: SpaceRef },
-  change: (space: PdsSpace) => Promise<SpaceConfiguration | null>
-): Promise<void> => {
+  {
+    did,
+    ref,
+    assertKind = () => {}
+  }: { did: string; ref: SpaceRef; assertKind?: (space: PdsSpace) => void },
+  plan: (space: PdsSpace) => Promise<{
+    cost: SpaceChangeCost
+    change: () => Promise<SpaceConfiguration | null>
+  }>
+): Promise<PdsRateLimitResult> => {
   const run = async () => {
     const space = await requirePdsSpace(database, did, ref)
-    const changed = await change(space)
-    if (!changed) return []
+    assertKind(space)
+    const { cost, change } = await plan(space)
+    const spend = cost.isRemoval
+      ? consumePdsSpaceMemberRemovalRateLimit
+      : consumePdsSpaceWriteRateLimit
+    const limit = await spend(database, did, cost.points)
+    if (!limit.allowed) return { limit, updates: [] }
+    const changed = await change()
+    if (!changed) return { limit, updates: [] }
     const { ops, ...configuration } = changed
     const result = await database.configurePdsSpace({
       did,
@@ -769,14 +797,17 @@ const configureSpace = async (
         : {})
     })
     if (!result.configured) throw new PdsSpaceNotFoundError()
-    return result.updates
+    return { limit, updates: result.updates }
   }
-  const updates = await withWritableSpaceRepo(database, did, run, {
+  // Asked before the lock too: a call about no such space need not take it.
+  assertKind(await requirePdsSpace(database, did, ref))
+  const { limit, updates } = await withWritableSpaceRepo(database, did, run, {
     // One change may publish the whole member list.
     ttlMs: PDS_BLOB_REPO_LOCK_TTL_MS
   })
   // Outside the repo lock, as after a commit.
   for (const update of updates) await queuePdsSpaceUpdate(database, update)
+  return limit
 }
 
 /**
@@ -784,9 +815,9 @@ const configureSpace = async (
  * list goes, and going back does not bring it back. As on the reference, those
  * who wrote under the old policy stay listed as writers.
  *
- * Spends the account's write points: an update's, and one per member when the
- * member list's records appear or go. A call they do not cover changes nothing
- * and costs nothing; the answer is the refusal, or what is left.
+ * Costs an update's write points, and one per member when the member list's
+ * records appear or go. One that only takes access away is paid for as a
+ * removal (`doesPdsSpacePolicyOnlyClose`).
  */
 export const updatePdsSpaceForAccount = async (
   database: Database,
@@ -794,43 +825,40 @@ export const updatePdsSpaceForAccount = async (
 ): Promise<PdsRateLimitResult> => {
   const next = normalizePdsSpacePolicy(policy)
   const publish = arePdsSpaceMembersPublished(next)
-  const spent: PdsRateLimitResult[] = []
-  await configureSpace(database, { did, ref }, async (space) => {
+  return configureSpace(database, { did, ref }, async (space) => {
     const isListChanged = arePdsSpaceMembersPublished(space.policy) !== publish
-    // Asked before the records are made: a thousand take a second.
-    const limit = await consumePdsSpaceWriteRateLimit(
-      database,
-      did,
-      PDS_WRITE_POINTS.update +
-        (isListChanged
-          ? await database.countPdsSpaceMembers({ spaceId: space.id })
-          : 0)
-    )
-    spent.push(limit)
-    if (!limit.allowed) return null
-
-    const published = publishedIn(database, space)
-    const ops = await preparePolicyRecord(ref, next, published)
-    if (isListChanged) {
-      const members = await listAllMembers(database, space.id)
-      ops.push(
-        ...(await prepareMemberRecords(
-          ref,
-          members.map((member) => ({
-            did: member.memberDid,
-            access: publish ? member : null
-          })),
-          published
-        ))
-      )
-    }
+    const listed = isListChanged
+      ? await database.countPdsSpaceMembers({ spaceId: space.id })
+      : 0
     return {
-      policy: next,
-      clearMembers: !isSamePdsSpacePolicyType(space.policy, next),
-      ops
+      cost: {
+        points: PDS_WRITE_POINTS.update + listed,
+        isRemoval: doesPdsSpacePolicyOnlyClose(space.policy, next)
+      },
+      change: async () => {
+        const published = publishedIn(database, space)
+        const ops = await preparePolicyRecord(ref, next, published)
+        if (isListChanged) {
+          const members = await listAllMembers(database, space.id)
+          ops.push(
+            ...(await prepareMemberRecords(
+              ref,
+              members.map((member) => ({
+                did: member.memberDid,
+                access: publish ? member : null
+              })),
+              published
+            ))
+          )
+        }
+        return {
+          policy: next,
+          clearMembers: !isSamePdsSpacePolicyType(space.policy, next),
+          ops
+        }
+      }
     }
   })
-  return spent[0]
 }
 
 const assertMemberspace = (space: PdsSpace): void => {
@@ -853,10 +881,18 @@ export const requirePdsMemberspace = async (
   return space
 }
 
+// Whether `access` lets a member do something `stored` does not.
+const isMoreAccess = (access: PdsSpaceMember, stored: PdsSpaceMember | null) =>
+  (access.canRead && !stored?.canRead) || (access.canWrite && !stored?.canWrite)
+
 /**
  * Adds members to an own memberspace or changes what they may do; a DID named
  * twice takes its last entry. One without write access is taken out of the
  * space's writers. A list past `MAX_PDS_SPACE_MEMBERS` is `TooManyMembers`.
+ *
+ * An entry that is on the list as it is changes, publishes and costs nothing,
+ * and the others an update's write points each. A call that gives nobody more
+ * than they have is paid for as a removal, 1 at least.
  */
 export const putPdsSpaceMembersForAccount = async (
   database: Database,
@@ -865,102 +901,105 @@ export const putPdsSpaceMembersForAccount = async (
     ref,
     members
   }: { did: string; ref: SpaceRef; members: PdsSpaceMember[] }
-): Promise<void> => {
+): Promise<PdsRateLimitResult> => {
   const byDid = new Map(members.map((member) => [member.memberDid, member]))
   for (const memberDid of byDid.keys()) memberRecordKey(memberDid)
-  await configureSpace(database, { did, ref }, async (space) => {
-    assertMemberspace(space)
-    const added: string[] = []
-    for (const memberDid of byDid.keys()) {
-      const stored = await database.getPdsSpaceMember({
-        spaceId: space.id,
-        memberDid
-      })
-      if (!stored) added.push(memberDid)
+  return configureSpace(
+    database,
+    { did, ref, assertKind: assertMemberspace },
+    async (space) => {
+      const added: string[] = []
+      const changed: PdsSpaceMember[] = []
+      let isRemoval = true
+      for (const [memberDid, access] of byDid) {
+        const stored = await database.getPdsSpaceMember({
+          spaceId: space.id,
+          memberDid
+        })
+        if (!stored) added.push(memberDid)
+        if (isMoreAccess(access, stored)) isRemoval = false
+        else if (stored && !isMoreAccess(stored, access)) continue
+        changed.push(access)
+      }
+      return {
+        cost: {
+          points: isRemoval
+            ? Math.max(1, changed.length)
+            : PDS_WRITE_POINTS.update * changed.length,
+          isRemoval
+        },
+        change: async () => {
+          if (changed.length === 0) return null
+          if (
+            added.length > 0 &&
+            (await database.countPdsSpaceMembers({ spaceId: space.id })) +
+              added.length >
+              MAX_PDS_SPACE_MEMBERS
+          ) {
+            throw new PdsError(
+              `A space may have ${MAX_PDS_SPACE_MEMBERS} members`,
+              'TooManyMembers'
+            )
+          }
+          await assertOwnRecordKeys(database, space.id, {
+            named: [...byDid.keys()],
+            added
+          })
+          return {
+            putMembers: changed,
+            ops: arePdsSpaceMembersPublished(space.policy)
+              ? await prepareMemberRecords(
+                  ref,
+                  changed.map((access) => ({ did: access.memberDid, access })),
+                  publishedIn(database, space)
+                )
+              : []
+          }
+        }
+      }
     }
-    if (
-      added.length > 0 &&
-      (await database.countPdsSpaceMembers({ spaceId: space.id })) +
-        added.length >
-        MAX_PDS_SPACE_MEMBERS
-    ) {
-      throw new PdsError(
-        `A space may have ${MAX_PDS_SPACE_MEMBERS} members`,
-        'TooManyMembers'
-      )
-    }
-    await assertOwnRecordKeys(database, space.id, {
-      named: [...byDid.keys()],
-      added
-    })
-    return {
-      putMembers: [...byDid.values()],
-      ops: arePdsSpaceMembersPublished(space.policy)
-        ? await prepareMemberRecords(
-            ref,
-            [...byDid].map(([memberDid, access]) => ({
-              did: memberDid,
-              access
-            })),
-            publishedIn(database, space)
-          )
-        : []
-    }
-  })
-}
-
-/**
- * Whether the entries only take access away: none lets a member do more than it
- * may now, or a new one anything.
- */
-export const doMembersOnlyLoseAccess = async (
-  database: Database,
-  {
-    did,
-    ref,
-    members
-  }: { did: string; ref: SpaceRef; members: PdsSpaceMember[] }
-): Promise<boolean> => {
-  const space = await database.getPdsSpace({ did, uri: ref.toString() })
-  if (!space) return false
-  for (const { memberDid, canRead, canWrite } of members) {
-    if (!canRead && !canWrite) continue
-    const stored = await database.getPdsSpaceMember({
-      spaceId: space.id,
-      memberDid
-    })
-    if ((canRead && !stored?.canRead) || (canWrite && !stored?.canWrite)) {
-      return false
-    }
-  }
-  return true
+  )
 }
 
 /**
  * Takes accounts off an own memberspace's list, and out of its writers. One
- * that is not on it is ignored.
+ * that is not on it is ignored. Paid for as a removal, 1 at least.
  */
 export const removePdsSpaceMembersForAccount = async (
   database: Database,
   { did, ref, dids }: { did: string; ref: SpaceRef; dids: string[] }
-): Promise<void> =>
-  configureSpace(database, { did, ref }, async (space) => {
-    assertMemberspace(space)
-    const removed: string[] = []
-    for (const memberDid of new Set(dids)) {
-      if (await database.getPdsSpaceMember({ spaceId: space.id, memberDid })) {
-        removed.push(memberDid)
+): Promise<PdsRateLimitResult> =>
+  configureSpace(
+    database,
+    { did, ref, assertKind: assertMemberspace },
+    async (space) => {
+      const removed: string[] = []
+      for (const memberDid of new Set(dids)) {
+        if (
+          await database.getPdsSpaceMember({ spaceId: space.id, memberDid })
+        ) {
+          removed.push(memberDid)
+        }
+      }
+      return {
+        cost: { points: Math.max(1, removed.length), isRemoval: true },
+        change: async () =>
+          removed.length > 0
+            ? {
+                removeMembers: removed,
+                ops: await prepareMemberRecords(
+                  ref,
+                  removed.map((memberDid) => ({
+                    did: memberDid,
+                    access: null
+                  })),
+                  publishedIn(database, space)
+                )
+              }
+            : null
       }
     }
-    return {
-      removeMembers: removed,
-      ops: await prepareMemberRecords(
-        ref,
-        removed.map((memberDid) => ({ did: memberDid, access: null })),
-        publishedIn(database, space)
-      )
-    }
-  })
+  )
 
 /**
  * Deletes an own space: its records, ops, blob references and the blob files

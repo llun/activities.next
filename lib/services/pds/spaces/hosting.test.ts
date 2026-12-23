@@ -1225,7 +1225,7 @@ describe('Spaces hosting', () => {
           await owner('POST', 'removeWriter', { body: { ...body, repo } })
         ).toMatchObject({ status: 400, body: { error: 'InvalidRequest' } })
       }
-      const consume = spendAll('pds-space-write-hour')
+      const consume = spendAll('pds-space-member-removal-hour')
       expect((await owner('POST', 'removeWriter', { body })).status).toBe(429)
       consume.mockRestore()
       expect((await revsOf(ref)).repos).toMatchObject([

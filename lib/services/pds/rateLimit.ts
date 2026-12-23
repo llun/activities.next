@@ -469,8 +469,13 @@ type SharedBudget = {
   limit: number
   /** An hour, unless this or the call says otherwise. */
   window?: { name: string; windowMs: number }
-  /** Whether the caller may see its numbers: not when others spend it too. */
+  /**
+   * Whether it is the caller's own, which may see its numbers: not when others
+   * spend it too.
+   */
   reportable?: boolean
+  /** What this call takes of it, when not what it takes of the others. */
+  cost?: number
 }
 
 const toSharedWindow = ({
@@ -495,14 +500,16 @@ const toSharedWindow = ({
   })
 })
 
-// Asks each budget whether it can pay `cost`, spending nothing: the first
-// refusal, or null.
+// Asks each budget whether it can pay its cost, spending nothing: the first
+// refusal, or null. The most shared one is given first and asked last, so a
+// caller past its own share is told of that.
 const askSharedBudgets = async (
   database: Database,
-  budgets: readonly SharedBudget[],
-  cost = 1
+  budgets: readonly SharedBudget[]
 ): Promise<PdsRateLimitResult | null> => {
-  for (const { params, toResult } of budgets.map(toSharedWindow)) {
+  for (const budget of budgets.toReversed()) {
+    const { params, toResult } = toSharedWindow(budget)
+    const { cost = 1 } = budget
     const left = await database.checkRateLimit(params)
     if (left.remaining < cost) {
       return toResult({
@@ -528,16 +535,17 @@ const consumeSharedBudgets = async (
   budgets: readonly SharedBudget[],
   { cost = 1, window = HOUR_WINDOW } = {}
 ): Promise<PdsRateLimitResult> => {
-  const timed = budgets.map((budget) => ({ window, ...budget }))
-  const refusal = await askSharedBudgets(database, timed, cost)
+  const priced = budgets.map((budget) => ({ window, cost, ...budget }))
+  const refusal = await askSharedBudgets(database, priced)
   if (refusal) return refusal
   const spent: PdsRateLimitResult[] = []
-  for (const { params, toResult } of timed.toReversed().map(toSharedWindow)) {
+  for (const budget of priced.toReversed()) {
+    const { params, toResult } = toSharedWindow(budget)
     const result = toResult(
       await database.consumeRateLimit({
         ...params,
         keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
-        cost
+        cost: budget.cost
       })
     )
     // Another call took the rest since it was asked.
@@ -583,8 +591,9 @@ export const consumePdsSpaceWriteRateLimit = (
     { cost: points }
   )
 
-// Taking access away has a budget of its own, so that an app that spent the
-// account's write points cannot keep a member in: twice a full member list.
+// Taking access away (members, a writer, or a policy that lets fewer in) has a
+// budget of its own, so that an app that spent the account's write points
+// cannot keep anyone in: twice a full member list.
 export const PDS_SPACE_MEMBER_REMOVALS_PER_HOUR = 2_000
 
 /** Spends `members` whose access the account `did` takes away. */
@@ -612,87 +621,104 @@ const FIVE_MINUTES = { name: '5min', windowMs: 5 * 60_000 }
 // or app, and is not known until it is checked: counted per client address (or
 // all of them together when there is none) and per account the call is about,
 // only when the key is not remembered. The host asked has a cap of its own over
-// every account, so no call can aim this server at one; the directory, which
-// answers for every did:plc, a larger one.
+// every account, so no call can aim this server at one, and each client address
+// a fifth of it, so none can use a host up for the others. The PLC directory is
+// configured, not named by the caller, and has none.
 export const PDS_SPACE_LOOKUP_LIMIT = 300
 export const PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT = 1_500
 export const PDS_SPACE_LOOKUPS_PER_ACCOUNT = 1_500
 export const PDS_SPACE_LOOKUPS_PER_HOST = 300
-export const PDS_SPACE_LOOKUPS_PER_PLC_DIRECTORY = 3_000
+export const PDS_SPACE_LOOKUPS_PER_HOST_AND_CLIENT = 60
 
 /** Where a key is looked up: a host name, or the PLC directory. */
 export type PdsSpaceLookupHost = { host: string } | 'plcDirectory'
 
-const hostLookupBudget = (at: PdsSpaceLookupHost): SharedBudget => ({
-  bucket: 'pds-space-lookup-host',
-  id: at === 'plcDirectory' ? at : at.host.toLowerCase(),
-  limit:
-    at === 'plcDirectory'
-      ? PDS_SPACE_LOOKUPS_PER_PLC_DIRECTORY
-      : PDS_SPACE_LOOKUPS_PER_HOST,
-  window: FIVE_MINUTES,
-  reportable: false
-})
-
-const callerLookupBudgets = (
+// What a lookup at `hosts` spends, `about` an account when it is the first call
+// of one. The caller's own budgets come last, so that they are asked first.
+const lookupBudgets = (
   req: NextRequest | Request,
-  did: string
+  hosts: PdsSpaceLookupHost[],
+  about?: string
 ): SharedBudget[] => {
   const clientKey = getPdsClientRateLimitKey(req)
+  const names = hosts.flatMap((at) =>
+    at === 'plcDirectory' ? [] : [at.host.toLowerCase()]
+  )
+  const window = FIVE_MINUTES
   return [
-    {
-      bucket: 'pds-space-lookup-account',
-      id: did,
-      limit: PDS_SPACE_LOOKUPS_PER_ACCOUNT,
-      window: FIVE_MINUTES,
+    ...names.map((host) => ({
+      bucket: 'pds-space-lookup-host',
+      id: host,
+      limit: PDS_SPACE_LOOKUPS_PER_HOST,
+      window,
       reportable: false
-    },
-    {
-      bucket: 'pds-space-lookup-client',
-      id: clientKey ?? 'anonymous',
-      limit: clientKey
-        ? PDS_SPACE_LOOKUP_LIMIT
-        : PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
-      window: FIVE_MINUTES,
-      reportable: Boolean(clientKey)
-    }
+    })),
+    ...(about === undefined
+      ? []
+      : [
+          {
+            bucket: 'pds-space-lookup-account',
+            id: about,
+            limit: PDS_SPACE_LOOKUPS_PER_ACCOUNT,
+            window,
+            reportable: false
+          }
+        ]),
+    // Without addresses there is nobody to share a host between.
+    ...(clientKey === undefined ? [] : names).map((host) => ({
+      bucket: 'pds-space-lookup-host-client',
+      id: `${host} ${clientKey}`,
+      limit: PDS_SPACE_LOOKUPS_PER_HOST_AND_CLIENT,
+      window
+    })),
+    ...(about === undefined
+      ? []
+      : [
+          {
+            bucket: 'pds-space-lookup-client',
+            id: clientKey ?? 'anonymous',
+            limit: clientKey
+              ? PDS_SPACE_LOOKUP_LIMIT
+              : PDS_SPACE_LOOKUP_ANONYMOUS_LIMIT,
+            window,
+            reportable: Boolean(clientKey)
+          }
+        ])
   ]
 }
 
-/** Spends one key lookup `at` a host, of the request's client, about `did`. */
+/**
+ * Spends one key lookup `at` a host, of the request's client, about `did`. A
+ * refusal is `reportable` when the client's own budgets are what is spent.
+ */
 export const consumePdsSpaceLookupRateLimit = (
   database: Database,
   req: NextRequest | Request,
   did: string,
   at: PdsSpaceLookupHost
 ): Promise<PdsRateLimitResult> =>
-  consumeSharedBudgets(database, [
-    hostLookupBudget(at),
-    ...callerLookupBudgets(req, did)
-  ])
+  consumeSharedBudgets(database, lookupBudgets(req, [at], did))
 
 /**
- * The refusal `consumePdsSpaceLookupRateLimit` would answer, spending nothing:
- * for a call refused with a remembered key, which must read as one refused for
- * want of a lookup does, or it would tell that the key is remembered.
+ * The refusal a lookup at `hosts` would be answered, spending nothing: for a
+ * call refused with a remembered key, which must read as one refused for want
+ * of a lookup does, or it would tell that the key is remembered.
  */
 export const checkPdsSpaceLookupRateLimit = (
   database: Database,
   req: NextRequest | Request,
   did: string,
-  at: PdsSpaceLookupHost
+  hosts: PdsSpaceLookupHost[]
 ): Promise<PdsRateLimitResult | null> =>
-  askSharedBudgets(database, [
-    hostLookupBudget(at),
-    ...callerLookupBudgets(req, did)
-  ])
+  askSharedBudgets(database, lookupBudgets(req, hosts, did))
 
 /** Spends one more call of a lookup, to another host than its first. */
 export const consumePdsSpaceLookupHostRateLimit = (
   database: Database,
-  at: PdsSpaceLookupHost
+  req: NextRequest | Request,
+  at: { host: string }
 ): Promise<PdsRateLimitResult> =>
-  consumeSharedBudgets(database, [hostLookupBudget(at)])
+  consumeSharedBudgets(database, lookupBudgets(req, [at]))
 
 export const PDS_SPACE_TOKEN_LIMIT = 300
 export const PDS_SPACE_TOKEN_WINDOW_MS = 5 * 60_000
@@ -912,26 +938,48 @@ export const consumePdsSpaceConfirmationRateLimit = (
 // nothing, with one space's share of those. Each write of a busy space goes to
 // each of its sync services.
 //
-// Of the last three, each writer (strangers together as one) has a share for
-// the updates it causes, and so do the space's expiry notices; all of them
-// leave a quarter to what the authority does itself: its own writes, those it
-// removes and the space's deletion. So no writer can keep the others' updates
-// from the sync services, however many it registers.
+// Of the last three, all but what the authority does itself (its own writes,
+// those it removes and the space's deletion) leave it a quarter. Of the rest,
+// each writer (strangers together as one) has a share for the updates it causes,
+// and so do the space's expiry notices: `each` counts an update once per host,
+// so that the registrations others made there do not use up a writer's share,
+// and `calls` holds what it causes to half of the rest, whoever registered. So
+// no writer can keep the others' updates from the sync services, however many
+// it registers.
 export const PDS_SPACE_SYNCER_CALLS_PER_HOST = 10_000
 export const PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY = 10_000
 export const PDS_SPACE_SYNCER_CALLS_PER_SPACE = 4_000
 export const PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST = 2_000
 export const PDS_SPACE_SYNCER_SHARES = {
-  authority: { others: 7_500, each: 1_500 },
-  space: { others: 3_000, each: 600 },
-  authorityAndHost: { others: 1_500, each: 500 }
+  authority: { others: 7_500, calls: 3_750, each: 1_500 },
+  space: { others: 3_000, calls: 1_500, each: 600 },
+  authorityAndHost: { others: 1_500, calls: 750, each: 500 }
 } as const
 /** The share of a space's expiry notices, which nobody's write causes. */
 export const PDS_SPACE_EXPIRY_NOTICES = 'expiry notices'
 
+const syncerSharesOf = (
+  share: PdsSpaceShare,
+  bucket: string,
+  id: string,
+  { others, calls, each }: { others: number; calls: number; each: number }
+): SharedBudget[] =>
+  share === null
+    ? []
+    : [
+        { bucket: `${bucket}-others`, id, limit: others },
+        { bucket: `${bucket}-calls`, id: `${id} ${share}`, limit: calls },
+        {
+          bucket: `${bucket}-share`,
+          id: `${id} ${share}`,
+          limit: each,
+          cost: 1
+        }
+      ]
+
 /**
- * Spends `calls` to `origin` about `authority`'s `space`, caused by `share`, or
- * none of them.
+ * Spends one update's `calls` to `origin` about `authority`'s `space`, caused
+ * by `share`, or none of them.
  */
 export const consumePdsSpaceSyncerCallRateLimit = (
   database: Database,
@@ -974,14 +1022,14 @@ export const consumePdsSpaceSyncerCallRateLimit = (
         id: authorityAndHost,
         limit: PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST
       },
-      ...sharesOf(
+      ...syncerSharesOf(
         share,
         'pds-space-syncer-authority',
         authority,
         shares.authority
       ),
-      ...sharesOf(share, 'pds-space-syncer-space', space, shares.space),
-      ...sharesOf(
+      ...syncerSharesOf(share, 'pds-space-syncer-space', space, shares.space),
+      ...syncerSharesOf(
         share,
         'pds-space-syncer-authority-host',
         authorityAndHost,

@@ -113,7 +113,6 @@ import {
   clearSpaceRecords,
   createPdsSpaceForAccount,
   deletePdsSpaceForAccount,
-  doMembersOnlyLoseAccess,
   nextPdsSpaceRev,
   putPdsSpaceMembersForAccount,
   removePdsSpaceMembersForAccount,
@@ -255,6 +254,12 @@ const withWriteLimit = async (
   return withXrpcRateLimitHeaders(await run(), limit)
 }
 
+// The answer of a change that spent what it cost itself, or was refused it.
+const answerChange = (limit: PdsRateLimitResult) =>
+  limit.allowed
+    ? withXrpcRateLimitHeaders(xrpcEmptyResponse(), limit)
+    : tooMany(limit)
+
 const authorizeWrites =
   (session: PdsAccessPrincipal, ref: SpaceRef) =>
   (actions: PdsSpaceWriteAction[]) => {
@@ -360,14 +365,13 @@ export const handleUpdateSpace = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertAuthority(session, ref, { manage: 'update' })
-    const limit = await updatePdsSpaceForAccount(database, {
-      did: session.did,
-      ref,
-      policy: body.policy
-    })
-    return limit.allowed
-      ? withXrpcRateLimitHeaders(xrpcEmptyResponse(), limit)
-      : tooMany(limit)
+    return answerChange(
+      await updatePdsSpaceForAccount(database, {
+        did: session.did,
+        ref,
+        policy: body.policy
+      })
+    )
   }
 )
 
@@ -475,10 +479,7 @@ const PutMembersBody = z.object({
     .max(MAX_MEMBERS_PER_CALL)
 })
 
-/**
- * `com.atproto.memberspace.putMembers`. One that only takes access away is paid
- * for as a removal, so spent write points never keep anyone in.
- */
+/** `com.atproto.memberspace.putMembers`. */
 export const handlePutSpaceMembers = spaceMethod(
   'write',
   async (database, session, { req }) => {
@@ -486,34 +487,17 @@ export const handlePutSpaceMembers = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertAuthority(session, ref, { manage: 'update' })
-    const put = {
-      did: session.did,
-      ref,
-      members: body.members.map(({ did, read, write }) => ({
-        memberDid: did,
-        canRead: read,
-        canWrite: write
-      }))
-    }
-    const run = async () => {
-      await putPdsSpaceMembersForAccount(database, put)
-      return xrpcEmptyResponse()
-    }
-    const { length } = body.members
-    return (await doMembersOnlyLoseAccess(database, put))
-      ? withWriteLimit(
-          database,
-          session.did,
-          length,
-          run,
-          consumePdsSpaceMemberRemovalRateLimit
-        )
-      : withWriteLimit(
-          database,
-          session.did,
-          PDS_WRITE_POINTS.update * length,
-          run
-        )
+    return answerChange(
+      await putPdsSpaceMembersForAccount(database, {
+        did: session.did,
+        ref,
+        members: body.members.map(({ did, read, write }) => ({
+          memberDid: did,
+          canRead: read,
+          canWrite: write
+        }))
+      })
+    )
   }
 )
 
@@ -522,10 +506,7 @@ const RemoveMembersBody = z.object({
   dids: z.array(Did).max(MAX_MEMBERS_PER_CALL)
 })
 
-/**
- * `com.atproto.memberspace.removeMembers`: from a budget of its own, so it is
- * still possible once the account's write points are spent.
- */
+/** `com.atproto.memberspace.removeMembers`. */
 export const handleRemoveSpaceMembers = spaceMethod(
   'write',
   async (database, session, { req }) => {
@@ -533,19 +514,12 @@ export const handleRemoveSpaceMembers = spaceMethod(
     if (body instanceof Response) return body
     const ref = toSpaceRef(body.space)
     assertAuthority(session, ref, { manage: 'update' })
-    return withWriteLimit(
-      database,
-      session.did,
-      body.dids.length,
-      async () => {
-        await removePdsSpaceMembersForAccount(database, {
-          did: session.did,
-          ref,
-          dids: body.dids
-        })
-        return xrpcEmptyResponse()
-      },
-      consumePdsSpaceMemberRemovalRateLimit
+    return answerChange(
+      await removePdsSpaceMembersForAccount(database, {
+        did: session.did,
+        ref,
+        dids: body.dids
+      })
     )
   }
 )
@@ -1360,7 +1334,7 @@ export const handleListSpaceWriters: PdsXrpcHandler = async (context) =>
     })
   )
 
-/** `com.atproto.space.removeWriter`. */
+/** `com.atproto.space.removeWriter`, paid for as a member's removal. */
 export const handleRemoveSpaceWriter = spaceMethod(
   'write',
   async (database, session, { req }) => {
@@ -1374,7 +1348,7 @@ export const handleRemoveSpaceWriter = spaceMethod(
     return withWriteLimit(
       database,
       session.did,
-      PDS_WRITE_POINTS.delete,
+      1,
       async () => {
         await removePdsSpaceWriterForAccount(database, {
           did: session.did,
@@ -1382,7 +1356,8 @@ export const handleRemoveSpaceWriter = spaceMethod(
           writerDid: body.repo
         })
         return xrpcEmptyResponse()
-      }
+      },
+      consumePdsSpaceMemberRemovalRateLimit
     )
   }
 )

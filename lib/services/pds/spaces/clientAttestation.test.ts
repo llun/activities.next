@@ -337,8 +337,49 @@ describe('verifyPdsClientAttestation', () => {
     respond(() => document({ jwks_uri: 'https://keys.example/jwks.json' }))
     await expect(verify(await sign(key))).rejects.toMatchObject(refusal)
     expect(vi.mocked(consumePdsSpaceLookupHostRateLimit).mock.calls).toEqual([
-      [database, { host: 'keys.example' }]
+      [database, REQ, { host: 'keys.example' }]
     ])
+  })
+
+  it('answers 429, and not that an app has no keys, when the host of its keys has no lookup left', async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+    const hostSpent = () => {
+      vi.mocked(consumePdsSpaceLookupHostRateLimit).mockResolvedValue(
+        spent as never
+      )
+      vi.mocked(checkPdsSpaceLookupRateLimit).mockImplementation(
+        async (_database, _req, _did, hosts) =>
+          hosts.some((at) => at !== 'plcDirectory' && at.host.includes('keys'))
+            ? (spent as never)
+            : null
+      )
+    }
+    respond((url) =>
+      url.includes('keys.example')
+        ? { statusCode: 200, body: JSON.stringify({ keys: [jwkOf(key)] }) }
+        : document({ jwks_uri: 'https://keys.example/jwks.json' })
+    )
+    hostSpent()
+    await expect(verify(await sign(key))).rejects.toMatchObject(tooMany)
+    vi.mocked(consumePdsSpaceLookupHostRateLimit).mockResolvedValue({
+      allowed: true
+    } as never)
+    await expect(verify(await sign(key))).resolves.toBe(CLIENT)
+
+    hostSpent()
+    const forgeries = async () => {
+      for (const token of [
+        await sign(other),
+        await sign(other, { header: { kid: 'k9' } }),
+        await sign(other, { header: { kid: 'k9' } })
+      ]) {
+        await expect(verify(token)).rejects.toMatchObject(tooMany)
+      }
+    }
+    await forgeries()
+    vi.setSystemTime(Date.now() + 11 * MINUTE)
+    await expect(verify(await sign(key))).resolves.toBe(CLIENT)
+    await forgeries()
   })
 
   it('goes on with the last keys once the lookups are spent, and says the same 429 to the rest', async () => {
