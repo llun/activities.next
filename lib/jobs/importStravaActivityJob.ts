@@ -18,6 +18,7 @@ import {
   SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
+import { isAccountReadOnly } from '@/lib/services/billing/readOnlyWrites'
 import { enqueueBlueskyCrosspostForStatus } from '@/lib/services/bluesky/crosspost'
 import { isImportAllowed } from '@/lib/services/contentChecks/isImportAllowed'
 import { resolveActorEmailBrand } from '@/lib/services/email/sender'
@@ -248,6 +249,15 @@ export const importStravaActivityJob = createJobHandle(
     if (!actor || !fitnessSettings) {
       logger.warn({
         message: 'Skipping Strava import because actor or settings are missing',
+        actorId,
+        stravaActivityId
+      })
+      return
+    }
+
+    if (await isAccountReadOnly(database, actor.account?.id)) {
+      logger.info({
+        message: 'Skipping Strava import because the account is read-only',
         actorId,
         stravaActivityId
       })

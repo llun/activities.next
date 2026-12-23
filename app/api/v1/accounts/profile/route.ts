@@ -10,6 +10,10 @@ import {
   hasDiscoveryOptOutChange,
   hasFederatedProfileChange
 } from '@/lib/services/actors/hasFederatedProfileChange'
+import {
+  READ_ONLY_ERROR,
+  isAccountReadOnly
+} from '@/lib/services/billing/readOnlyWrites'
 import { checkProfilePictureUrls } from '@/lib/services/contentChecks/checkPicture'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
@@ -117,6 +121,24 @@ export const POST = traceApiRoute(
     const profileFields = parseProfileFieldsForm(json)
     if (profileFields.status === 'invalid') {
       return apiErrorResponse(HTTP_STATUS.UNPROCESSABLE_ENTITY)
+    }
+
+    // A read-only account may still say who sees it, not what they see
+    // (`isAllowedWhenReadOnly` lets the form through).
+    if (
+      (parsed.data.name !== undefined ||
+        parsed.data.summary !== undefined ||
+        rawIconUrl !== undefined ||
+        rawHeaderImageUrl !== undefined ||
+        profileFields.status === 'ok') &&
+      (await isAccountReadOnly(database, currentActor.account?.id))
+    ) {
+      return apiResponse({
+        req,
+        allowedMethods: [],
+        data: { error: READ_ONLY_ERROR },
+        responseStatusCode: HTTP_STATUS.FORBIDDEN
+      })
     }
 
     let manuallyApprovesFollowers: boolean | undefined

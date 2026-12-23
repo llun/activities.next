@@ -33,6 +33,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -85,6 +86,7 @@ const component = (
 
 describe('Fitness gear components API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessGear: vi.fn(),
     getFitnessGearComponents: vi.fn(),
     createFitnessGearComponent: vi.fn(),

@@ -53,6 +53,7 @@ export type SetActorSensitizedParams = { actorId: string; sensitized: boolean }
 export type SetAccountDisabledParams = { accountId: string; disabled: boolean }
 export type ApproveAccountParams = { accountId: string }
 export type RejectPendingAccountParams = { accountId: string }
+export type DeleteAccountWithoutProfilesParams = { accountId: string }
 export type GetModerationStatesForActorsParams = { actorIds: string[] }
 export type CreateModerationActionParams = {
   targetActorId: string
@@ -100,6 +101,11 @@ export interface ModerationDatabase {
   // in one transaction. Returns false (and changes nothing) for an already
   // approved account.
   rejectPendingAccount(params: RejectPendingAccountParams): Promise<boolean>
+  // Delete an account, approved or not, whose last profile is already deleted.
+  // Returns false (and changes nothing) while it has one.
+  deleteAccountWithoutProfiles(
+    params: DeleteAccountWithoutProfilesParams
+  ): Promise<boolean>
   // Batch-load the moderation state for a set of actor ids in one query. Only
   // moderated actors (≥1 non-null state) appear in the returned map.
   getModerationStatesForActors(

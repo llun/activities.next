@@ -76,6 +76,7 @@ type MockDatabase = Pick<
   | 'updateFitnessFileActivityData'
   | 'getFitnessFilesByActor'
   | 'updateFitnessSettings'
+  | 'getBillingSubscription'
 >
 
 describe('importWahooActivityJob', () => {
@@ -93,7 +94,8 @@ describe('importWahooActivityJob', () => {
     getFitnessFilesByBatchId: vi.fn(),
     updateFitnessFileActivityData: vi.fn(),
     getFitnessFilesByActor: vi.fn(),
-    updateFitnessSettings: vi.fn()
+    updateFitnessSettings: vi.fn(),
+    getBillingSubscription: vi.fn()
   }
   const queue = { publish: vi.fn().mockResolvedValue(undefined) }
 
@@ -194,6 +196,33 @@ describe('importWahooActivityJob', () => {
       'unsupported',
       'Wahoo workout summary has no FIT file yet'
     )
+    expect(mockImportFitnessFiles).not.toHaveBeenCalled()
+  })
+
+  it('imports nothing for a read-only account, and says so on the import', async () => {
+    database.getActorFromId.mockResolvedValue({
+      id: 'actor-1',
+      account: { id: 'account-1' }
+    } as never)
+    database.getBillingSubscription.mockResolvedValueOnce({
+      accountId: 'account-1',
+      plan: 'shared',
+      status: 'canceled',
+      lapsedAt: Date.now() - 20 * 24 * 60 * 60 * 1000
+    } as never)
+
+    await importWahooActivityJob(database as unknown as Database, {
+      id: 'read-only-job',
+      name: IMPORT_WAHOO_ACTIVITY_JOB_NAME,
+      data: { importId, notifyOnComplete: true }
+    })
+
+    expect(database.markWahooImportFailed).toHaveBeenCalledWith(
+      importId,
+      'failed',
+      expect.stringContaining('read-only')
+    )
+    expect(mockGetWahooWorkout).not.toHaveBeenCalled()
     expect(mockImportFitnessFiles).not.toHaveBeenCalled()
   })
 

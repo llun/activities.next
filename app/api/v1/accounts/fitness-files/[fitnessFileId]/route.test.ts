@@ -39,7 +39,10 @@ vi.mock('@/lib/services/fitness-files', () => ({
   deleteFitnessFile: vi.fn()
 }))
 
-type MockDatabase = Pick<Database, 'getFitnessFile' | 'getActorFromId'>
+type MockDatabase = Pick<
+  Database,
+  'getFitnessFile' | 'getActorFromId' | 'getBillingSubscription'
+>
 
 let mockDatabase: MockDatabase | null = null
 vi.mock('@/lib/database', () => ({
@@ -53,6 +56,7 @@ const mockDeleteFitnessFileFromStorage =
 
 describe('DELETE /api/v1/accounts/fitness-files/[fitnessFileId]', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessFile: vi.fn(),
     getActorFromId: vi.fn()
   }

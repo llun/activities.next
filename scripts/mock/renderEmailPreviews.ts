@@ -30,6 +30,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 
+import { LAPSE_NOTICES } from '@/lib/database/domains/billing/types'
 import { buildAccountArchiveReadyEmail } from '@/lib/services/email/templates/accountArchiveReady'
 import { buildActivityImportEmail } from '@/lib/services/email/templates/activityImport'
 import { buildActorDeletedEmail } from '@/lib/services/email/templates/actorDeleted'
@@ -42,6 +43,7 @@ import { buildFollowRequestEmail } from '@/lib/services/email/templates/followRe
 import { buildGearServiceDueEmail } from '@/lib/services/email/templates/gearServiceDue'
 import { buildLikeEmail } from '@/lib/services/email/templates/like'
 import { buildMentionEmail } from '@/lib/services/email/templates/mention'
+import { buildPlanLapsedEmail } from '@/lib/services/email/templates/planLapsed'
 import { buildBoostEmail } from '@/lib/services/email/templates/reblog'
 import { buildReplyEmail } from '@/lib/services/email/templates/reply'
 import { buildResetPasswordEmail } from '@/lib/services/email/templates/resetPassword'
@@ -185,6 +187,16 @@ const buildPreviews = (): Preview[] => [
       expiresAt: Date.UTC(2026, 11, 17)
     })
   },
+  ...LAPSE_NOTICES.map((notice) => ({
+    slug: `plan-lapsed-${notice.replace('_', '-')}`,
+    group: 'Account & security',
+    email: buildPlanLapsedEmail({
+      recipientEmail: RECIPIENT,
+      notice,
+      readOnlyAt: Date.UTC(2027, 1, 15),
+      deleteAt: Date.UTC(2027, 4, 2)
+    })
+  })),
   {
     slug: 'bluesky-recovery-key-notice',
     group: 'Account & security',

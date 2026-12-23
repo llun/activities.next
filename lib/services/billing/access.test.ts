@@ -4,31 +4,45 @@ const NOW = Date.UTC(2027, 0, 31)
 const daysAgo = (days: number) => NOW - days * 24 * 60 * 60 * 1000
 
 describe('getBillingAccess', () => {
+  const stripe = { provider: 'stripe' as const }
+
+  it('never restricts a plan an admin granted', () => {
+    expect(
+      getBillingAccess(
+        { provider: 'manual', status: 'canceled', lapsedAt: daysAgo(100) },
+        NOW
+      )
+    ).toBe('full')
+  })
+
   it('is unpaid until the first payment', () => {
-    expect(getBillingAccess({ status: 'pending', lapsedAt: null }, NOW)).toBe(
-      'unpaid'
-    )
+    expect(
+      getBillingAccess({ ...stripe, status: 'pending', lapsedAt: null }, NOW)
+    ).toBe('unpaid')
   })
 
   it('is full while payment has not stopped, also when a charge is retried', () => {
-    expect(getBillingAccess({ status: 'active', lapsedAt: null }, NOW)).toBe(
-      'full'
-    )
-    expect(getBillingAccess({ status: 'past_due', lapsedAt: null }, NOW)).toBe(
-      'full'
-    )
+    expect(
+      getBillingAccess({ ...stripe, status: 'active', lapsedAt: null }, NOW)
+    ).toBe('full')
+    expect(
+      getBillingAccess({ ...stripe, status: 'past_due', lapsedAt: null }, NOW)
+    ).toBe('full')
   })
 
   it('ignores an old lapse once the plan is active again', () => {
     expect(
-      getBillingAccess({ status: 'active', lapsedAt: daysAgo(100) }, NOW)
+      getBillingAccess(
+        { ...stripe, status: 'active', lapsedAt: daysAgo(100) },
+        NOW
+      )
     ).toBe('full')
   })
 
   it('is never full once payment stopped, even without its time', () => {
-    expect(getBillingAccess({ status: 'canceled', lapsedAt: null }, NOW)).toBe(
-      'grace'
-    )
+    expect(
+      getBillingAccess({ ...stripe, status: 'canceled', lapsedAt: null }, NOW)
+    ).toBe('grace')
   })
 
   it.each([
@@ -41,7 +55,10 @@ describe('getBillingAccess', () => {
     [90, 'expired']
   ])('%s days after payment stopped is %s', (days, access) => {
     expect(
-      getBillingAccess({ status: 'canceled', lapsedAt: daysAgo(days) }, NOW)
+      getBillingAccess(
+        { ...stripe, status: 'canceled', lapsedAt: daysAgo(days) },
+        NOW
+      )
     ).toBe(access)
   })
 })

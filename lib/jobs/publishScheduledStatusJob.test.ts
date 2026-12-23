@@ -174,6 +174,44 @@ describe('publishScheduledStatusJob', () => {
     })
   })
 
+  it('keeps a due scheduled status while its author is read-only, and publishes it when that is over', async () => {
+    const text = `Scheduled before the lapse ${Date.now()}`
+    const scheduled = await database.createScheduledStatus({
+      actorId: actor1.id,
+      scheduledAt: Date.now() - 1_000,
+      params: baseParams({ text })
+    })
+    const run = () =>
+      publishScheduledStatusJob(database, {
+        id: 'job-read-only',
+        name: PUBLISH_SCHEDULED_STATUS_JOB_NAME,
+        data: { scheduledStatusId: scheduled.id }
+      })
+    const countPublished = async () =>
+      (await database.getActorStatuses({ actorId: actor1.id })).filter(
+        (status) => hasText(status, text)
+      ).length
+
+    await database.saveBillingSubscription({
+      accountId: actor1.account!.id,
+      plan: 'domain',
+      provider: 'stripe',
+      status: 'canceled',
+      lapsedAt: Date.now() - 20 * 24 * 60 * 60 * 1000
+    })
+    try {
+      await run()
+      await expect(countPublished()).resolves.toBe(0)
+      await expect(
+        database.getScheduledStatusById({ id: scheduled.id })
+      ).resolves.toMatchObject({ id: scheduled.id })
+    } finally {
+      await db.deleteFrom('billing_subscriptions').execute()
+    }
+    await run()
+    await expect(countPublished()).resolves.toBe(1)
+  })
+
   it('re-enqueues an early moved delivery so it publishes after the redirect clears', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-25T12:00:00.000Z'))

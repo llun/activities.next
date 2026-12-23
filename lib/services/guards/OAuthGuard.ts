@@ -9,6 +9,7 @@ import {
   OAUTH_ACCESS_TOKEN_SLIDE_INTERVAL_SECONDS
 } from '@/lib/services/auth/constants'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { refuseReadOnlyWrite } from '@/lib/services/billing/readOnlyWrites'
 import { oauthLogger } from '@/lib/services/oauth/logging'
 import { Scope } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
@@ -614,7 +615,11 @@ const createOAuthGuard =
         : response
     }
 
-    return handle(req, result.context)
+    const { database, currentActor } = result.context
+    return (
+      (await refuseReadOnlyWrite(req, database, currentActor)) ??
+      handle(req, result.context)
+    )
   }
 
 /**

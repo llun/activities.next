@@ -13,7 +13,9 @@ vi.mock('@/lib/services/auth/getSession', () => ({
   getServerAuthSession: () => mockGetServerSession()
 }))
 
-let mockDatabase: Record<string, unknown> | null = {}
+let mockDatabase: Record<string, unknown> | null = {
+  getBillingSubscription: async () => null
+}
 vi.mock('@/lib/database', () => ({
   getDatabase: () => mockDatabase
 }))
@@ -65,7 +67,7 @@ describe('POST /api/v1/fitness/import', () => {
     mockGetServerSession.mockResolvedValue({
       user: { email: 'llun@activities.local' }
     })
-    mockDatabase = {}
+    mockDatabase = { getBillingSubscription: async () => null }
 
     mockSaveFitnessFile.mockResolvedValue({
       id: 'fitness-file-id',

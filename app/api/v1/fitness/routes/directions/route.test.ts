@@ -44,7 +44,10 @@ vi.mock('@/lib/utils/logger', () => ({
 
 type MockDatabase = Pick<
   Database,
-  'getAccountFromEmail' | 'getActorsForAccount' | 'getActorFromId'
+  | 'getAccountFromEmail'
+  | 'getActorsForAccount'
+  | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -64,6 +67,7 @@ const LEGS = [{ kind: 'snapped', line: 'abc', elevation: null }]
 
 describe('Fitness route directions API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
     getActorFromId: vi.fn()

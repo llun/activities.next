@@ -1,11 +1,11 @@
 import type { BillingSubscription } from '@/lib/database/domains/billing/types'
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
 /** Days after payment stopped at which each restriction starts. */
 export const LAPSE_READ_ONLY_DAYS = 14
 export const LAPSE_FROZEN_DAYS = 45
 export const LAPSE_DELETE_DAYS = 90
+
+export const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
  * What an account on a plan may do:
@@ -13,16 +13,18 @@ export const LAPSE_DELETE_DAYS = 90
  * - `full`: paid, a charge still being retried, or a plan an admin granted.
  * - `grace`: payment stopped, nothing restricted yet.
  * - `read_only`: signs in, reads, exports, moves away and pays; posts nothing.
- * - `frozen`: as read-only, and its profiles are no longer served.
+ * - `frozen`: as read-only; the web app shows only paying, exporting and moving.
  * - `expired`: due for deletion.
  */
 export type BillingAccess =
   'unpaid' | 'full' | 'grace' | 'read_only' | 'frozen' | 'expired'
 
 export const getBillingAccess = (
-  subscription: Pick<BillingSubscription, 'status' | 'lapsedAt'>,
+  subscription: Pick<BillingSubscription, 'status' | 'lapsedAt' | 'provider'>,
   now: number
 ): BillingAccess => {
+  // An admin granted it: there is nothing to pay, so nothing can lapse.
+  if (subscription.provider === 'manual') return 'full'
   if (subscription.status === 'pending') return 'unpaid'
   if (subscription.status !== 'canceled') return 'full'
   // `saveBillingSubscription` dates every canceled row, so null is only for the

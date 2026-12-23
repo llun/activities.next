@@ -5,6 +5,7 @@ import { DELETE_ACTOR_JOB_NAME } from '@/lib/jobs/names'
 import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expiry'
 import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
+import { sweepLapsedPlans } from '@/lib/services/billing/lapse'
 import { sweepBlueskyPostEdits } from '@/lib/services/bluesky/postEdit'
 import { pruneOldBlueskyPosts } from '@/lib/services/bluesky/prune'
 import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
@@ -141,8 +142,8 @@ export const sweepScheduledActorDeletions = async (
  * scheduled deletions, expired idempotency keys, queued Bluesky replies that
  * have not moved, signature schemes and account
  * archives, stuck archive exports and imports, the PDS retention prunes,
- * queue jobs past the queue retention, and old Bluesky posts nothing here
- * uses.
+ * accounts whose plan is no longer paid, queue jobs past the queue retention,
+ * and old Bluesky posts nothing here uses.
  * Each step is logged and skipped on its own failure, so one failing step
  * never stops the rest. Run by `startActorDeletionSweep` on a timer, or by the
  * maintenance sweep job when an outside scheduler drives it.
@@ -391,6 +392,14 @@ export const runActorDeletionSweepSteps = async (
         err: toLoggableError(error)
       })
     }
+  }
+  try {
+    await sweepLapsedPlans(database)
+  } catch (error) {
+    logger.error({
+      message: 'Lapsed plan sweep failed',
+      err: toLoggableError(error)
+    })
   }
   try {
     await purgeExpiredQueueJobs(database)

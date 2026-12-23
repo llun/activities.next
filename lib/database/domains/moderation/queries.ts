@@ -16,6 +16,7 @@ import type {
   ApplyModerationActionParams,
   ApproveAccountParams,
   CreateModerationActionParams,
+  DeleteAccountWithoutProfilesParams,
   DeleteAllAccountSessionsParams,
   GetModerationStatesForActorsParams,
   ModerationAction,
@@ -32,7 +33,10 @@ import { revokeAccountOAuthTokens } from '@/lib/database/domains/oauth/queries'
 import { deletePdsRepoData } from '@/lib/database/domains/pds/queries'
 import { deleteActorSearchDocument } from '@/lib/database/domains/search/accounts'
 import { type Db, inTransaction, isInTransaction } from '@/lib/database/kysely'
-import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
+import {
+  isLocalActor,
+  isLocalActorAt
+} from '@/lib/database/kysely/visibility/localActor'
 import { appendPdsAccountStatusEvent } from '@/lib/services/pds/accountEvents'
 import { deletePdsBlobFilesBestEffort } from '@/lib/services/pds/blobStorage'
 import { BLUESKY_PROFILE_PREFIX, isBlueskyId } from '@/lib/utils/blueskyId'
@@ -95,16 +99,14 @@ export const approveAccount = async (
     .execute()
 }
 
-const cleanupRejectedPdsBlobFiles = async (
+const cleanupPdsBlobFiles = async (
   storageKeys: string[],
-  accountId: string
+  accountId: string,
+  reason = 'rejected_pending_account'
 ): Promise<void> => {
   if (storageKeys.length === 0) return
   await deletePdsBlobFilesBestEffort(storageKeys, {
-    context: {
-      accountId,
-      reason: 'rejected_pending_account'
-    }
+    context: { accountId, reason }
   })
 }
 
@@ -123,7 +125,17 @@ const rejectPendingAccountInTransaction = async (
   if (!account || account.approvedAt != null) {
     return { rejected: false, pdsBlobStorageKeys: [] }
   }
+  return {
+    rejected: true,
+    pdsBlobStorageKeys: await deleteAccountRows(trx, accountId)
+  }
+}
 
+// Removes the account with every profile it still has.
+const deleteAccountRows = async (
+  trx: Db,
+  accountId: string
+): Promise<string[]> => {
   const actors = await trx
     .selectFrom('actors')
     .select('id')
@@ -254,7 +266,26 @@ const rejectPendingAccountInTransaction = async (
     .where('accountId', '=', accountId)
     .execute()
   await trx.deleteFrom('accounts').where('id', '=', accountId).execute()
-  return { rejected: true, pdsBlobStorageKeys }
+  return pdsBlobStorageKeys
+}
+
+export const deleteAccountWithoutProfiles = async (
+  db: Db,
+  { accountId }: DeleteAccountWithoutProfilesParams
+): Promise<boolean> => {
+  const storageKeys = await inTransaction(db, async (trx) => {
+    const profile = await trx
+      .selectFrom('actors')
+      .select('id')
+      .where('accountId', '=', accountId)
+      .where(isLocalActor)
+      .limit(1)
+      .executeTakeFirst()
+    return profile ? null : deleteAccountRows(trx, accountId)
+  })
+  if (!storageKeys) return false
+  await cleanupPdsBlobFiles(storageKeys, accountId, 'deleted_account')
+  return true
 }
 
 export const rejectPendingAccount = async (
@@ -265,10 +296,7 @@ export const rejectPendingAccount = async (
     rejectPendingAccountInTransaction(trx, params)
   )
   if (!isInTransaction(db) && result.rejected) {
-    await cleanupRejectedPdsBlobFiles(
-      result.pdsBlobStorageKeys,
-      params.accountId
-    )
+    await cleanupPdsBlobFiles(result.pdsBlobStorageKeys, params.accountId)
   }
   return result.rejected
 }
@@ -671,7 +699,7 @@ export const applyModerationAction = async (
   })
 
   if (!isInTransaction(db) && outcome.applied && accountId) {
-    await cleanupRejectedPdsBlobFiles(pdsBlobStorageKeys, accountId)
+    await cleanupPdsBlobFiles(pdsBlobStorageKeys, accountId)
   }
 
   return outcome
@@ -685,6 +713,7 @@ export const moderationQueries = {
   setAccountDisabled,
   approveAccount,
   rejectPendingAccount,
+  deleteAccountWithoutProfiles,
   getModerationStatesForActors,
   createModerationAction,
   getLatestSanctionAt,

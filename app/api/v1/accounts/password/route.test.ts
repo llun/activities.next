@@ -41,6 +41,7 @@ type MockDatabase = Pick<
   | 'getActorsForAccount'
   | 'consumeRateLimit'
   | 'deleteRateLimits'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -83,6 +84,7 @@ describe('POST /api/v1/accounts/password', () => {
     Omit<MockDatabase, 'consumeRateLimit' | 'deleteRateLimits'>
   > &
     ReturnType<typeof createInMemoryRateLimitDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     ...createInMemoryRateLimitDatabase(),
     changePassword: vi.fn(),
     getAccountFromEmail: vi.fn(),

@@ -6,6 +6,7 @@ import {
   IdempotencyDeletedError
 } from '@/lib/database/domains/idempotency/types'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
+import { isAccountReadOnly } from '@/lib/services/billing/readOnlyWrites'
 import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import { decideNewPost } from '@/lib/services/contentChecks/newPosts'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
@@ -94,6 +95,13 @@ export const publishScheduledStatusJob = createJobHandle(
     if (isMovedActor(actor)) {
       // Jobs may arrive up to 60 seconds early. If the redirect clears before
       // the due time, a delivery must still exist for that future status.
+      if (remainingMs > 0) await reenqueue()
+      return
+    }
+
+    // The post stays in the owner's list, to be given a new time once the plan
+    // is paid again.
+    if (await isAccountReadOnly(database, actor.account?.id)) {
       if (remainingMs > 0) await reenqueue()
       return
     }

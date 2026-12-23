@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { getDatabase } from '@/lib/database'
 import { normalizeRegionParam } from '@/lib/fitness/regions'
+import { refuseReadOnlyWrite } from '@/lib/services/billing/readOnlyWrites'
 import { isFullMapHeatmap } from '@/lib/services/fitness-files/heatmapTiles/tileSource'
 import {
   NulFreeString,
@@ -97,6 +98,8 @@ export const POST = traceApiRoute(
     }
 
     const currentActor = resolved.actor
+    const refused = await refuseReadOnlyWrite(req, database, currentActor)
+    if (refused) return refused
 
     const { id: encodedAccountId } = await params.params
     if (!encodedAccountId) {

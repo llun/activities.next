@@ -11,6 +11,17 @@ export type BillingSubscriptionStatus =
 // 'manual' is a plan an admin granted: nothing is charged and it never lapses.
 export type BillingSubscriptionProvider = 'stripe' | 'manual'
 
+// The emails an account gets after its payment stopped, in the order they are
+// sent (lib/services/billing/lapse.ts).
+export const LAPSE_NOTICES = [
+  'stopped',
+  'read_only',
+  'frozen',
+  'delete_soon',
+  'delete_final'
+] as const
+export type LapseNotice = (typeof LAPSE_NOTICES)[number]
+
 // The account's row of `billing_subscriptions`. Times are epoch milliseconds
 // whatever the backend stores.
 export type BillingSubscription = {
@@ -27,6 +38,8 @@ export type BillingSubscription = {
   paidPeriods: number
   // When payment stopped: set while `status` is 'canceled', null otherwise.
   lapsedAt: number | null
+  // The newest email sent about the lapse; null while `lapsedAt` is.
+  lapseNotice: LapseNotice | null
   createdAt: number
   updatedAt: number
 }
@@ -48,6 +61,18 @@ export type SaveBillingSubscriptionParams = {
   lapsedAt?: number
 }
 
+export type SaveLapseNoticeParams = {
+  // The row as it was read: the notice is saved only if the lapse and the
+  // newest notice are still the same.
+  subscription: Pick<
+    BillingSubscription,
+    'accountId' | 'lapsedAt' | 'lapseNotice'
+  >
+  lapseNotice: LapseNotice | null
+}
+
+export type GetUnpaidSignUpsParams = { createdBefore: number }
+
 export interface BillingDatabase {
   getBillingSubscription(
     params: GetBillingSubscriptionParams
@@ -56,9 +81,16 @@ export interface BillingDatabase {
    * Creates or updates the account's one subscription row. On an existing row
    * an omitted optional field keeps its value; null clears it. `lapsedAt`
    * follows the status: a canceled row keeps the time it already had (now when
-   * it had none) unless one is given, and any other status clears it.
+   * it had none) unless one is given, and any other status clears it along
+   * with `lapseNotice`.
    */
   saveBillingSubscription(
     params: SaveBillingSubscriptionParams
   ): Promise<BillingSubscription>
+  /** Every subscription whose payment stopped, except plans an admin granted. */
+  getLapsedBillingSubscriptions(): Promise<BillingSubscription[]>
+  /** False when somebody else changed the row in between. */
+  saveLapseNotice(params: SaveLapseNoticeParams): Promise<boolean>
+  /** Accounts that signed up for a plan and never paid for it. */
+  getUnpaidSignUps(params: GetUnpaidSignUpsParams): Promise<string[]>
 }

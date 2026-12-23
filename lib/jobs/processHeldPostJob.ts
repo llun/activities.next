@@ -8,6 +8,7 @@ import {
 import type { Database } from '@/lib/database/types'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { getAccountTrust } from '@/lib/services/billing/accountTrust'
+import { isAccountReadOnly } from '@/lib/services/billing/readOnlyWrites'
 import { checkContent } from '@/lib/services/contentChecks/checkContent'
 import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import {
@@ -85,8 +86,12 @@ const checkWaiting = async (
 
 const publish = async (database: Database, actor: Actor, post: HeldPost) => {
   let status: Status | null = null
-  // A moved or suspended account can no longer post.
-  if (!isMovedActor(actor) && !isActorModerationBlocked(actor)) {
+  // A moved, suspended or unpaid account can no longer post.
+  if (
+    !isMovedActor(actor) &&
+    !isActorModerationBlocked(actor) &&
+    !(await isAccountReadOnly(database, actor.account?.id))
+  ) {
     try {
       status = await publishPostDraft({
         database,

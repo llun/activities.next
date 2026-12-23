@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { getConfig } from '@/lib/config'
 import { DEFAULT_FITNESS_MAX_FILE_SIZE } from '@/lib/config/fitnessStorage'
 import { getDatabase } from '@/lib/database'
+import { refuseReadOnlyWrite } from '@/lib/services/billing/readOnlyWrites'
 import { getPresignedFitnessFileUrl } from '@/lib/services/fitness-files'
 import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
 import { hasSameOriginProof } from '@/lib/services/guards/sameOriginProof'
@@ -80,6 +81,8 @@ export const POST = traceApiRoute(
     if (!hasSameOriginProof(req)) {
       return apiErrorResponse(HTTP_STATUS.FORBIDDEN)
     }
+    const refused = await refuseReadOnlyWrite(req, database, currentActor)
+    if (refused) return refused
 
     try {
       const activeImport = await database.getActiveStravaArchiveImportByActor({

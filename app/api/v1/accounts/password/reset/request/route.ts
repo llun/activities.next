@@ -16,7 +16,7 @@ import {
 } from '@/lib/services/domains/localScope'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { sendMail } from '@/lib/services/email'
-import { resolveEmailIdentity } from '@/lib/services/email/sender'
+import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildResetPasswordEmail } from '@/lib/services/email/templates/resetPassword'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import type { Account } from '@/lib/types/domain/account'
@@ -174,7 +174,10 @@ export const POST = traceApiRoute(
 
         try {
           // The domain the request came in on: its name, its link, its sender.
-          const { brand, from } = await resolveEmailIdentity(database, host)
+          const { brand, from } = await resolveMemberEmailIdentity(
+            database,
+            host
+          )
           const message = buildResetPasswordEmail({
             recipientEmail: email,
             passwordResetCode,

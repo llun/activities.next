@@ -37,6 +37,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -52,6 +53,7 @@ vi.mock('next/headers', () => ({
 
 describe('POST /api/v1/fitness/general/regenerate-maps', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessFilesByActor: vi.fn(),
     updateFitnessFilesProcessingStatus: vi.fn(),
     updateFitnessFileProcessingStatus: vi.fn(),

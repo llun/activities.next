@@ -17,6 +17,7 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 }))
 
 type MockDatabase = {
+  getBillingSubscription: jest.Mock
   getFitnessFilesByBatchId: jest.Mock
   getStravaArchiveImportByBatchId: jest.Mock
   getActorsForAccount: jest.Mock
@@ -68,6 +69,7 @@ vi.mock('next/headers', () => ({
 
 describe('fitness import batch route', () => {
   const db: MockDatabase = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessFilesByBatchId: vi.fn(),
     getStravaArchiveImportByBatchId: vi.fn().mockResolvedValue(null),
     getActorsForAccount: vi.fn().mockResolvedValue([
