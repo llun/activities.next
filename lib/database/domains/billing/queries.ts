@@ -196,7 +196,8 @@ export const getOverdueSubscriptions = async (
 }
 
 export const getSubscriptionsWithoutProfiles = async (
-  db: Db
+  db: Db,
+  { limit }: { limit: number }
 ): Promise<BillingSubscription[]> => {
   const rows = await chargedSubscriptions(db)
     .where(({ not, exists, selectFrom }) =>
@@ -213,6 +214,8 @@ export const getSubscriptionsWithoutProfiles = async (
         )
       )
     )
+    .orderBy('updatedAt')
+    .limit(limit)
     .execute()
   return rows.map(toBillingSubscription)
 }

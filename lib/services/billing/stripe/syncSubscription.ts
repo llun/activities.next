@@ -176,9 +176,15 @@ const refund = async (
   } catch (error) {
     if (!(error instanceof StripeError)) throw error
     if (error.code === 'charge_already_refunded') return true
-    // Worth another try: Stripe could not be reached, was busy or broken.
+    // Worth another try: Stripe could not be reached, was busy or broken, or
+    // is working on this very refund (409).
     const { status } = error
-    if (!status || status < 400 || status >= 500 || status === 429) throw error
+    const isRefusal =
+      status !== null &&
+      status >= 400 &&
+      status < 500 &&
+      ![409, 429].includes(status)
+    if (!isRefusal) throw error
     // Never possible (disputed, or a method without refunds). The
     // subscription must still end, so it is written down for a person.
     logger.error({
@@ -253,14 +259,20 @@ const cancelSubscription = async (id: string): Promise<void> => {
   }
 }
 
+const holdsPlan = (row: BillingSubscription | null) =>
+  row?.status === 'active' || row?.status === 'past_due'
+
 // Whether the account already has a plan that this subscription would double.
+// A plan an admin granted is one, also when the row still names the
+// subscription the account paid for before.
 const hasOtherPlan = async (
   row: BillingSubscription | null,
   subscription: Subscription
 ): Promise<boolean> => {
-  if (!row || row.providerSubscriptionId === subscription.id) return false
-  if (row.status !== 'active' && row.status !== 'past_due') return false
-  if (row.provider === 'manual' || !row.providerSubscriptionId) return true
+  if (!row || !holdsPlan(row)) return false
+  if (row.provider === 'manual') return true
+  if (row.providerSubscriptionId === subscription.id) return false
+  if (!row.providerSubscriptionId) return true
   const other = await getSubscription(row.providerSubscriptionId)
   return Boolean(other && isLive(other))
 }
@@ -292,16 +304,16 @@ const apply = async (
     return
   }
 
-  const isCurrent = row?.providerSubscriptionId === subscription.id
-  // Another subscription of the account ended, or never began: the plan it has
-  // by other means (a newer one, or one an admin granted) counts.
-  if (
-    !live &&
-    row &&
-    !isCurrent &&
-    (row.providerSubscriptionId || row.status !== 'pending')
-  ) {
-    return
+  if (!live) {
+    // An end, or a start that failed, counts for the plan it was the payment
+    // of, and once: saving a lapse again would put off what is due next.
+    // Whatever else the account has (a newer subscription, a plan an admin
+    // granted, nothing) stays.
+    if (!row || row.provider === 'manual' || row.status === 'canceled') return
+    const isItsPayment = row.providerSubscriptionId
+      ? row.providerSubscriptionId === subscription.id
+      : row.status === 'pending'
+    if (!isItsPayment) return
   }
   const found = getPlan(subscription)
   if (!found && !row) return
@@ -313,9 +325,7 @@ const apply = async (
   // A first payment that never came is still a sign-up waiting for one, not a
   // plan that lapsed.
   const neverPaid =
-    status === 'canceled' &&
-    paidPeriods === 0 &&
-    (!row || row.status === 'pending')
+    status === 'canceled' && paidPeriods === 0 && row?.status === 'pending'
   const [item] = subscription.items.data
 
   if (live) await database.approveAccount({ accountId })
@@ -333,8 +343,7 @@ const apply = async (
     cancelAtPeriodEnd:
       subscription.cancel_at_period_end || Boolean(subscription.cancel_at),
     paidPeriods,
-    // A lapse that already runs keeps its start.
-    ...(row?.status !== 'canceled' && subscription.ended_at
+    ...(subscription.ended_at
       ? { lapsedAt: subscription.ended_at * SECOND_MS }
       : {})
   })
@@ -371,18 +380,18 @@ export const syncStripeSubscription = async (
 
 /**
  * Stops charging an account nobody can use any more, paying back what it paid
- * in the last 14 days.
+ * in the last 14 days. Null when Stripe does not know the subscription.
  */
 export const endStripeSubscription = async (
   database: Database,
   accountId: string,
   subscriptionId: string
-): Promise<void> => {
+): Promise<string | null> => {
   const subscription = await getSubscription(subscriptionId)
   if (subscription && isLive(subscription)) {
     await refundAndCancel(database, accountId, subscription, 'no profiles')
   }
-  await syncStripeSubscription(database, subscriptionId)
+  return syncStripeSubscription(database, subscriptionId)
 }
 
 const Found = z.object({ data: z.array(Subscription) })
@@ -442,7 +451,12 @@ export const refreshStripeSubscription = async (
     return
   }
   const row = await database.getBillingSubscription({ accountId })
-  if (row?.providerSubscriptionId) {
+  if (!row) return
+  if (row.provider === 'stripe' && row.providerSubscriptionId) {
     await syncStripeSubscription(database, row.providerSubscriptionId)
   }
+  if (holdsPlan(await database.getBillingSubscription({ accountId }))) return
+  // Paid, but the word of it never came, and the subscription in the row is
+  // the one from before.
+  await recoverStripeSubscription(database, accountId)
 }

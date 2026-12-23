@@ -29,7 +29,7 @@ import {
 export const UNPAID_SIGN_UP_MS = 2 * DAY_MS
 
 // Each is a few requests to Stripe, and the sweep shares its time.
-const MAX_OVERDUE_PER_SWEEP = 20
+const MAX_CHARGES_PER_SWEEP = 20
 const MAX_ASKING_MS = 10_000
 
 // How long before the deletion the two warnings about it go out, and so the
@@ -178,21 +178,75 @@ const removeUnpaidSignUp = async (database: Database, accountId: string) => {
   }
 }
 
-type Handle = (accountId: string, step: () => Promise<unknown>) => Promise<void>
+// Goes on with the next one when one fails.
+const attempt = async (accountId: string, step: () => Promise<unknown>) => {
+  try {
+    await step()
+  } catch (error) {
+    logger.error({
+      message: 'A plan could not be looked after; the next sweep retries',
+      accountId,
+      err: toLoggableError(error)
+    })
+  }
+}
+
+// For steps that ask Stripe: one that hardly answers must not keep the rest of
+// the sweep waiting. The next sweep goes on where this one stopped, as what was
+// dealt with is no longer due.
+const askForEach = async <Item extends { accountId: string }>(
+  items: Item[],
+  step: (item: Item) => Promise<unknown>
+) => {
+  const stopAt = performance.now() + MAX_ASKING_MS
+  for (const item of items) {
+    if (performance.now() > stopAt) return
+    await attempt(item.accountId, () => step(item))
+  }
+}
+
+// The keys changed, or it is a leftover of trying things out. A person has to
+// look at it.
+const noteUnknown = async (
+  database: Database,
+  { accountId, providerSubscriptionId }: BillingSubscription,
+  // Saved in any case, so that the others have their turn first next time.
+  getStatus: (row: BillingSubscription) => BillingSubscription['status']
+) => {
+  logger.error({
+    message: 'Stripe does not know the subscription of a paid account',
+    accountId,
+    subscriptionId: providerSubscriptionId
+  })
+  await database.saveBillingEvent({
+    provider: 'stripe',
+    eventId: `unknown-${providerSubscriptionId}`,
+    type: 'subscription.unknown',
+    status: 'failed',
+    accountId,
+    error: 'Stripe does not know this subscription'
+  })
+  await withBillingLock(database, accountId, async () => {
+    const row = await database.getBillingSubscription({ accountId })
+    if (row?.providerSubscriptionId !== providerSubscriptionId) return
+    const { plan, provider, currentPeriodEnd } = row
+    await database.saveBillingSubscription({
+      accountId,
+      plan,
+      status: getStatus(row),
+      provider,
+      currentPeriodEnd
+    })
+  })
+}
 
 // The plans Stripe charges for: a renewal or an end this server was never told
 // about, and the ones nobody can use any more.
-const askAboutCharges = async (
-  database: Database,
-  now: number,
-  handle: Handle
-) => {
+const askAboutCharges = async (database: Database, now: number) => {
+  const limit = MAX_CHARGES_PER_SWEEP
   const [overdue, unused] = await Promise.all([
-    database.getOverdueSubscriptions({
-      before: now - DAY_MS,
-      limit: MAX_OVERDUE_PER_SWEEP
-    }),
-    database.getSubscriptionsWithoutProfiles()
+    database.getOverdueSubscriptions({ before: now - DAY_MS, limit }),
+    database.getSubscriptionsWithoutProfiles({ limit })
   ])
   if (overdue.length + unused.length === 0) return
   if (!getBillingConfig().secretKey) {
@@ -202,50 +256,20 @@ const askAboutCharges = async (
     })
     return
   }
-  // A Stripe that hardly answers must not keep the rest of the sweep waiting.
-  const stopAt = performance.now() + MAX_ASKING_MS
-  for (const subscription of unused) {
-    if (performance.now() > stopAt) return
-    const { accountId, providerSubscriptionId } = subscription
-    await handle(accountId, () =>
-      endStripeSubscription(database, accountId, providerSubscriptionId!)
-    )
-  }
-  for (const { accountId, providerSubscriptionId } of overdue) {
-    if (performance.now() > stopAt) return
-    await handle(accountId, async () => {
-      const id = providerSubscriptionId!
-      if (await syncStripeSubscription(database, id)) return
-      // The keys changed, or it is a leftover of trying things out: a person
-      // has to decide what the account keeps.
-      logger.error({
-        message: 'Stripe does not know the subscription of a paid account',
-        accountId,
-        subscriptionId: id
-      })
-      await database.saveBillingEvent({
-        provider: 'stripe',
-        eventId: `unknown-${id}`,
-        type: 'subscription.unknown',
-        status: 'failed',
-        accountId,
-        error: 'Stripe does not know this subscription'
-      })
-      // Asked again in a day, after the others had their turn.
-      await withBillingLock(database, accountId, async () => {
-        const row = await database.getBillingSubscription({ accountId })
-        if (row?.providerSubscriptionId !== id) return
-        const { plan, status, provider, currentPeriodEnd } = row
-        await database.saveBillingSubscription({
-          accountId,
-          plan,
-          status,
-          provider,
-          currentPeriodEnd
-        })
-      })
-    })
-  }
+  await askForEach(unused, async (row) => {
+    const { accountId, providerSubscriptionId } = row
+    const id = providerSubscriptionId!
+    if (await endStripeSubscription(database, accountId, id)) return
+    // Nobody is left to keep the plan for.
+    await noteUnknown(database, row, () => 'canceled')
+  })
+  await askForEach(overdue, async (row) => {
+    if (await syncStripeSubscription(database, row.providerSubscriptionId!)) {
+      return
+    }
+    // What the account keeps is for a person to decide.
+    await noteUnknown(database, row, ({ status }) => status)
+  })
 }
 
 /**
@@ -259,47 +283,35 @@ export const sweepLapsedPlans = async (
   database: Database,
   now: number = Date.now()
 ): Promise<void> => {
-  const handle: Handle = async (accountId, step) => {
-    try {
-      await step()
-    } catch (error) {
-      logger.error({
-        message: 'A plan could not be looked after; the next sweep retries',
-        accountId,
-        err: toLoggableError(error)
-      })
-    }
-  }
-
-  await askAboutCharges(database, now, handle)
+  await askAboutCharges(database, now)
 
   // shortcut: every lapsed account on each pass, and no more than one email
   // or step for each; page through them if they ever number in the thousands.
-  for (const subscription of await database.getLapsedBillingSubscriptions()) {
-    const step = getLapseStep(subscription, now)
-    if (!step) continue
-    const { accountId } = subscription
-    await handle(accountId, async () => {
-      if (
-        step === 'delete' &&
-        (await recoverStripeSubscription(database, accountId))
-      ) {
-        return
-      }
-      await withBillingLock(database, accountId, () =>
-        takeLapseStep(database, accountId, now)
-      )
-    })
+  const lapsed = await database.getLapsedBillingSubscriptions()
+  const isUp = (row: BillingSubscription) => getLapseStep(row, now) === 'delete'
+  const takeStep = ({ accountId }: BillingSubscription) =>
+    withBillingLock(database, accountId, () =>
+      takeLapseStep(database, accountId, now)
+    )
+  for (const row of lapsed) {
+    if (isUp(row) || !getLapseStep(row, now)) continue
+    await attempt(row.accountId, () => takeStep(row))
   }
+  await askForEach(lapsed.filter(isUp), async (row) => {
+    if (await recoverStripeSubscription(database, row.accountId)) return
+    await takeStep(row)
+  })
+
   const unpaid = await database.getUnpaidSignUps({
     createdBefore: now - UNPAID_SIGN_UP_MS
   })
-  for (const accountId of unpaid) {
-    await handle(accountId, async () => {
+  await askForEach(
+    unpaid.map((accountId) => ({ accountId })),
+    async ({ accountId }) => {
       if (await recoverStripeSubscription(database, accountId)) return
       await withBillingLock(database, accountId, () =>
         removeUnpaidSignUp(database, accountId)
       )
-    })
-  }
+    }
+  )
 }

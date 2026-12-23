@@ -25,7 +25,7 @@ vi.mock('@/lib/config', () => ({
 }))
 
 describe('Stripe subscriptions', () => {
-  const { database, prepare, destroy } = createTestDatabase()
+  const { database, db, prepare, destroy } = createTestDatabase()
   const fake = createFakeStripe()
   let sequence = 0
 
@@ -330,6 +330,46 @@ describe('Stripe subscriptions', () => {
       })
     })
 
+    it.each(['ended', 'still charged'])(
+      'leaves a plan an admin granted to a member whose own subscription is %s',
+      async (state) => {
+        const accountId = await signUp()
+        const own = fake.subscribe(soldTo(accountId))
+        await syncStripeSubscription(database, own.id)
+        if (state === 'ended') {
+          fake.end(own)
+          await syncStripeSubscription(database, own.id)
+        }
+        await database.saveBillingSubscription({
+          accountId,
+          plan: 'domain',
+          status: 'active',
+          provider: 'manual'
+        })
+        const granted = await getRow(accountId)
+        expect(granted).toMatchObject({ providerSubscriptionId: own.id })
+
+        await refreshStripeSubscription(database, accountId)
+        await syncStripeSubscription(database, own.id)
+        await syncStripeSubscription(database, own.id)
+        await expect(getRow(accountId)).resolves.toEqual(granted)
+        expect(own.status).toBe('canceled')
+        expect(fake.refunds).toHaveLength(state === 'ended' ? 0 : 1)
+      }
+    )
+
+    it('starts no lapse for an account that has no plan', async () => {
+      const accountId = await signUp()
+      const subscription = fake.subscribe(soldTo(accountId))
+      await db
+        .deleteFrom('billing_subscriptions')
+        .where('accountId', '=', accountId)
+        .execute()
+      fake.end(subscription)
+      await syncStripeSubscription(database, subscription.id)
+      await expect(getRow(accountId)).resolves.toBeNull()
+    })
+
     it('waits for the money of a payment that takes days', async () => {
       const accountId = await signUp()
       const { id, invoice } = fake.subscribe(soldTo(accountId), {
@@ -404,6 +444,20 @@ describe('Stripe subscriptions', () => {
         `refund-${fake.refunds[0]}`,
         `refund-${fake.refunds[0]}`
       ])
+    })
+
+    it('tries again while Stripe works on the same refund', async () => {
+      const { id, invoice } = fake.subscribe(soldTo('gone-busy'))
+      fake.failOn('refunds', 409, {
+        error: { code: 'idempotency_key_in_use' }
+      })
+      await expect(syncStripeSubscription(database, id)).rejects.toThrow('409')
+      await expect(
+        database.getBillingEventStatus({
+          provider: 'stripe',
+          eventId: `refund-${fake.invoices.get(invoice!)!.paymentIntent}`
+        })
+      ).resolves.toBeNull()
     })
 
     it('ends a subscription whose payment cannot be paid back, and writes that down', async () => {
@@ -635,6 +689,33 @@ describe('Stripe subscriptions', () => {
       await expect(getRow(accountId)).resolves.toMatchObject({
         status: 'past_due'
       })
+    })
+
+    it('finds what a member paid to come back, when nobody told', async () => {
+      const accountId = await signUp()
+      const old = fake.subscribe(soldTo(accountId))
+      await syncStripeSubscription(database, old.id)
+      fake.end(old)
+      await syncStripeSubscription(database, old.id)
+      const next = fake.subscribe(soldTo(accountId))
+      await refreshStripeSubscription(database, accountId)
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'active',
+        providerSubscriptionId: next.id
+      })
+    })
+
+    it('puts off nothing that is due for a plan nobody pays for', async () => {
+      const accountId = await signUp()
+      const subscription = fake.subscribe(soldTo(accountId))
+      await syncStripeSubscription(database, subscription.id)
+      fake.end(subscription)
+      await syncStripeSubscription(database, subscription.id)
+      const lapsed = await getRow(accountId)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await refreshStripeSubscription(database, accountId)
+      // `updatedAt` too: the days a warning promises count from it.
+      await expect(getRow(accountId)).resolves.toEqual(lapsed)
     })
 
     it('gives nothing for a payment link that names the account', async () => {

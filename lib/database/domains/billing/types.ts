@@ -126,7 +126,9 @@ export interface BillingDatabase {
     params: GetOverdueSubscriptionsParams
   ): Promise<BillingSubscription[]>
   /** Charged plans of accounts whose last profile is gone. */
-  getSubscriptionsWithoutProfiles(): Promise<BillingSubscription[]>
+  getSubscriptionsWithoutProfiles(params: {
+    limit: number
+  }): Promise<BillingSubscription[]>
   /** What became of a provider event; null when it never arrived. */
   getBillingEventStatus(
     params: GetBillingEventParams

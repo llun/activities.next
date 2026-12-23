@@ -482,6 +482,47 @@ describe('sweepLapsedPlans', () => {
       await expect(getRow(gone)).resolves.toMatchObject({ status: 'canceled' })
     })
 
+    it('writes down a plan nobody can use that Stripe does not know, once', async () => {
+      const gone = await createAccount()
+      const { id } = await subscribe(gone, Date.now() + 20 * DAY_MS)
+      fake.forget(id)
+      await database.deleteActorData({ actorId: (await getProfile(gone)).id })
+      await sweepLapsedPlans(database)
+      await expect(getRow(gone)).resolves.toMatchObject({ status: 'canceled' })
+      await expect(
+        database.getBillingEventStatus({
+          provider: 'stripe',
+          eventId: `unknown-${id}`
+        })
+      ).resolves.toBe('failed')
+      fake.calls.length = 0
+      await sweepLapsedPlans(database)
+      expect(fake.calls).toHaveLength(0)
+    })
+
+    it('leaves the rest for the next sweep when Stripe hardly answers', async () => {
+      const accounts = [
+        await warnedLapse(),
+        await warnedLapse(),
+        await signUpUnpaid(),
+        await signUpUnpaid()
+      ]
+      const clock = vi.spyOn(performance, 'now')
+      let time = 0
+      clock.mockImplementation(() => time)
+      fake.onCall(() => {
+        time += 11_000
+      })
+      await sweepLapsedPlans(database, Date.now() + 4 * DAY_MS)
+      clock.mockRestore()
+      const asked = fake.calls.map(({ params }) => params.get('query') ?? '')
+      // One of the lapsed accounts and one of the sign-ups.
+      expect(asked).toHaveLength(2)
+      expect(
+        accounts.map((id) => asked.some((query) => query.includes(id)))
+      ).toEqual(expect.arrayContaining([true, false]))
+    })
+
     it('deletes nobody Stripe has a payment of', async () => {
       const [lapsed, unpaid] = [await warnedLapse(), await signUpUnpaid()]
       fake.subscribe(soldTo(lapsed))
