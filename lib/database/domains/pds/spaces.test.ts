@@ -221,6 +221,44 @@ describe('PDS spaces database domain', () => {
         })
       ).toBe(false)
     })
+
+    it('records a published key with its operation and event, for this key and a live repo only', async () => {
+      const did = await createRepo()
+      await database.setPdsRepoKemKey({
+        did,
+        kemKey: 'v1:kem-a',
+        kemKeyDid: 'did:key:zDnaeA'
+      })
+      const publish = (kemKeyDid: string) =>
+        database.publishPdsRepoKemKey({
+          did,
+          kemKeyDid,
+          plcOperation: '{"published":true}',
+          event: { type: 'identity', payload: new Uint8Array([1]) }
+        })
+      const events = () => database.listPdsEvents({ did, limit: 10 })
+
+      expect(await publish('did:key:zDnaeB')).toBe(false)
+      expect(
+        (await database.getPdsRepoKemKey({ did }))!.kemPublishedAt
+      ).toBeNull()
+      expect(await events()).toEqual([])
+
+      const before = Date.now()
+      expect(await publish('did:key:zDnaeA')).toBe(true)
+      const { kemPublishedAt } = (await database.getPdsRepoKemKey({ did }))!
+      expect(kemPublishedAt).toEqual(expect.any(Number))
+      expect(kemPublishedAt).toBeGreaterThanOrEqual(before - 1_000)
+      expect(kemPublishedAt).toBeLessThanOrEqual(Date.now() + 1_000)
+      expect((await database.getPdsRepo({ did }))!.plcOperation).toBe(
+        '{"published":true}'
+      )
+      expect(await events()).toMatchObject([{ did, type: 'identity' }])
+
+      await database.updatePdsRepoStatus({ did, status: 'deleted' })
+      expect(await publish('did:key:zDnaeA')).toBe(false)
+      expect(await events()).toHaveLength(1)
+    })
   })
 
   describe('spaces', () => {

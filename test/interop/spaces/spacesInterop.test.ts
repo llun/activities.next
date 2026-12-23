@@ -51,7 +51,12 @@ import {
 } from '@/lib/services/pds/plc'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import { createServiceAuthToken } from '@/lib/services/pds/serviceAuth'
+import {
+  publishPdsKemKey,
+  reviewPdsKemPublish
+} from '@/lib/services/pds/spaces/kemPublish'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import type { Actor } from '@/lib/types/domain/actor'
 
 import {
   type AppReply,
@@ -98,7 +103,8 @@ vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
     let body: string
     if (origin === 'https://plc.directory') {
       response = await fetch(
-        `${process.env.PDS_INTEROP_PLC_URL ?? 'http://localhost:2582'}${pathname}`
+        `${process.env.PDS_INTEROP_PLC_URL ?? 'http://localhost:2582'}${pathname}`,
+        { method, headers, body: requestBody }
       )
       // `PDS_HOSTNAME` and `PDS_PORT` in compose.yml.
       body = (await response.text())
@@ -377,7 +383,8 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
   const { database } = testDb
   const saved = {
     pds: process.env.ACTIVITIES_BLUESKY_PDS,
-    keys: process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS
+    keys: process.env.ACTIVITIES_BLUESKY_PDS_SESSION_KEYS,
+    rotationKey: process.env.ACTIVITIES_BLUESKY_PDS_ROTATION_KEY
   }
   const sides = {} as Record<'ours' | 'reference', Side>
   // Each side's answer to every scenario step, and the commit after it.
@@ -390,8 +397,25 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     setPdsOAuthEnv({ spaces: { enabled: true, allowDids: [OWNER] } })
 
   let ourServer: Awaited<ReturnType<typeof startOurServer>>
-  // Puts our account's KEM key in its DID document.
-  let publishKemKey: (kemKeyDid: string) => Promise<void>
+  let owner: Actor
+  let ownerRotationKey: Secp256k1Keypair
+  // Our account's operations once `publishOwnerKey` ran, and what it answered.
+  let published: {
+    review: Awaited<ReturnType<typeof reviewPdsKemPublish>>
+    state: Awaited<ReturnType<typeof publishPdsKemKey>>
+    log: { cid: string; nullified: boolean; operation: PlcSignedOperation }[]
+  }
+
+  const readPlc = async (did: string, path: string) =>
+    (await fetch(`${PLC_URL}/${did}/${path}`)).json()
+
+  // As a syncer finds it: the `atproto_kem` key in the account's DID document.
+  const publishedKemKey = async (did: string) =>
+    (
+      (await readPlc(did, 'data')) as {
+        verificationMethods: Record<string, string>
+      }
+    ).verificationMethods.atproto_kem as `did:key:${string}`
 
   const submitPlc = async (did: string, signed: PlcSignedOperation) => {
     const response = await fetch(`${PLC_URL}/${did}`, {
@@ -403,34 +427,52 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
   }
 
   // Our account, on the stack's PLC directory as `accounts.ts` puts one on the
-  // real one, but at the address the reference reaches this process by.
+  // real one.
   const registerOwner = async (signingKey: Secp256k1Keypair) => {
-    const rotationKeypair = await Secp256k1Keypair.create()
+    ownerRotationKey = await Secp256k1Keypair.create({ exportable: true })
+    process.env.ACTIVITIES_BLUESKY_PDS_ROTATION_KEY = Buffer.from(
+      await ownerRotationKey.export()
+    ).toString('hex')
     const { did, operation } = await createGenesisOperation({
-      rotationKeys: [rotationKeypair.did()],
+      rotationKeys: [ownerRotationKey.did()],
       signingKeyDid: signingKey.did(),
       handle: `owner.${TEST_PDS_HOSTNAME}`,
-      pdsEndpoint: ourServer.origin,
-      rotationKeypair
+      pdsEndpoint: TEST_ISSUER,
+      rotationKeypair: ownerRotationKey
     })
     await submitPlc(did, operation)
-    // The server publishes no KEM key yet, so the suite does.
-    publishKemKey = async (kemKeyDid) =>
-      submitPlc(
-        did,
-        await createUpdateOperation({
-          previous: operation,
-          previousCid: await cidForOperation(operation),
-          changes: {
-            verificationMethods: {
-              ...operation.verificationMethods,
-              atproto_kem: kemKeyDid
-            }
-          },
-          rotationKeypair
-        })
-      )
     return did
+  }
+
+  // Publishes our account's KEM key as Settings does. Then moves its endpoint
+  // to the address the reference reaches this process by, which the publish
+  // would refuse as another server.
+  const publishOwnerKey = async () => {
+    const review = await reviewPdsKemPublish({ database, actor: owner })
+    const state = await publishPdsKemKey({
+      database,
+      actor: owner,
+      reviewedPrev: review.prev
+    })
+    const log = (await readPlc(OWNER, 'log/audit')) as typeof published.log
+    published = { review, state, log }
+    const last = log.at(-1)!
+    await submitPlc(
+      OWNER,
+      await createUpdateOperation({
+        previous: last.operation,
+        previousCid: last.cid,
+        changes: {
+          services: {
+            atproto_pds: {
+              ...last.operation.services.atproto_pds,
+              endpoint: ourServer.origin
+            }
+          }
+        },
+        rotationKeypair: ownerRotationKey
+      })
+    )
   }
 
   const ourSide = async (): Promise<Side> => {
@@ -451,13 +493,13 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       privateKey: 'priv-owner',
       publicKey: 'pub-owner'
     })
-    const actor = (await database.getActorFromUsername({
+    owner = (await database.getActorFromUsername({
       username: 'owner',
       domain: TEST_DOMAIN
     }))!
     await createPdsRepo(database, {
       did: OWNER,
-      actorId: actor.id,
+      actorId: owner.id,
       domain: TEST_DOMAIN,
       handle: `owner.${TEST_PDS_HOSTNAME}`,
       signingKey
@@ -532,9 +574,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       name: 'ours',
       did: OWNER,
       space: `at:space/${OWNER}/${TYPE}/${SKEY}`,
-      kemKeyDid: async () =>
-        (await database.getPdsRepoKemKey({ did: OWNER }))!
-          .kemKeyDid as `did:key:${string}`,
+      kemKeyDid: () => publishedKemKey(OWNER),
       send,
       xrpc: async (method, nsid, { headers = {}, ...call } = {}) =>
         send(method, nsid, {
@@ -604,14 +644,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       name: 'reference',
       did,
       space: `at:space/${did}/${TYPE}/${SKEY}`,
-      // As a syncer finds it: the `atproto_kem` key in the account's DID
-      // document, from the local PLC directory.
-      kemKeyDid: async () => {
-        const data = (await (await fetch(`${PLC_URL}/${did}/data`)).json()) as {
-          verificationMethods: Record<string, string>
-        }
-        return data.verificationMethods.atproto_kem as `did:key:${string}`
-      },
+      kemKeyDid: () => publishedKemKey(did),
       send,
       xrpc,
       serviceAuth: async (aud, lxm) => {
@@ -718,7 +751,7 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       })
       expect(created.status, `${side.name} createSpace`).toBe(200)
       expect(created.body).toEqual({ space: side.space })
-      if (side.name === 'ours') await publishKemKey(await side.kemKeyDid())
+      if (side.name === 'ours') await publishOwnerKey()
       steps[side.name] = []
       for (const step of STEPS) {
         const answer = await side.xrpc('POST', step.nsid, {
@@ -737,12 +770,52 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
     resetServedDomainsForTests()
     for (const [name, value] of [
       ['ACTIVITIES_BLUESKY_PDS', saved.pds],
-      ['ACTIVITIES_BLUESKY_PDS_SESSION_KEYS', saved.keys]
+      ['ACTIVITIES_BLUESKY_PDS_SESSION_KEYS', saved.keys],
+      ['ACTIVITIES_BLUESKY_PDS_ROTATION_KEY', saved.rotationKey]
     ] as const) {
       if (value === undefined) delete process.env[name]
       else process.env[name] = value
     }
     await testDb.destroy()
+  })
+
+  it('published our Spaces key with one operation that changes nothing else', async () => {
+    const { review, state, log } = published
+    const { kemKeyDid } = (await database.getPdsRepoKemKey({ did: OWNER }))!
+    expect(review).toEqual({
+      key: kemKeyDid,
+      prev: log[0].cid,
+      alreadyPublished: false,
+      checks: {
+        canSign: true,
+        hostedHere: true,
+        unchanged: true,
+        noOtherKey: true
+      }
+    })
+    expect(state.spacesKey).toEqual({ publishedAt: expect.any(Number) })
+    expect(log.map(({ nullified }) => nullified)).toEqual([false, false])
+    const [genesis, added] = log.map(({ operation }) => operation)
+    expect(added).toEqual({
+      ...genesis,
+      sig: added.sig,
+      prev: log[0].cid,
+      verificationMethods: {
+        ...genesis.verificationMethods,
+        atproto_kem: kemKeyDid
+      }
+    })
+    expect(log[1].cid).toBe(await cidForOperation(added))
+    expect(await sides.ours.kemKeyDid()).toBe(kemKeyDid)
+    // As the DID document names it, for whoever resolves it.
+    expect(await readPlc(OWNER, '')).toMatchObject({
+      verificationMethod: expect.arrayContaining([
+        expect.objectContaining({
+          id: `${OWNER}#atproto_kem`,
+          publicKeyMultibase: kemKeyDid.slice('did:key:'.length)
+        })
+      ])
+    })
   })
 
   describe('check 1: the same records give the same repo', () => {
@@ -2364,12 +2437,6 @@ console.log(JSON.stringify(
     }
 
     it('lets a member hosted by the other read and write, until it is taken off the list', async () => {
-      // Our KEM key is the one in the local PLC directory.
-      const { verificationMethods } = (await (
-        await fetch(`${PLC_URL}/${OWNER}/data`)
-      ).json()) as { verificationMethods: Record<string, string> }
-      expect(verificationMethods.atproto_kem).toBe(await sides.ours.kemKeyDid())
-
       const outcomes = await both(async (side) => {
         const guest = other(side)
         const member = { did: guest.did, read: true, write: true }

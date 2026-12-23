@@ -60,6 +60,7 @@ import type {
   PdsRepoKemKey,
   PdsRepoStatus,
   PdsSession,
+  PublishPdsRepoKemKeyParams,
   PutPdsBlocksParams,
   PutPdsPreferencesParams,
   RotatePdsOAuthSessionParams,
@@ -305,6 +306,24 @@ export const setPdsRepoKemKey = async (
     .executeTakeFirst()
   return Number(result.numUpdatedRows) > 0
 }
+
+export const publishPdsRepoKemKey = async (
+  db: Db,
+  { did, kemKeyDid, plcOperation, event }: PublishPdsRepoKemKeyParams
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    const now = new Date()
+    const result = await trx
+      .updateTable('pds_repos')
+      .set({ plcOperation, kemPublishedAt: now, updatedAt: now })
+      .where('did', '=', did)
+      .where('kemKeyDid', '=', kemKeyDid)
+      .where('status', '!=', 'deleted')
+      .executeTakeFirst()
+    if (Number(result.numUpdatedRows) === 0) return false
+    await appendPdsEvent(trx, { did, ...event })
+    return true
+  })
 
 const PDS_PENDING_ACCOUNT_COLUMNS = [
   'pds_pending_accounts.actorId',
@@ -2609,6 +2628,7 @@ export const pdsQueries = {
   getPdsRepoSigningKey,
   getPdsRepoKemKey,
   setPdsRepoKemKey,
+  publishPdsRepoKemKey,
   listPdsRepos,
   listDeletedPdsReposBefore,
   updatePdsRepoHead,

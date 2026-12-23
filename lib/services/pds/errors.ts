@@ -195,6 +195,17 @@ export class PdsHostedAccountNotFoundError extends PdsError {
   }
 }
 
+/** Another account took the profile's place while an update waited its turn. */
+export class PdsHostedAccountReplacedError extends PdsError {
+  constructor() {
+    super(
+      'This profile’s Bluesky account changed meanwhile, so nothing was updated. Reload the page and check it.',
+      'HostedAccountReplaced',
+      409
+    )
+  }
+}
+
 /** The hosted repo is turned off; its handle changes once it is back on. */
 export class PdsHostedAccountInactiveError extends PdsError {
   constructor(
@@ -271,6 +282,31 @@ export class PdsIdentityMovedError extends PdsError {
     super(
       'This account’s identity no longer lists this server’s rotation key, so it can’t be changed here.',
       'IdentityMoved',
+      409
+    )
+  }
+}
+
+/** `spaces.allowDids` does not list the account, or its domain has no Spaces. */
+export class PdsSpacesKeyNotAllowedError extends PdsError {
+  constructor() {
+    super('Spaces are not on for this account.', 'SpacesNotAllowed', 403)
+  }
+}
+
+/** The DID's record is not what the Spaces key's publish was reviewed for. */
+export class PdsSpacesKeyConflictError extends PdsError {
+  constructor(message: string) {
+    super(message, 'SpacesKeyConflict', 409)
+  }
+}
+
+/** An update would drop or replace the published Spaces key. */
+export class PdsSpacesKeyKeptError extends PdsError {
+  constructor() {
+    super(
+      'This change would remove the account’s Spaces key, so it was not made.',
+      'SpacesKeyKept',
       409
     )
   }

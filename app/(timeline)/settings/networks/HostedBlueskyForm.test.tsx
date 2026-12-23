@@ -88,6 +88,7 @@ const state = (
   moveOut: null,
   clientSignIn: false,
   oauth: false,
+  spacesKey: null,
   ...overrides
 })
 
@@ -1166,7 +1167,8 @@ describe('HostedBlueskyForm', () => {
         state({
           repo: { ...activeRepo, status: 'deactivated' },
           clientSignIn: true,
-          oauth: false
+          oauth: false,
+          spacesKey: null
         })
       )
       const { unmount } = showWith(

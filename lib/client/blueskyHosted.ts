@@ -10,7 +10,8 @@ import type {
   HostedBlueskyMoveOutRepoResult,
   HostedBlueskyMoveOutStartResult,
   HostedBlueskyMoveOutState,
-  HostedBlueskyOAuthApp
+  HostedBlueskyOAuthApp,
+  HostedBlueskySpacesKeyReview
 } from '@/lib/utils/blueskyHosted'
 
 const HOSTED_PATH = '/api/v1/bluesky/hosted'
@@ -134,6 +135,25 @@ export const finishHostedBlueskyMoveOut = (
 export const cancelHostedBlueskyMoveOut =
   (): Promise<HostedBlueskyMoveOutCancelResult> =>
     send(MOVE_PATH, 'DELETE', 'Unable to cancel the move.')
+
+const SPACES_KEY_PATH = '/api/v1/bluesky/hosted/spaces-key'
+
+/** What publishing the Spaces key would add; nothing is signed or sent. */
+export const reviewHostedBlueskySpacesKey =
+  (): Promise<HostedBlueskySpacesKeyReview> =>
+    send(SPACES_KEY_PATH, 'POST', 'Unable to review the Spaces key.', {
+      step: 'review'
+    })
+
+/** Publishes the reviewed Spaces key; `reviewedPrev` is the review's `prev`. */
+export const publishHostedBlueskySpacesKey = (input: {
+  reviewedPrev: string
+  currentPassword: string
+}): Promise<HostedBlueskyAccountState> =>
+  send(SPACES_KEY_PATH, 'POST', 'Unable to publish the Spaces key.', {
+    step: 'publish',
+    ...input
+  })
 
 const APP_PASSWORDS_PATH = '/api/v1/bluesky/hosted/app-passwords'
 

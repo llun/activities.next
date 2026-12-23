@@ -116,6 +116,8 @@ const ALLOWED_USERNAMES = [
   'hosted-toggle',
   'hosted-handle',
   'hosted-unresolved',
+  'hosted-replaced',
+  'hosted-unserved',
   'hosted-recovery',
   'hosted-badrecovery',
   'hosted-delete',
@@ -1976,14 +1978,97 @@ describe('hosted Bluesky accounts', () => {
     try {
       getPdsRepo.mockResolvedValueOnce(stale)
       await deactivateHostedBlueskyAccount({ database, actor })
+      vi.mocked(safeRemoteFetch).mockClear()
       getPdsRepo.mockResolvedValueOnce(stale)
-      await changeHostedBlueskyHandle({ database, actor, handle })
+      // Read again under the lock, before any PLC operation.
+      await expect(
+        changeHostedBlueskyHandle({ database, actor, handle })
+      ).rejects.toMatchObject({ code: 'HostedAccountNotFound' })
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
     } finally {
       getPdsRepo.mockRestore()
     }
 
     expect(await database.getPdsRepo({ did: stale!.did })).toEqual(tombstone)
     expect(await countEvents(stale!.did)).toBe(eventsBefore)
+  })
+
+  it('refuses a custom handle that resolved to the account replaced while it waited', async () => {
+    const actor = await createActor('hosted-replaced')
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-replaced')
+    })
+    const repo = (await database.getPdsRepo({ actorId: actor.id }))!
+    vi.mocked(createBlueskyIdentityResolver).mockReturnValue({
+      resolve: async () => ({ did: repo.did })
+    } as unknown as ReturnType<typeof createBlueskyIdentityResolver>)
+    submissions = []
+
+    let waiting!: Promise<unknown>
+    await withPdsRepoLock(database, `actor:${actor.id}`, async () => {
+      waiting = changeHostedBlueskyHandle({
+        database,
+        actor,
+        handle: 'replaced.example.com'
+      }).catch((error: unknown) => error)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      await database.updatePdsRepoStatus({ did: repo.did, status: 'deleted' })
+      await database.createPdsRepo({
+        did: 'did:plc:replacementreplacement',
+        actorId: repo.actorId,
+        domain: repo.domain,
+        signingKey: 'v1:other',
+        signingKeyDid: repo.signingKeyDid
+      })
+    })
+
+    expect(await waiting).toMatchObject({ code: 'HostedAccountReplaced' })
+    expect(submissions).toEqual([])
+  })
+
+  it('refuses a served domain that this server stopped serving while the change waited', async () => {
+    const bare = 'unserved.example'
+    const { id, account } = await createActor('hosted-unserved')
+    await testDb.db
+      .updateTable('accounts')
+      .set({ role: 'admin' })
+      .where('id', '=', account!.id)
+      .execute()
+    const actor = (await database.getActorFromId({ id }))!
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-unserved')
+    })
+    await database.createServedDomain({
+      domain: bare,
+      status: 'on',
+      blueskyBareHandleActorId: actor.id
+    })
+    setServedDomainsForTests([bare])
+    submissions = []
+
+    try {
+      let waiting!: Promise<unknown>
+      await withPdsRepoLock(database, `actor:${actor.id}`, async () => {
+        waiting = changeHostedBlueskyHandle({
+          database,
+          actor,
+          handle: bare
+        }).catch((error: unknown) => error)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        resetServedDomainsForTests()
+        await database.deleteServedDomain({ domain: bare })
+      })
+
+      expect(await waiting).toMatchObject({ code: 'HandleNotResolved' })
+      expect(submissions).toEqual([])
+    } finally {
+      resetServedDomainsForTests()
+      await database.deleteServedDomain({ domain: bare })
+    }
   })
 
   describe('moderation #account events', () => {

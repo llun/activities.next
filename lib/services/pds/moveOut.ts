@@ -1464,6 +1464,7 @@ export const finishMoveOut = async ({
                 }
               }
             },
+            replaceKemKey: true,
             rotationKeypair
           })
           await submitPlcOperation(repo.did, operation)
