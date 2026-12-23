@@ -57,6 +57,10 @@ const digest = (value: string) =>
 const bucketKey = (bucket: string, digestValue: string) =>
   `${APP_RATE_LIMIT_KEY_PREFIX}${bucket}:${digestValue}`
 
+/** The `rateLimit` row key of `value` in `bucket`, holding only its digest. */
+export const appRateLimitKey = (bucket: string, value: string) =>
+  bucketKey(bucket, digest(value))
+
 const requireDatabase = () => {
   const database = getDatabase()
   if (!database) {

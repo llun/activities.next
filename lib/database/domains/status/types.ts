@@ -480,6 +480,7 @@ export type StatusEditRevision = {
   supersededAt: number
 }
 
+export type CountActorPostsParams = { actorId: string; limit: number }
 export type GetActorStatusesCountParams = {
   actorId: string
   publicOnly?: boolean
@@ -641,6 +642,7 @@ export interface StatusReadDatabase {
   getStatusEditHistory(
     params: GetStatusEditHistoryParams
   ): Promise<StatusEditRevision[]>
+  countActorPosts(params: CountActorPostsParams): Promise<number>
   getActorStatusesCount(params: GetActorStatusesCountParams): Promise<number>
   getActorStatuses(params: GetActorStatusesParams): Promise<Status[]>
   getRepliesTabStatusIds(

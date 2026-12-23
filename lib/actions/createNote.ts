@@ -37,6 +37,7 @@ import {
   canActorReadStatus,
   isPublicOrUnlisted
 } from '@/lib/services/statusAccess'
+import { getDirectThreadRecipients } from '@/lib/services/statuses/directThreadRecipients'
 import { addStatusToTimelines } from '@/lib/services/timelines'
 import { hasMentionNotification } from '@/lib/services/timelines/mentionNotification'
 import { Mention } from '@/lib/types/activitypub'
@@ -56,17 +57,12 @@ import {
   isBlueskyStatus
 } from '@/lib/types/domain/status'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
-import {
-  ACTIVITY_STREAM_PUBLIC,
-  ACTIVITY_STREAM_PUBLIC_COMPACT
-} from '@/lib/utils/activitystream'
+import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import {
   MastodonVisibility,
-  getStatusVisibility,
-  getTrustedFollowersUrl,
-  isFollowersCollection
+  getStatusVisibility
 } from '@/lib/utils/getVisibility'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -552,40 +548,6 @@ export const getExplicitMentions = (
 
   return mentions.filter((mention) =>
     explicitMentionNames.has(mention.name || '')
-  )
-}
-
-// An addressee that is an account rather than a collection. `followersUrl` is
-// the author's own followers URL when known (see getVisibility).
-const isActorRecipient = (recipient: string, followersUrl?: string | null) =>
-  recipient !== ACTIVITY_STREAM_PUBLIC &&
-  recipient !== ACTIVITY_STREAM_PUBLIC_COMPACT &&
-  !isFollowersCollection(recipient, followersUrl)
-
-// Who a direct reply in a direct thread goes to besides the accounts its text
-// mentions: the parent's author, as Mastodon addresses the in-reply-to account.
-// The parent's other recipients are NOT copied, so someone the author left out
-// of the text does not receive it (clients pre-fill every participant's
-// mention). A self-reply has no other author; when its text names nobody it
-// keeps the parent's own recipients instead of going to nobody. The current
-// actor is never one of them.
-const getDirectThreadRecipients = (
-  actor: Actor,
-  mentionHrefs: string[],
-  replyStatus: Status
-): string[] => {
-  if (replyStatus.actorId !== actor.id) return [replyStatus.actorId]
-  if (mentionHrefs.some((href) => href !== actor.id)) return []
-  return [...new Set([...replyStatus.to, ...replyStatus.cc])].filter(
-    (recipient) =>
-      recipient !== actor.id &&
-      isActorRecipient(
-        recipient,
-        getTrustedFollowersUrl(
-          replyStatus.actorId,
-          replyStatus.actor?.followersUrl
-        )
-      )
   )
 }
 

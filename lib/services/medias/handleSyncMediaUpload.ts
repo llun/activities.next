@@ -3,6 +3,10 @@ import { NextRequest } from 'next/server'
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { generateAltText } from '@/lib/services/altText/openai'
+import {
+  actionLimitResponse,
+  checkMediaUploadLimit
+} from '@/lib/services/billing/checkActionLimits'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
 import { publishPlaceLookup } from '@/lib/services/gallery/lookups/publishLookups'
 import { getGallerySettingsOrDefaults } from '@/lib/services/gallery/uploadMediaDetails'
@@ -110,6 +114,9 @@ export const handleSyncMediaUpload = async (
       responseStatusCode: 422
     })
   }
+
+  const planLimit = await checkMediaUploadLimit(database, currentActor)
+  if (planLimit) return actionLimitResponse(req, corsHeaders, planLimit)
 
   try {
     const response = await saveMedia(database, currentActor, media.data, {

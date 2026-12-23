@@ -747,6 +747,20 @@ export const getFollowRequestsCount = async (
   return Number(row?.count ?? 0)
 }
 
+// How many follow requests the actor sent that nobody has answered yet.
+export const countSentFollowRequests = async (
+  db: Db,
+  { actorId }: { actorId: string }
+): Promise<number> => {
+  const row = await db
+    .selectFrom('follows')
+    .select((eb) => eb.fn.countAll().as('count'))
+    .where('actorId', '=', actorId)
+    .where('status', '=', FollowStatus.enum.Requested)
+    .executeTakeFirst()
+  return Number(row?.count ?? 0)
+}
+
 // The follow facade methods as `(db, params)` queries.
 export const followQueries = {
   createFollow,
@@ -768,5 +782,6 @@ export const followQueries = {
   getFollowers,
   getFollowingNewestFirst,
   getFollowRequests,
-  getFollowRequestsCount
+  getFollowRequestsCount,
+  countSentFollowRequests
 }

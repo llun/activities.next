@@ -19,6 +19,7 @@ import type {
   DeleteAllAccountSessionsParams,
   GetModerationStatesForActorsParams,
   ModerationAction,
+  ModerationActionType,
   ModerationStates,
   RejectPendingAccountParams,
   SetAccountDisabledParams,
@@ -392,6 +393,30 @@ export const createModerationAction = async (
   }
 }
 
+const SANCTIONS: ModerationActionType[] = [
+  'disable',
+  'sensitive',
+  'silence',
+  'suspend'
+]
+
+export const getLatestSanctionAt = async (
+  db: Db,
+  { accountId }: { accountId: string }
+): Promise<number | null> => {
+  const row = await db
+    .selectFrom('moderation_actions')
+    .select('createdAt')
+    .where('targetActorId', 'in', (eb) =>
+      eb.selectFrom('actors').select('id').where('accountId', '=', accountId)
+    )
+    .where('action', 'in', SANCTIONS)
+    .orderBy('createdAt', 'desc')
+    .limit(1)
+    .executeTakeFirst()
+  return row?.createdAt ?? null
+}
+
 export const deleteAllAccountSessions = async (
   db: Db,
   { accountId }: DeleteAllAccountSessionsParams
@@ -647,6 +672,7 @@ export const moderationQueries = {
   rejectPendingAccount,
   getModerationStatesForActors,
   createModerationAction,
+  getLatestSanctionAt,
   deleteAllAccountSessions,
   applyModerationAction,
   setReportResolution,

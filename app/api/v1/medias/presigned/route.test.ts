@@ -15,6 +15,8 @@ import { PATCH, POST } from './route'
 
 const mockCompletePresignedMediaUpload = vi.fn()
 const mockGetAllServerSettings = vi.fn()
+const mockSupportsPresignedUploads = vi.fn(() => true)
+const mockCheckMediaUploadLimit = vi.fn()
 const mockCurrentActor = {
   id: 'https://llun.test/users/llun',
   account: { id: 'account-1' }
@@ -28,7 +30,13 @@ vi.mock('@/lib/services/medias', () => ({
   completePresignedMediaUpload: (...params: unknown[]) =>
     mockCompletePresignedMediaUpload(...params),
   getPresignedUrl: vi.fn(),
+  supportsPresignedUploads: () => mockSupportsPresignedUploads(),
   PresignedUploadValidationError: class PresignedUploadValidationError extends Error {}
+}))
+
+vi.mock('@/lib/services/billing/checkActionLimits', () => ({
+  actionLimitResponse: () => new Response(null, { status: 429 }),
+  checkMediaUploadLimit: () => mockCheckMediaUploadLimit()
 }))
 
 const mockGetPresignedUrl = vi.mocked(getPresignedUrl)
@@ -50,6 +58,47 @@ vi.mock('@/lib/services/guards/AuthenticatedGuard', () => ({
         currentActor: mockCurrentActor
       })
 }))
+
+describe('POST /api/v1/medias/presigned under a used-up plan', () => {
+  const send = () =>
+    POST(
+      new NextRequest('https://llun.test/api/v1/medias/presigned', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          fileName: 'photo.png',
+          checksum: 'a9993e364706816aba3e25717850c26c9cd0d89d',
+          width: 10,
+          height: 20,
+          contentType: 'image/png',
+          size: 10
+        })
+      }),
+      { params: Promise.resolve({}) }
+    )
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockCheckMediaUploadLimit.mockResolvedValue({ error: 'No', retry: null })
+  })
+
+  afterEach(() => {
+    mockCheckMediaUploadLimit.mockReset()
+    mockSupportsPresignedUploads.mockReturnValue(true)
+  })
+
+  it('refuses before anything is created', async () => {
+    expect((await send()).status).toBe(429)
+    expect(mockGetPresignedUrl).not.toHaveBeenCalled()
+  })
+
+  it('counts nothing on storage without presigned uploads, where the client uploads again directly', async () => {
+    mockSupportsPresignedUploads.mockReturnValue(false)
+    mockGetPresignedUrl.mockResolvedValue(null)
+    expect((await send()).status).toBe(404)
+    expect(mockCheckMediaUploadLimit).not.toHaveBeenCalled()
+  })
+})
 
 describe('PATCH /api/v1/medias/presigned', () => {
   beforeEach(() => {

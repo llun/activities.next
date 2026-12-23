@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { Database } from '@/lib/database/types'
+import { actionLimitResponse } from '@/lib/services/billing/checkActionLimits'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { refetchedStatusResponse } from '@/lib/services/mastodon/statusActionResponse'
 import {
@@ -62,6 +63,9 @@ export const reactionWriteHandler =
     if (!result.ok) {
       if (result.reason === 'not-found') {
         return apiCorsError(req, corsHeaders, 404)
+      }
+      if (result.reason === 'plan-limit') {
+        return actionLimitResponse(req, corsHeaders, result.refusal)
       }
 
       // `invalid-emoji` and `cap-reached` are both unprocessable input, and

@@ -16,6 +16,10 @@ import { toMediaRowId } from '@/lib/database/domains/media/rows'
 import { Database } from '@/lib/database/types'
 import { PUBLISH_SCHEDULED_STATUS_JOB_NAME } from '@/lib/jobs/names'
 import { movedAccountResponse } from '@/lib/services/accounts/movedAccount'
+import {
+  actionLimitResponse,
+  checkPostLimits
+} from '@/lib/services/billing/checkActionLimits'
 import { blueskyActionFailure } from '@/lib/services/bluesky/actionErrors'
 import {
   BLUESKY_REPLY_BUSY_MESSAGE,
@@ -381,11 +385,11 @@ export const POST = traceApiRoute(
 
         // Mastodon: an omitted `sensitive` takes the author's "Mark media as
         // sensitive by default" setting, for an immediate and a scheduled post.
+        const actorSettings = await database.getActorSettings({
+          actorId: currentActor.id
+        })
         const sensitive =
-          note.sensitive ??
-          (await database.getActorSettings({ actorId: currentActor.id }))
-            ?.defaultSensitive ??
-          false
+          note.sensitive ?? actorSettings?.defaultSensitive ?? false
 
         // A status carries either media/fitness or a poll, never both.
         if (
@@ -433,6 +437,37 @@ export const POST = traceApiRoute(
             responseStatusCode: 422
           })
         }
+
+        const planLimit = await checkPostLimits(
+          database,
+          currentActor,
+          async () => {
+            const parent = note.in_reply_to_id
+              ? await getReadableStatusForAction({
+                  database,
+                  statusId: await resolveStatusIdParam(
+                    database,
+                    note.in_reply_to_id
+                  ),
+                  currentActor
+                })
+              : null
+            return {
+              text: note.status,
+              summary: note.spoiler_text,
+              visibility:
+                note.visibility ??
+                getVisibilityFromReplyStatus(parent) ??
+                // A scheduled post takes the author's default audience below.
+                (note.scheduled_at?.trim()
+                  ? actorSettings?.defaultPrivacy
+                  : undefined) ??
+                'public',
+              parent
+            }
+          }
+        )
+        if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
 
         // A scheduled_at at least five minutes ahead stores the status for later
         // publication instead of posting it now. Media is validated
@@ -564,9 +599,6 @@ export const POST = traceApiRoute(
           // — so a scheduled reply to a direct or followers-only post cannot
           // publish to a wider audience. Otherwise fall back to the actor's
           // configured default privacy instead of always public.
-          const actorSettings = await database.getActorSettings({
-            actorId: currentActor.id
-          })
           const defaultPrivacy =
             getVisibilityFromReplyStatus(replyStatus) ??
             actorSettings?.defaultPrivacy ??

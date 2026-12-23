@@ -232,6 +232,11 @@ const findMentions = (
   return mentions
 }
 
+/** The Bluesky handles a post would mention there, lowercase. */
+export const findBlueskyHandles = (text: string): string[] => [
+  ...new Set(findMentions(text, findLinks(text)).map(({ handle }) => handle))
+]
+
 const TAG_REGEX = /(^|[^\p{L}\p{M}\p{N}_#])(#([\p{L}\p{M}\p{N}_]+))/gu
 
 const findTags = (text: string, occupied: RawSpan[]): TagCandidate[] => {

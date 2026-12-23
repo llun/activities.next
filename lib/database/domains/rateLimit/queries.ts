@@ -106,10 +106,10 @@ export const consumeRateLimit = async (
 
 // The read-only twin of `consumeRateLimit`: the same window rules, without the
 // increment. A row whose window has ended (or no row at all) admits a hit; a
-// live row admits one while its count is still under the limit.
+// live row admits `cost` hits while they still fit under the limit.
 export const checkRateLimit = async (
   db: Db,
-  { key, limit, windowMs = 0, now = Date.now() }: CheckRateLimitParams
+  { key, limit, windowMs = 0, cost = 1, now = Date.now() }: CheckRateLimitParams
 ): Promise<RateLimitConsumeResult> => {
   const row = await db
     .selectFrom('rateLimit')
@@ -127,7 +127,7 @@ export const checkRateLimit = async (
       durationSeconds
     }
   }
-  const allowed = row.count < limit
+  const allowed = row.count + cost <= limit
   return {
     allowed,
     retryAfterSeconds: allowed
