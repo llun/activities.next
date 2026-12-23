@@ -30,6 +30,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -73,6 +74,7 @@ const ROUTE_ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
 
 describe('Fitness planned route API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessPlannedRoute: vi.fn(),
     updateFitnessPlannedRoute: vi.fn(),
     deleteFitnessPlannedRoute: vi.fn(),

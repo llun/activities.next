@@ -53,6 +53,7 @@ const mockDeleteFitnessFileFromStorage =
 
 describe('DELETE /api/v1/accounts/fitness-files/[fitnessFileId]', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessFile: vi.fn(),
     getActorFromId: vi.fn()
   }

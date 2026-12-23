@@ -16,6 +16,7 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 }))
 
 type MockDatabase = {
+  getBillingSubscription: jest.Mock
   getActiveStravaArchiveImportByActor: jest.Mock
   createStravaArchiveImport: jest.Mock
   deleteStravaArchiveImport: jest.Mock
@@ -84,6 +85,7 @@ const mockVerifyPresignedFitnessFileUpload =
 
 describe('Strava archive import route', () => {
   const db: MockDatabase = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getActiveStravaArchiveImportByActor: vi.fn(),
     createStravaArchiveImport: vi.fn(),
     deleteStravaArchiveImport: vi.fn(),

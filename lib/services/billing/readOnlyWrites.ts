@@ -90,8 +90,9 @@ export const refuseReadOnlyWrite = async (
   database: Pick<Database, 'getBillingSubscription'>,
   actor: Actor
 ): Promise<Response | null> => {
-  if (isAllowedWhenReadOnly(req.method, new URL(req.url).pathname)) return null
+  if (READING_METHODS.includes(req.method)) return null
   if (!(await isAccountReadOnly(database, actor.account?.id))) return null
+  if (isAllowedWhenReadOnly(req.method, new URL(req.url).pathname)) return null
   return apiResponse({
     req,
     allowedMethods: [HttpMethod.parse(req.method)],

@@ -30,6 +30,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -66,6 +67,7 @@ const mockFitnessSettings = (
 describe('Strava Settings API', () => {
   // Mock database object
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessSettings: vi.fn(),
     createFitnessSettings: vi.fn(),
     deleteFitnessSettings: vi.fn(),

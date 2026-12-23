@@ -30,6 +30,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -54,6 +55,7 @@ const gear = (overrides: Partial<FitnessGear> = {}): FitnessGear => ({
 
 describe('Fitness gear collection API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessGearsByActor: vi.fn(),
     getFitnessGearDistanceRollups: vi.fn(),
     getFitnessGearDeviceRollups: vi.fn(),

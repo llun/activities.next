@@ -17,7 +17,7 @@ vi.mock('@/lib/services/auth/getSession', () => ({
   getServerAuthSession: () => mockGetServerSession()
 }))
 
-const mockDatabase = {}
+const mockDatabase = { getBillingSubscription: async () => null }
 vi.mock('@/lib/database', () => ({
   getDatabase: () => mockDatabase
 }))

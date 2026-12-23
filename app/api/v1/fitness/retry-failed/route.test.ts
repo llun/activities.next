@@ -62,6 +62,7 @@ type MockDatabase = Pick<
   | 'updateFitnessFilesProcessingStatus'
   | 'updateFitnessFileImportStatus'
   | 'updateFitnessFileProcessingStatus'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -92,6 +93,7 @@ const routeContext = { params: Promise.resolve({}) }
 
 describe('POST /api/v1/fitness/retry-failed', () => {
   const db: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getRetriableFitnessImportBatchIds: vi.fn().mockResolvedValue([]),
     getFitnessFilesByBatchId: vi.fn(),
     updateFitnessFilesImportStatus: vi.fn().mockResolvedValue(1),

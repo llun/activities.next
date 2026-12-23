@@ -21,7 +21,10 @@ vi.mock('@/lib/config', () => ({
 
 type MockDatabase = Pick<
   Database,
-  'getAccountFromEmail' | 'getActorsForAccount' | 'deleteAccountSessionById'
+  | 'getAccountFromEmail'
+  | 'getActorsForAccount'
+  | 'deleteAccountSessionById'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -56,6 +59,7 @@ const buildRequest = (
 
 describe('DELETE /api/v1/accounts/sessions/[id]', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
     deleteAccountSessionById: vi.fn()

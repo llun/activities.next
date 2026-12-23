@@ -11,7 +11,7 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 }))
 
 vi.mock('@/lib/database', () => ({
-  getDatabase: () => ({})
+  getDatabase: () => ({ getBillingSubscription: async () => null })
 }))
 
 vi.mock('@/lib/utils/getActorFromSession', () => ({

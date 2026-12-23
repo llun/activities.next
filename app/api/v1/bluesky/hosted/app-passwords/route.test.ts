@@ -14,7 +14,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { DELETE, GET, POST } from './route'
 
 const ORIGIN = 'https://social.example'
-const database = {}
+const database = { getBillingSubscription: async () => null }
 const actor: {
   id: string
   domain: string

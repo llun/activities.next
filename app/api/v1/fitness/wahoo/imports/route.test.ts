@@ -43,6 +43,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -81,6 +82,7 @@ const connectedSettings = (overrides: Partial<FitnessSettings> = {}) =>
 
 describe('Wahoo failed imports API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getWahooImportsByActor: vi.fn(),
     getWahooImport: vi.fn(),
     getFitnessSettings: vi.fn(),

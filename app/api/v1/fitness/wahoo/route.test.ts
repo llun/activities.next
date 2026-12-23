@@ -45,6 +45,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -69,6 +70,7 @@ const existingSettings = (): FitnessSettings => ({
 
 describe('Wahoo Settings API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessSettings: vi.fn(),
     updateFitnessSettings: vi.fn(),
     createFitnessSettings: vi.fn(),

@@ -23,7 +23,10 @@ vi.mock('@/lib/config', () => ({
 
 type MockDatabase = Pick<
   Database,
-  'getAccountFromEmail' | 'getActorsForAccount' | 'verifyEmailChange'
+  | 'getAccountFromEmail'
+  | 'getActorsForAccount'
+  | 'verifyEmailChange'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -62,6 +65,7 @@ const actor = {
 
 describe('POST /api/v1/accounts/email/verify', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
     verifyEmailChange: vi.fn()

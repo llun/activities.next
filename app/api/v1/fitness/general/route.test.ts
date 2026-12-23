@@ -29,6 +29,7 @@ type MockDatabase = Pick<
   | 'getActorsForAccount'
   | 'getActorFromId'
   | 'recordFitnessThresholds'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -44,6 +45,7 @@ vi.mock('next/headers', () => ({
 
 describe('Fitness General Settings API', () => {
   const mockDb: jest.Mocked<MockDatabase> = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getFitnessSettings: vi.fn(),
     createFitnessSettings: vi.fn(),
     updateFitnessSettings: vi.fn(),
