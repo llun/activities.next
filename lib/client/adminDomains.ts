@@ -5,6 +5,7 @@ import type {
   AdminDomainHostingPatch,
   AdminDomainIdentityPatch,
   AdminDomainList,
+  AdminDomainPaidPlanPatch,
   AdminDomainPoliciesPatch
 } from '@/lib/services/domains/adminDomainTypes'
 
@@ -148,6 +149,17 @@ export const updateAdminDomainBareHandle = async (
 ): Promise<AdminDomainDetail> =>
   readResponse(
     await send(domainPath(domain), 'PATCH', { blueskyBareHandleHolder }),
+    'Failed to save changes. Please try again.'
+  )
+
+// The plan people pay for when they sign up on the domain, and who writes to
+// them.
+export const updateAdminDomainPaidPlan = async (
+  domain: string,
+  plan: AdminDomainPaidPlanPatch
+): Promise<AdminDomainDetail> =>
+  readResponse(
+    await send(domainPath(domain), 'PATCH', plan),
     'Failed to save changes. Please try again.'
   )
 

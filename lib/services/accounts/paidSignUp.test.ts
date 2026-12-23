@@ -3,6 +3,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import type { BillingInterval } from '@/lib/services/billing/plans'
 import * as billingSetup from '@/lib/services/billing/setup'
+import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import {
   isEmailAllowedForSignUpDomain,
   resolveSignUpDomain,
@@ -12,6 +13,10 @@ import { DEFAULT_DAILY_SIGN_UPS } from '@/lib/services/domains/signUpLimit'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 
 import { registerAccount } from './registerAccount'
+
+vi.mock('@/lib/services/billing/stripe/prices', () => ({
+  getPlanPrices: vi.fn()
+}))
 
 const DAY = 24 * 60 * 60 * 1000
 const PAID = 'paid.example'
@@ -66,6 +71,10 @@ describe('signing up on a domain that sells a plan', () => {
       trustedHosts: []
     })
     setup.mockResolvedValue({ requirements: [], ready: true })
+    vi.mocked(getPlanPrices).mockResolvedValue({
+      month: { amount: 100, currency: 'USD' },
+      year: { amount: 1200, currency: 'USD' }
+    })
     await testDb.db.deleteFrom('domains').execute()
     await testDb.db
       .updateTable('accounts')
@@ -111,6 +120,12 @@ describe('signing up on a domain that sells a plan', () => {
       approvedAt: expect.any(Number),
       subscription: null
     })
+  })
+
+  it('refuses a sign-up nobody could pay for, on that domain only', async () => {
+    vi.mocked(getPlanPrices).mockResolvedValue(null)
+    await expect(signUp(PAID)).resolves.toEqual({ type: 'registration_closed' })
+    await expect(signUp(FREE)).resolves.toMatchObject({ type: 'success' })
   })
 
   it('is purged like any unpaid sign-up', async () => {

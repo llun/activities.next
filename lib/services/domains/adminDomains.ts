@@ -8,7 +8,7 @@ import type {
 } from '@/lib/database/domains/servedDomain/types'
 import { Database } from '@/lib/database/types'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
-import { getPaidSignUpSetup } from '@/lib/services/billing/setup'
+import { checkPaidSignUpSetup } from '@/lib/services/billing/setup'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
 import {
   getInstanceContactAccount,
@@ -187,7 +187,7 @@ export const getAdminDomain = async (
     signupDailyLimit: isPrimary ? null : (row?.signupDailyLimit ?? null),
     paidSignUpSetup:
       !isPrimary && row?.signupPlan
-        ? await getPaidSignUpSetup(database, normalized)
+        ? await checkPaidSignUpSetup(database, normalized, row.signupPlan)
         : null
   }
 }

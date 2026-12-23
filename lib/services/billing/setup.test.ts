@@ -1,8 +1,31 @@
 import { getConfig } from '@/lib/config'
 import type { ServedDomainWithPoliciesData } from '@/lib/database/domains/servedDomain/types'
+import { clearPlanPrices } from '@/lib/services/billing/stripe/prices'
 import type { Actor } from '@/lib/types/domain/actor'
+import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
-import { getPaidSignUpSetup } from './setup'
+import { checkPaidSignUpSetup, getPaidSignUpSetup } from './setup'
+
+vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
+
+// Stripe, with one active price a month and one a year.
+const answerPrices = (change: object = {}) =>
+  vi.mocked(safeRemoteFetch).mockImplementation(
+    async ({ url }) =>
+      ({
+        statusCode: 200,
+        body: JSON.stringify({
+          active: true,
+          unit_amount: 100,
+          currency: 'usd',
+          recurring: {
+            interval: String(url).endsWith('price_y') ? 'year' : 'month',
+            interval_count: 1
+          },
+          ...change
+        })
+      }) as Awaited<ReturnType<typeof safeRemoteFetch>>
+  )
 
 const contact = {
   id: 'https://pay.example/users/help',
@@ -49,6 +72,8 @@ describe('getPaidSignUpSetup', () => {
   const baseConfig = vi.mocked(getConfig)()
 
   beforeEach(() => {
+    vi.mocked(safeRemoteFetch).mockReset()
+    answerPrices()
     vi.mocked(getConfig).mockReturnValue({
       ...baseConfig,
       email: {
@@ -74,13 +99,41 @@ describe('getPaidSignUpSetup', () => {
     vi.unstubAllEnvs()
   })
 
-  it('is not ready while nothing can take a payment, even fully configured', async () => {
-    const setup = await getPaidSignUpSetup(
-      databaseWith(completeRow),
-      'pay.example'
-    )
-    expect(setup.ready).toBe(false)
-    expect(await missing(completeRow)).toEqual(['checkout'])
+  it('is ready once every part is set up, and not one part sooner', async () => {
+    expect(
+      await getPaidSignUpSetup(databaseWith(completeRow), 'pay.example')
+    ).toMatchObject({ ready: true })
+    expect(await missing(completeRow)).toEqual([])
+
+    expect(
+      await getPaidSignUpSetup(
+        databaseWith({ ...completeRow, emailFromAddress: null }),
+        'pay.example'
+      )
+    ).toMatchObject({ ready: false })
+  })
+
+  it('asks Stripe about the prices only when told to check them', async () => {
+    const check = async () => {
+      clearPlanPrices()
+      const { requirements, ready } = await checkPaidSignUpSetup(
+        databaseWith(completeRow),
+        'pay.example',
+        'shared'
+      )
+      return {
+        ready,
+        missing: requirements.filter(({ done }) => !done).map(({ key }) => key)
+      }
+    }
+    expect(await missing(completeRow)).toEqual([])
+    expect(safeRemoteFetch).not.toHaveBeenCalled()
+
+    expect(await check()).toEqual({ ready: true, missing: [] })
+    answerPrices({ active: false })
+    expect(await check()).toEqual({ ready: false, missing: ['prices'] })
+    vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('down'))
+    expect(await check()).toEqual({ ready: false, missing: ['prices'] })
   })
 
   it.each([
@@ -123,7 +176,6 @@ describe('getPaidSignUpSetup', () => {
     ['has no account here', { ...contact, account: undefined }]
   ])('misses contact-profile when the profile %s', async (_, actor) => {
     expect(await missing(completeRow, actor as Actor | null)).toEqual([
-      'checkout',
       'contact-profile'
     ])
   })
@@ -157,7 +209,6 @@ describe('getPaidSignUpSetup', () => {
   it('misses everything the domain provides without a row', async () => {
     expect(await missing(null)).toEqual([
       'prices',
-      'checkout',
       'domain-check',
       'terms-of-service',
       'privacy-policy',

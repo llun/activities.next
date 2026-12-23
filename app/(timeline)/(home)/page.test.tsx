@@ -486,13 +486,30 @@ describe('(timeline)/(home) page', () => {
       expect(landing?.props).toMatchObject({
         prices,
         paidDomain: { description: 'A calm place.' },
+        signupOpen: true,
         signupFull: false
       })
     })
 
+    it('offers no sign-up while Stripe does not say what the plan costs', async () => {
+      vi.mocked(getPlanPrices).mockResolvedValue(null)
+      vi.mocked(getVisitedSignUpDomain).mockResolvedValueOnce({
+        open: true,
+        full: false,
+        plan: 'shared',
+        domain: 'paid.example'
+      } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+      const landing = findElementByType(await Page(), Landing)
+      expect(landing?.props).toMatchObject({ prices: null, signupOpen: false })
+    })
+
     it('asks for no price where sign-up is free', async () => {
       const landing = findElementByType(await Page(), Landing)
-      expect(landing?.props).toMatchObject({ prices: null, paidDomain: null })
+      expect(landing?.props).toMatchObject({
+        prices: null,
+        paidDomain: null,
+        signupOpen: true
+      })
       expect(getPlanPrices).not.toHaveBeenCalled()
     })
 

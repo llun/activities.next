@@ -110,8 +110,12 @@ export type AdminDomainIdentityPatch = {
   contactEmail?: string | null
 }
 
-// Set through the API only: no box on the domain page has them yet.
-export type AdminDomainContactPatch = {
+// The Paid plan box.
+export type AdminDomainPaidPlanPatch = {
+  // Null makes sign-ups free again. Members keep the plan they have.
+  signupPlan?: 'shared' | null
+  // Null goes back to the default (`DEFAULT_DAILY_SIGN_UPS`).
+  signupDailyLimit?: number | null
   // A local profile on this domain as `username@domain`; null clears it.
   contactProfile?: string | null
   emailFromAddress?: string | null
@@ -139,19 +143,11 @@ export type AdminDomainHostingPatch = {
   blueskyClientSignIn?: boolean | null
 }
 
-// Set through the API only, like the contact profile and sender address.
-export type AdminDomainPlanPatch = {
-  // Null makes sign-ups free again. Members keep the plan they have.
-  signupPlan?: 'shared' | null
-  signupDailyLimit?: number | null
-}
-
 export type AdminDomainSettingsPatch = AdminDomainRegistrationsPatch &
   AdminDomainIdentityPatch &
-  AdminDomainContactPatch &
+  AdminDomainPaidPlanPatch &
   AdminDomainPoliciesPatch &
   AdminDomainFeaturesPatch &
-  AdminDomainPlanPatch &
   AdminDomainHostingPatch
 
 export type AdminDomainUpdateBody =

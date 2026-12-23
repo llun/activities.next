@@ -134,7 +134,10 @@ const Page = async ({ searchParams }: PageProps = {}) => {
           cleanJson(item)
         )}
         serviceName={serviceName}
-        signupOpen={signUpDomain.open}
+        signupOpen={
+          // Nobody could pay while Stripe does not say what the plan costs.
+          signUpDomain.open && (!signUpDomain.plan || prices !== null)
+        }
         signupFull={signUpDomain.full}
         prices={prices}
         paidDomain={

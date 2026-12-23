@@ -62,6 +62,21 @@ export interface EnvTemplateArea {
 // field on Posts & media names the family rather than one variable.
 export const MEDIA_STORAGE_ENV_PREFIX = 'ACTIVITIES_MEDIA_STORAGE_*'
 
+/**
+ * Which variables a part of paid sign-ups comes from, for the setup list of a
+ * domain in Admin. The other parts are set in Admin itself.
+ */
+export const PAID_SIGN_UP_ENV = {
+  'secret-key': 'ACTIVITIES_BILLING_STRIPE_SECRET_KEY',
+  'webhook-secret': 'ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET',
+  prices:
+    'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR',
+  'file-check': 'ACTIVITIES_CONTENT_CHECK_HASH_*',
+  'text-check': 'ACTIVITIES_CONTENT_CHECK_TEXT_*',
+  'image-check': 'ACTIVITIES_CONTENT_CHECK_IMAGE_*',
+  email: 'ACTIVITIES_EMAIL_*'
+}
+
 const MEDIA_STORAGE_FILESYSTEM_FIELDS: EnvTemplateField[] = [
   {
     name: 'ACTIVITIES_MEDIA_STORAGE_PATH',

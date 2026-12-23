@@ -158,6 +158,18 @@ describe('sign-up page', () => {
     expect(screen.getByRole('radio', { name: /\$12 a year/ })).toBeChecked()
   })
 
+  it('has no form while nobody could pay for the plan', async () => {
+    vi.mocked(getVisitedSignUpDomain).mockResolvedValue({
+      open: true,
+      full: false,
+      plan: 'shared',
+      domain: 'paid.example',
+      displayName: 'Paid'
+    } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+    vi.mocked(getPlanPrices).mockResolvedValue(null)
+    await expect(renderPage()).rejects.toThrow('REDIRECT:/')
+  })
+
   it('says to come back when the domain took all it may today', async () => {
     vi.mocked(getVisitedSignUpDomain).mockResolvedValue({
       open: false,

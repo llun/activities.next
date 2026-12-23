@@ -54,6 +54,28 @@ describe('/admin/accounts', () => {
     vi.clearAllMocks()
   })
 
+  it('offers the accounts on a plan once there are some', async () => {
+    getAllAccounts.mockResolvedValue({ accounts: [], total: 0 })
+    const { unmount } = await renderPage()
+    expect(screen.queryByRole('option', { name: 'On a plan' })).toBeNull()
+    unmount()
+
+    getAllAccounts.mockImplementation(async ({ status }) => ({
+      accounts: [],
+      total: status === 'on_plan' ? 1 : 0
+    }))
+    const { unmount: leave } = await renderPage()
+    expect(screen.getByRole('option', { name: 'On a plan' })).toBeVisible()
+    leave()
+
+    await renderPage({ status: 'on_plan' })
+    expect(getAllAccounts).toHaveBeenCalledWith({
+      limit: 20,
+      offset: 0,
+      status: 'on_plan'
+    })
+  })
+
   it('lists accounts in a table of account, email, role, status and joined', async () => {
     getAllAccounts.mockResolvedValue({
       accounts: [
