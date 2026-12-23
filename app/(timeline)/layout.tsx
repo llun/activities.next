@@ -1,5 +1,7 @@
 import { FC, ReactNode } from 'react'
 
+import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
+import { PausedAccount } from '@/app/(timeline)/PausedAccount'
 import {
   PendingProfileNavigationProvider,
   PendingProfileOverlay
@@ -22,9 +24,12 @@ import { SessionKeepAlive } from '@/lib/components/session-keep-alive'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { isPausedAccess } from '@/lib/services/billing/access'
+import { getAccountPlan } from '@/lib/services/billing/accountPlan'
+import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
-import { getMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
+import { capToPlan } from '@/lib/services/medias/uploadSizeLimit'
 import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { getActorProfile } from '@/lib/types/domain/actor'
@@ -55,23 +60,25 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   const {
     posts,
     polls,
+    media,
     features: serverFeatures
   } = await getResolvedServerSettings(database)
   // The server's switches, minus what the visited domain turned off.
   const features = await getVisitedFeatures(serverFeatures)
+  const plan = actor?.account
+    ? await getAccountPlan(database, actor.account.id)
+    : null
+  const planLimits = plan && PLAN_LIMITS[plan.plan]
   const instanceLimits = {
     maxStatusCharacters: posts.maxCharacters,
     // The video cap: the larger one of an account whose plan sets its own.
-    maxMediaFileSize: await getMaxMediaUploadSize(
-      database,
-      actor?.account?.id,
-      'video/*'
-    ),
+    maxMediaFileSize: capToPlan(media.maxFileSize, planLimits, 'video/*'),
     maxMediaAttachments: posts.maxMediaAttachments,
     maxPollOptions: polls.maxOptions,
     maxPollOptionCharacters: polls.maxCharactersPerOption,
     minPollExpirationSeconds: polls.minExpirationSeconds,
-    maxPollExpirationSeconds: polls.maxExpirationSeconds
+    maxPollExpirationSeconds: polls.maxExpirationSeconds,
+    maxProfiles: planLimits && planLimits.maxProfiles
   }
 
   // Logged-out visitors render without the nav sidebar. The home route renders
@@ -87,6 +94,37 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
           <PostModerationProvider actorId={null}>
             <PendingProfileNavigationProvider>
               {children}
+            </PendingProfileNavigationProvider>
+          </PostModerationProvider>
+        </PlaybackPreferencesProvider>
+      </InstanceLimitsProvider>
+    )
+  }
+
+  // A plan nobody paid for in a long time: only paying, exporting, moving and
+  // signing out are left, on pages without the navigation.
+  if (plan && plan.lapsedAt !== null && isPausedAccess(plan.access)) {
+    return (
+      <InstanceLimitsProvider {...instanceLimits}>
+        <PlaybackPreferencesProvider
+          actorId={actor.id}
+          initialAutoplayGifs={false}
+        >
+          <PostModerationProvider actorId={actor.id}>
+            <PendingProfileNavigationProvider>
+              <DraftsProvider
+                accountId={actor.account?.id ?? ''}
+                actorId={actor.id}
+              >
+                <PausedAccount
+                  logoSrc={getAuthLogoSrc()}
+                  access={plan.access}
+                  lapsedAt={plan.lapsedAt}
+                  interval={plan.billingInterval ?? 'year'}
+                >
+                  {children}
+                </PausedAccount>
+              </DraftsProvider>
             </PendingProfileNavigationProvider>
           </PostModerationProvider>
         </PlaybackPreferencesProvider>

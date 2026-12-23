@@ -2,7 +2,11 @@ import { type ReactNode, isValidElement } from 'react'
 
 import { MainPageTimeline } from '@/app/(timeline)/MainPageTimeline'
 import { Landing } from '@/app/(timeline)/landing/Landing'
+import { PlanLapsedNotice } from '@/lib/components/billing/PlanLapsedNotice'
 import { OfflineCacheSeeder } from '@/lib/components/offline/OfflineCacheSeeder'
+import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
+import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
+import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { Timeline } from '@/lib/services/timelines/types'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status } from '@/lib/types/domain/status'
@@ -31,6 +35,8 @@ const mockGetDatabase = vi.fn()
 const mockGetResolvedServerSettings = vi.fn()
 const mockGetServerAuthSession = vi.fn()
 const mockGetActorFromSession = vi.fn()
+const mockGetPayingActorFromSession = vi.fn()
+const mockGetBillingSubscription = vi.fn()
 const mockGetCachedLocalPublicStatusesCount = vi.fn()
 const mockGetFilteredStatusPage = vi.fn()
 const mockGetFilteredTimelinePage = vi.fn()
@@ -41,6 +47,16 @@ const mockLoggerError = vi.fn()
 
 // The page reads the sign-ups of the domain it is visited on, which needs a
 // request; these tests render the page directly, so answer for the primary.
+vi.mock('next/navigation', () => ({
+  redirect: (to: string) => {
+    throw new Error(`REDIRECT:${to}`)
+  }
+}))
+
+vi.mock('@/lib/services/billing/stripe/prices', () => ({
+  getPlanPrices: vi.fn()
+}))
+
 vi.mock('@/lib/services/domains/visitedSignUpDomain', () => ({
   getVisitedSignUpDomain: vi.fn(async () => ({
     domain: 'test.llun.dev',
@@ -94,7 +110,8 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 }))
 
 vi.mock('@/lib/utils/getActorFromSession', () => ({
-  getActorFromSession: (...args: unknown[]) => mockGetActorFromSession(...args)
+  getActorFromSession: (...args: unknown[]) => mockGetActorFromSession(...args),
+  getPayingActorFromSession: () => mockGetPayingActorFromSession()
 }))
 
 vi.mock('@/lib/services/timelines/localPublicCount', () => ({
@@ -164,6 +181,7 @@ describe('(timeline)/(home) page', () => {
     mockGetDatabase.mockReturnValue({
       getActorSettings: mockGetActorSettings,
       getBlueskyAccount: mockGetBlueskyAccount,
+      getBillingSubscription: mockGetBillingSubscription,
       getUnattachedMedia: mockGetUnattachedMedia,
       getTimeline: vi.fn()
     })
@@ -173,6 +191,8 @@ describe('(timeline)/(home) page', () => {
     })
     mockGetServerAuthSession.mockResolvedValue(null)
     mockGetActorFromSession.mockResolvedValue(null)
+    mockGetPayingActorFromSession.mockResolvedValue(null)
+    mockGetBillingSubscription.mockResolvedValue(null)
     mockGetCachedLocalPublicStatusesCount.mockResolvedValue(0)
     mockGetFilteredStatusPage.mockResolvedValue({ statuses: [] })
     mockGetFilteredTimelinePage.mockResolvedValue({
@@ -416,6 +436,87 @@ describe('(timeline)/(home) page', () => {
 
       expect(findElementByType(node, Landing)).not.toBeNull()
       expect(mockGetUnattachedMedia).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('plans', () => {
+    const account = { id: 'account-1' }
+    const plan = {
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      lapsedAt: null
+    }
+
+    it('sends an account that has not paid to the page to pay on', async () => {
+      mockGetPayingActorFromSession.mockResolvedValue({ ...mockActor, account })
+      mockGetBillingSubscription.mockResolvedValue({
+        ...plan,
+        status: 'pending'
+      })
+      await expect(Page()).rejects.toThrow('REDIRECT:/account/billing')
+    })
+
+    it('shows the start page to an unapproved account without a plan', async () => {
+      mockGetPayingActorFromSession.mockResolvedValue({ ...mockActor, account })
+      expect(findElementByType(await Page(), Landing)).not.toBeNull()
+    })
+
+    it('tells the start page of a paid domain what it costs', async () => {
+      const prices = {
+        month: { amount: 100, currency: 'USD' },
+        year: { amount: 1200, currency: 'USD' }
+      }
+      vi.mocked(getPlanPrices).mockResolvedValue(prices)
+      vi.mocked(getVisitedSignUpDomain).mockResolvedValueOnce({
+        open: true,
+        full: false,
+        plan: 'shared',
+        domain: 'paid.example'
+      } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+      vi.mocked(getVisitedDomainIdentity).mockResolvedValueOnce({
+        domain: 'paid.example',
+        name: 'Paid',
+        description: 'A calm place.',
+        isPaid: true
+      } as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
+
+      const landing = findElementByType(await Page(), Landing)
+      expect(getPlanPrices).toHaveBeenCalledWith('shared')
+      expect(landing?.props).toMatchObject({
+        prices,
+        paidDomain: { description: 'A calm place.' },
+        signupFull: false
+      })
+    })
+
+    it('asks for no price where sign-up is free', async () => {
+      const landing = findElementByType(await Page(), Landing)
+      expect(landing?.props).toMatchObject({ prices: null, paidDomain: null })
+      expect(getPlanPrices).not.toHaveBeenCalled()
+    })
+
+    it('says above the composer that the plan ended', async () => {
+      const lapsedAt = Date.now() - 20 * 24 * 60 * 60 * 1000
+      mockGetActorFromSession.mockResolvedValue({ ...mockActor, account })
+      mockGetBillingSubscription.mockResolvedValue({
+        ...plan,
+        status: 'canceled',
+        lapsedAt
+      })
+      const timeline = findElementByType(await Page(), MainPageTimeline)
+      const notice = findElementByType(
+        timeline?.props.composerNotice as ReactNode,
+        PlanLapsedNotice
+      )
+      expect(notice?.props).toEqual({ access: 'read_only', lapsedAt })
+    })
+
+    it('says nothing while the plan is paid', async () => {
+      mockGetActorFromSession.mockResolvedValue({ ...mockActor, account })
+      mockGetBillingSubscription.mockResolvedValue(plan)
+      const timeline = findElementByType(await Page(), MainPageTimeline)
+      expect(timeline?.props.composerNotice).toBeNull()
     })
   })
 })

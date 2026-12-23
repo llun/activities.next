@@ -3,6 +3,7 @@ import { FC, ReactNode } from 'react'
 import { SectionLayout } from '@/lib/components/section-nav'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { getAccountFooter, getAccountGroups } from './sections'
@@ -17,10 +18,13 @@ const Layout: FC<Props> = async ({ children }) => {
     ? await getActorFromSession(database, await getServerAuthSession())
     : null
   const account = actor?.account
-  const actors =
+  const [actors, plan] =
     database && account
-      ? await database.getActorsForAccount({ accountId: account.id })
-      : []
+      ? await Promise.all([
+          database.getActorsForAccount({ accountId: account.id }),
+          getAccountPlan(database, account.id)
+        ])
+      : [[], null]
   const handle = actor ? `@${actor.username}@${actor.domain}` : undefined
 
   // Signed out (verify-email opened from the change-email mail on another
@@ -38,7 +42,8 @@ const Layout: FC<Props> = async ({ children }) => {
       description="Shared across your profiles."
       indexUrl="/account"
       groups={getAccountGroups(
-        handle ? { handle, profileCount: actors.length } : null
+        handle ? { handle, profileCount: actors.length } : null,
+        Boolean(plan)
       )}
       footer={getAccountFooter(handle)}
     >

@@ -1,6 +1,6 @@
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
-import { clearPlanPrices, getPlanPrices } from './prices'
+import { clearPlanPrices, getMemberPrice, getPlanPrices } from './prices'
 
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
 
@@ -90,4 +90,40 @@ describe('getPlanPrices', () => {
       await expect(getPlanPrices('shared')).resolves.not.toBeNull()
     }
   )
+})
+
+describe('getMemberPrice', () => {
+  const stripeAnswers = (statusCode: number, body: object) =>
+    vi.mocked(safeRemoteFetch).mockResolvedValue({
+      statusCode,
+      body: JSON.stringify(body)
+    } as Awaited<ReturnType<typeof safeRemoteFetch>>)
+
+  beforeEach(() => {
+    vi.mocked(safeRemoteFetch).mockReset()
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_secret')
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  it("reads the price of the member's own subscription, archived or not", async () => {
+    stripeAnswers(200, {
+      id: 'sub_1',
+      items: { data: [{ price: price('year', 900, { active: false }) }] }
+    })
+    await expect(getMemberPrice('sub_1')).resolves.toEqual({
+      amount: 900,
+      currency: 'USD'
+    })
+    expect(String(vi.mocked(safeRemoteFetch).mock.calls[0][0].url)).toMatch(
+      /\/subscriptions\/sub_1$/
+    )
+  })
+
+  it.each([
+    [404, { error: { code: 'resource_missing' } }],
+    [200, { id: 'sub_1', items: { data: [] } }]
+  ])('knows no price when Stripe answers %i %o', async (status, body) => {
+    stripeAnswers(status, body)
+    await expect(getMemberPrice('sub_1')).resolves.toBeNull()
+  })
 })

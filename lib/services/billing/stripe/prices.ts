@@ -4,20 +4,14 @@ import { getBillingConfig } from '@/lib/config/billing'
 import {
   BILLING_INTERVALS,
   type BillingInterval,
-  type BillingPlan
+  type BillingPlan,
+  type PlanPrice,
+  type PlanPrices
 } from '@/lib/services/billing/plans'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { requestStripe } from './request'
-
-export type PlanPrice = {
-  // In the smallest unit of the currency, as Stripe counts (100 is $1.00).
-  amount: number
-  // ISO 4217, in capitals.
-  currency: string
-}
-export type PlanPrices = Record<BillingInterval, PlanPrice>
 
 const PriceAnswer = z.object({
   active: z.boolean(),
@@ -95,6 +89,46 @@ export const getPlanPrices = (
   }
   cache.set(key, entry)
   return entry.prices
+}
+
+const SubscriptionAnswer = z.object({
+  items: z.object({
+    data: z
+      .array(
+        z.object({
+          price: PriceAnswer.pick({ unit_amount: true, currency: true })
+        })
+      )
+      .min(1)
+  })
+})
+
+/**
+ * What a member pays, which stays the price of the day they signed up when the
+ * plan costs something else now. Null when Stripe does not say.
+ */
+export const getMemberPrice = async (
+  subscriptionId: string
+): Promise<PlanPrice | null> => {
+  try {
+    const { items } = await requestStripe(
+      'GET',
+      `subscriptions/${encodeURIComponent(subscriptionId)}`,
+      SubscriptionAnswer
+    )
+    const [{ price }] = items.data
+    return {
+      amount: price.unit_amount,
+      currency: price.currency.toUpperCase()
+    }
+  } catch (error) {
+    logger.error({
+      message: 'The price a member pays could not be read from Stripe',
+      subscriptionId,
+      err: toLoggableError(error)
+    })
+    return null
+  }
 }
 
 /** For tests. */

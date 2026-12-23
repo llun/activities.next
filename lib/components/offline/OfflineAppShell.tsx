@@ -14,6 +14,7 @@ import {
 
 import { TimelineLoading } from '@/app/(timeline)/(home)/loading'
 import { MainPageTimeline } from '@/app/(timeline)/MainPageTimeline'
+import { PausedAccount } from '@/app/(timeline)/PausedAccount'
 import {
   PendingProfileNavigationProvider,
   PendingProfileOverlay
@@ -24,6 +25,7 @@ import { onConnectionRestored, probeNow } from '@/lib/client/connection'
 import {
   type ClientBootstrapSnapshot,
   type HydratedOfflineTimeline,
+  clearAllOfflineData,
   getActiveOfflineSession,
   getClientBootstrapSnapshot,
   getOfflineTimeline,
@@ -34,6 +36,7 @@ import {
   type ShareTargetSeed
 } from '@/lib/client/share-target/useShareTargetIntake'
 import { TimelineRequestError } from '@/lib/client/timelines'
+import { PlanLapsedNotice } from '@/lib/components/billing/PlanLapsedNotice'
 import {
   ConnectionAnnouncer,
   ConnectionStatusBar
@@ -55,6 +58,7 @@ import { ShareTargetIntake } from '@/lib/components/share-target/ShareTargetInta
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
+import { isPausedAccess } from '@/lib/services/billing/access'
 import {
   homeOfflineTimelineKey,
   parseTimelineNetwork
@@ -62,17 +66,22 @@ import {
 import { cn } from '@/lib/utils'
 import { isRealAvatar } from '@/lib/utils/isRealAvatar'
 
+interface ReadyState {
+  status: 'ready'
+  bootstrap: ClientBootstrapSnapshot
+  timeline: HydratedOfflineTimeline | null
+  /** The `?network=` feed's own cache, when the address names one. */
+  filteredTimeline: HydratedOfflineTimeline | null
+}
+
 type ShellState =
   | { status: 'loading' }
-  | {
-      status: 'ready'
-      bootstrap: ClientBootstrapSnapshot
-      timeline: HydratedOfflineTimeline | null
-      /** The `?network=` feed's own cache, when the address names one. */
-      filteredTimeline: HydratedOfflineTimeline | null
-    }
+  | ReadyState
   | { status: 'empty-cache-offline' }
   | { status: 'empty-cache-unauthorized' }
+
+const isPaused = ({ planLapsed }: ClientBootstrapSnapshot): boolean =>
+  Boolean(planLapsed && isPausedAccess(planLapsed.access))
 
 type ShellView = 'timeline' | 'drafts' | 'unavailable'
 
@@ -87,7 +96,12 @@ const getShellView = (pathname: string | null): ShellView => {
 // cached session before it is shown anyway (as offline).
 export const SHARE_SESSION_CONFIRM_TIMEOUT_MS = 8_000
 
-export function OfflineAppShell() {
+interface Props {
+  /** The brand mark of the paused-account page. */
+  logoSrc?: string
+}
+
+export function OfflineAppShell({ logoSrc }: Props = {}) {
   const router = useRouter()
   const view = getShellView(usePathname())
   // The worker serves this shell for `/?network=` too (offline only).
@@ -134,7 +148,43 @@ export function OfflineAppShell() {
         : null
     })
 
+    // The cached session at once, and the server's answer over it.
+    const showCached = (cached: ReadyState) => {
+      setShellState(cached)
+      // A refresh that never settles (a connection that accepts and
+      // then stalls) must not hold a share back for ever: past the
+      // timeout the cached session is taken, as offline. The staged
+      // share is only used once the reader confirms it, so a 401 that
+      // lands later still finds it, and `?share=` still in the URL.
+      const confirmTimer = setTimeout(() => {
+        if (mounted) setSessionConfirmed(true)
+      }, SHARE_SESSION_CONFIRM_TIMEOUT_MS)
+      void (async () => {
+        try {
+          const fresh = await getAccountBootstrap<ClientBootstrapSnapshot>()
+          clearTimeout(confirmTimer)
+          if (fresh && mounted) {
+            await saveClientBootstrapSnapshot(fresh)
+            setShellState((prev) =>
+              prev.status === 'ready' ? { ...prev, bootstrap: fresh } : prev
+            )
+          }
+          if (mounted) setSessionConfirmed(true)
+        } catch (error) {
+          clearTimeout(confirmTimer)
+          // Background refresh error ignored. Offline, the cached
+          // session is all there is, so a share is still taken.
+          const unauthorized =
+            error instanceof TimelineRequestError &&
+            (error.status === 401 || error.status === 403)
+          if (mounted && !unauthorized) setSessionConfirmed(true)
+        }
+      })()
+    }
+
     async function init() {
+      // Shown only when the server does not answer.
+      let paused: ReadyState | null = null
       try {
         const session = await getActiveOfflineSession()
         if (session?.actorId) {
@@ -145,45 +195,19 @@ export function OfflineAppShell() {
             const feeds = await loadFeeds(session.actorId)
 
             if (!mounted) return
-            setShellState({
+            const cached: ReadyState = {
               status: 'ready',
               bootstrap: cachedBootstrap,
               ...feeds
-            })
-
-            // A refresh that never settles (a connection that accepts and
-            // then stalls) must not hold a share back for ever: past the
-            // timeout the cached session is taken, as offline. The staged
-            // share is only used once the reader confirms it, so a 401 that
-            // lands later still finds it, and `?share=` still in the URL.
-            const confirmTimer = setTimeout(() => {
-              if (mounted) setSessionConfirmed(true)
-            }, SHARE_SESSION_CONFIRM_TIMEOUT_MS)
-            void (async () => {
-              try {
-                const fresh =
-                  await getAccountBootstrap<ClientBootstrapSnapshot>()
-                clearTimeout(confirmTimer)
-                if (fresh && mounted) {
-                  await saveClientBootstrapSnapshot(fresh)
-                  setShellState((prev) =>
-                    prev.status === 'ready'
-                      ? { ...prev, bootstrap: fresh }
-                      : prev
-                  )
-                }
-                if (mounted) setSessionConfirmed(true)
-              } catch (error) {
-                clearTimeout(confirmTimer)
-                // Background refresh error ignored. Offline, the cached
-                // session is all there is, so a share is still taken.
-                const unauthorized =
-                  error instanceof TimelineRequestError &&
-                  (error.status === 401 || error.status === 403)
-                if (mounted && !unauthorized) setSessionConfirmed(true)
-              }
-            })()
-            return
+            }
+            // The plan may have been paid since, or the account deleted, and
+            // the paused page has no timeline to notice a session that ended:
+            // the server is asked first.
+            if (!isPaused(cachedBootstrap)) {
+              showCached(cached)
+              return
+            }
+            paused = cached
           }
         }
       } catch {
@@ -211,13 +235,15 @@ export function OfflineAppShell() {
           error instanceof TimelineRequestError &&
           (error.status === 401 || error.status === 403)
         ) {
-          setShellState({ status: 'empty-cache-unauthorized' })
+          // Or the paused page comes back on every load.
+          if (paused) await clearAllOfflineData().catch(() => undefined)
+          if (mounted) setShellState({ status: 'empty-cache-unauthorized' })
           return
         }
       }
 
       if (mounted) {
-        setShellState({ status: 'empty-cache-offline' })
+        setShellState(paused ?? { status: 'empty-cache-offline' })
       }
     }
 
@@ -453,6 +479,27 @@ export function OfflineAppShell() {
   }
 
   const { bootstrap } = shellState
+  // The worker serves this shell for `/`, so it stands in for the paused page
+  // the server layout draws. The offline Drafts list is this device's own.
+  if (view === 'timeline' && bootstrap.planLapsed && isPaused(bootstrap)) {
+    return (
+      <div
+        ref={scrollContainerRef}
+        className="fixed inset-0 z-20 min-h-dvh overflow-y-auto safe-area-px"
+        onScroll={handleScroll}
+      >
+        {/* Signing out asks about the posts this device has not sent. */}
+        <DraftsProvider
+          accountId={bootstrap.accountId}
+          actorId={bootstrap.actorId}
+        >
+          <PausedAccount logoSrc={logoSrc} {...bootstrap.planLapsed}>
+            {null}
+          </PausedAccount>
+        </DraftsProvider>
+      </div>
+    )
+  }
   // As on the server Home, the filter exists only with a linked Bluesky
   // account; read from the live bootstrap, so its refresh can turn it off.
   const network = bootstrap.hasBlueskyAccount ? requestedNetwork : undefined
@@ -610,14 +657,22 @@ export function OfflineAppShell() {
                                 initialFitnessFile={shareSeed?.fitnessFile}
                                 initialText={shareSeed?.text}
                                 composerNotice={
-                                  sessionConfirmed ? (
-                                    <ShareTargetIntake
-                                      isMediaUploadEnabled={
-                                        bootstrap.isMediaUploadEnabled
-                                      }
-                                      onSeed={setShareSeed}
-                                    />
-                                  ) : null
+                                  <>
+                                    {bootstrap.planLapsed ? (
+                                      <PlanLapsedNotice
+                                        access={bootstrap.planLapsed.access}
+                                        lapsedAt={bootstrap.planLapsed.lapsedAt}
+                                      />
+                                    ) : null}
+                                    {sessionConfirmed ? (
+                                      <ShareTargetIntake
+                                        isMediaUploadEnabled={
+                                          bootstrap.isMediaUploadEnabled
+                                        }
+                                        onSeed={setShareSeed}
+                                      />
+                                    ) : null}
+                                  </>
                                 }
                                 initialSegments={timeline?.segments}
                                 initialScrollAnchor={timeline?.scrollAnchor}

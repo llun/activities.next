@@ -8,6 +8,7 @@ import { cancelActorDeletion, setDefaultActor, switchActor } from '@/lib/client'
 import { setActiveOfflineSession } from '@/lib/client/offline/offlineDb'
 import { ActorInfo, AddActorDialog } from '@/lib/components/actor-switcher'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
+import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
@@ -36,6 +37,7 @@ export function ActorsSection({
   actors,
   currentDefault
 }: ActorsSectionProps) {
+  const { maxProfiles } = useInstanceLimits()
   const router = useRouter()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   // Which row's action is running, so only that button shows its progress.
@@ -166,18 +168,20 @@ export function ActorsSection({
       <FramedList
         aria-label="Profiles"
         footer={
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsDialogOpen(true)}
-              disabled={busy !== null}
-              className="w-full sm:w-auto"
-            >
-              <Plus aria-hidden="true" />
-              Add profile
-            </Button>
-          </div>
+          maxProfiles !== null && actors.length >= maxProfiles ? null : (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsDialogOpen(true)}
+                disabled={busy !== null}
+                className="w-full sm:w-auto"
+              >
+                <Plus aria-hidden="true" />
+                Add profile
+              </Button>
+            </div>
+          )
         }
       >
         {actors.map((actor) => {

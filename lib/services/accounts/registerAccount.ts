@@ -6,6 +6,7 @@ import { Database } from '@/lib/database/types'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 import { sendConfirmationEmail } from '@/lib/services/accounts/sendConfirmationEmail'
 import { hashPassword } from '@/lib/services/auth/passwordHash'
+import type { BillingInterval } from '@/lib/services/billing/plans'
 import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { resolveSignUpDomain } from '@/lib/services/domains/signUpDomain'
 import { getSignUpWindowStart } from '@/lib/services/domains/signUpLimit'
@@ -46,6 +47,8 @@ export interface RegisterAccountParams {
    * here so no caller can create an account without it.
    */
   agreement?: boolean
+  /** How the person wants to pay, when the domain sells a plan. */
+  billingInterval?: BillingInterval
 }
 
 export const registerAccount = async ({
@@ -55,7 +58,8 @@ export const registerAccount = async ({
   password,
   name,
   host,
-  agreement
+  agreement,
+  billingInterval
 }: RegisterAccountParams): Promise<RegisterAccountResult> => {
   const config = getConfig()
   const signUpDomain = await resolveSignUpDomain(database, host ?? config.host)
@@ -139,6 +143,7 @@ export const registerAccount = async ({
       passwordHash,
       verificationCode,
       plan: signUpDomain.plan,
+      billingInterval,
       signUpLimit:
         signUpDomain.dailyLimit === null
           ? null

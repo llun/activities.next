@@ -1,3 +1,5 @@
+import type { BillingAccess } from '@/lib/services/billing/access'
+import type { BillingInterval } from '@/lib/services/billing/plans'
 import type { NavItemId } from '@/lib/services/navigation/navPreferences'
 import type { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
@@ -18,6 +20,8 @@ export interface BootstrapInstanceLimits {
   maxPollOptionCharacters: number
   minPollExpirationSeconds: number
   maxPollExpirationSeconds: number
+  // Absent from an older cached copy; read it as null (no plan, no cap).
+  maxProfiles?: number | null
 }
 
 export interface BootstrapUserSummary {
@@ -88,6 +92,13 @@ export interface ClientBootstrapSnapshot {
   // Absent from a bearer (third-party) response and an older cached copy;
   // read it as null.
   blueskyActorId?: string | null
+  // The plan nobody pays for any more. Absent from a bearer (third-party)
+  // response and an older cached copy; read it as null.
+  planLapsed?: {
+    access: BillingAccess
+    lapsedAt: number
+    interval: BillingInterval
+  } | null
   savedAt: number
 }
 

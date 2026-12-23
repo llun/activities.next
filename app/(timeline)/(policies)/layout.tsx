@@ -3,6 +3,9 @@ import { FC, ReactNode } from 'react'
 import { PublicShell } from '@/app/(timeline)/PublicShell'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { isPausedAccess } from '@/lib/services/billing/access'
+import { getAccountPlan } from '@/lib/services/billing/accountPlan'
+import { cn } from '@/lib/utils'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 interface LayoutProps {
@@ -31,12 +34,23 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   // same `md:pt-8` when signed in. Below `md` the page renders
   // `MobileCompactHeader` first (it is the h1 there, so the article's h1 is
   // hidden below `md`), so the gap goes under it, not above.
-  if (actor)
+  if (actor) {
+    // A paused account gets no navigation, and so no compact header.
+    const plan = actor.account
+      ? await getAccountPlan(database, actor.account.id)
+      : null
+    const hasCompactHeader = !plan || !isPausedAccess(plan.access)
     return (
-      <div className="md:pt-8 max-md:[&>article]:mt-6 max-md:[&>article>h1]:hidden">
+      <div
+        className={cn(
+          'md:pt-8 max-md:[&>article]:mt-6',
+          hasCompactHeader && 'max-md:[&>article>h1]:hidden'
+        )}
+      >
         {children}
       </div>
     )
+  }
 
   return <PublicShell footer={false}>{children}</PublicShell>
 }

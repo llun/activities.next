@@ -1,5 +1,6 @@
 import {
   ArrowDownUp,
+  CreditCard,
   KeyRound,
   Mail,
   MonitorSmartphone,
@@ -11,11 +12,14 @@ import type {
   SectionNavFooter,
   SectionNavGroup
 } from '@/lib/components/section-nav'
+import { BILLING_PATH } from '@/lib/services/billing/plans'
 
 // What an account's profiles share. Per-profile settings live in /settings,
 // linked from the foot.
 export const getAccountGroups = (
-  info: { handle: string; profileCount: number } | null
+  info: { handle: string; profileCount: number } | null,
+  // Whether the account is on a plan; nobody else hears of plans.
+  hasPlan = false
 ): SectionNavGroup[] => [
   // Deliberately unheaded: on the index the identity card heads this list
   // (the page renders AccountIdentityCard above it).
@@ -48,6 +52,16 @@ export const getAccountGroups = (
           ? `${info.profileCount} ${info.profileCount === 1 ? 'profile' : 'profiles'}: switch, set the default, add one`
           : 'Switch, set the default, add one'
       },
+      ...(hasPlan
+        ? [
+            {
+              name: 'Plan & payment',
+              url: BILLING_PATH,
+              icon: <CreditCard />,
+              description: 'Your membership, the next payment and your card'
+            }
+          ]
+        : []),
       {
         name: 'Import and export',
         url: '/account/import-export',

@@ -1,6 +1,22 @@
 import { Database } from '@/lib/database/types'
 import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
+import type { PlanLimits } from '@/lib/services/billing/plans'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
+
+/** The server's cap, or a plan's own on that kind of file when it is lower. */
+export const capToPlan = (
+  maxFileSize: number,
+  limits: Pick<PlanLimits, 'maxImageBytes' | 'maxVideoBytes'> | null,
+  mimeType: string
+): number =>
+  limits
+    ? Math.min(
+        maxFileSize,
+        mimeType.startsWith('image/')
+          ? limits.maxImageBytes
+          : limits.maxVideoBytes
+      )
+    : maxFileSize
 
 /**
  * The per-file upload cap: the instance's `media.maxFileSize` server setting,
@@ -24,11 +40,7 @@ export const getMaxMediaUploadSize = async (
   const { media } = await getResolvedServerSettings(database)
   if (!database || !accountId) return media.maxFileSize
   const { limits } = await getAccountEntitlements(database, accountId)
-  if (!limits) return media.maxFileSize
-  return Math.min(
-    media.maxFileSize,
-    mimeType.startsWith('image/') ? limits.maxImageBytes : limits.maxVideoBytes
-  )
+  return capToPlan(media.maxFileSize, limits, mimeType)
 }
 
 /**

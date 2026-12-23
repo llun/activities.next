@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
+import BillingLoading from './account/billing/loading'
 import EmailLoading from './account/email/loading'
 import AccountLoading from './account/loading'
 import ProfilesLoading from './account/profiles/loading'
@@ -40,6 +41,7 @@ describe.each([
   ['settings/mutes', MutesLoading],
   ['settings/media', MediaLoading],
   ['account', AccountLoading],
+  ['account/billing', BillingLoading],
   ['account/email', EmailLoading],
   ['account/profiles', ProfilesLoading],
   ['account/security', SecurityLoading],

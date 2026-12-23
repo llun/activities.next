@@ -1,12 +1,14 @@
 import type { ClientBootstrapSnapshot } from '@/lib/client/offline/types'
 import { getConfig } from '@/lib/config'
+import { getAccountPlan } from '@/lib/services/billing/accountPlan'
+import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { getRequestFeatures } from '@/lib/services/domains/visitedFeatures'
 import {
   OAuthGuardAnyScope,
   isBearerAuthorizationHeader
 } from '@/lib/services/guards/OAuthGuard'
-import { getMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
+import { capToPlan } from '@/lib/services/medias/uploadSizeLimit'
 import {
   sanitizeNavHidden,
   sanitizeNavOrder
@@ -56,7 +58,7 @@ export const GET = traceApiRoute(
           lists,
           actorSettings,
           blueskyAccount,
-          maxMediaFileSize
+          plan
         ] = await Promise.all([
           getResolvedServerSettings(database),
           database.getActorsForAccount({
@@ -79,11 +81,11 @@ export const GET = traceApiRoute(
           isFirstParty
             ? database.getBlueskyAccount({ actorId: currentActor.id })
             : Promise.resolve(undefined),
-          // The video cap: the larger one of an account whose plan sets its own.
-          getMaxMediaUploadSize(database, currentActor.account.id, 'video/*')
+          getAccountPlan(database, currentActor.account.id)
         ])
 
-        const { posts, polls } = serverSettings
+        const { posts, polls, media } = serverSettings
+        const planLimits = plan && PLAN_LIMITS[plan.plan]
         // The server's switches, minus what the visited domain turned off.
         const features = await getRequestFeatures(
           database,
@@ -93,12 +95,14 @@ export const GET = traceApiRoute(
 
         const instanceLimits = {
           maxStatusCharacters: posts.maxCharacters,
-          maxMediaFileSize,
+          // The video cap: the larger one of an account whose plan sets its own.
+          maxMediaFileSize: capToPlan(media.maxFileSize, planLimits, 'video/*'),
           maxMediaAttachments: posts.maxMediaAttachments,
           maxPollOptions: polls.maxOptions,
           maxPollOptionCharacters: polls.maxCharactersPerOption,
           minPollExpirationSeconds: polls.minExpirationSeconds,
-          maxPollExpirationSeconds: polls.maxExpirationSeconds
+          maxPollExpirationSeconds: polls.maxExpirationSeconds,
+          maxProfiles: planLimits && planLimits.maxProfiles
         }
 
         const formattedActors = actors.map((a) => ({
@@ -180,6 +184,15 @@ export const GET = traceApiRoute(
               ? blueskyActorId(blueskyAccount.did)
               : null
             : undefined,
+          planLapsed: !isFirstParty
+            ? undefined
+            : plan && plan.lapsedAt !== null
+              ? {
+                  access: plan.access,
+                  lapsedAt: plan.lapsedAt,
+                  interval: plan.billingInterval ?? 'year'
+                }
+              : null,
           savedAt: now
         }
 

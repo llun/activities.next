@@ -416,7 +416,8 @@ export const POST = traceApiRoute(
       password: form.password,
       name: form.name,
       host,
-      agreement: form.agreement
+      agreement: form.agreement,
+      billingInterval: form.billing_interval
     })
 
     // Defensive fallback: the early gate above normally prevents this branch

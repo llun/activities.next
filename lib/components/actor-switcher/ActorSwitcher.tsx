@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react'
 import { cancelActorDeletion, switchActor } from '@/lib/client'
 import { setActiveOfflineSession } from '@/lib/client/offline'
 import { ActorDisplayName } from '@/lib/components/actors/ActorDisplayName'
+import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { createPreloadable } from '@/lib/components/lazy/createPreloadable'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import {
@@ -117,6 +118,7 @@ export function ActorSwitcher({
   variant = 'row',
   drawer = false
 }: ActorSwitcherProps) {
+  const { maxProfiles } = useInstanceLimits()
   const router = useRouter()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isSignOutOpen, setIsSignOutOpen] = useState(false)
@@ -511,28 +513,31 @@ export function ActorSwitcher({
               )
             })}
 
-            {/* 4. Add another profile, the last row of the group */}
-            <DropdownMenuItem
-              onSelect={() => {
-                deferredSelectRef.current = () => {
-                  // Waits for the chunk (preload retries a failed one), so a
-                  // retry after a blip mounts the loaded dialog.
-                  void preloadAddActorDialog().then(() => {
-                    setIsAddMounted(true)
-                    setIsDialogOpen(true)
-                  })
-                }
-              }}
-              className={menuRowClassName}
-            >
-              <span
-                aria-hidden="true"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-muted-foreground/50"
+            {/* 4. Add another profile, the last row of the group; not once the
+                plan has no room for one */}
+            {maxProfiles !== null && actors.length >= maxProfiles ? null : (
+              <DropdownMenuItem
+                onSelect={() => {
+                  deferredSelectRef.current = () => {
+                    // Waits for the chunk (preload retries a failed one), so a
+                    // retry after a blip mounts the loaded dialog.
+                    void preloadAddActorDialog().then(() => {
+                      setIsAddMounted(true)
+                      setIsDialogOpen(true)
+                    })
+                  }
+                }}
+                className={menuRowClassName}
               >
-                <Plus className="h-4 w-4 text-muted-foreground" />
-              </span>
-              Add another profile
-            </DropdownMenuItem>
+                <span
+                  aria-hidden="true"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-muted-foreground/50"
+                >
+                  <Plus className="h-4 w-4 text-muted-foreground" />
+                </span>
+                Add another profile
+              </DropdownMenuItem>
+            )}
           </DropdownMenuGroup>
 
           {/* 5. Separator */}

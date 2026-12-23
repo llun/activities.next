@@ -511,6 +511,21 @@ describe('POST /api/v1/accounts (web form / non-bearer)', () => {
       { params: Promise.resolve({}) }
     )
 
+  it('passes how to pay for the plan to registerAccount', async () => {
+    vi.mocked(registerAccount).mockResolvedValueOnce({
+      type: 'success',
+      accountId: 'new-account-id',
+      username: 'alice',
+      actorId: 'https://llun.test/users/alice'
+    })
+    await postWebForm(
+      'username=alice&email=alice@example.com&password=password123&billing_interval=month'
+    )
+    expect(vi.mocked(registerAccount).mock.calls[0][0].billingInterval).toBe(
+      'month'
+    )
+  })
+
   // Whether the agreement is needed depends on the domain's policies, which
   // registerAccount checks; the form only passes the checkbox through.
   it.each([

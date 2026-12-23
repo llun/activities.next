@@ -1,5 +1,6 @@
 import { Metadata } from 'next'
 
+import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
 import { OfflineAppShell } from '@/lib/components/offline/OfflineAppShell'
 
 export const dynamic = 'force-dynamic'
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 }
 
 export default function AppPage() {
-  return <OfflineAppShell />
+  return <OfflineAppShell logoSrc={getAuthLogoSrc()} />
 }

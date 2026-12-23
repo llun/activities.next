@@ -16,7 +16,8 @@ import {
   DAY_MS,
   LAPSE_DELETE_DAYS,
   LAPSE_FROZEN_DAYS,
-  LAPSE_READ_ONLY_DAYS
+  LAPSE_READ_ONLY_DAYS,
+  getLapseDates
 } from './access'
 import { withBillingLock } from './lock'
 import {
@@ -101,7 +102,7 @@ const sendNotice = async (
     // Without a profile left, the domain they signed up on.
     profile?.domain ?? account.signUpDomain
   )
-  const lapsedAt = subscription.lapsedAt ?? now
+  const { readOnlyAt, deleteAt } = getLapseDates(subscription.lapsedAt ?? now)
   const warningDays =
     notice === 'delete_soon' || notice === 'delete_final'
       ? WARNING_DAYS[notice]
@@ -109,11 +110,8 @@ const sendNotice = async (
   const email = buildPlanLapsedEmail({
     recipientEmail: account.email,
     notice,
-    readOnlyAt: lapsedAt + LAPSE_READ_ONLY_DAYS * DAY_MS,
-    deleteAt: Math.max(
-      lapsedAt + LAPSE_DELETE_DAYS * DAY_MS,
-      now + warningDays * DAY_MS
-    ),
+    readOnlyAt,
+    deleteAt: Math.max(deleteAt, now + warningDays * DAY_MS),
     brand
   })
   await sendMail({

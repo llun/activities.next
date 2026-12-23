@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { localUsernameSchema } from '@/lib/services/accounts/localUsername'
+import { BILLING_INTERVALS } from '@/lib/services/billing/plans'
 import { Booleanish } from '@/lib/utils/zodBooleanish'
 
 export const CreateAccountRequest = z.object({
@@ -15,6 +16,9 @@ export const CreateAccountRequest = z.object({
   // checkbox, present only when the domain has either. Optional here so a
   // missing value reaches registerAccount, which decides whether it is needed
   // and answers with Mastodon's ERR_ACCEPTED.
-  agreement: Booleanish.optional()
+  agreement: Booleanish.optional(),
+  // How a sign-up that has to be paid for is charged. Asked by the sign-up form
+  // of a domain that sells a plan; no other sign-up has it.
+  billing_interval: z.enum(BILLING_INTERVALS).optional()
 })
 export type CreateAccountRequest = z.infer<typeof CreateAccountRequest>

@@ -6,6 +6,8 @@ import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
 
 interface LandingHeroProps {
   serviceName: string
+  /** Set on a domain that sells a plan, with its own description. */
+  paidDomain?: { description: string } | null
 }
 
 /**
@@ -13,7 +15,10 @@ interface LandingHeroProps {
  * preview: a copy-light brand hero on the Activity-orange ground with the
  * signature dual-tint orange gradient and a watermark sparrow mark.
  */
-export const LandingHero: FC<LandingHeroProps> = ({ serviceName }) => {
+export const LandingHero: FC<LandingHeroProps> = ({
+  serviceName,
+  paidDomain
+}) => {
   // Absolute URL on the canonical origin (ACTIVITIES_HOST) so the logo resolves
   // even when this landing page is served on a CDN alias domain. In `next dev`
   // it stays root-relative so it loads from the browser's origin.
@@ -66,7 +71,9 @@ export const LandingHero: FC<LandingHeroProps> = ({ serviceName }) => {
           happening next.
         </h1>
         <p className="mt-4 max-w-sm text-[15px] leading-[1.5] text-white sm:text-[17px]">
-          Posts and fitness activity, on a server you own.
+          {paidDomain
+            ? paidDomain.description || 'Posts and fitness activity.'
+            : 'Posts and fitness activity, on a server you own.'}
         </p>
       </div>
 
@@ -74,9 +81,11 @@ export const LandingHero: FC<LandingHeroProps> = ({ serviceName }) => {
         <span className="inline-flex items-center gap-1.5">
           <Globe className="size-[15px]" /> Fediverse
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <Shield className="size-[15px]" /> Self-hosted
-        </span>
+        {paidDomain ? null : (
+          <span className="inline-flex items-center gap-1.5">
+            <Shield className="size-[15px]" /> Self-hosted
+          </span>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <Activity className="size-[15px]" /> Fitness
         </span>
