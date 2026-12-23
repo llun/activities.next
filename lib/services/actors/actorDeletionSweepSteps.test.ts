@@ -4,6 +4,7 @@ import { sweepExpiredAccountArchives } from '@/lib/services/accountArchive/expir
 import { sweepStuckAccountArchives } from '@/lib/services/accountArchive/reaper'
 import { sweepStuckAccountImports } from '@/lib/services/accountImport/reaper'
 import { runActorDeletionSweepSteps } from '@/lib/services/actors/actorDeletion'
+import { sweepLapsedPlans } from '@/lib/services/billing/lapse'
 import { sweepBlueskyPostEdits } from '@/lib/services/bluesky/postEdit'
 import { pruneOldBlueskyPosts } from '@/lib/services/bluesky/prune'
 import { sweepBlueskyReplyWrites } from '@/lib/services/bluesky/replyWrite'
@@ -21,6 +22,7 @@ vi.mock('@/lib/services/accountArchive/reaper', () => ({
 vi.mock('@/lib/services/accountImport/reaper', () => ({
   sweepStuckAccountImports: vi.fn()
 }))
+vi.mock('@/lib/services/billing/lapse', () => ({ sweepLapsedPlans: vi.fn() }))
 vi.mock('@/lib/services/bluesky/prune', () => ({
   pruneOldBlueskyPosts: vi.fn()
 }))
@@ -65,6 +67,17 @@ describe('runActorDeletionSweepSteps', () => {
     await runActorDeletionSweepSteps(database)
 
     expect(sweepBlueskyReplyWrites).toHaveBeenCalledWith(database)
+  })
+
+  it('runs the lapsed plan sweep on every pass, and goes on when it fails', async () => {
+    vi.mocked(sweepLapsedPlans).mockRejectedValueOnce(new Error('down'))
+    await runActorDeletionSweepSteps(database)
+
+    expect(sweepLapsedPlans).toHaveBeenCalledWith(database)
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Lapsed plan sweep failed' })
+    )
+    expect(purgeExpiredQueueJobs).toHaveBeenCalled()
   })
 
   it('runs the Bluesky post edit sweep on every pass', async () => {

@@ -1,3 +1,4 @@
+import { LAPSE_NOTICES } from '@/lib/database/domains/billing/types'
 import { typeIcon } from '@/lib/services/email/layout/blocks'
 import { type EmailIconType } from '@/lib/services/email/layout/typeIcons'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -19,6 +20,7 @@ import { buildFollowRequestEmail } from './followRequest'
 import { buildGearServiceDueEmail } from './gearServiceDue'
 import { buildLikeEmail } from './like'
 import { buildMentionEmail } from './mention'
+import { buildPlanLapsedEmail } from './planLapsed'
 import { buildPollEndedEmail } from './poll'
 import { buildBoostEmail } from './reblog'
 import { buildReplyEmail } from './reply'
@@ -337,7 +339,18 @@ const cases: Case[] = [
     }),
     buttons: 0,
     footer: 'account'
-  }
+  },
+  ...LAPSE_NOTICES.map((notice): Case => ({
+    description: `plan lapsed: ${notice}`,
+    email: buildPlanLapsedEmail({
+      recipientEmail: XSS,
+      notice,
+      readOnlyAt: 1_700_000_000_000,
+      deleteAt: 1_710_000_000_000
+    }),
+    buttons: 1,
+    footer: 'account'
+  }))
 ]
 
 /** A status with no actor, so getEmailStatusUrl falls back to its raw url. */

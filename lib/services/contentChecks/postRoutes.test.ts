@@ -255,6 +255,29 @@ describe('content checks of posts', () => {
     expect(jobs(RECHECK_POST_JOB_NAME)).toEqual([])
   })
 
+  it('does not publish a released post of an account that is read-only by then', async () => {
+    checkServices.text = 'hold'
+    const before = await countStatuses()
+    await send({ status: 'Threat' })
+    const [post] = await heldPosts()
+    const released = await database.updateHeldPost({
+      id: post.id,
+      from: ['held'],
+      state: 'released',
+      decision: { actorId: actor.id, at: Date.now() }
+    })
+    await database.saveBillingSubscription({
+      accountId: actor.account!.id,
+      plan: 'shared',
+      status: 'canceled',
+      provider: 'stripe',
+      lapsedAt: NOW_DAYS_AGO(20).getTime()
+    })
+    await process(released!)
+    await expect(countStatuses()).resolves.toBe(before)
+    await expect(heldPosts()).resolves.toMatchObject([{ state: 'failed' }])
+  })
+
   it('answers a repeated request the same, and does not check it again', async () => {
     checkServices.text = 'hold'
     const headers = { 'Idempotency-Key': 'again' }

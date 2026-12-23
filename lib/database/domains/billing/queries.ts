@@ -12,6 +12,7 @@ import type {
 } from '@/lib/database/domains/billing/types'
 import type { Db } from '@/lib/database/kysely'
 import type { BillingSubscriptions } from '@/lib/database/kysely/db'
+import { timestampValue } from '@/lib/database/kysely/dialect'
 import type { BillingInterval, BillingPlan } from '@/lib/services/billing/plans'
 
 const toBillingSubscription = (
@@ -121,7 +122,7 @@ export const saveLapseNotice = async (
     .set({ lapseNotice, updatedAt: new Date() })
     .where('accountId', '=', accountId)
     .where('status', '=', 'canceled')
-    .where('lapsedAt', '=', new Date(lapsedAt))
+    .where('lapsedAt', '=', timestampValue(lapsedAt))
     .where('lapseNotice', previous === null ? 'is' : '=', previous)
     .returning('accountId')
     .executeTakeFirst()
@@ -138,7 +139,11 @@ export const getUnpaidSignUps = async (
     .select('billing_subscriptions.accountId')
     .where('billing_subscriptions.status', '=', 'pending')
     .where('billing_subscriptions.paidPeriods', '=', 0)
-    .where('billing_subscriptions.createdAt', '<', new Date(createdBefore))
+    .where(
+      'billing_subscriptions.createdAt',
+      '<',
+      timestampValue(createdBefore)
+    )
     .where('accounts.approvedAt', 'is', null)
     .execute()
   return rows.map((row) => row.accountId)

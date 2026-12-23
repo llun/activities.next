@@ -841,6 +841,23 @@ describe('PDS write XRPC handlers', () => {
       expect(blob.status).toBe(409)
       expect(blob.body.error).toBe('MoveOutPending')
     })
+
+    it("refuses writes and uploads while the owner's plan is not paid", async () => {
+      const lapsed = await signIn('life-lapsed')
+      await database.saveBillingSubscription({
+        accountId: lapsed.actor.account!.id,
+        plan: 'shared',
+        status: 'canceled',
+        provider: 'stripe',
+        lapsedAt: Date.now() - 20 * 24 * 60 * 60 * 1000
+      })
+      const res = await write(lapsed.token, lapsed.did)
+      expect(res.status).toBe(403)
+      expect(res.body.error).toBe('AccountReadOnly')
+      const blob = await upload(lapsed.token, bytesOf(10, 1))
+      expect(blob.status).toBe(403)
+      expect(blob.body.error).toBe('AccountReadOnly')
+    })
   })
 
   describe('uploadBlob', () => {

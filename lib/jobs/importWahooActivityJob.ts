@@ -99,7 +99,9 @@ const processImport = async (
 
   if (record.hadStatus && !record.statusId) return
   if (await isAccountReadOnly(database, actor.account?.id)) {
-    throw new Error(READ_ONLY_ERROR)
+    // Not thrown: trying again changes nothing until the plan is paid.
+    await database.markWahooImportFailed(importId, 'failed', READ_ONLY_ERROR)
+    return
   }
   const workout = await getWahooWorkout(database, settings, record.workoutId)
   const summary = workout.workout_summary?.file?.url

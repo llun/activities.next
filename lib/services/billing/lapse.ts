@@ -84,14 +84,15 @@ const sendNotice = async (
     database.getAccountFromId({ id: accountId }),
     database.getActorsForAccount({ accountId })
   ])
-  if (!account?.email || !profile) return
+  if (!account?.email) return
   // Saved first, so that two sweeps at once send one email.
   if (!(await database.saveLapseNotice({ subscription, lapseNotice: notice })))
     return
   try {
     const { brand, from } = await resolveEmailIdentity(
       database,
-      getServedLinkDomain(profile.domain)
+      // No profile left: mail from the primary domain.
+      getServedLinkDomain(profile?.domain)
     )
     const lapsedAt = subscription.lapsedAt ?? now
     const warningDays =
