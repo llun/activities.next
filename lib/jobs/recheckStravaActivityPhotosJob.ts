@@ -5,6 +5,7 @@ import {
   SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
+import { isAccountReadOnly } from '@/lib/services/billing/readOnlyWrites'
 import { getQueue } from '@/lib/services/queue'
 import {
   getStravaActivity,
@@ -75,6 +76,7 @@ export const recheckStravaActivityPhotosJob = createJobHandle(
     if (!actor || !fitnessSettings || !status || status.actorId !== actorId) {
       return
     }
+    if (await isAccountReadOnly(database, actor.account?.id)) return
 
     let seenPhotoIds = data.seenPhotoIds
     try {
