@@ -21,6 +21,7 @@ import {
 } from '@/lib/services/auth/routeRateLimits'
 import { getActiveServedDomainNames } from '@/lib/services/domains/servedDomainSnapshot'
 import type { WindowCounterResult } from '@/lib/services/gallery/lookups/rateLimit'
+import { isAccountApprovalPending } from '@/lib/services/guards/accountState'
 import { UsableScopes } from '@/lib/types/database/operations'
 import { getTrustedClientIp } from '@/lib/utils/getTrustedClientIp'
 import { logger } from '@/lib/utils/logger'
@@ -548,22 +549,33 @@ const buildAuth = (baseURL: string, serviceName: string) => {
               return false
             }
             if (!account) return false
-            // Email-verified, not disabled, and approved (see the helper).
+            // Email-verified, not disabled, and approved or here to pay (see
+            // the helper).
             // Every actor suspended is refused too: the session would be
             // minted only for every guarded route to refuse it.
             let actors
+            let awaitingPayment = false
             try {
               actors = await database.getActorsForAccount({
                 accountId: account.id
               })
+              awaitingPayment =
+                isAccountApprovalPending(account) &&
+                (await database.getBillingSubscription({
+                  accountId: account.id
+                })) !== null
             } catch (e) {
               logger.error({
-                message: 'Failed to load account actors in session hook',
+                message: 'Failed to load account state in session hook',
                 error: e
               })
               return false
             }
-            if (!canCreateSessionForAccount(account, actors)) return false
+            if (
+              !canCreateSessionForAccount(account, actors, { awaitingPayment })
+            ) {
+              return false
+            }
             return {
               data: {
                 ...session,

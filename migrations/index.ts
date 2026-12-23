@@ -63,6 +63,7 @@ import * as addPdsSpaceHosting from './20261222141111_add_pds_space_hosting'
 import * as addBilling from './20261223090856_add_billing'
 import * as addContentChecks from './20261223100500_add_content_checks'
 import * as addDomainContactAndSender from './20261223130000_add_domain_contact_and_sender'
+import * as addDomainSignUpLimit from './20261223132500_add_domain_sign_up_limit'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -142,5 +143,6 @@ export const migrations: MigrationRegistry = {
   '20261222141111_add_pds_space_hosting': addPdsSpaceHosting,
   '20261223090856_add_billing': addBilling,
   '20261223100500_add_content_checks': addContentChecks,
-  '20261223130000_add_domain_contact_and_sender': addDomainContactAndSender
+  '20261223130000_add_domain_contact_and_sender': addDomainContactAndSender,
+  '20261223132500_add_domain_sign_up_limit': addDomainSignUpLimit
 } satisfies Record<MigrationName, MigrationModule>

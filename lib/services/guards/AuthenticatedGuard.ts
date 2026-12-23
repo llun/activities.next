@@ -3,7 +3,10 @@ import { NextRequest } from 'next/server'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { refuseReadOnlyWrite } from '@/lib/services/billing/readOnlyWrites'
-import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+import {
+  getActorFromSession,
+  getPayingActorFromSession
+} from '@/lib/utils/getActorFromSession'
 import { apiErrorResponse } from '@/lib/utils/response'
 
 import {
@@ -18,6 +21,9 @@ import { AppRouterParams, AuthenticatedApiHandle } from './types'
 export type AuthenticatedGuardOptions = {
   allowUnconfirmedAccount?: boolean
   allowModerationBlocked?: boolean
+  // Lets in an account that has not paid for its plan yet, which every other
+  // route treats as signed out. For the routes it pays through only.
+  allowUnpaidAccount?: boolean
 }
 
 // A native form submit is a top-level navigation. Answering it with 307 makes
@@ -50,7 +56,9 @@ export const AuthenticatedGuard =
       )
     }
 
-    const currentActor = await getActorFromSession(database, session)
+    const currentActor = options.allowUnpaidAccount
+      ? await getPayingActorFromSession(database, session)
+      : await getActorFromSession(database, session)
     if (!currentActor) {
       return Response.redirect(
         getRedirectUrl(req, '/auth/signin'),

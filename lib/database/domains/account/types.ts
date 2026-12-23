@@ -2,6 +2,7 @@
 // actors minted for them, e-mail change and password reset).
 // lib/types/database/operations.ts re-exports them, so existing imports keep
 // working.
+import type { BillingPlan } from '@/lib/services/billing/plans'
 import type { Account } from '@/lib/types/domain/account'
 import type { Actor } from '@/lib/types/domain/actor'
 import type { Session } from '@/lib/types/domain/session'
@@ -17,6 +18,18 @@ export type CreateAccountParams = {
   domain: string
   privateKey: string
   publicKey: string
+  // The plan the account has to pay for: it is then created unapproved, with
+  // its pending plan row. Absent or null for a free sign-up.
+  plan?: BillingPlan | null
+  // Refuses with SignUpLimitReachedError when this many accounts already
+  // signed up on the domain since `since` (epoch ms); absent for no limit.
+  signUpLimit?: { max: number; since: number } | null
+}
+export type CountSignUpsParams = {
+  // As stored in `accounts.signUpDomain` (normalizeServedDomainChoice).
+  domain: string
+  // Epoch milliseconds.
+  since: number
 }
 export type GetAccountFromIdParams = { id: string }
 export type GetAccountFromEmailParams = { email: string }
@@ -73,6 +86,13 @@ export type CreateActorForAccountParams = {
   // Refuses with ProfileLimitReachedError when the account already has this
   // many profiles; absent for no limit.
   maxProfiles?: number | null
+}
+
+export class SignUpLimitReachedError extends Error {
+  constructor() {
+    super('The domain takes no more sign-ups for now')
+    this.name = 'SignUpLimitReachedError'
+  }
 }
 
 export class ProfileLimitReachedError extends Error {
@@ -178,6 +198,8 @@ export interface AccountDatabase {
   isUsernameExists(params: IsUsernameExistsParams): Promise<boolean>
 
   createAccount(params: CreateAccountParams): Promise<string>
+  // The accounts that signed up on `domain` after `since` and still exist.
+  countSignUps(params: CountSignUpsParams): Promise<number>
   getAccountFromId(params: GetAccountFromIdParams): Promise<Account | null>
   getAccountFromEmail(
     params: GetAccountFromEmailParams

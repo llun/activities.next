@@ -17,6 +17,7 @@ import {
   setDomainStatus,
   updateDomainSettings
 } from '@/lib/services/domains/adminDomains'
+import { MAX_DAILY_SIGN_UPS } from '@/lib/services/domains/signUpLimit'
 import { AdminApiGuard } from '@/lib/services/guards/AdminApiGuard'
 import { getRequestBody } from '@/lib/utils/getRequestBody'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
@@ -78,7 +79,9 @@ const FIELD_LABELS: Record<string, string> = {
   blueskyHostingAllowEmails: 'Bluesky hosting emails',
   blueskyHostingAllowActors: 'Bluesky hosting profiles',
   blueskyBareHandleHolder: 'Bare handle holder',
-  blueskyClientSignIn: 'Sign in from Bluesky apps'
+  blueskyClientSignIn: 'Sign in from Bluesky apps',
+  signupPlan: 'Plan',
+  signupDailyLimit: 'Sign-ups per day'
 }
 
 // The first problem of a refused body, as a sentence the page can show. The
@@ -98,6 +101,12 @@ const describeInvalidRequest = (
   }
   if (field === 'emailFromAddress' && issue.code === 'invalid_format') {
     return { field, message: 'Enter a valid sender address.' }
+  }
+  if (field === 'signupDailyLimit') {
+    return {
+      field,
+      message: `${label} must be a whole number from 1 to ${MAX_DAILY_SIGN_UPS}.`
+    }
   }
   if (issue.code === 'too_big' && issue.origin === 'array') {
     return {

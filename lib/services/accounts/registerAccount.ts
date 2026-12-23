@@ -1,12 +1,14 @@
 import crypto from 'crypto'
 
 import { getConfig } from '@/lib/config'
+import { SignUpLimitReachedError } from '@/lib/database/domains/account/types'
 import { Database } from '@/lib/database/types'
 import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraintError'
 import { sendConfirmationEmail } from '@/lib/services/accounts/sendConfirmationEmail'
 import { hashPassword } from '@/lib/services/auth/passwordHash'
 import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { resolveSignUpDomain } from '@/lib/services/domains/signUpDomain'
+import { getSignUpWindowStart } from '@/lib/services/domains/signUpLimit'
 import { getLocalActorId } from '@/lib/utils/activitypubId'
 import { logger } from '@/lib/utils/logger'
 import { isEmailAllowed, normalizeEmail } from '@/lib/utils/normalizeEmail'
@@ -135,9 +137,17 @@ export const registerAccount = async ({
       privateKey: keyPair.privateKey,
       publicKey: keyPair.publicKey,
       passwordHash,
-      verificationCode
+      verificationCode,
+      plan: signUpDomain.plan,
+      signUpLimit:
+        signUpDomain.dailyLimit === null
+          ? null
+          : { max: signUpDomain.dailyLimit, since: getSignUpWindowStart() }
     })
   } catch (error) {
+    if (error instanceof SignUpLimitReachedError) {
+      return { type: 'registration_closed' }
+    }
     if (isUniqueConstraintError(error)) {
       // createAccount inserts both an account (unique email) and an actor
       // (unique username+domain), so the collision can be on either field.

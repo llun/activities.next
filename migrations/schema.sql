@@ -565,7 +565,8 @@ CREATE TABLE public.domains (
     "blueskyClientSignIn" boolean,
     "signupPlan" character varying(32),
     "contactActorId" character varying(255),
-    "emailFromAddress" character varying(255)
+    "emailFromAddress" character varying(255),
+    "signupDailyLimit" integer
 );
 
 CREATE TABLE public.endorsements (
@@ -2698,6 +2699,8 @@ CREATE INDEX account_imports_actor_created_idx ON public.account_imports USING b
 CREATE INDEX "account_providers_accountId_provider_providerId_idx" ON public.account_providers USING btree ("accountId", provider, "providerId");
 
 CREATE INDEX "accountsIndex" ON public.accounts USING btree (email, "createdAt", "updatedAt");
+
+CREATE INDEX accounts_signupdomain_createdat_index ON public.accounts USING btree ("signUpDomain", "createdAt");
 
 CREATE INDEX actor_domain_blocks_actor_created ON public.actor_domain_blocks USING btree ("actorId", "createdAt");
 

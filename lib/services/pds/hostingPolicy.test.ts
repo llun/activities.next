@@ -60,6 +60,7 @@ const row = (overrides: Partial<ServedDomainData> = {}): ServedDomainData => ({
   allowedEmails: [],
   allowExistingUsers: false,
   signupPlan: null,
+  signupDailyLimit: null,
   blueskyHostingPolicy: null,
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,

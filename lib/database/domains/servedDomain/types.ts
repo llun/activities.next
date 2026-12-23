@@ -55,6 +55,9 @@ export type ServedDomainData = {
   // The plan a new account on this domain has to pay for; null means sign-ups
   // here are free.
   signupPlan: BillingPlan | null
+  // How many accounts may sign up here in 24 hours while the domain sells a
+  // plan; null means the default (lib/services/domains/signUpLimit.ts).
+  signupDailyLimit: number | null
   // Who may host a Bluesky account on this domain; null means the domain has
   // no setting of its own and ACTIVITIES_BLUESKY_PDS's allowlists decide.
   blueskyHostingPolicy: BlueskyHostingPolicy | null
@@ -129,6 +132,7 @@ export type CreateServedDomainParams = ServedDomainIdentityParams &
     allowedEmails?: string[]
     allowExistingUsers?: boolean
     signupPlan?: BillingPlan | null
+    signupDailyLimit?: number | null
     check?: DomainCheckResult | null
   }
 
@@ -140,6 +144,7 @@ export type UpdateServedDomainParams = ServedDomainIdentityParams &
     allowedEmails?: string[]
     allowExistingUsers?: boolean
     signupPlan?: BillingPlan | null
+    signupDailyLimit?: number | null
     check?: DomainCheckResult
   }
 

@@ -72,8 +72,24 @@ export const isActorConfirmationPending = (actor: Actor): boolean => {
 }
 
 /**
+ * An account that has not been approved yet: on a domain that sells a plan,
+ * one that has not paid. It may sign in (`canCreateSessionForAccount`), but
+ * only to pay; every other surface treats it as signed out
+ * (`getAccountFromSession`) or refuses its token (`OAuthGuard`).
+ *
+ * Every row a query maps carries the column, as a time or null.
+ */
+export const isAccountApprovalPending = (account: {
+  approvedAt?: number | null
+}): boolean => account.approvedAt === null
+
+/** `isAccountApprovalPending` for the account the actor belongs to. */
+export const isActorApprovalPending = (actor: Actor): boolean =>
+  Boolean(actor.account && isAccountApprovalPending(actor.account))
+
+/**
  * An admin account that may act as one now: the admin role on an account that
- * is neither disabled nor awaiting confirmation. `getAdminFromSession` and the
+ * is neither disabled nor awaiting confirmation or approval. `getAdminFromSession` and the
  * notification reads that decide who sees `admin_report` rows both ask this, so
  * a demoted, disabled or unconfirmed account loses the admin surface and the
  * report details at the same moment.
@@ -81,12 +97,13 @@ export const isActorConfirmationPending = (actor: Actor): boolean => {
 export const isActiveAdminAccount = (
   account: Pick<
     Account,
-    'role' | 'disabledAt' | 'verificationCode' | 'emailVerified'
+    'role' | 'disabledAt' | 'verificationCode' | 'emailVerified' | 'approvedAt'
   >
 ): boolean =>
   account.role === 'admin' &&
   !account.disabledAt &&
-  !isAccountConfirmationPending(account)
+  !isAccountConfirmationPending(account) &&
+  !isAccountApprovalPending(account)
 
 /**
  * The actor's account is an active admin (`isActiveAdminAccount`) and the

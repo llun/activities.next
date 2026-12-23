@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { ADMIN_DOMAIN_FIELD_LIMITS } from '@/lib/services/domains/adminDomainTypes'
 import { DOMAIN_FEATURES } from '@/lib/services/domains/domainFeatures'
+import { MAX_DAILY_SIGN_UPS } from '@/lib/services/domains/signUpLimit'
 import { BLUESKY_HOSTING_POLICIES } from '@/lib/services/pds/hostingPolicyTypes'
 import { normalizeEmail } from '@/lib/utils/normalizeEmail'
 
@@ -84,6 +85,17 @@ export const UpdateDomainRequest = z
     // "Sign in from Bluesky apps": null clears it back to the environment's
     // `clientSignIn`.
     blueskyClientSignIn: z.boolean().nullable().optional(),
+    // The plan a new account here has to pay for. Only the shared one is sold
+    // on a domain of this server; null makes sign-ups free.
+    signupPlan: z.literal('shared').nullable().optional(),
+    // null goes back to the default.
+    signupDailyLimit: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_DAILY_SIGN_UPS)
+      .nullable()
+      .optional(),
     name: override(ADMIN_DOMAIN_FIELD_LIMITS.name),
     description: override(ADMIN_DOMAIN_FIELD_LIMITS.description),
     contactEmail: z
@@ -119,6 +131,8 @@ export const UpdateDomainRequest = z
         value.blueskyHostingAllowActors === undefined &&
         value.blueskyBareHandleHolder === undefined &&
         value.blueskyClientSignIn === undefined &&
+        value.signupPlan === undefined &&
+        value.signupDailyLimit === undefined &&
         IDENTITY_AND_POLICY_KEYS.every((key) => value[key] === undefined)),
     { message: 'Send status on its own' }
   )

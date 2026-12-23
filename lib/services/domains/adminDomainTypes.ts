@@ -5,6 +5,8 @@ import type {
   DomainCheckItem,
   DomainCheckResult
 } from '@/lib/database/domains/servedDomain/types'
+import type { BillingPlan } from '@/lib/services/billing/plans'
+import type { PaidSignUpSetup } from '@/lib/services/billing/setup'
 import type { DomainFeature } from '@/lib/services/domains/domainFeatures'
 import type { BlueskyHostingPolicy } from '@/lib/services/pds/hostingPolicyTypes'
 
@@ -66,6 +68,14 @@ export type AdminDomainDetail = AdminDomain & {
   // "Sign in from Bluesky apps". Null means the domain has no setting of its
   // own and ACTIVITIES_BLUESKY_PDS's `clientSignIn` decides.
   blueskyClientSignIn: boolean | null
+  // The plan a new account here has to pay for; null when sign-ups are free
+  // (always on the primary).
+  signupPlan: BillingPlan | null
+  // How many accounts may sign up in 24 hours while a plan is sold; null means
+  // the default (`DEFAULT_DAILY_SIGN_UPS`).
+  signupDailyLimit: number | null
+  // What paid sign-ups here still need; null while the domain sells no plan.
+  paidSignUpSetup: PaidSignUpSetup | null
 }
 
 /**
@@ -129,11 +139,19 @@ export type AdminDomainHostingPatch = {
   blueskyClientSignIn?: boolean | null
 }
 
+// Set through the API only, like the contact profile and sender address.
+export type AdminDomainPlanPatch = {
+  // Null makes sign-ups free again. Members keep the plan they have.
+  signupPlan?: 'shared' | null
+  signupDailyLimit?: number | null
+}
+
 export type AdminDomainSettingsPatch = AdminDomainRegistrationsPatch &
   AdminDomainIdentityPatch &
   AdminDomainContactPatch &
   AdminDomainPoliciesPatch &
   AdminDomainFeaturesPatch &
+  AdminDomainPlanPatch &
   AdminDomainHostingPatch
 
 export type AdminDomainUpdateBody =

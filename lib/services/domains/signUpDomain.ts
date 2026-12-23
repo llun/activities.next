@@ -11,6 +11,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { getEnvDomainKind, getEnvDomains } from './adminDomains'
 import { ensureServedDomainsFresh } from './servedDomainSnapshot'
+import { DEFAULT_DAILY_SIGN_UPS, getSignUpWindowStart } from './signUpLimit'
 
 /**
  * Who may sign up on the domain a request arrived on, and where the first
@@ -28,6 +29,7 @@ import { ensureServedDomainsFresh } from './servedDomainSnapshot'
  * - A domain whose row names a plan (`signupPlan`) takes sign-ups only once
  *   everything paid hosting needs is set up (`getPaidSignUpSetup`); until then
  *   it is closed like any other closed domain, whatever its sign-up switch.
+ *   It also takes only so many accounts in 24 hours (`signupDailyLimit`).
  * - Any other host (a wildcard-matched preview host, an untrusted Host that
  *   fell back) is closed unless it IS the primary.
  */
@@ -39,10 +41,16 @@ export type SignUpDomain = {
   // the server's), else the domain.
   displayName: string
   source: 'primary' | 'env' | 'database' | 'other'
+  // Whether a new account may sign up here now.
   open: boolean
+  // True when sign-ups are closed only because the domain already took as many
+  // accounts in the last 24 hours as it may.
+  full: boolean
   allowEmails: string[]
   // The plan a new account here has to pay for; null when sign-up is free.
   plan: BillingPlan | null
+  // How many accounts may sign up here in 24 hours; null for no limit.
+  dailyLimit: number | null
 }
 
 // A usable row's sign-up switch, which on a domain that sells a plan counts
@@ -72,8 +80,10 @@ export const resolveSignUpDomain = async (
       displayName: settings.instance.name || domain,
       source: 'primary',
       open: settings.registrations.open,
+      full: false,
       allowEmails: settings.registrations.allowEmails,
-      plan: null
+      plan: null,
+      dailyLimit: null
     }
   }
 
@@ -85,16 +95,28 @@ export const resolveSignUpDomain = async (
   // an admin added counts only while it is on.
   const usable = row && (kind === 'env' || row.status === 'on')
   const plan = (usable && row.signupPlan) || null
+  const dailyLimit =
+    usable && plan ? (row.signupDailyLimit ?? DEFAULT_DAILY_SIGN_UPS) : null
+  const takes = Boolean(usable && (await takesSignUps(database, row)))
+  const full =
+    takes &&
+    dailyLimit !== null &&
+    (await database.countSignUps({
+      domain,
+      since: getSignUpWindowStart()
+    })) >= dailyLimit
   return {
     domain,
     // The identity name, from the row this read already has (the same
     // usable-row rule as resolveDomainIdentity).
     displayName: (usable && row.name) || settings.instance.name || domain,
     source: kind === 'env' ? 'env' : row ? 'database' : 'other',
-    open: Boolean(usable && (await takesSignUps(database, row))),
+    open: takes && !full,
+    full,
     // An unreadable list leaves `open` false, so empty refuses everyone.
     allowEmails: (usable && row.allowedEmails) || [],
-    plan
+    plan,
+    dailyLimit
   }
 }
 
@@ -178,7 +200,12 @@ export const isEmailAllowedForSignUpDomain = async (
   if (signUp.source === 'primary') {
     return isEmailAllowed(signUp.allowEmails, email)
   }
-  return isEmailAllowedOnDomain(signUp.allowEmails, signUp.open, email)
+  // The account already signed up, so today's limit does not concern it.
+  return isEmailAllowedOnDomain(
+    signUp.allowEmails,
+    signUp.open || signUp.full,
+    email
+  )
 }
 
 /**

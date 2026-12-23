@@ -45,6 +45,20 @@ describe('resolveConsentReferenceId', () => {
     expect(referenceId).toEqual(SECOND_ACTOR)
   })
 
+  it('gives an account that has not paid for its plan no grant', async () => {
+    const database = databaseWith()
+    vi.mocked(database.getAccountFromId).mockResolvedValue({
+      id: ACCOUNT_ID,
+      approvedAt: null
+    } as never)
+    await expect(
+      resolveConsentReferenceId({
+        database,
+        session: { userId: ACCOUNT_ID, actorId: SECOND_ACTOR }
+      })
+    ).rejects.toMatchObject({ status: 'FORBIDDEN' })
+  })
+
   it('falls back to a usable actor when the session actor is suspended', async () => {
     // A session minted before the moderation action still names the suspended
     // actor. Binding the grant to it would hand out a token every guarded route
