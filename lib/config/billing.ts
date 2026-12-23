@@ -8,6 +8,11 @@ import type { BillingInterval, BillingPlan } from '@/lib/services/billing/plans'
 export type BillingConfig = {
   secretKey: string | null
   webhookSecret: string | null
+  /**
+   * Whether Stripe sells as the merchant of record (Managed Payments), which
+   * takes care of sales tax. Off, the operator is the seller.
+   */
+  managedPayments: boolean
   /** Stripe price ids. The amounts live in Stripe only. */
   prices: Record<BillingPlan, Record<BillingInterval, string | null>>
 }
@@ -17,6 +22,10 @@ const read = (value: string | undefined): string | null => value?.trim() || null
 export const getBillingConfig = (): BillingConfig => ({
   secretKey: read(process.env.ACTIVITIES_BILLING_STRIPE_SECRET_KEY),
   webhookSecret: read(process.env.ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET),
+  managedPayments:
+    read(
+      process.env.ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS
+    )?.toLowerCase() !== 'false',
   prices: {
     shared: {
       month: read(process.env.ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH),
