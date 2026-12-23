@@ -95,6 +95,7 @@ describe('getRemoteActorStatuses', () => {
     const statuses = await getRemoteActorStatuses({
       database: mockDatabase,
       actorId,
+      currentActor: null,
       limit: 20
     })
 
@@ -174,6 +175,7 @@ describe('getRemoteActorStatuses', () => {
       getRemoteActorStatuses({
         database: mockDatabase,
         actorId,
+        currentActor: null,
         limit: 20,
         ...options
       })
@@ -192,6 +194,7 @@ describe('getRemoteActorStatuses', () => {
     const statuses = await getRemoteActorStatuses({
       database: mockDatabase,
       actorId,
+      currentActor: null,
       limit: 20
     })
 
@@ -216,7 +219,12 @@ describe('getRemoteActorStatuses', () => {
     })
 
     await expect(
-      getRemoteActorStatuses({ database: mockDatabase, actorId, limit: 2 })
+      getRemoteActorStatuses({
+        database: mockDatabase,
+        actorId,
+        currentActor: null,
+        limit: 2
+      })
     ).resolves.toHaveLength(2)
   })
 
@@ -224,7 +232,12 @@ describe('getRemoteActorStatuses', () => {
     ;(canFederateWithDomain as jest.Mock).mockResolvedValue(false)
 
     await expect(
-      getRemoteActorStatuses({ database: mockDatabase, actorId, limit: 20 })
+      getRemoteActorStatuses({
+        database: mockDatabase,
+        actorId,
+        currentActor: null,
+        limit: 20
+      })
     ).resolves.toEqual([])
     expect(getActorPerson).not.toHaveBeenCalled()
   })
@@ -233,7 +246,12 @@ describe('getRemoteActorStatuses', () => {
     ;(getActorPosts as jest.Mock).mockRejectedValue(new Error('network down'))
 
     await expect(
-      getRemoteActorStatuses({ database: mockDatabase, actorId, limit: 20 })
+      getRemoteActorStatuses({
+        database: mockDatabase,
+        actorId,
+        currentActor: null,
+        limit: 20
+      })
     ).resolves.toEqual([])
   })
 })

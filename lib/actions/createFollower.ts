@@ -37,7 +37,8 @@ export const createFollower = async ({
 
   const followerActor = await recordActorIfNeeded({
     actorId: followRequest.actor,
-    database
+    database,
+    signingActor: targetActor
   })
   if (!followerActor) {
     return null

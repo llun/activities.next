@@ -1,5 +1,6 @@
 import { getBaseURL } from '@/lib/config'
 import { Database } from '@/lib/database/types'
+import { getPaidDomain } from '@/lib/services/domains/localScope'
 import type { Actor } from '@/lib/types/domain/actor'
 import { parseAccountUrlHandle } from '@/lib/utils/accountHandle'
 
@@ -151,6 +152,10 @@ export const getWebFingerResponse = async ({
         ]
       : []
 
+  // A paid domain is a server of its own: its profiles never name the primary.
+  const paidDomain = await getPaidDomain(database, actor.domain)
+  const interactionBaseUrl = paidDomain ? `https://${paidDomain}` : getBaseURL()
+
   return {
     subject: `acct:${actor.username}@${actor.domain}`,
     aliases: [
@@ -179,11 +184,11 @@ export const getWebFingerResponse = async ({
       // to `%7Buri%7D` and break consumers doing a literal `.replace('{uri}')`.
       {
         rel: REMOTE_FOLLOW_SUBSCRIBE_REL,
-        template: `${getBaseURL()}/authorize_interaction?uri={uri}`
+        template: `${interactionBaseUrl}/authorize_interaction?uri={uri}`
       },
       {
         rel: OBJECT_INTENT_REL,
-        template: `${getBaseURL()}/authorize_interaction?uri={object}`
+        template: `${interactionBaseUrl}/authorize_interaction?uri={object}`
       }
     ]
   }

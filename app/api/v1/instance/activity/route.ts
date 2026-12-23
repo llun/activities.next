@@ -1,6 +1,9 @@
 import { getDatabase } from '@/lib/database'
+import { getPaidDomain } from '@/lib/services/domains/localScope'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
+  ERROR_404,
   ERROR_500,
   HTTP_STATUS,
   apiResponse,
@@ -25,6 +28,16 @@ export const GET = traceApiRoute('getInstanceActivity', async (req) => {
 
   let data
   try {
+    // The weekly buckets cover the whole server, so a paid domain has none of
+    // its own; Mastodon answers 404 while this endpoint is turned off.
+    if (await getPaidDomain(database, headerHost(req.headers))) {
+      return apiResponse({
+        req,
+        allowedMethods: CORS_HEADERS,
+        data: ERROR_404,
+        responseStatusCode: HTTP_STATUS.NOT_FOUND
+      })
+    }
     data = await database.getInstanceActivity()
   } catch {
     return apiResponse({

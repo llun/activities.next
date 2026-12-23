@@ -62,7 +62,8 @@ export const GET = traceApiRoute(
 
       const syncedStatus = await syncRemotePoll({
         database,
-        status
+        status,
+        signingActor: currentActor ?? undefined
       })
 
       const mastodonStatus = await getMastodonStatus(

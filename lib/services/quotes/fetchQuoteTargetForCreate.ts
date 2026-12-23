@@ -12,6 +12,7 @@ import { getFederationSigningActorSafe } from '@/lib/services/federation/getFede
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import { isPublicOrUnlisted } from '@/lib/services/statusAccess'
 import { ENTITY_TYPE_QUESTION } from '@/lib/types/activitypub'
+import { Actor } from '@/lib/types/domain/actor'
 import { Status, StatusType } from '@/lib/types/domain/status'
 import {
   isSameActivityPubOrigin,
@@ -42,6 +43,7 @@ const isSupportedNoteType = (type: string): boolean =>
 
 export type FetchQuoteTargetForCreateParams = {
   database: Database
+  currentActor: Actor
   quotedStatusId: string
 }
 
@@ -62,6 +64,7 @@ export type FetchQuoteTargetForCreateParams = {
  */
 export const fetchQuoteTargetForCreate = async ({
   database,
+  currentActor,
   quotedStatusId
 }: FetchQuoteTargetForCreateParams): Promise<Status | null> => {
   if (!isUrl(quotedStatusId)) return null
@@ -76,7 +79,8 @@ export const fetchQuoteTargetForCreate = async ({
 
   const signingActor = await getFederationSigningActorSafe(
     database,
-    'for remote quote target fetch'
+    'for remote quote target fetch',
+    currentActor
   )
 
   let fetchedNote: BaseNote | null
@@ -140,14 +144,16 @@ export const fetchQuoteTargetForCreate = async ({
         id: note.id,
         name: CREATE_POLL_JOB_NAME,
         data: note,
-        skipQuoteResolution: true
+        skipQuoteResolution: true,
+        signingDomain: currentActor.domain
       })
     } else {
       await createNoteJob(database, {
         id: note.id,
         name: CREATE_NOTE_JOB_NAME,
         data: note,
-        skipQuoteResolution: true
+        skipQuoteResolution: true,
+        signingDomain: currentActor.domain
       })
     }
   } catch (error) {

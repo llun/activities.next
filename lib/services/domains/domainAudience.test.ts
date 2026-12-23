@@ -10,6 +10,8 @@ const identity = (source: DomainIdentity['source']): DomainIdentity => ({
   name: 'Club',
   description: '',
   contactEmail: '',
+  emailFromAddress: null,
+  isPaid: false,
   termsOfService: null,
   privacyPolicy: null,
   disabledFeatures: []

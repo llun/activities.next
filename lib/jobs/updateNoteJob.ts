@@ -394,6 +394,7 @@ export const updateNoteJob = createJobHandle(
       database,
       note,
       actorId: existingStatus.actorId,
+      signingDomain: message.signingDomain,
       storeNote: (fetchedQuotedNote, bound) => {
         if (fetchedQuotedNote.type === ENTITY_TYPE_QUESTION) {
           return createPollJob(database, {

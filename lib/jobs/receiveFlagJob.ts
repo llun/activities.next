@@ -99,7 +99,11 @@ export const receiveFlagJob: JobHandle = createJobHandle(
     // it, and an unresolvable one would make the report unserializable.
     let reporter: Awaited<ReturnType<typeof recordActorIfNeeded>>
     try {
-      reporter = await recordActorIfNeeded({ actorId: actor, database })
+      reporter = await recordActorIfNeeded({
+        actorId: actor,
+        database,
+        signingActor: { domain: message.signingDomain }
+      })
     } catch (error) {
       rethrowIfFederationPolicyUnavailable(error)
       logger.warn({

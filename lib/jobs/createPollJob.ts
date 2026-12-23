@@ -105,7 +105,8 @@ export const createPollJob = createJobHandle(
     // at the existing-row check above.
     await recordActorIfNeeded({
       actorId: question.attributedTo,
-      database
+      database,
+      signingActor: { domain: message.signingDomain }
     })
     const createResult = await database.createPollWithResult({
       id: question.id,
@@ -190,6 +191,7 @@ export const createPollJob = createJobHandle(
     await queueMissingParentFetch({
       database,
       inReplyTo: getReply(question.inReplyTo),
+      signingDomain: message.signingDomain,
       detachInline: true
     })
   }

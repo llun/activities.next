@@ -206,6 +206,7 @@ export const handleFollowCollectionRequest = async ({
     const remote = await serveRemoteCollection({
       req,
       database,
+      currentActor,
       actorId: actor.id,
       field,
       pageUrl,
@@ -275,6 +276,7 @@ export const handleFollowCollectionRequest = async ({
 const serveRemoteCollection = async ({
   req,
   database,
+  currentActor,
   actorId,
   field,
   pageUrl,
@@ -284,6 +286,7 @@ const serveRemoteCollection = async ({
 }: {
   req: NextRequest
   database: Database
+  currentActor: Actor
   actorId: string
   field: RemoteFollowField
   pageUrl: string | undefined
@@ -299,7 +302,11 @@ const serveRemoteCollection = async ({
     // domain is refused at once.
     const [canFederate, signingActor] = await Promise.all([
       canFederateWithDomain(database, actorId),
-      getFederationSigningActorSafe(database, `for remote account ${field}`)
+      getFederationSigningActorSafe(
+        database,
+        `for remote account ${field}`,
+        currentActor
+      )
     ])
     if (!canFederate) return null
 

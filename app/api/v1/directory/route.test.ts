@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { GET } from './route'
 
 const mockDatabase = {
+  getPaidDomainNames: async () => [],
   getLocalMastodonActors: vi.fn()
 }
 const mockCurrentActor = {

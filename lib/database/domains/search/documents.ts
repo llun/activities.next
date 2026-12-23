@@ -237,7 +237,9 @@ export const searchDocuments = async (
     offset = 0,
     includeNonDiscoverable,
     visibleToActorId
-  }: SearchDocumentsParams
+  }: SearchDocumentsParams,
+  // Another condition on the rows, before the page is cut.
+  extra?: (eb: ExpressionBuilder<DB, 'search_documents'>) => Expression<SqlBool>
 ): Promise<SearchDocument[]> => {
   let query = db.selectFrom('search_documents').selectAll('search_documents')
   if (entityType) {
@@ -265,6 +267,7 @@ export const searchDocuments = async (
       ])
     )
   }
+  if (extra) query = query.where(extra)
   query = matchDocumentText(db, query, q)
   const rows = await orderDocuments(query, entityType, q)
     .limit(limit)

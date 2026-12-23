@@ -7,8 +7,10 @@ import { RELAY_ANNOUNCE_JOB_NAME } from '@/lib/jobs/names'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { scheduleFollowersSync } from '@/lib/services/federation/followersSync/inbound'
+import { withSigningDomain } from '@/lib/services/federation/getFederationSigningActor'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import { ActivityPubVerifySenderGuard } from '@/lib/services/guards/ActivityPubVerifyGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import {
   annotateInboxRejection,
   getActivityTraceAttributes
@@ -163,7 +165,13 @@ export const POST = traceApiRoute(
         if (forwarded) {
           const forwardedJobMessage = getForwardedJobMessage(activity)
           if (forwardedJobMessage) {
-            await publishSurfacingErrors(forwardedJobMessage)
+            await publishSurfacingErrors(
+              await withSigningDomain(
+                database,
+                forwardedJobMessage,
+                headerHost(request.headers)
+              )
+            )
           } else {
             annotateInboxRejection('forwarded_activity_dropped', {
               activity_id: activity.id,
@@ -229,7 +237,13 @@ export const POST = traceApiRoute(
           })
         }
 
-        await publishSurfacingErrors(jobMessage)
+        await publishSurfacingErrors(
+          await withSigningDomain(
+            database,
+            jobMessage,
+            headerHost(request.headers)
+          )
+        )
         return apiResponse({
           req: request,
           allowedMethods: CORS_HEADERS,

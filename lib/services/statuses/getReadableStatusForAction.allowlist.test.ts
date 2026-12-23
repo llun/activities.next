@@ -137,7 +137,8 @@ describe('getReadableStatusForAction (real domain policy, allowlist mode)', () =
     })
     expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
       database,
-      mockNote
+      mockNote,
+      undefined
     )
     // allowActorDomains entries are exempt from the per-domain allow row: the
     // policy's local matcher includes them, so no getDomainAllowForDomain read.

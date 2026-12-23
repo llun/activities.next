@@ -93,7 +93,7 @@ const database = {
 } as unknown as Database
 
 const fetchStatus = (statusId = statusUrl) =>
-  fetchEphemeralRemoteStatus({ database, statusId })
+  fetchEphemeralRemoteStatus({ database, currentActor: null, statusId })
 
 describe('fetchEphemeralRemoteStatus', () => {
   beforeEach(() => {
@@ -250,6 +250,7 @@ describe('fetchEphemeralRemoteStatus', () => {
 
     const status = await fetchEphemeralRemoteStatus({
       database,
+      currentActor: null,
       statusId: statusUrl,
       persistActor: false
     })
@@ -285,6 +286,7 @@ describe('fetchEphemeralRemoteStatus', () => {
     expect(
       await fetchEphemeralRemoteStatus({
         database,
+        currentActor: null,
         statusId: statusUrl,
         persistActor: true
       })
@@ -307,6 +309,7 @@ describe('fetchEphemeralRemoteStatus', () => {
     expect(
       await fetchEphemeralRemoteStatus({
         database,
+        currentActor: null,
         statusId: statusUrl,
         persistActor: false
       })
@@ -322,6 +325,7 @@ describe('fetchEphemeralRemoteStatus', () => {
     expect(
       await fetchEphemeralRemoteStatus({
         database,
+        currentActor: null,
         statusId: statusUrl,
         persistActor: false
       })
@@ -340,6 +344,7 @@ describe('fetchEphemeralRemoteStatus', () => {
 
     const status = await fetchEphemeralRemoteStatus({
       database,
+      currentActor: null,
       statusId: statusUrl,
       persistActor: false
     })

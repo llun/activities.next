@@ -39,6 +39,11 @@ export type ServedDomainData = {
   name: string | null
   description: string | null
   contactEmail: string | null
+  // The local profile shown as this domain's contact; null means none is set
+  // (a domain that sells a plan then shows none, any other the server's admin).
+  contactActorId: string | null
+  // The bare address this domain's email is sent from; null means the server's.
+  emailFromAddress: string | null
   // The optional features this domain turns off; empty means none.
   disabledFeatures: DomainFeature[]
   signupsOpen: boolean
@@ -92,6 +97,8 @@ type ServedDomainIdentityParams = {
   name?: string | null
   description?: string | null
   contactEmail?: string | null
+  contactActorId?: string | null
+  emailFromAddress?: string | null
   // Empty or null clears the list.
   disabledFeatures?: DomainFeature[] | null
   termsOfService?: string | null
@@ -172,6 +179,9 @@ export interface ServedDomainDatabase {
   getServedDomains(): Promise<ServedDomainData[]>
   // Rows whose status is `on`, ordered by domain, without the policy texts.
   getActiveServedDomains(): Promise<ServedDomainData[]>
+  // The domains whose row names a plan (`signupPlan`), whatever their status (an
+  // env domain's row is stored off), ordered by domain.
+  getPaidDomainNames(): Promise<string[]>
   // The domains whose bare handle `actorId` alone may hold (their
   // `blueskyBareHandleActorId`), ordered by domain.
   getBareHandleDomainsForActor(params: { actorId: string }): Promise<string[]>

@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { buildBaseURL, getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getVisitedLocalDomainScope } from '@/lib/services/domains/localScope'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getFilteredStatusPage } from '@/lib/services/timelines/getFilteredTimelinePage'
@@ -51,6 +52,7 @@ const Page = async ({ params }: PageProps) => {
   const session = await getServerAuthSession()
   const actor = await getActorFromSession(database, session)
 
+  const scope = await getVisitedLocalDomainScope(database)
   const { statuses, nextMaxStatusId } = await getFilteredStatusPage({
     database,
     actorId: actor?.id,
@@ -59,6 +61,7 @@ const Page = async ({ params }: PageProps) => {
     fetchBatch: ({ maxStatusId, limit }) =>
       database.getStatusesByHashtag({
         hashtag: tag,
+        scope,
         // Hydration only — this timeline is public either way. The load-more
         // endpoint (app/api/v1/tags/[tag]/route.ts) passes the same viewer, so
         // page 1 and the pages appended after it agree about the viewer's own
@@ -69,7 +72,7 @@ const Page = async ({ params }: PageProps) => {
       })
   })
 
-  const postCount = await database.getHashtagCounter({ hashtag: tag })
+  const postCount = await database.getHashtagCounter({ hashtag: tag, scope })
 
   const [settings, isFollowing] = actor
     ? await Promise.all([

@@ -16,6 +16,7 @@ import {
   type StoredKeysetCursor,
   pastStoredKeyset
 } from '@/lib/database/kysely/keyset'
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { notFromExclusiveListMember } from '@/lib/database/kysely/visibility/exclusiveLists'
 import { Timeline, type TimelineNetwork } from '@/lib/services/timelines/types'
 import type { Status } from '@/lib/types/domain/status'
@@ -60,18 +61,20 @@ const getLocalPublicTimeline = async (
     minStatusId,
     maxStatusId,
     limit,
-    onlyMedia
+    onlyMedia,
+    scope
   }: {
     minStatusId?: string | null
     maxStatusId?: string | null
     limit: number
     onlyMedia: boolean
+    scope?: LocalDomainScope | null
   }
 ): Promise<Status[]> => {
   const [maxRow, minRow, localActorIds] = await Promise.all([
     maxStatusId ? lookupStatusCursor(db, maxStatusId) : null,
     minStatusId ? lookupStatusCursor(db, minStatusId) : null,
-    getLocalActorIds(db)
+    getLocalActorIds(db, scope)
   ])
 
   if (maxStatusId && !maxRow) return []
@@ -83,7 +86,7 @@ const getLocalPublicTimeline = async (
 
   if (hasNullCreatedAt(maxRow, minRow)) return []
 
-  let query = localPublicStatusesQuery(db, localActorIds)
+  let query = localPublicStatusesQuery(db, localActorIds, scope)
     .select('statuses.id as statusId')
     .$if(onlyMedia, (qb) =>
       qb.where((eb) =>
@@ -330,7 +333,8 @@ export const getTimeline = async (
     maxStatusId,
     limit = PER_PAGE_LIMIT,
     onlyMedia = false,
-    network
+    network,
+    scope
   }: GetTimelineParams
 ): Promise<Status[]> => {
   switch (timeline) {
@@ -339,7 +343,8 @@ export const getTimeline = async (
         minStatusId,
         maxStatusId,
         limit,
-        onlyMedia
+        onlyMedia,
+        scope
       })
     case Timeline.FEDERATED_PUBLIC:
       return getFederatedPublicTimeline(db, getStatusesByIds, {
@@ -373,14 +378,15 @@ export const getTimeline = async (
  */
 export const getLocalPublicStatusesCount = async (
   db: Db,
-  limit?: number
+  limit?: number,
+  scope?: LocalDomainScope | null
 ): Promise<number> => {
   // Shares localPublicStatusesQuery with the LOCAL_PUBLIC feed, so the
   // threshold can never disagree with the feed it gates.
-  const localActorIds = await getLocalActorIds(db)
+  const localActorIds = await getLocalActorIds(db, scope)
   if (localActorIds.length === 0) return 0
 
-  const query = localPublicStatusesQuery(db, localActorIds)
+  const query = localPublicStatusesQuery(db, localActorIds, scope)
 
   // The landing only needs to know whether the count reaches a threshold, not
   // the exact total. When `limit` is given, fetch at most `limit` ids and

@@ -61,6 +61,7 @@ import * as addFitnessRouteHeatmapPyramidVariants from './20261219213029_add_fit
 import * as addPdsSpaces from './20261220210253_add_pds_spaces'
 import * as addPdsSpaceHosting from './20261222141111_add_pds_space_hosting'
 import * as addBilling from './20261223090856_add_billing'
+import * as addDomainContactAndSender from './20261223094537_add_domain_contact_and_sender'
 import type { MigrationName } from './names'
 
 // Every migration, registered by name (the file name without `.ts`). `yarn
@@ -138,5 +139,6 @@ export const migrations: MigrationRegistry = {
     addFitnessRouteHeatmapPyramidVariants,
   '20261220210253_add_pds_spaces': addPdsSpaces,
   '20261222141111_add_pds_space_hosting': addPdsSpaceHosting,
-  '20261223090856_add_billing': addBilling
+  '20261223090856_add_billing': addBilling,
+  '20261223094537_add_domain_contact_and_sender': addDomainContactAndSender
 } satisfies Record<MigrationName, MigrationModule>

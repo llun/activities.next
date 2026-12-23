@@ -1,3 +1,6 @@
+import { sql } from 'kysely'
+
+import { getConfiguredActorDomain } from '@/lib/database/domains/actor/rows'
 import type {
   GetInstanceActivityParams,
   GetInstancePeersParams,
@@ -5,7 +8,10 @@ import type {
 } from '@/lib/database/domains/instanceActivity/types'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { incrementBucket } from '@/lib/database/kysely/counterBucket'
-import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
+import {
+  isLocalActor,
+  isLocalActorAt
+} from '@/lib/database/kysely/visibility/localActor'
 import { parseCounterValue } from '@/lib/database/utils/counter'
 import { formatBucketHour } from '@/lib/database/utils/counterBucket'
 import { logger } from '@/lib/utils/logger'
@@ -175,6 +181,8 @@ export const getInstancePeers = async (
   params?: GetInstancePeersParams
 ): Promise<string[]> => {
   const localDomain = params?.localDomain ?? ''
+  const scope = params?.scope
+  const domain = sql<string>`lower(${sql.ref('actors.domain')})`
   // Actors store the bare host in `domain`; a configured host may include a
   // scheme (e.g. `https://example.com`). Normalize so self is excluded.
   const normalizedLocalDomain = localDomain.includes('://')
@@ -186,6 +194,26 @@ export const getInstancePeers = async (
     .distinct()
     .where('domain', '<>', '')
     .where('domain', '<>', normalizedLocalDomain)
+    .$if(Boolean(scope), (qb) =>
+      qb.where((eb) =>
+        scope && 'except' in scope
+          ? eb(domain, 'not in', scope.except)
+          : eb.and([
+              eb(domain, '<>', getConfiguredActorDomain().toLowerCase()),
+              eb(
+                domain,
+                'not in',
+                eb
+                  .selectFrom('actors as hosted')
+                  .select(
+                    sql<string>`lower(${sql.ref('hosted.domain')})`.as('domain')
+                  )
+                  .where((hosted) => isLocalActorAt(hosted, 'hosted'))
+                  .where('hosted.domain', 'is not', null)
+              )
+            ])
+      )
+    )
     // Bluesky accounts (bsky.app) are not ActivityPub peers.
     .where('network', 'is', null)
     .orderBy('domain', 'asc')

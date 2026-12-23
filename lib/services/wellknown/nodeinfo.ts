@@ -4,6 +4,7 @@ import {
   type DomainIdentity,
   resolveDomainIdentity
 } from '@/lib/services/domains/domainIdentity'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { resolveSignUpDomain } from '@/lib/services/domains/signUpDomain'
 import { logger } from '@/lib/utils/logger'
 import { NODE_INFO_SOFTWARE_NAME, VERSION } from '@/lib/utils/version'
@@ -150,7 +151,9 @@ export const buildNodeInfo20 = async (
   try {
     const domain = host ?? getConfig().host
     const [stats, signUpDomain, identity] = await Promise.all([
-      database.getNodeInfoStats(),
+      getLocalDomainScope(database, domain).then((scope) =>
+        database.getNodeInfoStats({ scope })
+      ),
       resolveSignUpDomain(database, domain),
       resolveDomainIdentity(database, domain)
     ])
@@ -199,7 +202,9 @@ export const buildNodeInfo21 = async (
   try {
     const domain = host ?? getConfig().host
     const [stats, signUpDomain, identity] = await Promise.all([
-      database.getNodeInfoStats(),
+      getLocalDomainScope(database, domain).then((scope) =>
+        database.getNodeInfoStats({ scope })
+      ),
       resolveSignUpDomain(database, domain),
       resolveDomainIdentity(database, domain)
     ])

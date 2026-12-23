@@ -1144,7 +1144,8 @@ describe('getProfileData', () => {
 
       expect(getFederationSigningActorSafe).toHaveBeenCalledWith(
         mockDatabase,
-        expect.any(String)
+        expect.any(String),
+        null
       )
       expect(getActorPerson).toHaveBeenCalledWith({
         actorId: 'https://remote.com/users/remoteuser',

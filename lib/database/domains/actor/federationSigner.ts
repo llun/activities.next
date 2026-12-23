@@ -8,6 +8,7 @@ import {
   getConfiguredActorDomain,
   isValidFederationSigningSQLActor
 } from '@/lib/database/domains/actor/rows'
+import type { GetFederationSigningActorParams } from '@/lib/database/domains/actor/types'
 import type { Db } from '@/lib/database/kysely'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import {
@@ -134,10 +135,13 @@ const createSigningActor = async (db: Db, domain: string) => {
   return getActorFromRow(await selectActorById(db, signingActorId), domain)
 }
 
+// The signer of `domain`, minted there on first use; the configured host's
+// when no domain is named. The caller decides which domains have their own
+// (lib/services/federation/getFederationSigningActor.ts).
 export const getFederationSigningActor = async (
-  db: Db
+  db: Db,
+  { domain = getConfiguredActorDomain() }: GetFederationSigningActorParams = {}
 ): Promise<Actor | null> => {
-  const domain = getConfiguredActorDomain()
   const pendingActor = federationSigningActorCreationLocks.get(domain)
   if (pendingActor) return pendingActor
 

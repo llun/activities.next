@@ -212,6 +212,7 @@ export const POST = traceApiRoute(
           .publish({
             id: getHashFromString(`flag:${report.id}`),
             name: SEND_FLAG_JOB_NAME,
+            signingDomain: currentActor.domain,
             data: {
               reportId: report.id,
               targetActorId,

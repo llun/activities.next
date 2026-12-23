@@ -56,7 +56,11 @@ export const GET = traceApiRoute(
       if (currentActor) {
         const persistedActor = await database.getActorFromId({ id })
         if (persistedActor) {
-          await refreshKnownRemoteActor({ database, actor: persistedActor })
+          await refreshKnownRemoteActor({
+            database,
+            actor: persistedActor,
+            signingActor: currentActor
+          })
         }
       }
 

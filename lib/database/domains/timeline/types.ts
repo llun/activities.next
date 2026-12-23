@@ -1,6 +1,7 @@
 // Parameter types of the timeline domain (the home, direct, local public and
 // federated feeds). lib/types/database/operations.ts re-exports them, so
 // existing imports keep working.
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import type { Timeline, TimelineNetwork } from '@/lib/services/timelines/types'
 import type { Status } from '@/lib/types/domain/status'
 
@@ -17,6 +18,9 @@ export type GetTimelineParams = {
   // Only posts from one network. Honored by the MAIN/HOME/DIRECT timelines;
   // absent means no filter.
   network?: TimelineNetwork
+  // Whose local profiles LOCAL_PUBLIC lists on the asking domain; absent or
+  // null: everyone's. Other timelines ignore it.
+  scope?: LocalDomainScope | null
 }
 export type CreateTimelineStatusParams = {
   timeline: Timeline
@@ -67,5 +71,8 @@ export interface TimelineDatabase {
    * hero. Pass `limit` to stop counting once that many are found (a bounded,
    * cheaper check when the caller only needs a threshold, not the exact total).
    */
-  getLocalPublicStatusesCount(limit?: number): Promise<number>
+  getLocalPublicStatusesCount(
+    limit?: number,
+    scope?: LocalDomainScope | null
+  ): Promise<number>
 }

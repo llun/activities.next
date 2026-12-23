@@ -93,7 +93,11 @@ export const GET = traceApiRoute(
       // a signed-in context read. Anonymous reads queue nothing, and a parent
       // is queued once per cooldown (queueMissingParentFetch).
       if (currentActor) {
-        await queueThreadGapBackfill({ database, missingParentId })
+        await queueThreadGapBackfill({
+          database,
+          missingParentId,
+          currentActor
+        })
       }
 
       const [ancestors, descendants] = await Promise.all([

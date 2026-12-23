@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { OptionalOAuthGuard } from '@/lib/services/guards/OAuthGuard'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { Scope } from '@/lib/types/database/operations'
@@ -43,8 +44,10 @@ export const GET = traceApiRoute(
     }
 
     const { offset, limit, order, local } = parsed.data
+    const host = headerHost(req.headers)
     const actors = await database.getLocalMastodonActors({
-      localDomain: headerHost(req.headers),
+      localDomain: host,
+      scope: await getLocalDomainScope(database, host),
       limit,
       offset,
       order,

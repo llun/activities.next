@@ -96,6 +96,7 @@ describe('buildNodeInfo20', () => {
   it('builds the document from database stats', async () => {
     const getNodeInfoStats = vi.fn().mockResolvedValue(STATS)
     mockedGetDatabase.mockReturnValue({
+      getPaidDomainNames: async () => [],
       getNodeInfoStats,
       getAllServerSettings: vi.fn().mockResolvedValue(INSTANCE_SETTINGS)
     } as unknown as ReturnType<typeof getDatabase>)
@@ -119,6 +120,7 @@ describe('buildNodeInfo20', () => {
 
   it('returns null when the stats query throws', async () => {
     mockedGetDatabase.mockReturnValue({
+      getPaidDomainNames: async () => [],
       getNodeInfoStats: vi.fn().mockRejectedValue(new Error('db down'))
     } as unknown as ReturnType<typeof getDatabase>)
 
@@ -139,6 +141,7 @@ describe('buildNodeInfo21', () => {
   it('builds the document from database stats', async () => {
     const getNodeInfoStats = vi.fn().mockResolvedValue(STATS)
     mockedGetDatabase.mockReturnValue({
+      getPaidDomainNames: async () => [],
       getNodeInfoStats,
       getAllServerSettings: vi.fn().mockResolvedValue(INSTANCE_SETTINGS)
     } as unknown as ReturnType<typeof getDatabase>)
@@ -162,6 +165,7 @@ describe('buildNodeInfo21', () => {
 
   it('returns null when the stats query throws', async () => {
     mockedGetDatabase.mockReturnValue({
+      getPaidDomainNames: async () => [],
       getNodeInfoStats: vi.fn().mockRejectedValue(new Error('db down'))
     } as unknown as ReturnType<typeof getDatabase>)
 
@@ -185,6 +189,7 @@ describe.each([
     { description: 'registrations are closed', open: false }
   ])('is $open when $description', async ({ open }) => {
     mockedGetDatabase.mockReturnValue({
+      getPaidDomainNames: async () => [],
       getNodeInfoStats: vi.fn().mockResolvedValue(STATS),
       getAllServerSettings: vi
         .fn()

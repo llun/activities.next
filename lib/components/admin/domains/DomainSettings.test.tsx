@@ -84,6 +84,8 @@ const RUN: AdminDomainDetail = {
   name: null,
   description: null,
   contactEmail: null,
+  contactProfile: null,
+  emailFromAddress: null,
   termsOfService: null,
   privacyPolicy: null,
   termsOfServiceUpdatedAt: null,

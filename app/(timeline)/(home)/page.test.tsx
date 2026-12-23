@@ -77,6 +77,10 @@ vi.mock('@/lib/config', () => ({
   getConfig: () => mockGetConfig()
 }))
 
+vi.mock('@/lib/services/domains/localScope', () => ({
+  getVisitedLocalDomainScope: async () => null
+}))
+
 vi.mock('@/lib/database', () => ({
   getDatabase: () => mockGetDatabase()
 }))

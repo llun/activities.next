@@ -49,6 +49,12 @@ export type DomainIdentity = {
   description: string
   // '' when there is none.
   contactEmail: string
+  // The address mail for this domain is sent from; null uses
+  // ACTIVITIES_EMAIL_FROM's.
+  emailFromAddress: string | null
+  // A paid domain (`signupPlan`) names only its own contact, never the
+  // server's.
+  isPaid: boolean
   // null when no document is set (blank counts as none).
   termsOfService: PolicyDocument | null
   privacyPolicy: PolicyDocument | null
@@ -77,6 +83,8 @@ const serverIdentity = (
   name: view.settings.instance.name,
   description: view.settings.instance.description,
   contactEmail: view.settings.instance.contactEmail,
+  emailFromAddress: null,
+  isPaid: false,
   termsOfService: serverPolicy(
     view,
     'policies.termsOfService',
@@ -106,7 +114,11 @@ const applyOverrides = (
   ...identity,
   name: overrides.name || identity.name,
   description: overrides.description || identity.description,
-  contactEmail: overrides.contactEmail || identity.contactEmail,
+  contactEmail:
+    overrides.contactEmail ||
+    (overrides.signupPlan ? '' : identity.contactEmail),
+  emailFromAddress: overrides.emailFromAddress,
+  isPaid: overrides.signupPlan !== null,
   termsOfService: domainPolicy(
     overrides.termsOfService,
     overrides.termsOfServiceUpdatedAt,

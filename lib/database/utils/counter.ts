@@ -45,6 +45,9 @@ export const CounterKey = {
   nodeinfoActiveMonth: () => 'nodeinfo:active-month',
   nodeinfoActiveHalfyear: () => 'nodeinfo:active-halfyear',
   nodeinfoComputedAt: () => 'nodeinfo:computed-at',
+  // One value of the NodeInfo statistics of one domain scope.
+  nodeinfoScoped: (field: string, scopeHash: string) =>
+    `nodeinfo:${field}:${scopeHash}`,
   serviceTotalAccounts: () => 'servicestat:total-accounts',
   serviceTotalActors: () => 'servicestat:total-actors',
   serviceTotalStatuses: () => 'servicestat:total-statuses',

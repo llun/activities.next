@@ -1,4 +1,6 @@
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
+import { getLocalDomainScopeKey } from '@/lib/services/domains/localScope'
 
 // The logged-out landing page gates its public-timeline preview on the server
 // holding at least N public posts. That gate is a three-table query on the
@@ -7,21 +9,21 @@ import { Database } from '@/lib/database/types'
 // instance's life.
 //
 // Caching is per database instance so the production singleton is cached while
-// each test's throwaway database resolves independently, and per `limit` so a
-// caller asking a different threshold never reads another's answer.
+// each test's throwaway database resolves independently, and per `limit` and
+// domain scope so a caller asking a different threshold, or on a domain that
+// shows other profiles, never reads another's answer.
 
 // A below-threshold answer is worth re-checking: a young server is filling up,
 // and this bounds how long its landing keeps showing the hero after it crosses.
 export const BELOW_THRESHOLD_CACHE_TTL_MS = 60_000
 
 type CacheEntry = {
-  limit: number
   count: number
   // Absent for a result that reached the threshold — see below.
   expiresAt?: number
 }
 
-const cacheByDatabase = new WeakMap<Database, CacheEntry>()
+const cacheByDatabase = new WeakMap<Database, Map<string, CacheEntry>>()
 
 /**
  * `database.getLocalPublicStatusesCount(limit)` behind a cache.
@@ -39,20 +41,22 @@ const cacheByDatabase = new WeakMap<Database, CacheEntry>()
  */
 export const getCachedLocalPublicStatusesCount = async (
   database: Database,
-  limit: number
+  limit: number,
+  scope: LocalDomainScope | null
 ): Promise<number> => {
-  const entry = cacheByDatabase.get(database)
+  const entries = cacheByDatabase.get(database) ?? new Map<string, CacheEntry>()
+  cacheByDatabase.set(database, entries)
+  const key = `${limit}:${getLocalDomainScopeKey(scope)}`
+  const entry = entries.get(key)
   if (
     entry &&
-    entry.limit === limit &&
     (entry.expiresAt === undefined || entry.expiresAt > Date.now())
   ) {
     return entry.count
   }
 
-  const count = await database.getLocalPublicStatusesCount(limit)
-  cacheByDatabase.set(database, {
-    limit,
+  const count = await database.getLocalPublicStatusesCount(limit, scope)
+  entries.set(key, {
     count,
     ...(count >= limit
       ? {}

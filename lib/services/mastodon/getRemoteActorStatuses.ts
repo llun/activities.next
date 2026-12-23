@@ -3,6 +3,7 @@ import { getActorPosts } from '@/lib/activities/getActorPosts'
 import { Database } from '@/lib/database/types'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActorSafe } from '@/lib/services/federation/getFederationSigningActor'
+import { Actor } from '@/lib/types/domain/actor'
 import { Status, StatusAnnounce, StatusType } from '@/lib/types/domain/status'
 import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { logger } from '@/lib/utils/logger'
@@ -10,6 +11,8 @@ import { logger } from '@/lib/utils/logger'
 interface GetRemoteActorStatusesParams {
   database: Database
   actorId: string
+  // The viewer the live fetch is made for.
+  currentActor: Actor | null
   limit: number
   excludeReplies?: boolean
   excludeReblogs?: boolean
@@ -27,6 +30,7 @@ interface GetRemoteActorStatusesParams {
 export const getRemoteActorStatuses = async ({
   database,
   actorId,
+  currentActor,
   limit,
   excludeReplies = false,
   excludeReblogs = false,
@@ -39,7 +43,11 @@ export const getRemoteActorStatuses = async ({
     // check, so resolve both concurrently.
     const [canFederate, signingActor] = await Promise.all([
       canFederateWithDomain(database, actorId),
-      getFederationSigningActorSafe(database, 'for remote statuses')
+      getFederationSigningActorSafe(
+        database,
+        'for remote statuses',
+        currentActor
+      )
     ])
     if (!canFederate) return []
     const signingParams = signingActor ? { signingActor } : {}

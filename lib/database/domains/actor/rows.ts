@@ -232,7 +232,7 @@ export const getMastodonAccountFromSQLActor = (
   const settings = getSettings(sqlActor)
   const isLocalHeadlessSigner = isValidFederationSigningSQLActor(
     sqlActor,
-    getConfiguredActorDomain()
+    sqlActor.domain
   )
 
   // Mastodon `acct` is bare only for actors whose domain is the instance's own

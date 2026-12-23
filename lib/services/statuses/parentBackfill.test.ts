@@ -5,6 +5,7 @@ import type { Queue } from '@/lib/services/queue/type'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { TEST_DOMAIN } from '@/lib/stub/const'
 import { createDeferred } from '@/lib/testing/deferred'
+import type { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
 import {
@@ -197,6 +198,10 @@ describe('queueMissingParentFetch', () => {
     expect(
       await queueThreadGapBackfill({
         database,
+        currentActor: {
+          id: 'https://llun.test/users/viewer',
+          domain: 'llun.test'
+        } as Actor,
         missingParentId: `${REMOTE}/statuses/above-root`
       })
     ).toBe(true)
@@ -212,7 +217,14 @@ describe('queueMissingParentFetch', () => {
 
   it('queues nothing when the context walk reached the root', async () => {
     expect(
-      await queueThreadGapBackfill({ database, missingParentId: '' })
+      await queueThreadGapBackfill({
+        database,
+        currentActor: {
+          id: 'https://llun.test/users/viewer',
+          domain: 'llun.test'
+        } as Actor,
+        missingParentId: ''
+      })
     ).toBe(false)
     expect(mockQueue.publish).not.toHaveBeenCalled()
   })

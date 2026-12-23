@@ -110,6 +110,7 @@ export const BLUESKY_MOVE_UNSUPPORTED =
 // not let a move through, or block one the user just prepared.
 const readTargetFresh = async (
   database: Database,
+  actor: Actor,
   target: Actor
 ): Promise<
   { aliases: string[]; moved: boolean } | 'fetch-failed' | 'no-signer'
@@ -119,7 +120,8 @@ const readTargetFresh = async (
   }
   const signingActor = await getFederationSigningActorSafe(
     database,
-    'for outgoing move'
+    'for outgoing move',
+    actor
   )
   if (!signingActor) return 'no-signer'
   const person = await getActorPerson({ actorId: target.id, signingActor })
@@ -191,7 +193,7 @@ export const performOutgoingMove = async ({
   const superseded = isRetry && newest?.id !== lastMove?.id
 
   if (kind === 'move' && !superseded) {
-    const fresh = await readTargetFresh(database, target)
+    const fresh = await readTargetFresh(database, actor, target)
     if (fresh === 'no-signer') {
       logger.error({
         message: 'No federation signing actor to read the new account',

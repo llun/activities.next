@@ -152,6 +152,57 @@ describe('/api/v1/admin/domains/:domain identity and policies', () => {
     ).resolves.toMatchObject({ name: 'Activities.next', privacyPolicy: null })
   })
 
+  it('saves, shows and clears the contact profile and the sender address', async () => {
+    await holder.db!.createAccount({
+      email: 'help@mail.example',
+      username: 'help',
+      passwordHash: 'hash',
+      domain: 'run.example',
+      privateKey: 'private-help',
+      publicKey: 'public-help'
+    })
+    const response = await patch('run.example', {
+      contactProfile: '@Help@Run.Example',
+      emailFromAddress: ' hello@run.example '
+    })
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({
+      contactProfile: 'help@run.example',
+      emailFromAddress: 'hello@run.example'
+    })
+
+    const cleared = await patch('run.example', {
+      contactProfile: null,
+      emailFromAddress: null
+    })
+    await expect(cleared.json()).resolves.toMatchObject({
+      contactProfile: null,
+      emailFromAddress: null
+    })
+  })
+
+  it.each([
+    [
+      'a profile on another domain',
+      { contactProfile: 'help@else.example' },
+      'contactProfile'
+    ],
+    [
+      'an unknown profile',
+      { contactProfile: 'nobody@run.example' },
+      'contactProfile'
+    ],
+    [
+      'a malformed sender address',
+      { emailFromAddress: 'hello' },
+      'emailFromAddress'
+    ]
+  ])('refuses %s', async (_, body, field) => {
+    const response = await patch('run.example', body)
+    expect(response.status).toBe(422)
+    await expect(response.json()).resolves.toMatchObject({ field })
+  })
+
   it('clears a field with null', async () => {
     await patch('run.example', { description: 'Running together' })
     const response = await patch('run.example', { description: null })

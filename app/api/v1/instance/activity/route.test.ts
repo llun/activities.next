@@ -1,5 +1,10 @@
 import { NextRequest } from 'next/server'
 
+import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
+
 import { GET } from './route'
 
 const mockGetDatabase = vi.fn()
@@ -39,6 +44,27 @@ describe('GET /api/v1/instance/activity', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('public, max-age=3600')
     expect(getInstanceActivity).toHaveBeenCalledTimes(1)
+  })
+
+  it('has no activity of its own on a paid domain', async () => {
+    const getInstanceActivity = vi.fn()
+    mockGetDatabase.mockReturnValue({
+      getInstanceActivity,
+      getPaidDomainNames: async () => ['paid.example']
+    })
+    setServedDomainsForTests(['paid.example'])
+    try {
+      const response = await GET(
+        new NextRequest('https://paid.example/api/v1/instance/activity', {
+          headers: { host: 'paid.example' }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(404)
+      expect(getInstanceActivity).not.toHaveBeenCalled()
+    } finally {
+      resetServedDomainsForTests()
+    }
   })
 
   it('returns a JSON 500 when the database is unavailable', async () => {

@@ -559,6 +559,8 @@ describe('POST /api/v1/emails/confirmations', () => {
         name: null,
         description: null,
         contactEmail: null,
+        contactActorId: null,
+        emailFromAddress: null,
         disabledFeatures: [],
         signupsOpen: true,
         allowedEmails: ['ana@club.test'],

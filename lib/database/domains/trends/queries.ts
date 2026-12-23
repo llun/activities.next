@@ -17,6 +17,11 @@ import {
   normalizedHashtagName,
   timestampValue
 } from '@/lib/database/kysely/dialect'
+import {
+  type LocalDomainScope,
+  isActorListedInScope,
+  isStatusListedInScope
+} from '@/lib/database/kysely/visibility/domainScope'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -44,8 +49,15 @@ const getTrendsWindowStart = (days: number): Date =>
 // Distinct (normalized tag name, status, author) rows for the hashtags of
 // public Notes and Polls created in the window: the rows hashtag search and
 // featured tags count, instance-wide.
-const getWindowedPublicTagUsage = (db: Db, days: number) =>
+const getWindowedPublicTagUsage = (
+  db: Db,
+  days: number,
+  scope?: LocalDomainScope | null
+) =>
   hashtagsOnPublicStatuses(db)
+    .$if(Boolean(scope), (qb) =>
+      qb.where((eb) => isStatusListedInScope(eb, scope!))
+    )
     .where(
       'statuses.createdAt',
       '>=',
@@ -60,10 +72,10 @@ const getWindowedPublicTagUsage = (db: Db, days: number) =>
 
 export const getTrendingTags = async (
   db: Db,
-  { days, limit, offset }: GetTrendingTagsParams
+  { days, limit, offset, scope }: GetTrendingTagsParams
 ): Promise<TrendingTag[]> => {
   const rows = await db
-    .selectFrom(getWindowedPublicTagUsage(db, days).as('tag_usage'))
+    .selectFrom(getWindowedPublicTagUsage(db, days, scope).as('tag_usage'))
     .select((eb) => [
       'tag_usage.name',
       eb.fn.count<number>('tag_usage.statusId').distinct().as('uses'),
@@ -92,13 +104,16 @@ export const getTrendingTags = async (
 // uses), as a semi-join so no row needs `distinct`.
 export const getTrendingStatusCandidateIds = async (
   db: Db,
-  { days }: GetTrendingStatusCandidateIdsParams
+  { days, scope }: GetTrendingStatusCandidateIdsParams
 ): Promise<string[]> => {
   const rows = await db
     .selectFrom('statuses')
     .innerJoin('actors', 'statuses.actorId', 'actors.id')
     .select('statuses.id')
     .where(isLocalActor)
+    .$if(Boolean(scope), (qb) =>
+      qb.where((eb) => isActorListedInScope(eb, 'actors', scope!))
+    )
     .where('statuses.reply', '=', '')
     .where('statuses.type', 'in', [StatusType.enum.Note, StatusType.enum.Poll])
     .where(
@@ -125,7 +140,7 @@ export const getTrendingStatusCandidateIds = async (
 
 export const getTagDailyHistory = async (
   db: Db,
-  { names, days }: GetTagDailyHistoryParams
+  { names, days, scope }: GetTagDailyHistoryParams
 ): Promise<Map<string, TagDailyHistoryPoint[]>> => {
   // Every requested (normalizable) name gets an entry — possibly an empty
   // list — so the route can zero-fill without checking key presence.
@@ -136,7 +151,7 @@ export const getTagDailyHistory = async (
   }
   if (history.size === 0) return history
 
-  const rows = await getWindowedPublicTagUsage(db, days)
+  const rows = await getWindowedPublicTagUsage(db, days, scope)
     .select('statuses.createdAt as statusCreatedAt')
     .where(
       'tags.nameNormalized',

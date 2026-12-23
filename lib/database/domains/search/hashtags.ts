@@ -26,6 +26,10 @@ import {
   selectInChunks
 } from '@/lib/database/kysely/inList'
 import { toEpochMilliseconds } from '@/lib/database/kysely/normalize'
+import {
+  type LocalDomainScope,
+  isStatusOutOfScope
+} from '@/lib/database/kysely/visibility/domainScope'
 import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/potentiallyReadable'
 import { StatusType } from '@/lib/types/domain/status'
 
@@ -42,8 +46,8 @@ const HASHTAG_AGGREGATE_FIXED_BINDINGS =
 const HASHTAG_STORAGE_NAMES_PER_SEARCH_NAME = 2
 const STALE_HASHTAG_SEARCH_CLEANUP_BATCH_SIZE = 100
 
-const getTagUrl = (name: string) => {
-  const host = getConfig().host
+const getTagUrl = (name: string, scope?: LocalDomainScope | null) => {
+  const host = scope && 'only' in scope ? scope.only : getConfig().host
   const baseURL = host.includes('://') ? host : `https://${host}`
   return `${baseURL}/tags/${encodeURIComponent(name)}`
 }
@@ -291,17 +295,31 @@ export const deleteHashtagSearchDocument = (
 
 export const searchHashtags = async (
   db: Db,
-  { q, limit, offset = 0 }: SearchHashtagsParams
+  { q, limit, offset = 0, scope }: SearchHashtagsParams
 ): Promise<SearchHashtag[]> => {
-  const documents = await searchDocuments(db, {
-    entityType: 'hashtag',
-    q,
-    limit,
-    offset
-  })
+  const documents = await searchDocuments(
+    db,
+    { entityType: 'hashtag', q, limit, offset },
+    // The index counts a tag across every domain, so a scoped search asks
+    // whether a post this domain may list carries it.
+    scope
+      ? (eb) =>
+          eb.exists(
+            hashtagsOnPublicStatuses(db)
+              .select(sql.lit(1).as('one'))
+              .where((tag) =>
+                tag('tags.nameNormalized', 'in', [
+                  sql<string>`${sql.ref('search_documents.entityId')}`,
+                  sql<string>`'#' || ${sql.ref('search_documents.entityId')}`
+                ])
+              )
+              .where((tag) => tag.not(isStatusOutOfScope(tag, scope)))
+          )
+      : undefined
+  )
   return documents.map((document) => ({
     name: document.entityId,
-    url: getTagUrl(document.entityId),
+    url: getTagUrl(document.entityId, scope),
     // Trend history is not indexed yet; keep the Mastodon-compatible field empty.
     history: [],
     following: false,

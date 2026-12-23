@@ -4,10 +4,14 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { getPersonFromActor } from '@/lib/utils/getPersonFromActor'
 
 import { GET } from './route'
 
-type MockDatabase = Pick<Database, 'getActorFromId' | 'getActorFromUsername'>
+type MockDatabase = Pick<
+  Database,
+  'getActorFromId' | 'getActorFromUsername' | 'getPaidDomainNames'
+>
 
 let mockDatabase: MockDatabase | null = null
 
@@ -18,12 +22,14 @@ vi.mock('@/lib/database', () => ({
 describe('GET /api/well-known/webfinger', () => {
   const database: jest.Mocked<MockDatabase> = {
     getActorFromId: vi.fn(),
-    getActorFromUsername: vi.fn()
+    getActorFromUsername: vi.fn(),
+    getPaidDomainNames: vi.fn()
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
     database.getActorFromId.mockResolvedValue(null)
+    database.getPaidDomainNames.mockResolvedValue([])
     mockDatabase = database
   })
 
@@ -132,6 +138,51 @@ describe('GET /api/well-known/webfinger', () => {
         rel: 'http://webfinger.net/rel/profile-page'
       })
     )
+  })
+
+  it('answers for a paid domain’s own signer without naming the primary', async () => {
+    const testDb = createTestDatabase()
+    await testDb.prepare()
+    await testDb.database.migrate()
+    try {
+      await testDb.database.createServedDomain({
+        domain: 'paid.example',
+        signupPlan: 'shared'
+      })
+      const signer = await testDb.database.getFederationSigningActor({
+        domain: 'paid.example'
+      })
+      mockDatabase = testDb.database
+      const response = await GET(
+        new NextRequest(
+          `https://paid.example/.well-known/webfinger?resource=acct:${signer!.username}@paid.example`
+        ),
+        { params: Promise.resolve({}) }
+      )
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.subject).toBe(`acct:${signer!.username}@paid.example`)
+      expect(data.links).toContainEqual(
+        expect.objectContaining({ rel: 'self', href: signer!.id })
+      )
+      expect(data.links).toContainEqual({
+        rel: 'http://ostatus.org/schema/1.0/subscribe',
+        template: 'https://paid.example/authorize_interaction?uri={uri}'
+      })
+      expect(JSON.stringify(data)).not.toContain('llun.test')
+      expect(JSON.stringify(data)).not.toContain('test.llun.dev')
+
+      const person = getPersonFromActor(signer!)
+      expect(person).toMatchObject({
+        id: signer!.id,
+        type: 'Service',
+        publicKey: { id: `${signer!.id}#main-key`, owner: signer!.id }
+      })
+      expect(JSON.stringify(person)).not.toContain('llun.test')
+    } finally {
+      await testDb.database.destroy()
+    }
   })
 
   it('returns 404 when the resource is missing', async () => {

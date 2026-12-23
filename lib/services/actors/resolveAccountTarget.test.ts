@@ -244,7 +244,11 @@ describe('resolveAccountTarget', () => {
   })
 
   it('returns invalid for an unparseable target', async () => {
-    const result = await resolveAccountTarget({ database, input: 'banana' })
+    const result = await resolveAccountTarget({
+      database,
+      currentActor: localActor,
+      input: 'banana'
+    })
 
     expect(result).toEqual({ type: 'invalid' })
     expect(canFederateWithDomain).not.toHaveBeenCalled()
@@ -253,6 +257,7 @@ describe('resolveAccountTarget', () => {
   it('returns invalid for a handle whose domain is not a bare host', async () => {
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'alice@evil.test://allowed.example'
     })
 
@@ -266,6 +271,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'user@blocked.test'
     })
 
@@ -278,6 +284,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: '@local@llun.test'
     })
 
@@ -290,6 +297,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'ghost@llun.test'
     })
 
@@ -303,6 +311,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'someone@remote.test'
     })
 
@@ -317,6 +326,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'ghost@remote.test'
     })
 
@@ -334,6 +344,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'https://mastodon.social/@spammer@blocked.test'
     })
 
@@ -349,10 +360,12 @@ describe('resolveAccountTarget', () => {
 
     const asHandle = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'spammer@blocked.test'
     })
     const asWrappedProfileUrl = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'https://mastodon.social/@spammer@blocked.test'
     })
 
@@ -368,6 +381,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'https://mastodon.social/@someone@remote.test'
     })
 
@@ -384,6 +398,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'someone@remote.test'
     })
 
@@ -397,6 +412,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'someone@remote.test'
     })
 
@@ -408,6 +424,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: remoteActor.id
     })
 
@@ -421,6 +438,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'https://remote.test/@someone'
     })
 
@@ -440,6 +458,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: remoteActor.id
     })
 
@@ -454,6 +473,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'https://remote.test/users/someone/statuses/12345'
     })
 
@@ -472,6 +492,7 @@ describe('resolveAccountTarget', () => {
 
     const result = await resolveAccountTarget({
       database,
+      currentActor: localActor,
       input: 'https://remote.test/users/someone'
     })
 

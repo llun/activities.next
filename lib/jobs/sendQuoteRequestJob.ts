@@ -34,13 +34,14 @@ export const sendQuoteRequestJob: JobHandle = createJobHandle(
         return
       }
 
-      const [{ status, actor }, signingActor] = await Promise.all([
-        loadStatusAndActor(database, span, { actorId, statusId }),
-        getFederationSigningActor(database)
-      ])
+      const { status, actor } = await loadStatusAndActor(database, span, {
+        actorId,
+        statusId
+      })
       if (!status || !actor) {
         return
       }
+      const signingActor = await getFederationSigningActor(database, actor)
 
       const instrument = getNoteFromStatus(status)
       if (!instrument || instrument.type !== 'Note') {

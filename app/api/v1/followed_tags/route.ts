@@ -1,3 +1,4 @@
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonTag } from '@/lib/services/mastodon/getMastodonTag'
@@ -41,8 +42,10 @@ export const GET = traceApiRoute(
       // `next` when the page is full (there may be older rows), `prev`
       // whenever the page has rows (newer rows may have appeared since).
       const lastTag = followedTags[followedTags.length - 1]
+      const host = headerHost(req.headers)
+      const scope = await getLocalDomainScope(database, host)
       const additionalHeaders = buildPaginationLinkHeader({
-        host: headerHost(req.headers),
+        host,
         path: '/api/v1/followed_tags',
         limit,
         nextMaxId: followedTags.length === limit && lastTag ? lastTag.id : null,
@@ -52,7 +55,9 @@ export const GET = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
-        data: followedTags.map((tag) => getMastodonTag(tag.name, true)),
+        data: followedTags.map((tag) =>
+          getMastodonTag(tag.name, true, [], undefined, scope)
+        ),
         additionalHeaders
       })
     }

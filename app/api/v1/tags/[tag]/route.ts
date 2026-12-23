@@ -1,10 +1,12 @@
 import { z } from 'zod'
 
 import { PER_PAGE_LIMIT } from '@/lib/database/constants'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import {
   OptionalOAuthGuard,
   corsErrorResponse
 } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonTag } from '@/lib/services/mastodon/getMastodonTag'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
@@ -64,6 +66,7 @@ export const GET = traceApiRoute(
         })
 
       const url = new URL(req.url)
+      const scope = await getLocalDomainScope(database, headerHost(req.headers))
       const format = url.searchParams.get('format')
 
       // Default Mastodon behavior: GET /api/v1/tags/:id returns the Tag entity,
@@ -82,12 +85,12 @@ export const GET = traceApiRoute(
                 .getFeaturedTagByName({ actorId: currentActor.id, name: tag })
                 .then((featured) => featured !== null)
             : Promise.resolve(false),
-          getTagHistory(database, tag)
+          getTagHistory(database, tag, scope)
         ])
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
-          data: getMastodonTag(tag, following, history, featuring)
+          data: getMastodonTag(tag, following, history, featuring, scope)
         })
       }
 
@@ -112,6 +115,7 @@ export const GET = traceApiRoute(
         fetchBatch: ({ maxStatusId, limit }) =>
           database.getStatusesByHashtag({
             hashtag: tag,
+            scope,
             // This is the load-more endpoint behind the web hashtag page, so it
             // must hydrate for the same viewer the server-rendered first page
             // did — otherwise the viewer's own reaction, like, bookmark and

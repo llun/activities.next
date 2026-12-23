@@ -27,7 +27,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 // does the fetching.
 export type StoreFetchedQuotedNote = (
   note: BaseNote,
-  bound: { skipQuoteResolution: true }
+  bound: { skipQuoteResolution: true; signingDomain?: string }
 ) => Promise<void>
 
 type PersistInboundQuoteEdgeParams = {
@@ -42,6 +42,8 @@ type PersistInboundQuoteEdgeParams = {
   quotedStatus: Status | null
   // The quoted status id the caller resolved from the note.
   quotedStatusId: string
+  // `JobMessage.signingDomain` of the delivery being processed.
+  signingDomain?: string
 }
 
 /**
@@ -64,11 +66,13 @@ export const resolveInboundQuotedStatus = async ({
   database,
   note,
   quotedStatusId,
+  signingDomain,
   storeNote
 }: {
   database: Database
   note: BaseNote
   quotedStatusId: string
+  signingDomain?: string
   storeNote: StoreFetchedQuotedNote
 }): Promise<Status | null> => {
   const stored = await database.getStatus({
@@ -85,7 +89,9 @@ export const resolveInboundQuotedStatus = async ({
     if (await isLocalFederationDomain(database, quotedStatusId)) return null
     if (!(await canFederateWithDomain(database, quotedStatusId))) return null
 
-    const signingActor = await getFederationSigningActor(database)
+    const signingActor = await getFederationSigningActor(database, {
+      domain: signingDomain
+    })
     const fetchedQuotedNote = await getNote({
       statusId: quotedStatusId,
       signingActor
@@ -114,7 +120,10 @@ export const resolveInboundQuotedStatus = async ({
     ) {
       return null
     }
-    await storeNote(fetchedQuotedNote, { skipQuoteResolution: true })
+    await storeNote(fetchedQuotedNote, {
+      skipQuoteResolution: true,
+      signingDomain
+    })
     // `return await`, never a bare `return` of the promise: inside a `try` the
     // latter settles this function's promise after the catch frame is gone, so
     // a rejection here would escape and throw out of the inbound job — orphaning
@@ -153,13 +162,15 @@ export const persistInboundQuoteEdge = async ({
   note,
   actorId,
   quotedStatus,
-  quotedStatusId
+  quotedStatusId,
+  signingDomain
 }: PersistInboundQuoteEdgeParams): Promise<void> => {
   const state = await verifyRemoteQuote({
     database,
     note,
     actorId,
-    quotedStatus
+    quotedStatus,
+    signingDomain
   })
   // Only trust an inbound stamp uri when the quote actually verified as
   // accepted AND the stamp is served from the quoted status's own authority. A
@@ -210,6 +221,7 @@ export const syncQuoteEdgeFromUpdate = async ({
   database,
   note,
   actorId,
+  signingDomain,
   storeNote
 }: Omit<PersistInboundQuoteEdgeParams, 'quotedStatus' | 'quotedStatusId'> & {
   storeNote: StoreFetchedQuotedNote
@@ -227,6 +239,7 @@ export const syncQuoteEdgeFromUpdate = async ({
     // The edge's own stored target, never the id off the Update payload — the
     // guard above proves they match, and this is the one that cannot be moved.
     quotedStatusId: existingEdge.quotedStatusId,
+    signingDomain,
     storeNote
   })
   await persistInboundQuoteEdge({
@@ -234,6 +247,7 @@ export const syncQuoteEdgeFromUpdate = async ({
     note,
     actorId,
     quotedStatus,
-    quotedStatusId
+    quotedStatusId,
+    signingDomain
   })
 }

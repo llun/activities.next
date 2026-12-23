@@ -8,7 +8,8 @@ import { logger } from '@/lib/utils/logger'
 
 import {
   getFederationSigningActor,
-  getFederationSigningActorSafe
+  getFederationSigningActorSafe,
+  withSigningDomain
 } from './getFederationSigningActor'
 
 vi.mock('@/lib/utils/logger', () => ({
@@ -47,6 +48,7 @@ describe('getFederationSigningActor', () => {
 
   it('does not reuse a real user actor as the federation signing actor', async () => {
     const database = {
+      getPaidDomainNames: vi.fn().mockResolvedValue([]),
       getFederationSigningActor: vi.fn().mockResolvedValue(serviceActor)
     } as unknown as Database
 
@@ -54,6 +56,59 @@ describe('getFederationSigningActor', () => {
       serviceActor
     )
     expect(database.getFederationSigningActor).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('getFederationSigningActor for a requester', () => {
+  const databaseWithPaidDomains = (paid: string[]) => {
+    const mock = {
+      getPaidDomainNames: vi.fn().mockResolvedValue(paid),
+      getFederationSigningActor: vi.fn(
+        async ({ domain }: { domain?: string } = {}) => ({
+          ...serviceActor,
+          domain: domain ?? 'primary.example'
+        })
+      )
+    }
+    return { mock, database: mock as unknown as Database }
+  }
+
+  it.each([
+    ['a profile on a paid domain', { ...userActor, domain: 'paid.example' }],
+    ['a delivery to a paid domain', { domain: 'PAID.example' }]
+  ])('signs work for %s as that domain', async (_, requester) => {
+    const { mock, database } = databaseWithPaidDomains(['paid.example'])
+    await expect(
+      getFederationSigningActor(database, requester)
+    ).resolves.toMatchObject({ domain: 'paid.example' })
+    expect(mock.getFederationSigningActor).toHaveBeenCalledExactlyOnceWith({
+      domain: 'paid.example'
+    })
+  })
+
+  it.each([
+    ['a profile on a free domain', userActor, ['paid.example']],
+    ['any profile while no domain is paid', userActor, []],
+    ['no one profile', undefined, ['paid.example']],
+    ['a delivery without a domain', { domain: undefined }, ['paid.example']]
+  ])('signs work for %s as the primary', async (_, requester, paid) => {
+    const { mock, database } = databaseWithPaidDomains(paid)
+    await expect(
+      getFederationSigningActor(database, requester)
+    ).resolves.toMatchObject({ domain: 'primary.example' })
+    // Called exactly as before paid domains: without a domain.
+    expect(mock.getFederationSigningActor).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it('marks a queued job with a paid domain only', async () => {
+    const { database } = databaseWithPaidDomains(['paid.example'])
+    const message = { id: 'job', name: 'Job', data: {} }
+    await expect(
+      withSigningDomain(database, message, 'paid.example')
+    ).resolves.toEqual({ ...message, signingDomain: 'paid.example' })
+    await expect(
+      withSigningDomain(database, message, 'example.com')
+    ).resolves.toBe(message)
   })
 })
 

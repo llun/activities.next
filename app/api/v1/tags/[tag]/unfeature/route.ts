@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import {
   OAuthGuardAnyScope,
   corsErrorResponse
 } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { unfeatureTag } from '@/lib/services/mastodon/featureTag'
 import { getMastodonTag } from '@/lib/services/mastodon/getMastodonTag'
 import { Scope } from '@/lib/types/database/operations'
@@ -60,6 +62,7 @@ export const POST = traceApiRoute(
       }
 
       await unfeatureTag({ database, actorId: currentActor.id, name: tag })
+      const scope = await getLocalDomainScope(database, headerHost(req.headers))
       const following = await database.isFollowingTag({
         actorId: currentActor.id,
         name: tag
@@ -70,7 +73,7 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
-        data: getMastodonTag(tag, following, [], false)
+        data: getMastodonTag(tag, following, [], false, scope)
       })
     },
     { errorResponse: corsErrorResponse(CORS_HEADERS) }

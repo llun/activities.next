@@ -553,11 +553,13 @@ export interface Domains {
   blueskyHostingAllowActors: Nullable<string>
   blueskyHostingAllowEmails: Nullable<string>
   blueskyHostingPolicy: Nullable<string>
+  contactActorId: Nullable<string>
   contactEmail: Nullable<string>
   createdAt: WithDefault<Timestamp>
   description: Nullable<string>
   disabledFeatures: Nullable<string>
   domain: string
+  emailFromAddress: Nullable<string>
   id: string
   lastCheckResult: Nullable<string>
   lastCheckStatus: Nullable<string>

@@ -760,7 +760,11 @@ const getRemoteProfileData = async (
   // concurrently to avoid stacking their latencies on the profile render.
   const [actorId, signingActor] = await Promise.all([
     getWebfingerSelf({ account: actorHandle.slice(1) }),
-    getFederationSigningActorSafe(database, 'for remote profile fetch')
+    getFederationSigningActorSafe(
+      database,
+      'for remote profile fetch',
+      options.currentActor
+    )
   ])
   if (!actorId) return null
 

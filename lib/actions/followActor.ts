@@ -61,7 +61,7 @@ export const followActor = async ({
     // at it. recordActorIfNeeded refuses documents it will not store (an
     // id on another origin, an unreachable actor), and it keys the row on
     // the id the actor's origin names, which an alias URL is not.
-    signingActor = await getFederationSigningActor(database)
+    signingActor = await getFederationSigningActor(database, currentActor)
     const targetActor = await recordActorIfNeeded({
       actorId: requestedActorId,
       database,

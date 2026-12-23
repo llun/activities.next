@@ -15,11 +15,13 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 interface LikeRequestParams {
   activity: LikeStatus
   database: Database
+  signingDomain?: string
 }
 
 export const likeRequest = async ({
   activity,
-  database
+  database,
+  signingDomain
 }: LikeRequestParams) => {
   const request = activity as LikeStatus
   const statusId =
@@ -35,7 +37,8 @@ export const likeRequest = async ({
   try {
     await recordActorIfNeeded({
       actorId: request.actor,
-      database
+      database,
+      signingActor: { domain: signingDomain }
     })
   } catch (error) {
     logger.warn({

@@ -35,6 +35,8 @@ export const isUrl = (value: string): boolean => {
 export type FetchEphemeralRemoteStatusParams = {
   database: Database
   statusId: string
+  // The viewer the fetch is made for; null for a signed-out visitor.
+  currentActor: Actor | null
   // Persist the author's actor row (with its collection counts and profile-link
   // job) when it is not stored yet. Read-only surfaces such as the public status
   // page pass false so an anonymous visitor's view writes nothing; the
@@ -120,6 +122,7 @@ const resolveAuthorProfile = async ({
 export const fetchEphemeralRemoteStatus = async ({
   database,
   statusId,
+  currentActor,
   persistActor = true
 }: FetchEphemeralRemoteStatusParams): Promise<StatusNote | null> => {
   if (!isUrl(statusId)) return null
@@ -130,7 +133,8 @@ export const fetchEphemeralRemoteStatus = async ({
 
   const signingActor = await getFederationSigningActorSafe(
     database,
-    'for ephemeral remote status fetch'
+    'for ephemeral remote status fetch',
+    currentActor
   )
 
   let fetchedNote: BaseNote | null

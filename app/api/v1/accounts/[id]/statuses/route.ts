@@ -361,6 +361,7 @@ export const GET = traceApiRoute(
         liveRemoteStatuses = await getRemoteActorStatuses({
           database,
           actorId: id,
+          currentActor,
           limit,
           excludeReplies: parsedParams.exclude_replies === true,
           excludeReblogs: parsedParams.exclude_reblogs === true,
