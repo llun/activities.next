@@ -28,6 +28,7 @@ import {
 import type { Tags } from '@/lib/database/kysely/db'
 import { selectInChunks } from '@/lib/database/kysely/inList'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
+import { isStatusOutOfScope } from '@/lib/database/kysely/visibility/domainScope'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/potentiallyReadable'
 import { CounterKey } from '@/lib/database/utils/counter'
@@ -114,6 +115,7 @@ export const getStatusesByHashtag = async (
     local = false,
     remote = false,
     listedOnly = false,
+    scope,
     anyTags = [],
     allTags = [],
     noneTags = []
@@ -132,6 +134,12 @@ export const getStatusesByHashtag = async (
     .orderBy('statuses.createdAt', 'desc')
     .orderBy('statuses.id', 'desc')
     .limit(limit)
+
+  // A local author on the other side of the scope is never listed, so `local`
+  // below leaves only this domain's own.
+  if (scope) {
+    query = query.where((eb) => eb.not(isStatusOutOfScope(eb, scope)))
+  }
 
   // The join above admits a public recipient in `cc` too (unlisted); a listed
   // status has it in `to`.
@@ -274,14 +282,25 @@ export const getHashtagStatusesPage = async (
   }
 }
 
-export const getHashtagCounter = (
+export const getHashtagCounter = async (
   db: Db,
-  { hashtag }: GetHashtagCounterParams
-): Promise<number> =>
-  getCounterValue(
-    db,
-    CounterKey.totalHashtag(normalizeHashtagSearchName(hashtag))
-  )
+  { hashtag, scope }: GetHashtagCounterParams
+): Promise<number> => {
+  if (!scope) {
+    return getCounterValue(
+      db,
+      CounterKey.totalHashtag(normalizeHashtagSearchName(hashtag))
+    )
+  }
+  // The counter covers every domain, so a scoped count reads the posts.
+  const names = getHashtagStorageNames(hashtag)
+  if (names.length === 0) return 0
+  const row = await publicHashtagStatuses(db, names)
+    .where((eb) => eb.not(isStatusOutOfScope(eb, scope)))
+    .select((eb) => eb.fn.count('statuses.id').distinct().as('count'))
+    .executeTakeFirst()
+  return Number(row?.count ?? 0)
+}
 
 // The hashtag tags of `statusIds`, in no particular order. One value of each
 // statement is the tag type. updateNoteVisibility and the status and actor

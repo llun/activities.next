@@ -148,6 +148,10 @@ type ProfileDataOptions = {
   // must now say `null` rather than say nothing, which the compiler checks at
   // every call site, including ones a lint or test-time scan would never see.
   currentActor: DomainActor | null
+  // The domain the request came in on (`headerHost`): its instance actor signs
+  // what is fetched for a viewer without a profile. Required for the same
+  // reason: left out, a paid domain would sign as the primary.
+  visitedDomain: string | undefined
   // A merged profile's switch (default All); ignored by any other profile.
   network?: ProfileNetwork
 }
@@ -363,7 +367,7 @@ export const getProfileIdentity = async (
   database: Database,
   actorHandle: string,
   isLoggedIn: boolean,
-  options: Pick<ProfileDataOptions, 'currentActor'>
+  options: Pick<ProfileDataOptions, 'currentActor' | 'visitedDomain'>
 ): Promise<ProfileIdentity | null> => {
   const localActor = await findLocalProfileActor(database, actorHandle)
   if (localActor) {
@@ -760,7 +764,11 @@ const getRemoteProfileData = async (
   // concurrently to avoid stacking their latencies on the profile render.
   const [actorId, signingActor] = await Promise.all([
     getWebfingerSelf({ account: actorHandle.slice(1) }),
-    getFederationSigningActorSafe(database, 'for remote profile fetch')
+    getFederationSigningActorSafe(
+      database,
+      'for remote profile fetch',
+      options.currentActor ?? { domain: options.visitedDomain }
+    )
   ])
   if (!actorId) return null
 

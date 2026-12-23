@@ -1,9 +1,9 @@
 import { getNote } from '@/lib/activities'
 import { getContent, getSummary } from '@/lib/activities/note'
 import { Database } from '@/lib/database/types'
+import type { FederationRequester } from '@/lib/services/federation/getFederationSigningActor'
 import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
 import { ENTITY_TYPE_QUESTION, Question } from '@/lib/types/activitypub'
-import { Actor } from '@/lib/types/domain/actor'
 import { Status, StatusPoll, StatusType } from '@/lib/types/domain/status'
 import {
   normalizeActivityPubContent,
@@ -45,12 +45,14 @@ const performPollSync = async ({
 }: {
   database: Database
   status: StatusPoll
-  signingActor?: Actor
+  // The signer itself, or the local profile the sync is made for.
+  signingActor?: FederationRequester
 }): Promise<StatusPoll | null> => {
   try {
-    const signer =
-      signingActor ??
-      (await getFederationSigningActor(database).catch(() => undefined))
+    const signer = await getFederationSigningActor(
+      database,
+      signingActor
+    ).catch(() => undefined)
 
     const remoteData = await getNote({
       statusId: status.id,
@@ -204,7 +206,8 @@ export const syncRemotePoll = async ({
 }: {
   database: Database
   status: Status
-  signingActor?: Actor
+  // The signer itself, or the local profile the sync is made for.
+  signingActor?: FederationRequester
 }): Promise<Status> =>
   withSpan('service', 'syncRemotePoll', { statusId: status.id }, async () => {
     if (status.type !== StatusType.enum.Poll || status.isLocalActor) {

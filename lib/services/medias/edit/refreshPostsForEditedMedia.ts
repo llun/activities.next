@@ -185,12 +185,14 @@ export const refreshPostsForEditedMedia = async ({
       updated.push(statusId)
       // The photo is looked at before the edit only when a public post shows it
       // then. One posted while the edit was running shows it from here on.
+      // The post is updated whatever comes of it, so a failure only asks for the
+      // check again.
       const isChecked = await getCheckedAuthor(
         database,
         post.actor,
         getStatusVisibility(result)
-      )
-      await recheckIfNeeded(database, { checked: Boolean(isChecked) }, result)
+      ).then(Boolean, () => true)
+      await recheckIfNeeded(database, { checked: isChecked }, result)
     } catch (e) {
       logger.warn({
         message: 'Failed to refresh a post for an edited photo',

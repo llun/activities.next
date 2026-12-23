@@ -69,7 +69,7 @@ describe('getProfileData for a Bluesky account', () => {
       database,
       '@river.bsky.social@bsky.app',
       true,
-      { currentActor: viewer }
+      { currentActor: viewer, visitedDomain: undefined }
     )
 
     expect(profile).toMatchObject({
@@ -89,7 +89,7 @@ describe('getProfileData for a Bluesky account', () => {
       database,
       '@river.bsky.social@bsky.app',
       false,
-      { currentActor: null }
+      { currentActor: null, visitedDomain: undefined }
     )
 
     // The page answers null with the redirect card to bsky.app.
@@ -103,7 +103,8 @@ describe('getProfileData for a Bluesky account', () => {
 
   it('refreshes and loads posts for a signed-in viewer', async () => {
     await getProfileData(database, '@river.bsky.social@bsky.app', true, {
-      currentActor: viewer
+      currentActor: viewer,
+      visitedDomain: undefined
     })
 
     expect(refreshBlueskyProfile).toHaveBeenCalledWith(
@@ -127,7 +128,7 @@ describe('getProfileData for a Bluesky account', () => {
       database,
       '@river.bsky.social@bsky.app',
       true,
-      { currentActor: viewer }
+      { currentActor: viewer, visitedDomain: undefined }
     )
 
     expect(profile?.statuses).toHaveLength(1)
@@ -140,7 +141,7 @@ describe('getProfileData for a Bluesky account', () => {
       database,
       '@unknown.bsky.social@bsky.app',
       true,
-      { currentActor: viewer }
+      { currentActor: viewer, visitedDomain: undefined }
     )
 
     expect(profile).toBeNull()
@@ -173,11 +174,15 @@ describe('getProfileData for a Bluesky account', () => {
     it('shows a signed-out visitor nothing', async () => {
       const handle = `@${owned.username}@bsky.app`
       expect(
-        await getProfileData(database, handle, false, { currentActor: null })
+        await getProfileData(database, handle, false, {
+          currentActor: null,
+          visitedDomain: undefined
+        })
       ).toBeNull()
       expect(
         await getProfileIdentity(database, handle, false, {
-          currentActor: null
+          currentActor: null,
+          visitedDomain: undefined
         })
       ).toBeNull()
       expect(refreshBlueskyProfile).not.toHaveBeenCalled()
@@ -188,7 +193,7 @@ describe('getProfileData for a Bluesky account', () => {
         database,
         `@${owned.username}@bsky.app`,
         true,
-        { currentActor: viewer }
+        { currentActor: viewer, visitedDomain: undefined }
       )
 
       expect(profile).toMatchObject({

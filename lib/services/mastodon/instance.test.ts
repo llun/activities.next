@@ -64,6 +64,7 @@ describe('getInstanceContactEmail', () => {
 describe('getInstanceStats', () => {
   it('maps nodeinfo counters and the peers list onto instance stats', async () => {
     const database = {
+      getPaidDomainNames: async () => [],
       getNodeInfoStats: vi.fn().mockResolvedValue({
         totalUsers: 3,
         activeMonth: 2,
@@ -82,7 +83,8 @@ describe('getInstanceStats', () => {
       activeMonth: 2
     })
     expect(database.getInstancePeers).toHaveBeenCalledWith({
-      localDomain: 'llun.test'
+      localDomain: 'llun.test',
+      scope: null
     })
   })
 
@@ -94,6 +96,7 @@ describe('getInstanceStats', () => {
 
   it('returns zeroed stats when a stats query fails', async () => {
     const database = {
+      getPaidDomainNames: async () => [],
       getNodeInfoStats: vi.fn().mockRejectedValue(new Error('boom')),
       getInstancePeers: vi.fn().mockResolvedValue([])
     } as unknown as Database
@@ -112,6 +115,7 @@ describe('getInstanceContactAccount', () => {
 
   it('returns the mastodon account for the instance admin actor', async () => {
     const database = {
+      getPaidDomainNames: async () => [],
       getInstanceAdminActorId: vi
         .fn()
         .mockResolvedValue('https://llun.test/users/admin'),
@@ -128,6 +132,7 @@ describe('getInstanceContactAccount', () => {
 
   it('returns null when the instance has no admin account', async () => {
     const database = {
+      getPaidDomainNames: async () => [],
       getInstanceAdminActorId: vi.fn().mockResolvedValue(null),
       getMastodonActorFromId: vi.fn()
     } as unknown as Database
@@ -142,6 +147,7 @@ describe('getInstanceContactAccount', () => {
 
   it('returns null when the admin lookup fails', async () => {
     const database = {
+      getPaidDomainNames: async () => [],
       getInstanceAdminActorId: vi.fn().mockRejectedValue(new Error('boom')),
       getMastodonActorFromId: vi.fn()
     } as unknown as Database

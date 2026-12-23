@@ -106,7 +106,8 @@ describe('POST /api/v1/accounts/:id/block', () => {
     expect(response.status).toBe(403)
     expect(recordActorIfNeededMock).toHaveBeenCalledWith({
       actorId: targetActorId,
-      database: mockDatabase
+      database: mockDatabase,
+      signingActor: expect.objectContaining({ domain: 'local.test' })
     })
     expect(applyBlockMock).not.toHaveBeenCalled()
     expect(getRelationshipMock).not.toHaveBeenCalled()

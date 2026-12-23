@@ -1,5 +1,6 @@
 import { buildBaseURL } from '@/lib/config'
 import type { Database } from '@/lib/database/types'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { getActivityPresentation } from '@/lib/services/fitness-files/activityPresentation'
 import { hasPublicFeeds } from '@/lib/services/rss/feedActor'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
@@ -184,6 +185,7 @@ export const getTagRss = async (
   database: Database,
   { tag, host }: { tag: string; host: string }
 ): Promise<string> => {
+  const scope = await getLocalDomainScope(database, host)
   const statuses: Status[] = []
   let maxStatusId: string | undefined
   for (
@@ -194,6 +196,7 @@ export const getTagRss = async (
     const batch = await database.getStatusesByHashtag({
       hashtag: tag,
       local: true,
+      scope,
       listedOnly: true,
       limit: RSS_FEED_LIMIT,
       maxStatusId

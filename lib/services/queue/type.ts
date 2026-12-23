@@ -5,6 +5,11 @@ export interface JobMessage {
   name: string
   data: unknown
   verifiedSenderActorId?: string
+  // The domain of the local profile this work is done for, or the paid domain
+  // whose inbox it arrived at. The job passes it to getFederationSigningActor,
+  // so a paid domain's requests are signed there; absent means the primary's
+  // signer.
+  signingDomain?: string
   // Optional publish delay in seconds. QStash honors this natively; the
   // in-process NoQueue has no scheduler and DROPS any message with a positive
   // delaySeconds, so delayed jobs (e.g. scheduled statuses) only fire under a

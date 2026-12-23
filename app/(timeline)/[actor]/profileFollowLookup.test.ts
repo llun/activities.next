@@ -129,7 +129,8 @@ describe('profile follow lookup', () => {
   // halves ever named the actor differently, the keys would stop collapsing.
   const renderProfileForViewer = async (handle: string) => {
     const profile = await getProfileData(database, handle, true, {
-      currentActor: viewer
+      currentActor: viewer,
+      visitedDomain: undefined
     })
     if (!profile) throw new Error(`no profile for ${handle}`)
     await getRelationship({
@@ -192,7 +193,8 @@ describe('profile follow lookup', () => {
       const { statuses, relationship } = await runInReactCacheScope(
         async () => {
           const profile = await getProfileData(database, PROFILE_HANDLE, true, {
-            currentActor: viewer
+            currentActor: viewer,
+            visitedDomain: undefined
           })
           return {
             statuses: mockDatabase.getActorStatuses.mock.calls[0][0],

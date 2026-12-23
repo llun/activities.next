@@ -131,7 +131,11 @@ export const POST = traceApiRoute(
     }
 
     const acct = parsed.data.acct.trim().replace(/^@/, '')
-    const result = await resolveAccountTarget({ database, input: acct })
+    const result = await resolveAccountTarget({
+      database,
+      input: acct,
+      currentActor
+    })
     if (result.type === 'invalid') return errorResponse(req, 'Invalid account')
     if (result.type === 'forbidden') {
       return errorResponse(

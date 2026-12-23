@@ -127,7 +127,8 @@ describe('GET /api/v2/instance', () => {
         params
       )
       expect(peersSpy).toHaveBeenCalledWith({
-        localDomain: 'alias.llun.test'
+        localDomain: 'alias.llun.test',
+        scope: null
       })
     } finally {
       peersSpy.mockRestore()

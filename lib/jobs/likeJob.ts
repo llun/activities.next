@@ -51,6 +51,10 @@ export const likeJob: JobHandle = createJobHandle(
       await database.deleteLike({ actorId: activity.actor, statusId })
       return
     }
-    await likeRequest({ activity, database })
+    await likeRequest({
+      activity,
+      database,
+      signingDomain: message.signingDomain
+    })
   }
 )

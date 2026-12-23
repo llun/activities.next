@@ -1,9 +1,23 @@
 import { getConfig } from '@/lib/config'
 import type { ServedDomainWithPoliciesData } from '@/lib/database/domains/servedDomain/types'
+import type { Actor } from '@/lib/types/domain/actor'
 
 import { getPaidSignUpSetup } from './setup'
 
-const databaseWith = (row: Partial<ServedDomainWithPoliciesData> | null) => ({
+const contact = {
+  id: 'https://pay.example/users/help',
+  username: 'help',
+  domain: 'pay.example',
+  account: { id: 'account-1' }
+} as Actor
+
+const databaseWith = (
+  row: Partial<ServedDomainWithPoliciesData> | null,
+  contactActor: Actor | null = contact
+) => ({
+  getActorFromId: vi.fn(async ({ id }: { id: string }) =>
+    contactActor?.id === id ? contactActor : null
+  ),
   getServedDomainWithPolicies: vi.fn(
     async () => row as ServedDomainWithPoliciesData | null
   )
@@ -13,15 +27,21 @@ const completeRow: Partial<ServedDomainWithPoliciesData> = {
   domain: 'pay.example',
   signupPlan: 'shared',
   contactEmail: 'help@pay.example',
+  contactActorId: contact.id,
+  emailFromAddress: 'hello@pay.example',
   lastCheckStatus: 'passed',
   termsOfService: 'Terms',
   privacyPolicy: 'Privacy'
 }
 
 const missing = async (
-  row: Partial<ServedDomainWithPoliciesData> | null
+  row: Partial<ServedDomainWithPoliciesData> | null,
+  contactActor?: Actor | null
 ): Promise<string[]> => {
-  const setup = await getPaidSignUpSetup(databaseWith(row), 'pay.example')
+  const setup = await getPaidSignUpSetup(
+    databaseWith(row, contactActor),
+    'pay.example'
+  )
   return setup.requirements.filter(({ done }) => !done).map(({ key }) => key)
 }
 
@@ -84,10 +104,28 @@ describe('getPaidSignUpSetup', () => {
     ['terms-of-service', { termsOfService: ' ' }],
     ['privacy-policy', { privacyPolicy: null }],
     ['contact-email', { contactEmail: null }],
+    ['contact-profile', { contactActorId: null }],
+    ['email-sender', { emailFromAddress: null }],
     // The other plan's prices are not set.
     ['prices', { signupPlan: 'domain' as const }]
   ])('misses %s when the domain has none', async (key, change) => {
     expect(await missing({ ...completeRow, ...change })).toContain(key)
+  })
+
+  it.each([
+    ['is gone', null],
+    ['is on another domain', { ...contact, domain: 'social.example' }],
+    ['is suspended', { ...contact, suspendedAt: 1 }],
+    [
+      'has moved away',
+      { ...contact, movedTo: 'https://llun.test/users/someone' }
+    ],
+    ['has no account here', { ...contact, account: undefined }]
+  ])('misses contact-profile when the profile %s', async (_, actor) => {
+    expect(await missing(completeRow, actor as Actor | null)).toEqual([
+      'checkout',
+      'contact-profile'
+    ])
   })
 
   it('takes a trusted host as reachable, which Admin never checks', async () => {
@@ -123,7 +161,9 @@ describe('getPaidSignUpSetup', () => {
       'domain-check',
       'terms-of-service',
       'privacy-policy',
-      'contact-email'
+      'contact-email',
+      'contact-profile',
+      'email-sender'
     ])
   })
 })

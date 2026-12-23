@@ -21,11 +21,12 @@ import { revertMediaEdit } from '@/lib/services/medias/edit/saveMediaEdit'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import type { Actor } from '@/lib/types/domain/actor'
+import type { Attachment } from '@/lib/types/domain/attachment'
 import type { StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { urlToId } from '@/lib/utils/urlToId'
 
-import { checkFiles } from './checkMedia'
+import { checkFiles, hasUncheckedFile } from './checkMedia'
 import {
   checkServices,
   createPng,
@@ -491,6 +492,17 @@ describe('content checks of pictures in posts', () => {
     await expect(
       checkFiles(database, [{ ...missing, mediaId: '999999' }])
     ).resolves.toEqual({ verdict: 'ok', reasons: [] })
+    // Nor is there anything to check a post again for.
+    const shows = (mediaId: string) =>
+      hasUncheckedFile(database, [
+        {
+          url: 'https://llun.test/api/v1/files/gone.png',
+          mediaType: 'image/png',
+          mediaId
+        } as unknown as Attachment
+      ])
+    await expect(shows('999999')).resolves.toBe(false)
+    await expect(shows(id)).resolves.toBe(true)
     await expect(
       database.getMediaChecks({ paths: ['gone.png'] })
     ).resolves.toEqual([])

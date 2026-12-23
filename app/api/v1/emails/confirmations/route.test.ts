@@ -72,6 +72,7 @@ type MockDatabase = Pick<
   Database,
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
+  | 'getPaidDomainNames'
   | 'getServedDomain'
   | 'repointUnconfirmedAccountEmail'
   | 'requestEmailChange'
@@ -141,6 +142,7 @@ describe('POST /api/v1/emails/confirmations', () => {
     ...createInMemoryRateLimitDatabase(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
+    getPaidDomainNames: vi.fn().mockResolvedValue([]),
     getServedDomain: vi.fn(),
     repointUnconfirmedAccountEmail: vi.fn(),
     requestEmailChange: vi.fn(),
@@ -559,6 +561,8 @@ describe('POST /api/v1/emails/confirmations', () => {
         name: null,
         description: null,
         contactEmail: null,
+        contactActorId: null,
+        emailFromAddress: null,
         disabledFeatures: [],
         signupsOpen: true,
         allowedEmails: ['ana@club.test'],

@@ -15,6 +15,7 @@ import type { BlueskyCrosspost } from '@/lib/database/domains/bluesky/types'
 import type { CreateQueueJobParams } from '@/lib/database/domains/queueJob/types'
 import type { Statuses } from '@/lib/database/kysely/db'
 import type { ActorVisibleStatusAudience } from '@/lib/database/kysely/visibility/actorVisible'
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import type {
   Attachment,
   AttachmentMediaMetadata,
@@ -159,6 +160,9 @@ export type GetStatusesByHashtagParams = {
   // Only statuses addressed `to` the public collection: public, never
   // unlisted (Mastodon's `with_public_visibility`, what its tag RSS reads).
   listedOnly?: boolean
+  // Leaves out other domains' local profiles; with `local`, lists only the
+  // asking domain's. Absent or null: everyone's.
+  scope?: LocalDomainScope | null
   // Mastodon tag-timeline modes: `anyTags` widen the primary match, `allTags`
   // must all be present, `noneTags` must all be absent. Bare names, no `#`.
   anyTags?: string[]
@@ -176,6 +180,8 @@ export type GetHashtagStatusesPageResult = {
 }
 export type GetHashtagCounterParams = {
   hashtag: string
+  // Whose local profiles count on the asking domain; absent or null: everyone's.
+  scope?: LocalDomainScope | null
 }
 
 export type HasActorVotedParams = {

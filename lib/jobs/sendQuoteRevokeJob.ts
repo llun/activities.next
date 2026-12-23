@@ -48,9 +48,8 @@ export const sendQuoteRevokeJob: JobHandle = createJobHandle(
         return
       }
 
-      const [currentActor, signingActor, quotingStatus] = await Promise.all([
+      const [currentActor, quotingStatus] = await Promise.all([
         database.getActorFromId({ id: actorId }),
-        getFederationSigningActor(database),
         quotingStatusId
           ? database.getStatus({
               statusId: quotingStatusId,
@@ -61,6 +60,10 @@ export const sendQuoteRevokeJob: JobHandle = createJobHandle(
       if (!currentActor) {
         return
       }
+      const signingActor = await getFederationSigningActor(
+        database,
+        currentActor
+      )
 
       // The quoting author's own inbox is always delivered (their server
       // propagates to its follower audience, which we cannot enumerate).

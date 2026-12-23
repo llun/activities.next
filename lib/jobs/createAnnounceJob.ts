@@ -81,7 +81,9 @@ export const createAnnounceJob: JobHandle = createJobHandle(
     }
 
     await assertActorCanFederate({ actorId: status.actor, database })
-    const signingActor = await getFederationSigningActor(database)
+    const signingActor = await getFederationSigningActor(database, {
+      domain: message.signingDomain
+    })
 
     let targetStatus = await database.getStatus({
       statusId: object,
@@ -140,7 +142,11 @@ export const createAnnounceJob: JobHandle = createJobHandle(
         })
         return
       }
-      await dispatchCreateNoteOrPollJob(database, boostedStatus)
+      await dispatchCreateNoteOrPollJob(
+        database,
+        boostedStatus,
+        message.signingDomain
+      )
       targetStatus =
         (await database.getStatus({
           statusId: object,

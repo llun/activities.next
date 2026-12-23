@@ -115,7 +115,11 @@ const Page: FC<Props> = async ({ searchParams }) => {
 
   const currentActor = resolved.actor
 
-  const result = await resolveAccountTarget({ database, input: uri })
+  const result = await resolveAccountTarget({
+    database,
+    input: uri,
+    currentActor
+  })
 
   // Not an account: a link may be a post (the Object intent). Opening it here
   // gives the visitor the reply, boost and like buttons Mastodon's page has.

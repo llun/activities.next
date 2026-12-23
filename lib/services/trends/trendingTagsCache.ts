@@ -1,4 +1,6 @@
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
+import { getLocalDomainScopeKey } from '@/lib/services/domains/localScope'
 import {
   TagDailyHistoryPoint,
   TrendingTag
@@ -46,19 +48,24 @@ const evict = (now: number) => {
 
 /**
  * Viewer-independent part of GET /api/v1/trends/tags (the ranking and its
- * daily history), cached per (days, limit, offset) for a short TTL. Concurrent
+ * daily history), cached per (days, limit, offset, domain scope) for a short TTL. Concurrent
  * identical requests share one in-flight query. A failed load is not cached.
  */
 export const getCachedTrendingTags = (
   database: Database,
-  params: { days: number; limit: number; offset: number },
+  params: {
+    days: number
+    limit: number
+    offset: number
+    scope: LocalDomainScope | null
+  },
   now: number = Date.now()
 ): Promise<TrendingTagsSnapshot> => {
   if (cacheOwner !== database) resetTrendingTagsCacheForTests()
   cacheOwner = database
   const entries = cache
 
-  const key = `${params.days}:${params.limit}:${params.offset}`
+  const key = `${params.days}:${params.limit}:${params.offset}:${getLocalDomainScopeKey(params.scope)}`
   const hit = entries.get(key)
   if (hit && hit.expiresAt > now) return hit.snapshot
 
@@ -67,7 +74,8 @@ export const getCachedTrendingTags = (
     const trendingTags = await database.getTrendingTags(params)
     const history = await database.getTagDailyHistory({
       names: trendingTags.map((trendingTag) => trendingTag.name),
-      days: params.days
+      days: params.days,
+      scope: params.scope
     })
     return { trendingTags, history }
   })()

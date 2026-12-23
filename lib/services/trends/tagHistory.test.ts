@@ -49,11 +49,12 @@ describe('getTagHistory', () => {
       )
     const database = { getTagDailyHistory } as unknown as Database
 
-    const history = await getTagHistory(database, '#Running')
+    const history = await getTagHistory(database, '#Running', null)
 
     expect(getTagDailyHistory).toHaveBeenCalledWith({
       names: ['#Running'],
-      days: 7
+      days: 7,
+      scope: null
     })
     expect(history[0]).toEqual({
       day: String(todayBucketMs / 1000),
@@ -67,7 +68,7 @@ describe('getTagHistory', () => {
       getTagDailyHistory: vi.fn().mockResolvedValue(new Map())
     } as unknown as Database
 
-    const history = await getTagHistory(database, 'quiet')
+    const history = await getTagHistory(database, 'quiet', null)
 
     expect(history).toHaveLength(7)
     expect(

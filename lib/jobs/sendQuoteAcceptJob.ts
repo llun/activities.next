@@ -50,13 +50,14 @@ export const sendQuoteAcceptJob: JobHandle = createJobHandle(
         return
       }
 
-      const [currentActor, signingActor] = await Promise.all([
-        database.getActorFromId({ id: actorId }),
-        getFederationSigningActor(database)
-      ])
+      const currentActor = await database.getActorFromId({ id: actorId })
       if (!currentActor) {
         return
       }
+      const signingActor = await getFederationSigningActor(
+        database,
+        currentActor
+      )
 
       const person = await getActorPerson({
         actorId: quotingActorId,

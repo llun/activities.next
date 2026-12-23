@@ -28,6 +28,7 @@ import { UndoFollow } from '@/lib/activities/undoFollow'
 import { HANDLE_QUOTE_REQUEST_JOB_NAME } from '@/lib/jobs/names'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { scheduleFollowersSync } from '@/lib/services/federation/followersSync/inbound'
+import { withSigningDomain } from '@/lib/services/federation/getFederationSigningActor'
 import { isFederationSigningActor } from '@/lib/services/federation/instanceActor'
 import { ActivityPubVerifySenderGuard } from '@/lib/services/guards/ActivityPubVerifyGuard'
 import {
@@ -216,7 +217,13 @@ export const POST = traceApiRoute(
                     )
                   : null
                 if (forwardedJobMessage) {
-                  await publishSurfacingErrors(forwardedJobMessage)
+                  await publishSurfacingErrors(
+                    await withSigningDomain(
+                      database,
+                      forwardedJobMessage,
+                      actor.domain
+                    )
+                  )
                 } else {
                   logAcceptedWithoutSideEffects({
                     activity: compactedForwarded as {
@@ -325,7 +332,9 @@ export const POST = traceApiRoute(
                 context.verifiedSenderActorId
               )
               if (jobMessage) {
-                await publishSurfacingErrors(jobMessage)
+                await publishSurfacingErrors(
+                  await withSigningDomain(database, jobMessage, actor.domain)
+                )
               } else {
                 logAcceptedWithoutSideEffects({
                   activity: compactedActivity as {
@@ -374,7 +383,8 @@ export const POST = traceApiRoute(
                   await handleQuoteResponse({
                     database,
                     activity: compactedActivity,
-                    verifiedSenderActorId: context.verifiedSenderActorId
+                    verifiedSenderActorId: context.verifiedSenderActorId,
+                    signingDomain: actor.domain
                   })
                 ) {
                   return apiResponse({
@@ -430,7 +440,8 @@ export const POST = traceApiRoute(
                   await handleQuoteResponse({
                     database,
                     activity: compactedActivity,
-                    verifiedSenderActorId: context.verifiedSenderActorId
+                    verifiedSenderActorId: context.verifiedSenderActorId,
+                    signingDomain: actor.domain
                   })
                 ) {
                   return apiResponse({
@@ -507,7 +518,8 @@ export const POST = traceApiRoute(
                 const block = await applyRemoteBlock({
                   database,
                   activity,
-                  targetActorId: actor.id
+                  targetActorId: actor.id,
+                  signingDomain: actor.domain
                 })
                 if (!block) {
                   annotateInboxRejection('block_failed', {
@@ -529,7 +541,11 @@ export const POST = traceApiRoute(
                 })
               }
               case 'EmojiReact': {
-                await emojiReactionRequest({ activity, database })
+                await emojiReactionRequest({
+                  activity,
+                  database,
+                  signingDomain: actor.domain
+                })
                 return apiResponse({
                   req,
                   allowedMethods: CORS_HEADERS,
@@ -542,9 +558,17 @@ export const POST = traceApiRoute(
                 // never a favourite: it must not write a `likes` row or move
                 // favourites_count. A plain Like stays a favourite.
                 if (getReactionContent(activity)) {
-                  await emojiReactionRequest({ activity, database })
+                  await emojiReactionRequest({
+                    activity,
+                    database,
+                    signingDomain: actor.domain
+                  })
                 } else {
-                  await likeRequest({ activity, database })
+                  await likeRequest({
+                    activity,
+                    database,
+                    signingDomain: actor.domain
+                  })
                 }
                 return apiResponse({
                   req,

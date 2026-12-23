@@ -182,7 +182,8 @@ describe('GET /api/v1/accounts/:id', () => {
     expect(response.status).toBe(200)
     expect(mockRecordActorIfNeeded).toHaveBeenCalledWith({
       actorId: EXTERNAL_ACTOR1,
-      database
+      database,
+      signingActor: expect.objectContaining({ id: ACTOR1_ID })
     })
   })
 

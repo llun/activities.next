@@ -8,6 +8,7 @@ import { GET } from './route'
 
 const mockGetMastodonStatuses = vi.fn()
 const mockDatabase = {
+  getPaidDomainNames: async () => [],
   getBlockRelations: vi.fn(),
   getMuteRelations: vi.fn(),
   getStatusesByHashtag: vi.fn(),

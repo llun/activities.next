@@ -54,7 +54,11 @@ const getTranslatableStatus = async ({
     withReplies: false
   })
   if (!storedStatus) {
-    return fetchEphemeralRemoteStatus({ database, statusId })
+    return fetchEphemeralRemoteStatus({
+      database,
+      statusId,
+      requester: currentActor
+    })
   }
 
   const canRead = await canActorReadStatus({

@@ -28,6 +28,7 @@ import type {
   AdminDomainSettingsPatch,
   ServerIdentityView
 } from './adminDomainTypes'
+import { canBeDomainContact } from './contactProfile'
 import { checkDomainReachability } from './domainCheck'
 import { invalidateDomainIdentityCache } from './domainIdentityCache'
 import { type EnvDomains, getEnvDomainKind, getEnvDomains } from './envDomains'
@@ -63,6 +64,8 @@ const emptyRow = (domain: string): ServedDomainData => ({
   name: null,
   description: null,
   contactEmail: null,
+  contactActorId: null,
+  emailFromAddress: null,
   disabledFeatures: [],
   signupsOpen: false,
   allowedEmails: [],
@@ -157,6 +160,10 @@ export const getAdminDomain = async (
     ...item,
     description: isPrimary ? null : (row?.description ?? null),
     contactEmail: isPrimary ? null : (row?.contactEmail ?? null),
+    contactProfile: isPrimary
+      ? null
+      : await describeProfile(database, row?.contactActorId ?? null),
+    emailFromAddress: isPrimary ? null : (row?.emailFromAddress ?? null),
     termsOfService: isPrimary ? null : (row?.termsOfService ?? null),
     privacyPolicy: isPrimary ? null : (row?.privacyPolicy ?? null),
     termsOfServiceUpdatedAt: isPrimary
@@ -169,7 +176,7 @@ export const getAdminDomain = async (
     blueskyHostingPolicy: row?.blueskyHostingPolicy ?? null,
     blueskyHostingAllowEmails: row?.blueskyHostingAllowEmails ?? null,
     blueskyHostingAllowActors: row?.blueskyHostingAllowActors ?? null,
-    blueskyBareHandleHolder: await describeBareHandleHolder(
+    blueskyBareHandleHolder: await describeProfile(
       database,
       row?.blueskyBareHandleActorId ?? null
     ),
@@ -323,6 +330,7 @@ export type UpdateDomainSettingsResult =
   | { type: 'not-found' }
   | { type: 'primary' }
   | { type: 'invalid-holder' }
+  | { type: 'invalid-contact' }
   | { type: 'holder-blocked'; acct: string | null }
 
 type PolicyValues = Pick<
@@ -376,9 +384,22 @@ const resolveBareHandleHolder = async (
   return actor.id
 }
 
-// `username@domain` of the stored holder, or null when there is none (or it
+// The profile the contact setting names, or undefined when `handle` is not a
+// profile that can be `domain`'s contact.
+const resolveDomainContact = async (
+  database: Database,
+  domain: string,
+  handle: string
+): Promise<string | undefined> => {
+  const [username, actorDomain] = handle.split('@')
+  if (actorDomain !== domain) return undefined
+  const actor = await database.getActorFromUsername({ username, domain })
+  return canBeDomainContact(actor, domain) ? actor.id : undefined
+}
+
+// `username@domain` of a stored profile, or null when there is none (or it
 // is gone).
-const describeBareHandleHolder = async (
+const describeProfile = async (
   database: Database,
   actorId: string | null
 ): Promise<string | null> => {
@@ -468,6 +489,14 @@ export const updateDomainSettings = async (
     }
   }
 
+  let contactActorId: string | null | undefined
+  if (patch.contactProfile !== undefined) {
+    contactActorId = patch.contactProfile
+      ? await resolveDomainContact(database, domain, patch.contactProfile)
+      : null
+    if (contactActorId === undefined) return { type: 'invalid-contact' }
+  }
+
   const now = Date.now()
   const values = {
     ...(patch.signupsOpen !== undefined
@@ -486,6 +515,10 @@ export const updateDomainSettings = async (
       : null),
     ...(patch.contactEmail !== undefined
       ? { contactEmail: patch.contactEmail }
+      : null),
+    ...(contactActorId !== undefined ? { contactActorId } : null),
+    ...(patch.emailFromAddress !== undefined
+      ? { emailFromAddress: patch.emailFromAddress }
       : null),
     ...(patch.disabledFeatures !== undefined
       ? { disabledFeatures: patch.disabledFeatures }

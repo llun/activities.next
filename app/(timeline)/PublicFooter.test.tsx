@@ -28,6 +28,8 @@ const renderFooter = async (overrides: Partial<DomainIdentity>) => {
     name: 'Run Club',
     description: '',
     contactEmail: '',
+    emailFromAddress: null,
+    isPaid: false,
     termsOfService: null,
     privacyPolicy: null,
     disabledFeatures: [],

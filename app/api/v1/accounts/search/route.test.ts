@@ -50,6 +50,7 @@ const oauthActor = {
 
 vi.mock('@/lib/database', () => ({
   getDatabase: () => ({
+    getPaidDomainNames: async () => [],
     getOAuthAccessTokenByHash: () => mockStoredToken(),
     searchAccountIds: mockSearchAccountIds,
     getMastodonActorsFromIds: mockGetMastodonActorsFromIds,
@@ -131,6 +132,7 @@ describe('GET /api/v1/accounts/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'runner',
       limit: 2,
       offset: 1,
@@ -171,6 +173,7 @@ describe('GET /api/v1/accounts/search', () => {
     })
     expect(mockSearchAccountIds).toHaveBeenCalledTimes(1)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: '@Charlie@Remote.test',
       limit: 40,
       offset: 0,
@@ -274,9 +277,10 @@ describe('GET /api/v1/accounts/search', () => {
     expect(mockRecordActorIfNeeded).toHaveBeenCalledWith({
       actorId: storedActor.id,
       database: expect.anything(),
-      signingActor: undefined
+      signingActor: expect.objectContaining({ id: oauthActor.id })
     })
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'charlie@remote.test',
       limit: 40,
       offset: 0,
@@ -301,6 +305,7 @@ describe('GET /api/v1/accounts/search', () => {
     expect(mockGetActorFromUsername).not.toHaveBeenCalled()
     expect(mockIsCurrentActorFollowing).not.toHaveBeenCalled()
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'local-runner',
       limit: 40,
       offset: 0,
@@ -328,6 +333,7 @@ describe('GET /api/v1/accounts/search', () => {
     expect(response.status).toBe(200)
     expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: '@charlie@remote.test',
       limit: 40,
       offset: 1,
@@ -364,6 +370,7 @@ describe('GET /api/v1/accounts/search', () => {
       domain: 'llun.test'
     })
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'https://llun.test/users/test1',
       limit: 40,
       offset: 0,
@@ -383,6 +390,7 @@ describe('GET /api/v1/accounts/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'runner',
       limit: 40,
       offset: 10000,
@@ -427,9 +435,10 @@ describe('GET /api/v1/accounts/search', () => {
     expect(mockRecordActorIfNeeded).toHaveBeenCalledWith({
       actorId: storedActor.id,
       database: expect.anything(),
-      signingActor: undefined
+      signingActor: expect.objectContaining({ id: oauthActor.id })
     })
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: '@Charlie@Remote.test',
       limit: 40,
       offset: 0,
@@ -455,6 +464,7 @@ describe('GET /api/v1/accounts/search', () => {
     expect(mockGetActorFromUsername).not.toHaveBeenCalled()
     expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'runner',
       limit: 40,
       offset: 0,
@@ -484,6 +494,7 @@ describe('GET /api/v1/accounts/search', () => {
     expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
     expect(mockRecordActorIfNeeded).not.toHaveBeenCalled()
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'charlie@llun.test',
       limit: 40,
       offset: 0,
@@ -508,6 +519,7 @@ describe('GET /api/v1/accounts/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: '@actor@blocked.test',
       limit: 40,
       offset: 0,
@@ -555,6 +567,7 @@ describe('GET /api/v1/accounts/search', () => {
     })
     expect(mockSearchAccountIds).toHaveBeenCalledTimes(1)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: '@charlie@remote.test',
       limit: 40,
       offset: 0,
@@ -580,6 +593,7 @@ describe('GET /api/v1/accounts/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'runner',
       limit: 40,
       offset: 0,
@@ -607,6 +621,7 @@ describe('GET /api/v1/accounts/search', () => {
     })
     expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'unknown@alias.llun.test',
       limit: 40,
       offset: 0,

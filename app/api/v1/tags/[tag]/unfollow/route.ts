@@ -1,6 +1,8 @@
 import { z } from 'zod'
 
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { OAuthGuard, corsErrorResponse } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonTag } from '@/lib/services/mastodon/getMastodonTag'
 import { getTagHistory } from '@/lib/services/trends/tagHistory'
 import { Scope } from '@/lib/types/database/operations'
@@ -53,11 +55,12 @@ export const POST = traceApiRoute(
       }
 
       await database.unfollowTag({ actorId: currentActor.id, name: tag })
-      const history = await getTagHistory(database, tag)
+      const scope = await getLocalDomainScope(database, headerHost(req.headers))
+      const history = await getTagHistory(database, tag, scope)
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
-        data: getMastodonTag(tag, false, history)
+        data: getMastodonTag(tag, false, history, undefined, scope)
       })
     },
     { errorResponse: corsErrorResponse(CORS_HEADERS) }

@@ -68,6 +68,8 @@ const FIELD_LABELS: Record<string, string> = {
   name: 'Name',
   description: 'Description',
   contactEmail: 'Contact email',
+  contactProfile: 'Contact profile',
+  emailFromAddress: 'Sender address',
   termsOfService: 'Terms of service',
   privacyPolicy: 'Privacy policy',
   allowedEmails: 'Allowed emails',
@@ -93,6 +95,9 @@ const describeInvalidRequest = (
   }
   if (field === 'contactEmail' && issue.code === 'invalid_format') {
     return { field, message: 'Enter a valid contact email address.' }
+  }
+  if (field === 'emailFromAddress' && issue.code === 'invalid_format') {
+    return { field, message: 'Enter a valid sender address.' }
   }
   if (issue.code === 'too_big' && issue.origin === 'array') {
     return {
@@ -226,6 +231,14 @@ export const PATCH = traceApiRoute(
           'invalid',
           'The bare handle holder must be an admin’s profile on this server.',
           { field: 'blueskyBareHandleHolder' }
+        )
+      case 'invalid-contact':
+        return failure(
+          req,
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          'invalid',
+          'The contact profile must be a profile on this domain that is not suspended.',
+          { field: 'contactProfile' }
         )
       case 'holder-blocked':
         return failure(

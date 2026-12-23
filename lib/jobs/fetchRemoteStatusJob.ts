@@ -372,7 +372,9 @@ export const fetchRemoteStatusJob = createJobHandle(
         ancestorsOnly: z.boolean().optional()
       })
       .parse(message.data)
-    const signingActor = await getFederationSigningActor(database)
+    const signingActor = await getFederationSigningActor(database, {
+      domain: message.signingDomain
+    })
 
     const result = await fetchRemoteStatus(
       database,

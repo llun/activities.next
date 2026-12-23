@@ -81,7 +81,8 @@ export const getReadableStatusAndFetchedNoteForAction = async ({
   try {
     const signingActor = await getFederationSigningActorSafe(
       database,
-      'for remote status action'
+      'for remote status action',
+      currentActor
     )
     const fetchedNote = await getNote({ statusId, signingActor })
     if (!fetchedNote) return { status: null, fetchedNote: null }
@@ -112,7 +113,7 @@ export const getReadableStatusAndFetchedNoteForAction = async ({
     }
     // Every check passed: from here the note may be handed out.
     note = fetchedNote
-    await dispatchCreateNoteOrPollJob(database, note)
+    await dispatchCreateNoteOrPollJob(database, note, currentActor?.domain)
   } catch (err) {
     // A 5xx to try again, not a 404 for a status that may well exist.
     rethrowIfFederationPolicyUnavailable(err)

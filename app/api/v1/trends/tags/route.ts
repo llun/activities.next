@@ -1,4 +1,6 @@
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { OptionalOAuthGuard } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonTag } from '@/lib/services/mastodon/getMastodonTag'
 import {
   TRENDS_DAYS,
@@ -35,10 +37,12 @@ export const GET = traceApiRoute(
       // The ranking and history are the same for every viewer and cost a
       // full-window aggregation, so they are served from a short TTL cache;
       // only the per-viewer `following` flag is computed per request.
+      const scope = await getLocalDomainScope(database, headerHost(req.headers))
       const { trendingTags, history } = await getCachedTrendingTags(database, {
         days: TRENDS_DAYS,
         limit,
-        offset
+        offset,
+        scope
       })
 
       const todayBucketMs = getCurrentDayBucketMs()
@@ -51,7 +55,13 @@ export const GET = traceApiRoute(
               })
             : false
           return {
-            ...getMastodonTag(trendingTag.name, following),
+            ...getMastodonTag(
+              trendingTag.name,
+              following,
+              [],
+              undefined,
+              scope
+            ),
             history: getSevenDayHistory(
               todayBucketMs,
               history.get(trendingTag.name) ?? []

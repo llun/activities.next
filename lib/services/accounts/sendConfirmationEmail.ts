@@ -1,8 +1,7 @@
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
-import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { sendMail } from '@/lib/services/email'
-import { resolveEmailIdentity } from '@/lib/services/email/sender'
+import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildVerifyEmail } from '@/lib/services/email/templates/verifyEmail'
 
 export interface SendConfirmationEmailParams {
@@ -38,8 +37,10 @@ export const sendConfirmationEmail = async ({
 
   // The email carries the name of the domain the link points at, and is sent
   // under it (the primary when the actor's domain is not one this server serves).
-  const domain = getServedLinkDomain(actorDomain)
-  const { brand, from } = await resolveEmailIdentity(database, domain)
+  const { domain, brand, from } = await resolveMemberEmailIdentity(
+    database,
+    actorDomain
+  )
   const email = buildVerifyEmail({
     recipientEmail: recipient,
     verificationCode,

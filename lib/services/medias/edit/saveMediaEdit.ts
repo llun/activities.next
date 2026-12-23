@@ -15,7 +15,10 @@ import {
 import { Database } from '@/lib/database/types'
 import { checkReplacementPicture } from '@/lib/services/contentChecks/checkPicture'
 import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
-import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
+import {
+  type ContentCheckResult,
+  ContentCheckUnavailableError
+} from '@/lib/services/contentChecks/verdict'
 import { createWindowCounter } from '@/lib/services/gallery/lookups/rateLimit'
 import { deleteMediaFile, getMediaStorage } from '@/lib/services/medias'
 import { MAX_IMAGE_INPUT_PIXELS } from '@/lib/services/medias/constants'
@@ -794,8 +797,10 @@ export const saveMediaEdit = async ({
     }
     throw error
   }
+  const findings: ContentCheckResult[] = []
   const refusal = await checkReplacementPicture(database, actor, media.id, {
-    read: async () => ({ buffer: file.buffer, mimeType: 'image/jpeg' })
+    read: async () => ({ buffer: file.buffer, mimeType: 'image/jpeg' }),
+    onResult: (result) => findings.push(result)
   })
   if (refusal) return fail(refusal.status, refusal.error)
 
@@ -810,6 +815,14 @@ export const saveMediaEdit = async ({
       manualFocus: getRenderFocus(media, state, storedRecipe, recipe, focus)
     })
     storedPaths.push(render.path)
+    // The posts that show the edit from here on need no second look at it.
+    for (const finding of findings) {
+      await database.saveMediaCheck({
+        path: render.path,
+        mediaId: media.id,
+        ...finding
+      })
+    }
     const maskImages = new Map<string, MediaEditMaskImage>()
     for (const part of maskParts) {
       const image = await storage.saveMaskImage({ actor, buffer: part.buffer })

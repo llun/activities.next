@@ -108,6 +108,7 @@ describe('resolveQuoteForCreate', () => {
     })
     expect(mockFetchQuoteTargetForCreate).toHaveBeenCalledWith({
       database,
+      currentActor,
       quotedStatusId: QUOTED_URL
     })
     expect(result).toEqual({

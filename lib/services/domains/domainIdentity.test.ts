@@ -85,6 +85,8 @@ describe('domainIdentity', () => {
         name: 'Activities.next',
         description: 'Personal activity pub server with Next.js',
         contactEmail: '',
+        emailFromAddress: null,
+        isPaid: false,
         termsOfService: null,
         privacyPolicy: null,
         disabledFeatures: []
@@ -265,6 +267,35 @@ describe('domainIdentity', () => {
       })
     })
 
+    it('never gives a paid domain the server’s contact address', async () => {
+      await database.setServerSettings([
+        { key: 'instance.contactEmail', value: 'admin@social.example' }
+      ])
+      invalidateServerSettingsCache(database)
+      await database.createServedDomain({
+        domain: 'run.example',
+        status: 'on',
+        emailFromAddress: 'mail@run.example'
+      })
+      setServedDomainsForTests(['run.example'])
+      await expect(
+        resolveDomainIdentity(database, 'run.example')
+      ).resolves.toMatchObject({
+        contactEmail: 'admin@social.example',
+        emailFromAddress: 'mail@run.example',
+        isPaid: false
+      })
+
+      await database.updateServedDomain({
+        domain: 'run.example',
+        signupPlan: 'shared'
+      })
+      invalidateDomainIdentityCache(database)
+      await expect(
+        resolveDomainIdentity(database, 'run.example')
+      ).resolves.toMatchObject({ contactEmail: '', isPaid: true })
+    })
+
     it('uses an env domain’s row whatever its stored status', async () => {
       await database.createServedDomain({
         domain: 'club.example',
@@ -379,7 +410,11 @@ describe('domainIdentity', () => {
         ).resolves.toMatchObject({
           domain: 'run.example',
           source: 'database',
-          name: 'Activities.next'
+          name: 'Activities.next',
+          // It may be a paid domain, so the server's address is not shown.
+          contactEmail: '',
+          isPaid: true,
+          isUnresolved: true
         })
         expect(errorSpy).toHaveBeenCalledWith(
           expect.objectContaining({ domain: 'run.example' })

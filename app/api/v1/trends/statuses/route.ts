@@ -1,4 +1,6 @@
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { OptionalOAuthGuard } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonStatuses } from '@/lib/services/mastodon/getMastodonStatus'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import {
@@ -33,6 +35,7 @@ export const GET = traceApiRoute(
         database,
         limit,
         offset,
+        scope: await getLocalDomainScope(database, headerHost(req.headers)),
         // Only the domain path needs the viewer flags hydrated onto the status
         // itself; the Mastodon path derives them in getMastodonStatuses below.
         currentActorId:

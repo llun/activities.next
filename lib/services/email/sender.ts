@@ -7,6 +7,8 @@ import {
   resolveDomainIdentity
 } from '@/lib/services/domains/domainIdentity'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
+import { getPaidDomain } from '@/lib/services/domains/localScope'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 
 import type { EmailBrand } from './brand'
 
@@ -25,15 +27,16 @@ const isSecondary = (identity: DomainIdentity): boolean =>
 
 /**
  * The From of an email sent for `identity`'s domain. The primary keeps
- * ACTIVITIES_EMAIL_FROM exactly as configured. Any other domain sends from the
- * same mailbox (one verified sender, so SPF/DKIM keep passing) under its own
- * display name. Callers check `config.email` first.
+ * ACTIVITIES_EMAIL_FROM exactly as configured. Any other domain sends under its
+ * own display name from its own address (`emailFromAddress`, which the mail
+ * provider must be allowed to send for) or, when it has none, from the same
+ * mailbox as the primary. Callers check `config.email` first.
  */
 export const getEmailSender = (identity: DomainIdentity): Email => {
   const config = getConfig()
   const configured = config.email?.serviceFromAddress ?? ''
   if (!isSecondary(identity)) return configured
-  const email = bareAddress(configured)
+  const email = identity.emailFromAddress || bareAddress(configured)
   // The name is sanitised again when the header is written (address.ts).
   return { name: getDomainDisplayName(identity), email }
 }
@@ -64,12 +67,45 @@ export const resolveEmailIdentity = async (
 }
 
 /**
+ * `resolveEmailIdentity` for mail to a member whose profile is on `actorDomain`,
+ * with the `domain` its links are built on (null for the primary). A domain this
+ * server no longer serves sends as the primary. Throws when that would name the
+ * primary to a member of a paid domain only because the domain's settings could
+ * not be read: such an email must not go out.
+ */
+export const resolveMemberEmailIdentity = async (
+  database: Database,
+  actorDomain: string | null | undefined
+): Promise<
+  Awaited<ReturnType<typeof resolveEmailIdentity>> & { domain: string | null }
+> => {
+  await ensureServedDomainsFresh()
+  const domain = getServedLinkDomain(actorDomain)
+  const identity = await resolveDomainIdentity(database, domain)
+  if (
+    identity.isUnresolved ||
+    (!domain && (await getPaidDomain(database, actorDomain)))
+  ) {
+    throw new Error(`The email identity of ${actorDomain} cannot be resolved`)
+  }
+  return {
+    domain,
+    brand: toEmailBrand(identity),
+    from: getEmailSender(identity),
+    contactEmail: identity.contactEmail
+  }
+}
+
+/**
  * The brand of mail to a local actor: their domain's name, when this server
  * serves that domain, else the primary's.
  */
 export const resolveActorEmailBrand = async (
   database: Database | null,
   actor: { domain: string }
-): Promise<EmailBrand> =>
-  (await resolveEmailIdentity(database, getServedLinkDomain(actor.domain)))
-    .brand
+): Promise<EmailBrand> => {
+  await ensureServedDomainsFresh()
+  return (
+    await resolveEmailIdentity(database, getServedLinkDomain(actor.domain))
+  ).brand
+}

@@ -223,6 +223,7 @@ describe('getFederatedStatusDeliveryInboxes', () => {
     })
     const unknownId = 'https://gts.test/users/bob'
     const database = makeDatabase({
+      getPaidDomainNames: vi.fn().mockResolvedValue([]),
       getFederationSigningActor: vi.fn().mockResolvedValue(signer)
     })
     vi.mocked(getActorPerson).mockResolvedValue({

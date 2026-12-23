@@ -1,4 +1,6 @@
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { OAuthGuard } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import {
   getSuggestionAccounts,
   normalizeSuggestionsLimit
@@ -24,7 +26,8 @@ export const GET = traceApiRoute(
     const accounts = await getSuggestionAccounts({
       database,
       actorId: currentActor.id,
-      limit
+      limit,
+      scope: await getLocalDomainScope(database, headerHost(req.headers))
     })
     return apiResponse({ req, allowedMethods: CORS_HEADERS, data: accounts })
   })

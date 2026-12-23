@@ -161,7 +161,7 @@ export const followTimelineBackfillJob = createJobHandle(
 
     if (!isLocalTarget && storedCount === 0) {
       // BACKFILL branch: first discovery of this actor — fetch their outbox.
-      const signingActor = await getFederationSigningActor(database)
+      const signingActor = await getFederationSigningActor(database, follower)
       const recordedActor = await recordActorIfNeeded({
         actorId: targetActorId,
         database,
@@ -247,7 +247,8 @@ export const followTimelineBackfillJob = createJobHandle(
                   : CREATE_NOTE_JOB_NAME,
               data: object,
               verifiedSenderActorId: targetActorId,
-              skipQuoteResolution: true
+              skipQuoteResolution: true,
+              signingDomain: follower.domain
             }
             if (object.type === ENTITY_TYPE_QUESTION) {
               await createPollJob(database, jobMessage)

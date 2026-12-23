@@ -143,10 +143,13 @@ const resolveHandle = async ({
  */
 export const resolveAccountTarget = async ({
   database,
-  input
+  input,
+  currentActor
 }: {
   database: Database
   input: string
+  // The profile the lookup is made for.
+  currentActor: Actor
 }): Promise<ResolveAccountTargetResult> => {
   const target = parseAccountTarget(input)
   if (!target) return { type: 'invalid' }
@@ -164,7 +167,8 @@ export const resolveAccountTarget = async ({
 
   const signingActor = await getFederationSigningActorSafe(
     database,
-    'for authorize interaction resolution'
+    'for authorize interaction resolution',
+    currentActor
   )
 
   if (target.type === 'handle') {

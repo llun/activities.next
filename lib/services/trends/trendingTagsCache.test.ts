@@ -18,7 +18,7 @@ const makeDatabase = () => {
   }
 }
 
-const params = { days: 7, limit: 10, offset: 0 }
+const params = { days: 7, limit: 10, offset: 0, scope: null }
 
 describe('getCachedTrendingTags', () => {
   beforeEach(() => resetTrendingTagsCacheForTests())

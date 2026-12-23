@@ -49,6 +49,10 @@ export const emojiReactionJob: JobHandle = createJobHandle(
     // silently turning it into one.
     if (!getReactionContent(reaction.data)) return
 
-    await emojiReactionRequest({ activity: reaction.data, database })
+    await emojiReactionRequest({
+      activity: reaction.data,
+      database,
+      signingDomain: message.signingDomain
+    })
   }
 )

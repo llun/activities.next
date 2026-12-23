@@ -8,9 +8,8 @@ import {
   checkEmailChangeRateLimit,
   checkPasswordChangeRateLimit
 } from '@/lib/services/auth/routeRateLimits'
-import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { sendMail } from '@/lib/services/email'
-import { resolveEmailIdentity } from '@/lib/services/email/sender'
+import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildChangeEmail } from '@/lib/services/email/templates/changeEmail'
 import { buildEmailChangeNoticeEmail } from '@/lib/services/email/templates/emailChangeNotice'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
@@ -184,11 +183,8 @@ export const POST = traceApiRoute(
       }
 
       // Linked on the account's actor domain when this server answers on it.
-      const domain = getServedLinkDomain(currentActor.domain)
-      const { brand, from, contactEmail } = await resolveEmailIdentity(
-        database,
-        domain
-      )
+      const { domain, brand, from, contactEmail } =
+        await resolveMemberEmailIdentity(database, currentActor.domain)
 
       // Send verification email
       try {

@@ -860,6 +860,7 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
       expect(mockGetRemoteActorStatuses).toHaveBeenCalledWith({
         database,
         actorId: remoteActorId,
+        currentActor: expect.objectContaining({ id: ACTOR1_ID }),
         limit: 20,
         excludeReplies: true,
         excludeReblogs: false,

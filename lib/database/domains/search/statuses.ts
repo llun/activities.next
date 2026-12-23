@@ -40,6 +40,10 @@ import {
 } from '@/lib/database/kysely/inList'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
 import {
+  type LocalDomainScope,
+  isActorOutOfScope
+} from '@/lib/database/kysely/visibility/domainScope'
+import {
   PUBLIC_ACTIVITY_RECIPIENTS,
   potentiallyReadableStatus
 } from '@/lib/database/kysely/visibility/potentiallyReadable'
@@ -713,7 +717,8 @@ const indexablePublicPost = (
   db: Db,
   eb: ExpressionBuilder<DB, 'search_documents' | 'statuses'>,
   viewerId: string,
-  now: number
+  now: number,
+  scope?: LocalDomainScope | null
 ): Expression<SqlBool> =>
   eb.and([
     eb.exists(
@@ -733,6 +738,11 @@ const indexablePublicPost = (
         .where('search_authors.deletionStatus', 'is', null)
         .where('search_authors.suspendedAt', 'is', null)
         .where('search_authors.silencedAt', 'is', null)
+        .$if(Boolean(scope), (qb) =>
+          qb.where((author) =>
+            author.not(isActorOutOfScope(author, 'search_authors', scope!))
+          )
+        )
         // Done in the query too (not only by filterSearchStatuses after it),
         // so a busy blocked domain cannot fill a page and push the rest out.
         .where((author) =>
@@ -865,6 +875,7 @@ export const searchStatusIds = async (
     currentActorUsername,
     currentActorDomain,
     localDomain,
+    scope,
     sort = 'latest',
     accountId,
     minId,
@@ -943,7 +954,7 @@ export const searchStatusIds = async (
         .where((eb) =>
           eb.or([
             ...(parsed.scope === 'all'
-              ? [indexablePublicPost(conn, eb, viewerId, now)]
+              ? [indexablePublicPost(conn, eb, viewerId, now, scope)]
               : []),
             eb('statuses.actorId', '=', viewerId),
             eb.exists(

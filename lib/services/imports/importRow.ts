@@ -99,7 +99,8 @@ const importAccountRow = async ({
   if (!target) {
     const resolved = await resolveAccountTarget({
       database,
-      input: toAcctKey(data.acct, actor)
+      input: toAcctKey(data.acct, actor),
+      currentActor: actor
     })
     if (resolved.type === 'forbidden') {
       return { imported: false, error: 'Domain not allowed' }
@@ -262,6 +263,7 @@ const importBookmarkRow = async ({
     await fetchRemoteStatusJob(database, {
       id: `fetch-remote-status-${uri}`,
       name: FETCH_REMOTE_STATUS_JOB_NAME,
+      signingDomain: actor.domain,
       data: { statusId: uri, firstPageOnly: true }
     })
     status = await database.getStatus({ statusId: uri })

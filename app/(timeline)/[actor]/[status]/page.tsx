@@ -40,6 +40,7 @@ import { getPersonalRecordDurations } from '@/lib/services/fitness-files/persona
 import { loadRidePhotoPins } from '@/lib/services/fitness-files/ridePhotoPins'
 import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
 import { getTrainingZoneSettings } from '@/lib/services/fitness-files/trainingZoneSettings'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import { enrichStatusAttachments } from '@/lib/services/medias/animationMetadata'
 import { getQueue } from '@/lib/services/queue'
@@ -400,6 +401,7 @@ const Page: FC<Props> = async ({ params }) => {
         status = await fetchEphemeralRemoteStatus({
           database,
           statusId: fullStatusId,
+          requester: currentActor ?? { domain: headerHost(await headers()) },
           persistActor: Boolean(session)
         })
         statusId = status?.id ?? ''
@@ -500,6 +502,7 @@ const Page: FC<Props> = async ({ params }) => {
         await queue.publish({
           id: `fetch-remote-status-${fullStatusId}`,
           name: FETCH_REMOTE_STATUS_JOB_NAME,
+          signingDomain: currentActor?.domain,
           data: { statusId: fullStatusId, firstPageOnly: queue.runsInline }
         })
       } catch (error) {
@@ -527,6 +530,7 @@ const Page: FC<Props> = async ({ params }) => {
       await queue.publish({
         id: `fetch-remote-status-${fullStatusId}`,
         name: FETCH_REMOTE_STATUS_JOB_NAME,
+        signingDomain: currentActor?.domain,
         data: { statusId: fullStatusId, firstPageOnly: queue.runsInline }
       })
     } catch (error) {
@@ -621,7 +625,8 @@ const Page: FC<Props> = async ({ params }) => {
     if (currentActor && isStoredStatus) {
       await queueThreadGapBackfill({
         database,
-        missingParentId: threadContext.missingParentId
+        missingParentId: threadContext.missingParentId,
+        currentActor
       })
     }
   }

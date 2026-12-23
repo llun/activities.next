@@ -1,6 +1,7 @@
 // Parameter and result types of the follow suggestion domain.
 // lib/types/database/operations.ts re-exports them, so existing imports keep
 // working.
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 
 // A friends-of-friends follow suggestion candidate: an account followed by
 // the accounts `actorId` follows. `mutuals` is the number of accepted
@@ -14,6 +15,8 @@ export type FriendsOfFriendsSuggestion = {
 export type GetFriendsOfFriendsSuggestionsParams = {
   actorId: string
   limit: number
+  // Whose local profiles count on the asking domain; absent or null: everyone's.
+  scope?: LocalDomainScope | null
 }
 export type DismissSuggestionParams = {
   actorId: string

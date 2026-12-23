@@ -91,7 +91,7 @@ export const getAdminAccounts = async (
   } = params
 
   // Never list the headless federation signer(s): accountId null on the
-  // configured host (remote actors — accountId null on a foreign domain —
+  // configured host or a paid domain (remote actors — accountId null on a foreign domain —
   // are still listed). Same predicate as getLocalMastodonActors.
   const configuredHost = getConfiguredHost()
   // The account joins only to a local profile: an account-owned Bluesky actor
@@ -109,7 +109,17 @@ export const getAdminAccounts = async (
       eb.not(
         eb.and([
           eb('actors.accountId', 'is', null),
-          sql<SqlBool>`lower(${sql.ref('actors.domain')}) = ${configuredHost}`
+          eb.or([
+            sql<SqlBool>`lower(${sql.ref('actors.domain')}) = ${configuredHost}`,
+            eb(
+              sql`lower(${sql.ref('actors.domain')})`,
+              'in',
+              eb
+                .selectFrom('domains')
+                .select('domains.domain')
+                .where('domains.signupPlan', 'is not', null)
+            )
+          ])
         ])
       )
     )

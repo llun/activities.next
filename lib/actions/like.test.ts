@@ -185,7 +185,8 @@ describe('Like action', () => {
       })
       expect(recordActorSpy).toHaveBeenCalledWith({
         actorId: ACTOR2_ID,
-        database
+        database,
+        signingActor: { domain: undefined }
       })
       recordActorSpy.mockRestore()
     })

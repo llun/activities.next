@@ -1,6 +1,7 @@
 import { type NextRequest } from 'next/server'
 
 import { getDatabase } from '@/lib/database'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { getWebFingerResponse } from '@/lib/services/wellknown'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -44,7 +45,8 @@ export const GET = traceApiRoute('webfinger', async (req: NextRequest) => {
   const response = await getWebFingerResponse({
     database,
     resource: firstResource,
-    fallbackDomain: host
+    fallbackDomain: host,
+    scope: await getLocalDomainScope(database, host)
   })
 
   if (!response)

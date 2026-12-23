@@ -136,7 +136,7 @@ describe('getProfileIdentity', () => {
           mockDatabase,
           '@localuser@example.com',
           isLoggedIn,
-          { currentActor }
+          { currentActor, visitedDomain: undefined }
         )
 
         expect(identity).toEqual({
@@ -176,7 +176,7 @@ describe('getProfileIdentity', () => {
           mockDatabase,
           '@localuser@example.com',
           false,
-          { currentActor: null }
+          { currentActor: null, visitedDomain: undefined }
         )
 
         expect(identity).toBeNull()
@@ -194,7 +194,7 @@ describe('getProfileIdentity', () => {
         mockDatabase,
         '@nobody@remote.com',
         true,
-        { currentActor: signedInViewer }
+        { currentActor: signedInViewer, visitedDomain: undefined }
       )
 
       expect(identity).toBeNull()
@@ -221,7 +221,7 @@ describe('getProfileIdentity', () => {
         statusesCount: 3
       })
 
-      const options = { currentActor: null }
+      const options = { currentActor: null, visitedDomain: undefined }
       const profile = await getProfileData(
         mockDatabase,
         '@remoteuser@remote.com',
@@ -336,7 +336,8 @@ describe('getProfileIdentity on a database', () => {
 
       const statements = await testDb.captureQueries(() =>
         getProfileIdentity(testDb.database, '@test1@llun.test', !!viewerId, {
-          currentActor
+          currentActor,
+          visitedDomain: undefined
         })
       )
 
@@ -352,7 +353,7 @@ describe('getProfileIdentity on a database', () => {
   it.each(['@test1@llun.test', '@TEST1@llun.test'])(
     'says what getProfileData says about the person and counts for %s',
     async (handle) => {
-      const options = { currentActor: null }
+      const options = { currentActor: null, visitedDomain: undefined }
       const [profile, identity] = await Promise.all([
         getProfileData(testDb.database, handle, false, options),
         getProfileIdentity(testDb.database, handle, false, options)

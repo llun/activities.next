@@ -53,6 +53,8 @@ const row = (overrides: Partial<ServedDomainData> = {}): ServedDomainData => ({
   name: null,
   description: null,
   contactEmail: null,
+  contactActorId: null,
+  emailFromAddress: null,
   disabledFeatures: [],
   signupsOpen: false,
   allowedEmails: [],

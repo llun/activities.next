@@ -1,5 +1,6 @@
 import { recordActorIfNeeded } from '@/lib/actions/utils'
 import { Database } from '@/lib/database/types'
+import type { FederationRequester } from '@/lib/services/federation/getFederationSigningActor'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import { Actor } from '@/lib/types/domain/actor'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
@@ -58,7 +59,7 @@ const startRefresh = ({
 }: {
   database: Database
   actorId: string
-  signingActor?: Actor
+  signingActor?: FederationRequester
 }): Promise<Actor | null> => {
   const refresh = recordActorIfNeeded({ actorId, database, signingActor })
     .then((refreshed) => {
@@ -118,7 +119,7 @@ export const refreshKnownRemoteActor = async ({
 }: {
   database: Database
   actor: Actor
-  signingActor?: Actor
+  signingActor?: FederationRequester
 }): Promise<Actor> => {
   if (actor.privateKey || isLocalAccountActor(actor)) return actor
 
@@ -143,7 +144,7 @@ export const recordRemoteActorBestEffort = async ({
 }: {
   actorId: string
   database: Database
-  signingActor?: Actor
+  signingActor?: FederationRequester
 }): Promise<Actor | null> => {
   try {
     return (

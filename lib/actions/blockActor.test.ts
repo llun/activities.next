@@ -123,7 +123,8 @@ describe('blockActor', () => {
     })
     expect(recordActorIfNeeded).toHaveBeenCalledWith({
       database,
-      actorId: bot.id
+      actorId: bot.id,
+      signingActor: currentActor
     })
   })
 })

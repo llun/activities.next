@@ -108,6 +108,7 @@ describe('getTrendingStatuses', () => {
 
       const statuses = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 10,
         offset: 0
       })
@@ -164,6 +165,7 @@ describe('getTrendingStatuses', () => {
 
       const statuses = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 10,
         offset: 0
       })
@@ -201,6 +203,7 @@ describe('getTrendingStatuses', () => {
 
       const statuses = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 10,
         offset: 0
       })
@@ -233,6 +236,7 @@ describe('getTrendingStatuses', () => {
 
       const fullPage = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 10,
         offset: 0
       })
@@ -244,6 +248,7 @@ describe('getTrendingStatuses', () => {
 
       const firstPage = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 2,
         offset: 0
       })
@@ -251,6 +256,7 @@ describe('getTrendingStatuses', () => {
 
       const secondPage = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 2,
         offset: 2
       })
@@ -258,6 +264,7 @@ describe('getTrendingStatuses', () => {
 
       const beyondEnd = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 5,
         offset: 3
       })
@@ -294,6 +301,7 @@ describe('getTrendingStatuses', () => {
       // derives them separately).
       const [anonymous] = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 10,
         offset: 0
       })
@@ -308,6 +316,7 @@ describe('getTrendingStatuses', () => {
       // web UI's action buttons render the correct initial state.
       const [forViewer] = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 10,
         offset: 0,
         currentActorId: SECOND_ACTOR_ID
@@ -351,6 +360,7 @@ describe('getTrendingStatuses', () => {
 
       const statuses = await getTrendingStatuses({
         database,
+        scope: null,
         limit: 10,
         offset: 0
       })

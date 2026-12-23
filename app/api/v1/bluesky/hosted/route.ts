@@ -1,9 +1,8 @@
 import { z } from 'zod'
 
 import type { Database } from '@/lib/database/types'
-import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { sendMail } from '@/lib/services/email'
-import { resolveEmailIdentity } from '@/lib/services/email/sender'
+import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildBlueskyRecoveryKeyNoticeEmail } from '@/lib/services/email/templates/blueskyRecoveryKeyNotice'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import {
@@ -56,9 +55,9 @@ const sendRecoveryKeyNotice = async (
   const email = actor.account?.email
   if (!email || !handle) return
   try {
-    const { brand, from, contactEmail } = await resolveEmailIdentity(
+    const { brand, from, contactEmail } = await resolveMemberEmailIdentity(
       database,
-      getServedLinkDomain(actor.domain)
+      actor.domain
     )
     const notice = buildBlueskyRecoveryKeyNoticeEmail({
       recipientEmail: email,

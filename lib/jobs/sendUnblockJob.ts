@@ -29,14 +29,15 @@ export const sendUnblockJob: JobHandle = createJobHandle(
         return
       }
 
-      const [currentActor, signingActor] = await Promise.all([
-        database.getActorFromId({ id: actorId }),
-        getFederationSigningActor(database)
-      ])
+      const currentActor = await database.getActorFromId({ id: actorId })
       if (!currentActor) {
         span.recordException(new Error('Actor not found'))
         return
       }
+      const signingActor = await getFederationSigningActor(
+        database,
+        currentActor
+      )
 
       const currentBlock = await database.getBlock({
         actorId,

@@ -1,3 +1,4 @@
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
 import { Account } from '@/lib/types/mastodon/account'
 
@@ -19,6 +20,7 @@ interface GetSuggestionAccountsParams {
   database: Database
   actorId: string
   limit: number
+  scope: LocalDomainScope | null
 }
 
 /**
@@ -31,11 +33,13 @@ interface GetSuggestionAccountsParams {
 export const getSuggestionAccounts = async ({
   database,
   actorId,
-  limit
+  limit,
+  scope
 }: GetSuggestionAccountsParams): Promise<Account[]> => {
   const candidates = await database.getFriendsOfFriendsSuggestions({
     actorId,
-    limit
+    limit,
+    scope
   })
   if (candidates.length === 0) return []
 

@@ -93,7 +93,8 @@ export const handleQuoteRequest = async ({
     database,
     instrumentId,
     requesterId: request.actor,
-    quotedStatusId: request.object
+    quotedStatusId: request.object,
+    quotedActor: inboxActor
   })
   if (!instrumentVerified) return false
 

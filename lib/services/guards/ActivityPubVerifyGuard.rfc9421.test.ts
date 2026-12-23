@@ -214,7 +214,8 @@ describe('ActivityPubVerifySenderGuard', () => {
       expect(mockRefreshSenderPublicKeyDetails).toHaveBeenCalledWith(
         mockDatabase,
         'https://remote.test/users/alice#main-key',
-        { owner: 'https://remote.test/users/alice', publicKey: 'public-key' }
+        { owner: 'https://remote.test/users/alice', publicKey: 'public-key' },
+        'test.llun.dev'
       )
       expect(mockPersistRefreshedSenderPublicKey).toHaveBeenCalledWith(
         mockDatabase,
@@ -562,7 +563,8 @@ describe('ActivityPubVerifySenderGuard', () => {
       )
       expect(mockGetSenderPublicKeyDetails).toHaveBeenCalledWith(
         mockDatabase,
-        keyId
+        keyId,
+        'test.llun.dev'
       )
     })
 
@@ -624,7 +626,8 @@ describe('ActivityPubVerifySenderGuard', () => {
       expect(mockRefreshSenderPublicKeyDetails).toHaveBeenCalledWith(
         mockDatabase,
         RFC9421_KEY_ID,
-        storedKey
+        storedKey,
+        'test.llun.dev'
       )
       expect(mockPersistRefreshedSenderPublicKey).toHaveBeenCalledWith(
         mockDatabase,

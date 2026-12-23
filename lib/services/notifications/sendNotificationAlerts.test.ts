@@ -265,39 +265,51 @@ describe('sendNotificationAlerts', () => {
     }
   })
 
-  it('still sends from the primary when the recipient lookup fails', async () => {
-    const db = makeDb({
-      getActorFromId: vi.fn().mockRejectedValue(new Error('db down'))
-    })
-    sendNotificationAlerts({
-      database: db,
-      actorId: 'actor1',
-      sourceActorId: 'source1',
-      sourceActor,
-      events: [
-        {
-          type: NotificationType.enum.mention,
-          emailContent: {
-            recipientEmail: 'user@example.com',
-            subject: 'You were mentioned',
-            text: 'Hello text',
-            html: '<p>Hello html</p>'
-          }
-        }
-      ]
-    })
-    await flushPromises()
-
-    expect(sendMail).toHaveBeenCalledWith(
-      expect.objectContaining({ from: 'noreply@llun.test' })
-    )
-    expect(mockLoggerWarn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: expect.stringContaining('using primary')
+  it.each([
+    ['no domain is paid', vi.fn().mockResolvedValue([]), 1],
+    ['a domain is paid', vi.fn().mockResolvedValue(['paid.test']), 0],
+    ['nobody can say', vi.fn().mockRejectedValue(new Error('down')), 0]
+  ])(
+    'without a recipient lookup, sends as the primary only when %s',
+    async (_, getPaidDomainNames, mails) => {
+      const db = makeDb({
+        getActorFromId: vi.fn().mockRejectedValue(new Error('down')),
+        getPaidDomainNames
       })
-    )
-    expect(mockLoggerError).not.toHaveBeenCalled()
-  })
+      sendNotificationAlerts({
+        database: db,
+        actorId: 'actor1',
+        sourceActorId: 'source1',
+        sourceActor,
+        events: [
+          {
+            type: NotificationType.enum.reply,
+            emailContent: {
+              recipientEmail: 'user@example.com',
+              subject: 'Reply',
+              text: 'Reply text',
+              html: '<p>Reply</p>'
+            }
+          }
+        ]
+      })
+      await flushPromises()
+      await flushPromises()
+
+      expect(sendMail).toHaveBeenCalledTimes(mails)
+      if (mails) {
+        expect(sendMail).toHaveBeenCalledWith(
+          expect.objectContaining({ from: 'noreply@llun.test' })
+        )
+        expect(mockLoggerWarn).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining('using primary')
+          })
+        )
+      }
+      expect(mockLoggerError).toHaveBeenCalledTimes(mails ? 0 : 1)
+    }
+  )
 
   it('skips email when emailContent is not provided', async () => {
     const db = makeDb()

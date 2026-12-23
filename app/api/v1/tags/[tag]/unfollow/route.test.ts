@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { POST } from './route'
 
 const mockDatabase = {
+  getPaidDomainNames: async () => [],
   getTagDailyHistory: vi.fn(),
   unfollowTag: vi.fn()
 }

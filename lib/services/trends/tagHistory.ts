@@ -1,4 +1,5 @@
 import { normalizeHashtagSearchName } from '@/lib/database/domains/search/rows'
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
 import { TagDailyHistoryPoint } from '@/lib/types/database/operations'
 import { TagHistory } from '@/lib/types/mastodon/tag'
@@ -38,11 +39,13 @@ export const getSevenDayHistory = (
 // same way before the lookup.
 export const getTagHistory = async (
   database: Database,
-  name: string
+  name: string,
+  scope: LocalDomainScope | null
 ): Promise<TagHistory[]> => {
   const history = await database.getTagDailyHistory({
     names: [name],
-    days: TRENDS_DAYS
+    days: TRENDS_DAYS,
+    scope
   })
   return getSevenDayHistory(
     getCurrentDayBucketMs(),

@@ -62,7 +62,8 @@ export const MIGRATION_NAMES = [
   '20261220210253_add_pds_spaces',
   '20261222141111_add_pds_space_hosting',
   '20261223090856_add_billing',
-  '20261223100500_add_content_checks'
+  '20261223100500_add_content_checks',
+  '20261223130000_add_domain_contact_and_sender'
 ] as const
 
 export type MigrationName = (typeof MIGRATION_NAMES)[number]

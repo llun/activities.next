@@ -45,7 +45,8 @@ export const blockActor = async ({
         (await database.getActorFromId({ id: requestedActorId })) ??
         (await recordActorIfNeeded({
           actorId: requestedActorId,
-          database
+          database,
+          signingActor: currentActor
         }))
     } catch (error) {
       if (error instanceof BlockedFederationDomainError) {

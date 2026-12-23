@@ -17,6 +17,8 @@ type HandleQuoteResponseParams = {
   // The actor the HTTP signature actually proved, from the inbox guard. This is
   // the ONLY trustworthy identity here — see the authorization note below.
   verifiedSenderActorId: string
+  // The domain the response was received for.
+  signingDomain?: string
 }
 
 // Read a bare id or an embedded `{ id }` reference.
@@ -43,7 +45,8 @@ const refId = (value: unknown): string | null => {
 export const handleQuoteResponse = async ({
   database,
   activity,
-  verifiedSenderActorId
+  verifiedSenderActorId,
+  signingDomain
 }: HandleQuoteResponseParams): Promise<boolean> => {
   const record = activity as Record<string, unknown>
   const type = record.type
@@ -119,7 +122,8 @@ export const handleQuoteResponse = async ({
           stampUri: stampUri!,
           quotedAuthorId,
           quotingStatusId: edge.statusId,
-          quotedStatusId: edge.quotedStatusId
+          quotedStatusId: edge.quotedStatusId,
+          signingDomain
         })
       : 'mismatch'
     const authorizationUri =

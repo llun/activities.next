@@ -31,12 +31,14 @@ describe('updateActorJob', () => {
       id: 'update-actor-1',
       name: UPDATE_ACTOR_JOB_NAME,
       data: { actorId: EXTERNAL_ACTOR1 },
-      verifiedSenderActorId: EXTERNAL_ACTOR1
+      verifiedSenderActorId: EXTERNAL_ACTOR1,
+      signingDomain: 'paid.example'
     })
 
     expect(recordActorIfNeeded).toHaveBeenCalledWith({
       actorId: EXTERNAL_ACTOR1,
       database,
+      signingActor: { domain: 'paid.example' },
       forceRefresh: true
     })
   })

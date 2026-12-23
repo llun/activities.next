@@ -98,7 +98,8 @@ const getRemoteActorInboxes = async ({
     missingActorIds.length > 0
       ? await getFederationSigningActorSafe(
           database,
-          'for an explicit recipient lookup'
+          'for an explicit recipient lookup',
+          currentActor
         )
       : undefined
   const fetchedInboxes = await mapWithConcurrency(

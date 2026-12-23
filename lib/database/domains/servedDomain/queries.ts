@@ -82,6 +82,8 @@ const SERVED_DOMAIN_COLUMNS = [
   'name',
   'description',
   'contactEmail',
+  'contactActorId',
+  'emailFromAddress',
   'disabledFeatures',
   'signupsOpen',
   'allowedEmails',
@@ -119,6 +121,8 @@ const toServedDomain = (row: ServedDomainRow): ServedDomainData => {
     name: row.name ?? null,
     description: row.description ?? null,
     contactEmail: row.contactEmail ?? null,
+    contactActorId: row.contactActorId ?? null,
+    emailFromAddress: row.emailFromAddress ?? null,
     disabledFeatures: parseDisabledFeatures(row.disabledFeatures),
     signupsOpen: Boolean(allowedEmails && row.signupsOpen),
     allowedEmails,
@@ -151,6 +155,8 @@ const identityValues = ({
   name,
   description,
   contactEmail,
+  contactActorId,
+  emailFromAddress,
   disabledFeatures,
   termsOfService,
   termsOfServiceUpdatedAt,
@@ -160,6 +166,8 @@ const identityValues = ({
   ...(name !== undefined ? { name } : null),
   ...(description !== undefined ? { description } : null),
   ...(contactEmail !== undefined ? { contactEmail } : null),
+  ...(contactActorId !== undefined ? { contactActorId } : null),
+  ...(emailFromAddress !== undefined ? { emailFromAddress } : null),
   ...(disabledFeatures !== undefined
     ? {
         disabledFeatures: disabledFeatures?.length
@@ -491,6 +499,16 @@ export const countLocalActorsByDomain = async (
   return counts
 }
 
+export const getPaidDomainNames = async (db: Db): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('domains')
+    .select('domain')
+    .where('signupPlan', 'is not', null)
+    .orderBy('domain', 'asc')
+    .execute()
+  return rows.map((row) => row.domain)
+}
+
 export const getBareHandleDomainsForActor = async (
   db: Db,
   { actorId }: { actorId: string }
@@ -511,6 +529,7 @@ export const servedDomainQueries = {
   getServedDomainWithPolicies,
   getServedDomains,
   getActiveServedDomains,
+  getPaidDomainNames,
   getBareHandleDomainsForActor,
   deleteServedDomain,
   deleteServedDomainWithScopes,

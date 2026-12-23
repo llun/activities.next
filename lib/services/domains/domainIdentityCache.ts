@@ -12,6 +12,8 @@ export type DomainOverrides = Pick<
   | 'name'
   | 'description'
   | 'contactEmail'
+  | 'emailFromAddress'
+  | 'signupPlan'
   | 'termsOfService'
   | 'termsOfServiceUpdatedAt'
   | 'privacyPolicy'
@@ -50,6 +52,8 @@ const toOverrides = (row: ServedDomainWithPoliciesData): DomainOverrides => ({
   name: row.name,
   description: row.description,
   contactEmail: row.contactEmail,
+  emailFromAddress: row.emailFromAddress,
+  signupPlan: row.signupPlan,
   termsOfService: row.termsOfService,
   termsOfServiceUpdatedAt: row.termsOfServiceUpdatedAt,
   privacyPolicy: row.privacyPolicy,

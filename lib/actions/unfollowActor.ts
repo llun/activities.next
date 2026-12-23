@@ -72,7 +72,7 @@ export const undoFollow = async (
   }
 
   if (canFederate === true) {
-    const signingActor = await getFederationSigningActor(database)
+    const signingActor = await getFederationSigningActor(database, currentActor)
     await Promise.all([
       unfollow(currentActor, follow, signingActor),
       database.updateFollowStatus({

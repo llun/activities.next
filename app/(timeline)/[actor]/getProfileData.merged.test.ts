@@ -94,7 +94,11 @@ describe('getProfileData for a merged profile', () => {
   })
 
   const read = (network?: 'all' | 'activitypub' | 'bluesky') =>
-    getProfileData(database, handle, true, { currentActor: viewer, network })
+    getProfileData(database, handle, true, {
+      currentActor: viewer,
+      visitedDomain: undefined,
+      network
+    })
 
   it('serves All by default: the pair once, both networks, the fediverse counts', async () => {
     const profile = await read()
@@ -174,6 +178,7 @@ describe('getProfileData for a merged profile', () => {
   it("shows a signed-out visitor an active hosted account's merge, with no Bluesky read", async () => {
     const bluesky = await getProfileData(database, handle, false, {
       currentActor: null,
+      visitedDomain: undefined,
       network: 'bluesky'
     })
     expect(bluesky?.mergedBluesky?.actorId).toBe(maya.blueskyActorId)
@@ -183,7 +188,8 @@ describe('getProfileData for a merged profile', () => {
       ids.bluesky
     ])
     const all = await getProfileData(database, handle, false, {
-      currentActor: null
+      currentActor: null,
+      visitedDomain: undefined
     })
     expect(all?.statuses.map((status) => status.id)).toEqual([
       ids.fediverse,
@@ -192,7 +198,8 @@ describe('getProfileData for a merged profile', () => {
     ])
     await expect(
       getProfileData(database, `@${maya.handle}@bsky.app`, false, {
-        currentActor: null
+        currentActor: null,
+        visitedDomain: undefined
       })
     ).rejects.toMatchObject({
       digest: expect.stringContaining(`/@maya@${TEST_DOMAIN}?network=bluesky`)
@@ -207,6 +214,7 @@ describe('getProfileData for a merged profile', () => {
       await withHostedBlueskyState(db, maya, state, async () => {
         const profile = await getProfileData(database, handle, false, {
           currentActor: null,
+          visitedDomain: undefined,
           network: 'bluesky'
         })
         expect(profile?.mergedBluesky).toBeUndefined()
@@ -217,7 +225,8 @@ describe('getProfileData for a merged profile', () => {
         ])
         await expect(
           getProfileData(database, `@${maya.handle}@bsky.app`, false, {
-            currentActor: null
+            currentActor: null,
+            visitedDomain: undefined
           })
         ).resolves.toBeNull()
       })
@@ -229,7 +238,8 @@ describe('getProfileData for a merged profile', () => {
   it('sends the merged Bluesky address to the profile Bluesky view before any read', async () => {
     await expect(
       getProfileData(database, `@${maya.handle}@bsky.app`, true, {
-        currentActor: viewer
+        currentActor: viewer,
+        visitedDomain: undefined
       })
     ).rejects.toMatchObject({
       digest: expect.stringContaining(`/@maya@${TEST_DOMAIN}?network=bluesky`)
@@ -262,7 +272,7 @@ describe('getProfileData for a merged profile', () => {
           database,
           `@${maya.handle}@bsky.app`,
           true,
-          { currentActor: viewer }
+          { currentActor: viewer, visitedDomain: undefined }
         )
         expect(profile?.person.id).toBe(maya.blueskyActorId)
       } finally {
@@ -283,7 +293,7 @@ describe('getProfileData for a merged profile', () => {
         database,
         `@${maya.handle}@bsky.app`,
         true,
-        { currentActor: viewer }
+        { currentActor: viewer, visitedDomain: undefined }
       )
       expect(bluesky?.person.id).toBe(maya.blueskyActorId)
     })

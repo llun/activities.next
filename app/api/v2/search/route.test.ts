@@ -77,6 +77,7 @@ const oauthActor = {
 
 vi.mock('@/lib/database', () => ({
   getDatabase: () => ({
+    getPaidDomainNames: async () => [],
     getOAuthAccessTokenByHash: () => mockStoredToken(),
     searchAccountIds: mockSearchAccountIds,
     getMastodonActorsFromIds: mockGetMastodonActorsFromIds,
@@ -266,6 +267,7 @@ describe('GET /api/v2/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 3,
       offset: 0,
@@ -273,6 +275,7 @@ describe('GET /api/v2/search', () => {
       excludeBluesky: true
     })
     expect(mockSearchHashtags).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 3,
       offset: 0,
@@ -311,6 +314,7 @@ describe('GET /api/v2/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 2,
       offset: 0,
@@ -318,12 +322,14 @@ describe('GET /api/v2/search', () => {
       followingActorId: oauthActor.id
     })
     expect(mockSearchHashtags).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 2,
       offset: 0,
       excludeUnreviewed: false
     })
     expect(mockSearchStatusIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       parsedQuery: {
         terms: ['trail'],
@@ -491,6 +497,7 @@ describe('GET /api/v2/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 20,
       offset: 0,
@@ -498,6 +505,7 @@ describe('GET /api/v2/search', () => {
       excludeBluesky: true
     })
     expect(mockSearchHashtags).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 20,
       offset: 0,
@@ -516,6 +524,7 @@ describe('GET /api/v2/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 20,
       offset: 0,
@@ -535,6 +544,7 @@ describe('GET /api/v2/search', () => {
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).not.toHaveBeenCalled()
     expect(mockSearchHashtags).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 20,
       offset: 0,
@@ -553,6 +563,7 @@ describe('GET /api/v2/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 20,
       offset: 0,
@@ -560,6 +571,7 @@ describe('GET /api/v2/search', () => {
       excludeBluesky: true
     })
     expect(mockSearchHashtags).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 20,
       offset: 0,
@@ -1662,6 +1674,7 @@ describe('GET /api/v2/search', () => {
       domain: 'alias.llun.test'
     })
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'runner',
       limit: 20,
       offset: 0,
@@ -1860,6 +1873,7 @@ describe('GET /api/v2/search', () => {
 
     expect(response.status).toBe(200)
     expect(mockSearchAccountIds).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 40,
       offset: 0,
@@ -1867,6 +1881,7 @@ describe('GET /api/v2/search', () => {
       excludeBluesky: true
     })
     expect(mockSearchHashtags).toHaveBeenCalledWith({
+      scope: null,
       q: 'trail',
       limit: 40,
       offset: 0,
@@ -2155,12 +2170,14 @@ describe('GET /api/v2/search', () => {
 
       expect(response.status).toBe(200)
       expect(mockSearchAccountIds).toHaveBeenCalledWith({
+        scope: null,
         q: 'cats',
         limit: 20,
         offset: 0,
         localDomain: 'llun.test'
       })
       expect(mockSearchHashtags).toHaveBeenCalledWith({
+        scope: null,
         q: 'cats',
         limit: 20,
         offset: 0,
@@ -2236,6 +2253,7 @@ describe('GET /api/v2/search', () => {
       expect(mockGetActorFromId).toHaveBeenCalledTimes(1)
       expect(mockGetActorFromId).toHaveBeenCalledWith({ id: oauthActor.id })
       expect(mockSearchAccountIds).toHaveBeenCalledWith({
+        scope: null,
         q: 'https://remote.test/users/alice',
         limit: 20,
         offset: 0,

@@ -36,7 +36,12 @@ export const updateActorJob: JobHandle = createJobHandle(
       const existingActor = await database.getActorFromId({ id: actorId })
       if (!existingActor || existingActor.privateKey) return
 
-      await recordActorIfNeeded({ actorId, database, forceRefresh: true })
+      await recordActorIfNeeded({
+        actorId,
+        database,
+        signingActor: { domain: message.signingDomain },
+        forceRefresh: true
+      })
     })
   }
 )
