@@ -593,6 +593,56 @@ describe('POST /api/v1/actors', () => {
       expect((await response.json()).domain).toBe('club.test')
     })
   })
+
+  describe('with a paid plan', () => {
+    let accountId: string
+
+    beforeEach(async () => {
+      const actor = await database.getActorFromEmail({
+        email: seedActor1.email
+      })
+      accountId = actor!.account!.id
+      mockGetConfig.mockReturnValue({ host: 'llun.test', allowEmails: [] })
+    })
+
+    afterEach(async () => {
+      await db
+        .deleteFrom('billing_subscriptions')
+        .where('accountId', '=', accountId)
+        .execute()
+    })
+
+    it('refuses a profile past the plan', async () => {
+      await database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
+        status: 'active',
+        provider: 'manual'
+      })
+      const response = await POST(
+        createRequest({ username: 'over-plan', domain: 'llun.test' }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(422)
+      expect(await response.json()).toEqual({
+        error: 'Your plan includes 1 profile'
+      })
+      await expect(
+        database.getActorFromUsername({
+          username: 'over-plan',
+          domain: 'llun.test'
+        })
+      ).resolves.toBeNull()
+    })
+
+    it('leaves an account without a plan alone', async () => {
+      const response = await POST(
+        createRequest({ username: 'no-plan', domain: 'llun.test' }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(200)
+    })
+  })
 })
 
 describe('GET /api/v1/actors', () => {

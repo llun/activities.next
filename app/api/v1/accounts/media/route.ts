@@ -35,7 +35,7 @@ export const GET = traceApiRoute(
     })
 
     // Get quota limit
-    const quotaLimit = getQuotaLimit()
+    const quotaLimit = await getQuotaLimit(database, account.id)
 
     // Get medias for account with pagination and statusId
     const result = await database.getMediasWithStatusForAccount({

@@ -70,6 +70,16 @@ export type CreateActorForAccountParams = {
   domain: string
   privateKey: string
   publicKey: string
+  // Refuses with ProfileLimitReachedError when the account already has this
+  // many profiles; absent for no limit.
+  maxProfiles?: number | null
+}
+
+export class ProfileLimitReachedError extends Error {
+  constructor() {
+    super('The account already has as many profiles as it may')
+    this.name = 'ProfileLimitReachedError'
+  }
 }
 export type GetActorsForAccountParams = { accountId: string }
 export type SetDefaultActorParams = { accountId: string; actorId: string }

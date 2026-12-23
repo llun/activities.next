@@ -35,6 +35,7 @@ const mockCurrentActor: {
 }
 
 const mockDatabase = {
+  getBillingSubscription: vi.fn().mockResolvedValue(null),
   getStorageUsageForAccount: vi.fn(),
   getMediasWithStatusForAccount: vi.fn()
 }

@@ -68,6 +68,7 @@ describe('LocalFileFitnessStorage.saveFile stored file name', () => {
     createFitnessFile: vi.fn(),
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
 
@@ -164,6 +165,7 @@ describe('LocalFileFitnessStorage file access and uploads', () => {
     createFitnessFile: vi.fn(),
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
 

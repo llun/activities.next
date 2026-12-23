@@ -149,6 +149,7 @@ export const requireHostingStillAllowed = async (
     actorDomain === repo.domain &&
     (await isHostingAllowed({
       database,
+      accountId: actor.account?.id,
       email: actor.account?.email,
       actorUsernameAtDomain: `${actor.username}@${actorDomain}`,
       domain: repo.domain

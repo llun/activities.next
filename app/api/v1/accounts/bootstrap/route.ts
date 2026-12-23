@@ -6,6 +6,7 @@ import {
   OAuthGuardAnyScope,
   isBearerAuthorizationHeader
 } from '@/lib/services/guards/OAuthGuard'
+import { getMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
 import {
   sanitizeNavHidden,
   sanitizeNavOrder
@@ -54,7 +55,8 @@ export const GET = traceApiRoute(
           openReportCount,
           lists,
           actorSettings,
-          blueskyAccount
+          blueskyAccount,
+          maxMediaFileSize
         ] = await Promise.all([
           getResolvedServerSettings(database),
           database.getActorsForAccount({
@@ -76,10 +78,12 @@ export const GET = traceApiRoute(
           // First-party only: the linked account's own route is session only.
           isFirstParty
             ? database.getBlueskyAccount({ actorId: currentActor.id })
-            : Promise.resolve(undefined)
+            : Promise.resolve(undefined),
+          // The video cap: the larger one of an account whose plan sets its own.
+          getMaxMediaUploadSize(database, currentActor.account.id, 'video/*')
         ])
 
-        const { posts, media, polls } = serverSettings
+        const { posts, polls } = serverSettings
         // The server's switches, minus what the visited domain turned off.
         const features = await getRequestFeatures(
           database,
@@ -89,7 +93,7 @@ export const GET = traceApiRoute(
 
         const instanceLimits = {
           maxStatusCharacters: posts.maxCharacters,
-          maxMediaFileSize: media.maxFileSize,
+          maxMediaFileSize,
           maxMediaAttachments: posts.maxMediaAttachments,
           maxPollOptions: polls.maxOptions,
           maxPollOptionCharacters: polls.maxCharactersPerOption,

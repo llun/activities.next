@@ -735,7 +735,11 @@ export class S3FileStorage implements MediaStorage {
         'Uploaded image could not be processed'
       )
     }
-    const maxFileSize = await getMaxMediaUploadSize(this._database)
+    const maxFileSize = await getMaxMediaUploadSize(
+      this._database,
+      actor.account?.id,
+      contentType
+    )
     if (stripped.length > maxFileSize) {
       throw new PresignedUploadValidationError(
         'Uploaded image is too large once its metadata is removed'

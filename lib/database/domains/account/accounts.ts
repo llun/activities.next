@@ -1,20 +1,21 @@
 // Accounts and the actors minted for them: sign-up, lookups, confirmation,
 // provider links and profile fields. E-mail change and password reset live in
 // ./credentials.ts and sessions in ./sessions.ts; ./queries.ts binds all three.
-import type {
-  CreateAccountParams,
-  CreateActorForAccountParams,
-  GetAccountBirthDateParams,
-  GetAccountFromEmailParams,
-  GetAccountFromIdParams,
-  GetActorsForAccountParams,
-  IsAccountExistsParams,
-  IsUsernameExistsParams,
-  SetDefaultActorParams,
-  UpdateAccountBirthDateParams,
-  UpdateAccountImageParams,
-  UpdateAccountNameParams,
-  VerifyAccountParams
+import {
+  type CreateAccountParams,
+  type CreateActorForAccountParams,
+  type GetAccountBirthDateParams,
+  type GetAccountFromEmailParams,
+  type GetAccountFromIdParams,
+  type GetActorsForAccountParams,
+  type IsAccountExistsParams,
+  type IsUsernameExistsParams,
+  ProfileLimitReachedError,
+  type SetDefaultActorParams,
+  type UpdateAccountBirthDateParams,
+  type UpdateAccountImageParams,
+  type UpdateAccountNameParams,
+  type VerifyAccountParams
 } from '@/lib/database/domains/account/types'
 import { getActorIdFromHandle } from '@/lib/database/domains/actorHandle/queries'
 import { indexActorSearchDocument } from '@/lib/database/domains/search/accounts'
@@ -24,6 +25,7 @@ import {
   increaseCounterValue
 } from '@/lib/database/kysely/counter'
 import { incrementBucket } from '@/lib/database/kysely/counterBucket'
+import { forUpdate } from '@/lib/database/kysely/dialect'
 import { findActorRowByUsername } from '@/lib/database/kysely/usernameMatch'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey } from '@/lib/database/utils/counter'
@@ -309,7 +311,8 @@ export const createActorForAccount = async (
     username: rawUsername,
     domain,
     privateKey,
-    publicKey
+    publicKey,
+    maxProfiles
   }: CreateActorForAccountParams
 ): Promise<string> => {
   // See createAccount: the local mint paths normalize so the stored username
@@ -326,6 +329,21 @@ export const createActorForAccount = async (
   })
 
   await inTransaction(db, async (trx) => {
+    if (maxProfiles != null) {
+      // The account's row is locked first, so two requests at once are counted
+      // one after the other.
+      await forUpdate(
+        trx,
+        trx.selectFrom('accounts').select('id').where('id', '=', accountId)
+      ).executeTakeFirst()
+      const { count } = await trx
+        .selectFrom('actors')
+        .select((eb) => eb.fn.countAll().as('count'))
+        .where('accountId', '=', accountId)
+        .where(isLocalActor)
+        .executeTakeFirstOrThrow()
+      if (Number(count) >= maxProfiles) throw new ProfileLimitReachedError()
+    }
     await trx.insertInto('actors').values(actor).execute()
     // See createAccount: the current ledger row commits with the actor and
     // its folded unique index refuses a handle any ledger row holds.

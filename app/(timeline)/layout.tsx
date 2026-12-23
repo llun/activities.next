@@ -24,6 +24,7 @@ import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
+import { getMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
 import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { getActorProfile } from '@/lib/types/domain/actor'
@@ -53,7 +54,6 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   // outside the provider.
   const {
     posts,
-    media,
     polls,
     features: serverFeatures
   } = await getResolvedServerSettings(database)
@@ -61,7 +61,12 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   const features = await getVisitedFeatures(serverFeatures)
   const instanceLimits = {
     maxStatusCharacters: posts.maxCharacters,
-    maxMediaFileSize: media.maxFileSize,
+    // The video cap: the larger one of an account whose plan sets its own.
+    maxMediaFileSize: await getMaxMediaUploadSize(
+      database,
+      actor?.account?.id,
+      'video/*'
+    ),
     maxMediaAttachments: posts.maxMediaAttachments,
     maxPollOptions: polls.maxOptions,
     maxPollOptionCharacters: polls.maxCharactersPerOption,

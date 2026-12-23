@@ -107,6 +107,7 @@ describe('fitness/files page, signed in', () => {
     updatedAt: old
   })
   const database = {
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn().mockResolvedValue(0),
     getFitnessStorageUsageForAccount: vi.fn().mockResolvedValue(0),
     getFitnessFilesWithStatusForAccount: vi

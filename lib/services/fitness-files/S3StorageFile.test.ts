@@ -159,6 +159,7 @@ describe('S3FitnessStorage stored file name', () => {
     createFitnessFile: vi.fn(),
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
 
@@ -429,6 +430,7 @@ describe('S3FitnessStorage uploads', () => {
     deleteFitnessFile: vi.fn(),
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
 

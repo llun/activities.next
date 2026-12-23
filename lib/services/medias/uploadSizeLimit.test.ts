@@ -1,5 +1,6 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { deleteServerSetting } from '@/lib/database/testing/fixtures'
+import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 
 import { MAX_CONFIGURABLE_FILE_SIZE, MAX_FILE_SIZE } from './constants'
@@ -12,6 +13,9 @@ import {
 // it for the duration — otherwise a developer with this exported in their shell
 // sees every stored-cap case fail. Mirrors lib/services/serverSettings/index.test.ts.
 const MAX_FILE_SIZE_ENV_KEY = 'ACTIVITIES_MEDIA_STORAGE_MAX_FILE_SIZE'
+
+const toFile = (size: number | undefined) =>
+  size === undefined ? undefined : { size, type: 'image/jpeg' }
 
 describe('media upload size limit', () => {
   const { database, db } = createTestDatabase({ backend: 'sqlite' })
@@ -44,17 +48,23 @@ describe('media upload size limit', () => {
 
   describe('getMaxMediaUploadSize', () => {
     it('falls back to the built-in default when nothing is stored', async () => {
-      await expect(getMaxMediaUploadSize(database)).resolves.toBe(MAX_FILE_SIZE)
+      await expect(
+        getMaxMediaUploadSize(database, null, 'image/jpeg')
+      ).resolves.toBe(MAX_FILE_SIZE)
     })
 
     it('serves an admin-stored cap below the built-in default', async () => {
       await setStoredMaxFileSize(1_000)
-      await expect(getMaxMediaUploadSize(database)).resolves.toBe(1_000)
+      await expect(
+        getMaxMediaUploadSize(database, null, 'image/jpeg')
+      ).resolves.toBe(1_000)
     })
 
     it('serves an admin-stored cap at the built-in default', async () => {
       await setStoredMaxFileSize(MAX_FILE_SIZE)
-      await expect(getMaxMediaUploadSize(database)).resolves.toBe(MAX_FILE_SIZE)
+      await expect(
+        getMaxMediaUploadSize(database, null, 'image/jpeg')
+      ).resolves.toBe(MAX_FILE_SIZE)
     })
 
     // MAX_FILE_SIZE is only the default: an admin can raise the cap above it,
@@ -62,9 +72,9 @@ describe('media upload size limit', () => {
     // value, so a larger accepted upload can still be read back out.
     it('serves an admin-stored cap above the built-in default', async () => {
       await setStoredMaxFileSize(500 * 1024 * 1024)
-      await expect(getMaxMediaUploadSize(database)).resolves.toBe(
-        500 * 1024 * 1024
-      )
+      await expect(
+        getMaxMediaUploadSize(database, null, 'image/jpeg')
+      ).resolves.toBe(500 * 1024 * 1024)
     })
 
     // The registry schema caps media.maxFileSize at MAX_CONFIGURABLE_FILE_SIZE
@@ -72,14 +82,16 @@ describe('media upload size limit', () => {
     // ceiling fails validation and is ignored.
     it('ignores a stored cap above the configurable ceiling', async () => {
       await setStoredMaxFileSize(MAX_CONFIGURABLE_FILE_SIZE + 1)
-      await expect(getMaxMediaUploadSize(database)).resolves.toBe(MAX_FILE_SIZE)
+      await expect(
+        getMaxMediaUploadSize(database, null, 'image/jpeg')
+      ).resolves.toBe(MAX_FILE_SIZE)
     })
   })
 
   describe('exceedsMaxMediaUploadSize', () => {
     it('returns false without any sizes to check', async () => {
       await expect(
-        exceedsMaxMediaUploadSize([undefined, null], database)
+        exceedsMaxMediaUploadSize([undefined, null], database, null)
       ).resolves.toBe(false)
     })
 
@@ -111,22 +123,81 @@ describe('media upload size limit', () => {
       }
     ])('returns $expected for $description', async ({ sizes, expected }) => {
       await setStoredMaxFileSize(1_000)
-      await expect(exceedsMaxMediaUploadSize(sizes, database)).resolves.toBe(
-        expected
-      )
+      await expect(
+        exceedsMaxMediaUploadSize(sizes.map(toFile), database, null)
+      ).resolves.toBe(expected)
     })
 
     it('accepts a file above the built-in default when the stored cap allows it', async () => {
       await setStoredMaxFileSize(500 * 1024 * 1024)
       await expect(
-        exceedsMaxMediaUploadSize([MAX_FILE_SIZE + 1], database)
+        exceedsMaxMediaUploadSize([toFile(MAX_FILE_SIZE + 1)], database, null)
       ).resolves.toBe(false)
     })
 
     it('rejects a file above the built-in default with a stored cap over the ceiling', async () => {
       await setStoredMaxFileSize(MAX_CONFIGURABLE_FILE_SIZE + 1)
       await expect(
-        exceedsMaxMediaUploadSize([MAX_FILE_SIZE + 1], database)
+        exceedsMaxMediaUploadSize([toFile(MAX_FILE_SIZE + 1)], database, null)
+      ).resolves.toBe(true)
+    })
+  })
+
+  describe('with a paid plan', () => {
+    let accountId: string
+
+    beforeAll(async () => {
+      accountId = await database.createAccount({
+        email: 'plan@llun.test',
+        username: 'plan',
+        passwordHash: 'hash',
+        domain: 'llun.test',
+        privateKey: 'private',
+        publicKey: 'public'
+      })
+      await database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
+        status: 'active',
+        provider: 'manual'
+      })
+    })
+
+    it.each([
+      { mimeType: 'image/jpeg', expected: PLAN_LIMITS.shared.maxImageBytes },
+      { mimeType: 'video/mp4', expected: PLAN_LIMITS.shared.maxVideoBytes },
+      { mimeType: 'audio/mpeg', expected: PLAN_LIMITS.shared.maxVideoBytes }
+    ])('caps $mimeType at the plan', async ({ mimeType, expected }) => {
+      await expect(
+        getMaxMediaUploadSize(database, accountId, mimeType)
+      ).resolves.toBe(expected)
+    })
+
+    it('keeps the server cap when it is lower', async () => {
+      await setStoredMaxFileSize(1_000)
+      await expect(
+        getMaxMediaUploadSize(database, accountId, 'video/mp4')
+      ).resolves.toBe(1_000)
+    })
+
+    it('checks each file against the cap of its own kind', async () => {
+      const size = PLAN_LIMITS.shared.maxImageBytes + 1
+      await expect(
+        exceedsMaxMediaUploadSize(
+          [{ size, type: 'video/mp4' }],
+          database,
+          accountId
+        )
+      ).resolves.toBe(false)
+      await expect(
+        exceedsMaxMediaUploadSize(
+          [
+            { size, type: 'video/mp4' },
+            { size, type: 'image/png' }
+          ],
+          database,
+          accountId
+        )
       ).resolves.toBe(true)
     })
   })

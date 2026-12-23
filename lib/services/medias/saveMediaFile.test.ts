@@ -22,6 +22,7 @@ describe('saveMediaFile coordination', () => {
         id: 'actor-1',
         account: { id: 'account-1' }
       }),
+      getBillingSubscription: vi.fn().mockResolvedValue(null),
       getStorageUsageForAccount: vi.fn().mockResolvedValue(0),
       getFitnessStorageUsageForAccount: vi.fn().mockResolvedValue(0),
       createMedia: vi.fn().mockResolvedValue({
@@ -111,6 +112,7 @@ describe('saveMediaFile coordination', () => {
 
   it('rejects when quota is exceeded', async () => {
     const database = mockDatabase({
+      getBillingSubscription: vi.fn().mockResolvedValue(null),
       getStorageUsageForAccount: vi.fn().mockResolvedValue(100_000_000_000)
     })
     const driver = mockDriver()

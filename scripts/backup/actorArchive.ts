@@ -250,7 +250,7 @@ export const exportActorArchive = async (
   // reads in the same loop also draw on the budget.
   const remoteFetch = args.fetchRemoteAttachments
     ? {
-        maxBytes: await getMaxMediaUploadSize(database),
+        maxBytes: await getMaxMediaUploadSize(database, null, 'video/*'),
         deadline: Date.now() + args.remoteFetchBudgetSeconds * 1000
       }
     : null

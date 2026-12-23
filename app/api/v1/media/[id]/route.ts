@@ -331,7 +331,11 @@ const updateMediaHandler: AuthenticatedApiHandle<Params> = async (
     // database read), so it is checked here rather than inside FileSchema.
     if (
       !thumbnailCheck.success ||
-      (await exceedsMaxMediaUploadSize([thumbnailCheck.data.size], database))
+      (await exceedsMaxMediaUploadSize(
+        [thumbnailCheck.data],
+        database,
+        currentActor.account?.id
+      ))
     ) {
       return apiResponse({
         req,

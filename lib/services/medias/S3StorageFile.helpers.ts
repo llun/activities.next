@@ -42,6 +42,7 @@ export const createPresignedFixtures = () => {
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
     getMediaByIdForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn(),
     markMediaUploadVerified: vi.fn(),
     updateMedia: vi.fn(),

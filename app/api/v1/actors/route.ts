@@ -3,7 +3,9 @@ import { promisify } from 'util'
 import { z } from 'zod'
 
 import { getConfig } from '@/lib/config'
+import { ProfileLimitReachedError } from '@/lib/database/domains/account/types'
 import { localUsernameSchema } from '@/lib/services/accounts/localUsername'
+import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
 import {
   getActorDomainRules,
   getAddableActorDomains,
@@ -103,6 +105,26 @@ export const POST = traceApiRoute(
       })
     }
 
+    const { limits } = await getAccountEntitlements(
+      database,
+      currentActor.account.id
+    )
+    const profileLimitResponse = () =>
+      apiResponse({
+        req,
+        allowedMethods: ['GET', 'POST'],
+        data: {
+          error: `Your plan includes ${limits?.maxProfiles} ${limits?.maxProfiles === 1 ? 'profile' : 'profiles'}`
+        },
+        responseStatusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY
+      })
+    if (limits) {
+      const actors = await database.getActorsForAccount({
+        accountId: currentActor.account.id
+      })
+      if (actors.length >= limits.maxProfiles) return profileLimitResponse()
+    }
+
     // Actors are stored on the normalised domain, but a row written before
     // that may carry the raw spelling (`llun.social:443`, `Llun.Social`), so
     // the name is taken if it exists under either.
@@ -132,13 +154,23 @@ export const POST = traceApiRoute(
       }
     })
 
-    const actorId = await database.createActorForAccount({
-      accountId: currentActor.account.id,
-      username,
-      domain,
-      publicKey,
-      privateKey
-    })
+    let actorId: string
+    try {
+      actorId = await database.createActorForAccount({
+        accountId: currentActor.account.id,
+        username,
+        domain,
+        publicKey,
+        privateKey,
+        maxProfiles: limits?.maxProfiles
+      })
+    } catch (error) {
+      // Another request took the last place since the check above.
+      if (error instanceof ProfileLimitReachedError) {
+        return profileLimitResponse()
+      }
+      throw error
+    }
 
     return apiResponse({
       req,

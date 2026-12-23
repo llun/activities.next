@@ -3,11 +3,12 @@ import {
   databaseBeforeAll,
   getTestDatabaseTable
 } from '@/lib/database/testUtils'
+import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { seedDatabase } from '@/lib/stub/database'
 import { DatabaseSeed } from '@/lib/stub/scenarios/database'
 
 import { DEFAULT_QUOTA_PER_ACCOUNT } from './constants'
-import { checkQuotaAvailable, getQuotaLimit } from './quota'
+import { checkQuotaAvailable, getServerQuotaLimit } from './quota'
 
 vi.mock('@/lib/config')
 
@@ -21,12 +22,12 @@ describe('Quota Service', () => {
     await databaseBeforeAll(table)
   })
 
-  describe('getQuotaLimit', () => {
+  describe('getServerQuotaLimit', () => {
     it('returns default quota when not configured', () => {
       mockGetConfig.mockReturnValue({
         mediaStorage: {}
       } as unknown as ReturnType<typeof getConfig>)
-      expect(getQuotaLimit()).toBe(DEFAULT_QUOTA_PER_ACCOUNT)
+      expect(getServerQuotaLimit()).toBe(DEFAULT_QUOTA_PER_ACCOUNT)
     })
 
     it('returns configured quota when set', () => {
@@ -34,7 +35,7 @@ describe('Quota Service', () => {
       mockGetConfig.mockReturnValue({
         mediaStorage: { quotaPerAccount: customQuota }
       } as unknown as ReturnType<typeof getConfig>)
-      expect(getQuotaLimit()).toBe(customQuota)
+      expect(getServerQuotaLimit()).toBe(customQuota)
     })
 
     it('prefers fitness quota when both are configured', () => {
@@ -42,7 +43,7 @@ describe('Quota Service', () => {
         fitnessStorage: { quotaPerAccount: 1234 },
         mediaStorage: { quotaPerAccount: 5678 }
       } as unknown as ReturnType<typeof getConfig>)
-      expect(getQuotaLimit()).toBe(1234)
+      expect(getServerQuotaLimit()).toBe(1234)
     })
   })
 
@@ -108,6 +109,25 @@ describe('Quota Service', () => {
         expect(result.available).toBe(true)
         expect(result.used).toBeGreaterThanOrEqual(0)
         expect(result.limit).toBe(mediumQuota)
+      })
+
+      it('uses the plan of the account over the server quota', async () => {
+        mockGetConfig.mockReturnValue({
+          mediaStorage: { quotaPerAccount: 10_000 }
+        } as unknown as ReturnType<typeof getConfig>)
+        const actor = actors.followRequester
+        const { account } = (await database.getActorFromId({ id: actor.id }))!
+        await database.saveBillingSubscription({
+          accountId: account!.id,
+          plan: 'shared',
+          status: 'active',
+          provider: 'manual'
+        })
+
+        const result = await checkQuotaAvailable(database, actor, 20_000)
+
+        expect(result.available).toBe(true)
+        expect(result.limit).toBe(PLAN_LIMITS.shared.storageBytes)
       })
 
       it('counts both original and thumbnail bytes', async () => {

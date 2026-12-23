@@ -14,7 +14,7 @@ import { MAX_HEIGHT, MAX_WIDTH } from './constants'
 import { MediaValidationError } from './errors'
 import { readMediaExif } from './exif/readMediaExif'
 import { LocalFileStorage } from './localFile'
-import { getQuotaLimit } from './quota'
+import { getServerQuotaLimit } from './quota'
 import { MediaSchema } from './types'
 import { uploadImageFixture } from './uploadImage.fixture'
 
@@ -213,6 +213,7 @@ describe('LocalFileStorage image output format', () => {
   const database = {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
@@ -404,7 +405,7 @@ describe('LocalFileStorage image output format', () => {
     // Exactly enough room for the upload's own size, not for the larger copy
     // the encoder writes.
     database.getStorageUsageForAccount.mockResolvedValue(
-      getQuotaLimit() - file.size
+      getServerQuotaLimit() - file.size
     )
 
     await expect(createStorage().saveFile(actor, { file })).rejects.toThrow(
@@ -639,6 +640,7 @@ describe('LocalFileStorage.saveFile image sizing', () => {
   const database = {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
@@ -765,6 +767,7 @@ describe('LocalFileStorage.saveFile with a video', () => {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
 
@@ -1067,6 +1070,7 @@ describe('LocalFileStorage.saveFile with a caller-supplied thumbnail', () => {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
 
@@ -1162,7 +1166,7 @@ describe('LocalFileStorage.saveFile with a caller-supplied thumbnail', () => {
     const thumbnail = await createPngFile(400, 300)
     // Exactly enough room for the original on its own.
     database.getStorageUsageForAccount.mockResolvedValue(
-      getQuotaLimit() - file.size
+      getServerQuotaLimit() - file.size
     )
 
     await expect(

@@ -1,11 +1,25 @@
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
+import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { DEFAULT_QUOTA_PER_ACCOUNT } from './constants'
 import type { MediaSchema } from './types'
 
-export const getQuotaLimit = (): number => {
+/**
+ * How many bytes the account may store: its plan's, or the server's quota for
+ * an account without one.
+ */
+export const getQuotaLimit = async (
+  database: Pick<Database, 'getBillingSubscription'>,
+  accountId: string
+): Promise<number> => {
+  const { limits } = await getAccountEntitlements(database, accountId)
+  if (limits) return limits.storageBytes
+  return getServerQuotaLimit()
+}
+
+export const getServerQuotaLimit = (): number => {
   const config = getConfig()
   return (
     config.fitnessStorage?.quotaPerAccount ??
@@ -19,16 +33,15 @@ export const checkQuotaAvailable = async (
   actor: Pick<Actor, 'id'>,
   requiredBytes: number
 ): Promise<{ available: boolean; used: number; limit: number }> => {
-  const limit = getQuotaLimit()
-
   // Get the accountId from the actor
   const actorData = await database.getActorFromId({ id: actor.id })
   const accountId = actorData?.account?.id
   if (!accountId) {
-    return { available: false, used: 0, limit }
+    return { available: false, used: 0, limit: getServerQuotaLimit() }
   }
 
-  const [mediaUsed, fitnessUsed] = await Promise.all([
+  const [limit, mediaUsed, fitnessUsed] = await Promise.all([
+    getQuotaLimit(database, accountId),
     database.getStorageUsageForAccount({
       accountId
     }),

@@ -98,8 +98,9 @@ export const handleSyncMediaUpload = async (
   // needs a database read, so it is checked here rather than in MediaSchema.
   // Same 422 the schema failure above returns — Mastodon's "Validation failed".
   const isOversize = await exceedsMaxMediaUploadSize(
-    [media.data.file.size, media.data.thumbnail?.size],
-    database
+    [media.data.file, media.data.thumbnail],
+    database,
+    currentActor.account?.id
   )
   if (isOversize) {
     return apiResponse({

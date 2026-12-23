@@ -6,6 +6,7 @@ import {
 } from '@/lib/config/blueskyPds'
 import type { ServedDomainData } from '@/lib/database/domains/servedDomain/types'
 import type { Database } from '@/lib/database/types'
+import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
 import { getEnvDomains } from '@/lib/services/domains/envDomains'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
@@ -96,17 +97,21 @@ export const getEffectiveHostingPolicy = async (
  * PDS must be enabled in ACTIVITIES_BLUESKY_PDS and the domain must be served
  * (an `on` row, or pinned by the environment); the policy then decides who:
  * 'nobody' allows nobody, 'listed' the saved emails and profiles, 'everyone'
- * every profile on the domain. The callers still apply the blocked checks
- * (suspended, unconfirmed, unapproved, deleting, disabled).
+ * every profile on the domain. An account on a paid plan never may: what a
+ * hosted Bluesky account stores and posts passes none of the plan's limits.
+ * The callers still apply the blocked checks (suspended, unconfirmed,
+ * unapproved, deleting, disabled).
  */
 export const isHostingAllowed = async ({
   database,
+  accountId,
   email,
   actorUsernameAtDomain,
   domain,
   config = getPdsConfig()
 }: {
   database: Database
+  accountId: string | null | undefined
   email?: string | null
   actorUsernameAtDomain?: string | null
   domain: string
@@ -121,13 +126,19 @@ export const isHostingAllowed = async ({
   const effective = effectiveFromRow(resolved, row)
   if (!effective) return false
   if (effective.policy === 'nobody') return false
-  if (effective.policy === 'everyone') return true
-  return matchesPdsAllowList({
-    email,
-    actorUsernameAtDomain,
-    allowEmails: effective.allowEmails,
-    allowActors: effective.allowActors
-  })
+  if (
+    effective.policy !== 'everyone' &&
+    !matchesPdsAllowList({
+      email,
+      actorUsernameAtDomain,
+      allowEmails: effective.allowEmails,
+      allowActors: effective.allowActors
+    })
+  ) {
+    return false
+  }
+  if (!accountId) return true
+  return !(await getAccountEntitlements(database, accountId)).plan
 }
 
 /**

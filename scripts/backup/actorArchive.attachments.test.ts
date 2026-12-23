@@ -563,16 +563,16 @@ describe('actor archive remote attachment cap', () => {
   it('resolves the cap from the media.maxFileSize server setting', () => {
     // Asserting the call is PRESENT is not enough — it must be the thing
     // assigned. A revert can keep the call and discard its result
-    // (`(await getMaxMediaUploadSize(database), 10 * 1024 * 1024)`), which
+    // (`(await getMaxMediaUploadSize(database, null, 'video/*'), 10 * 1024 * 1024)`), which
     // hardcodes a cap while looking correct to a presence check. Matching the
     // assignment is still formatting-tolerant: `\s*` absorbs a prettier wrap.
     // Anchored on the closing brace: `toMatch` is a substring search, so
     // without it anything appended to the call survives — `await
-    // getMaxMediaUploadSize(database) / 100`, the sort of "leave headroom"
+    // getMaxMediaUploadSize(database, null, 'video/*') / 100`, the sort of "leave headroom"
     // arithmetic someone adds without meaning to revert anything, would make
     // the effective cap 1% of the setting and still match.
     expect(SOURCE).toMatch(
-      /maxBytes:\s*await getMaxMediaUploadSize\(database\)\s*[,}]/
+      /maxBytes:\s*await getMaxMediaUploadSize\(database, null, 'video\/\*'\)\s*[,}]/
     )
   })
 
