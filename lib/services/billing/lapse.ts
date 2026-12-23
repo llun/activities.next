@@ -5,9 +5,8 @@ import {
   type LapseNotice
 } from '@/lib/database/domains/billing/types'
 import type { Database } from '@/lib/database/types'
-import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { sendMail } from '@/lib/services/email'
-import { resolveEmailIdentity } from '@/lib/services/email/sender'
+import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildPlanLapsedEmail } from '@/lib/services/email/templates/planLapsed'
 import { withImportLock } from '@/lib/services/fitness-files/importLock'
 import { logger } from '@/lib/utils/logger'
@@ -86,10 +85,10 @@ const sendNotice = async (
     database.getActorsForAccount({ accountId })
   ])
   if (!account?.email) return
-  const { brand, from } = await resolveEmailIdentity(
+  const { brand, from } = await resolveMemberEmailIdentity(
     database,
-    // No profile left: mail from the primary domain.
-    getServedLinkDomain(profile?.domain)
+    // Without a profile left, the domain they signed up on.
+    profile?.domain ?? account.signUpDomain
   )
   const lapsedAt = subscription.lapsedAt ?? now
   const warningDays =
