@@ -989,8 +989,8 @@ export const removePdsSpaceWriter = async (
  * Records the account's commit `repoRev` in the authority's own space, held
  * while its policy and member list are asked and its writers change, so neither
  * a change of either nor a delete gets in between. Under a policy that lets
- * anyone write, one the list does not name is new only while the space has
- * fewer than `maxWriters`.
+ * anyone write, or leaves that to an app, one the list does not name is new only
+ * while the space has fewer than `maxWriters`.
  */
 export const recordPdsSpaceWriter = async (
   db: Db,

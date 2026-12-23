@@ -16,6 +16,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { NOTIFY_SPACE_REPO_UPDATE_JOB_NAME } from '@/lib/jobs/names'
 import { notifySpaceRepoUpdateJob } from '@/lib/jobs/notifySpaceRepoUpdateJob'
+import { MAX_PDS_SPACE_WRITERS } from '@/lib/services/pds/constants'
 import { resetPdsOAuthClientCacheForTests } from '@/lib/services/pds/oauth/clientMetadata'
 import {
   TEST_DOMAIN,
@@ -25,7 +26,8 @@ import {
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
 import {
   PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_CLIENT,
-  PDS_SPACE_CONFIRMATIONS_PER_SHARE
+  PDS_SPACE_CONFIRMATIONS_PER_SHARE,
+  consumePdsSpaceCheckHostRateLimit
 } from '@/lib/services/pds/rateLimit'
 import { createPdsRepo } from '@/lib/services/pds/repo'
 import type { JobMessage } from '@/lib/services/queue/type'
@@ -75,6 +77,8 @@ const MEMBERSPACE = 'com.atproto.memberspace.policy'
 const PERSONAL = { $type: 'com.atproto.personalspace.policy' }
 const CHECK = 'com.atproto.managedspace.checkAccess'
 const POLICY_RECORDS = 'com.atproto.space.policy'
+// An app no server hosts, on the directory with no service of its own.
+const PLC_MANAGER = 'did:plc:managedmanagermanagerman'
 const APP = 'https://app.example/client-metadata.json'
 const OWNER = 'did:plc:managedownerownerownerow'
 // Hosted here and in `spaces.allowDids`.
@@ -277,7 +281,14 @@ describe('managed Spaces', () => {
     const { setServedDomainsForTests } =
       await import('@/lib/services/domains/servedDomainSnapshot')
     setServedDomainsForTests([TEST_DOMAIN])
-    for (const did of [OWNER, LISTED, UNLISTED, FRIEND, STRANGER]) {
+    for (const did of [
+      OWNER,
+      LISTED,
+      UNLISTED,
+      FRIEND,
+      STRANGER,
+      PLC_MANAGER
+    ]) {
       keys.set(did, await Secp256k1Keypair.create({ exportable: true }))
     }
     await createAccount('managedowner', OWNER)
@@ -422,8 +433,12 @@ describe('managed Spaces', () => {
     })
 
   // Takes what is left of each budget that `spendOne` spends whose name has
-  // `part`; answers how much `spendOne` takes of them.
-  const spendAll = async (part: string, spendOne: () => Promise<unknown>) => {
+  // `part`, `limit` each when given; answers how much `spendOne` takes of them.
+  const spendAll = async (
+    part: string,
+    spendOne: () => Promise<unknown>,
+    limit?: number
+  ) => {
     const consume = vi.spyOn(database, 'consumeRateLimit')
     await spendOne()
     const spent = consume.mock.calls
@@ -431,6 +446,9 @@ describe('managed Spaces', () => {
       .filter(({ key }) => key.includes(part))
     consume.mockRestore()
     expect(spent, part).not.toEqual([])
+    if (limit !== undefined) {
+      expect(spent).toEqual(spent.map((params) => ({ ...params, limit })))
+    }
     for (const { cost = 1, ...params } of spent) {
       await database.consumeRateLimit({ ...params, cost: params.limit - cost })
     }
@@ -456,7 +474,7 @@ describe('managed Spaces', () => {
     )
 
   // The server of `did` says it wrote.
-  const notifyWrite = async (ref: SpaceRef, did: string) => {
+  const notifyWrite = async (ref: SpaceRef, did: string, ip?: string) => {
     const lxm = 'com.atproto.space.notifyRepoUpdate'
     const keypair = keys.get(did)!
     const now = Math.floor(Date.now() / 1000)
@@ -484,7 +502,8 @@ describe('managed Spaces', () => {
       },
       {
         authorization: `Bearer ${input}.${Buffer.from(signature).toString('base64url')}`,
-        'content-type': 'application/json'
+        'content-type': 'application/json',
+        ...(ip ? { 'x-forwarded-for': ip } : {})
       }
     )
   }
@@ -630,7 +649,10 @@ describe('managed Spaces', () => {
       expect(check.signal).toBe(deadline.signal)
     })
 
-    const broken: [string, (manager: Manager) => void][] = [
+    const failure = (message: string, code?: string) =>
+      Object.assign(new Error(message), code ? { code } : {})
+    // How it fails, and whether something answered there.
+    const broken: [string, (manager: Manager) => void, boolean][] = [
       ...(
         [
           ['a server error', { statusCode: 500, body: BOTH }],
@@ -645,27 +667,38 @@ describe('managed Spaces', () => {
           ['a page', { contentType: 'text/html', body: BOTH }],
           ['an answer of no type', { contentType: null, body: BOTH }]
         ] as [string, Reply][]
-      ).map(([name, reply]): [string, (manager: Manager) => void] => [
+      ).map(([name, reply]): (typeof broken)[number] => [
         name,
         (manager) => {
           manager.onCheck = () => reply
-        }
+        },
+        true
       ]),
-      [
-        'no connection',
+      ...(
+        [
+          ['more than it may send', 'ERR_RESPONSE_TOO_LARGE', true],
+          ['a redirect it names', 'ERR_TOO_MANY_REDIRECTS', true],
+          ['no connection', 'ECONNREFUSED', false],
+          ['a bad certificate', 'CERT_HAS_EXPIRED', false],
+          ['no answer in time', undefined, false]
+        ] as const
+      ).map(([name, code, isAnswered]): (typeof broken)[number] => [
+        name,
         (manager) => {
-          manager.onCheck = () => Promise.reject(new Error('refused'))
-        }
-      ]
+          manager.onCheck = () => Promise.reject(failure(name, code))
+        },
+        isAnswered
+      ])
     ]
     it.each(broken)(
       'refuses nobody and lets nobody in with %s',
-      async (_, fail) => {
+      async (_, fail, isAnswered) => {
         const manager = newManager({ [FRIEND]: BOTH, [STRANGER]: BOTH })
         const ref = await createSpace(managedBy(manager))
         await authorize(ref, FRIEND, { notify: NOTIFY })
         await notifyWrite(ref, FRIEND)
         fail(manager)
+        asked()
         for (const did of [FRIEND, STRANGER]) {
           expect(await authorize(ref, did, { notify: NOTIFY })).toEqual(
             UNDECIDED
@@ -675,11 +708,13 @@ describe('managed Spaces', () => {
         expect(await registrationsOf(ref)).toEqual([NOTIFY.token])
         expect(await writersOf(ref)).toEqual([FRIEND])
         expect(await authorize(ref, OWNER)).toMatchObject(ALLOWED)
-        // Nor is the failure kept, or where the app was found.
+        // The app was looked up before the first of these four, and again
+        // after each that found nobody there.
+        expect(calls(CHECK)).toHaveLength(4)
+        expect(calls('did.json')).toHaveLength(isAnswered ? 0 : 3)
+        // The failure itself is not kept.
         manager.onCheck = () => {}
-        asked()
         expect(await authorize(ref, STRANGER)).toMatchObject(ALLOWED)
-        expect(calls('did.json')).toHaveLength(1)
       }
     )
 
@@ -888,6 +923,29 @@ describe('managed Spaces', () => {
       }
     )
 
+    it('the space may go to a third app, which is the last to be asked', async () => {
+      // Each of the first two is replaced while it is asked.
+      const chain = async () => {
+        const ref = await createSpace(PERSONAL)
+        const last = newManager({ [FRIEND]: BOTH })
+        const [second, first] = [newManager(), newManager()]
+        first.onCheck = () => update(ref, managedBy(second)).then(() => {})
+        second.onCheck = () => update(ref, managedBy(last)).then(() => {})
+        await update(ref, managedBy(first))
+        const hosts = [first, second, last].map(({ host }) => [host, FRIEND])
+        return { ref, hosts }
+      }
+      const reading = await chain()
+      expect(await authorize(reading.ref, FRIEND)).toMatchObject(ALLOWED)
+      expect(asked()).toEqual(reading.hosts)
+      const writing = await chain()
+      expect(await notifyWrite(writing.ref, FRIEND)).toMatchObject({
+        status: 200
+      })
+      expect(asked()).toEqual(writing.hosts)
+      expect(await writersOf(writing.ref)).toEqual([FRIEND])
+    })
+
     it('the owner may be taken down, and then nobody gets in', async () => {
       const manager = newManager({ [FRIEND]: BOTH })
       const ref = await createSpace(managedBy(manager))
@@ -902,9 +960,17 @@ describe('managed Spaces', () => {
           body: { error: 'RepoTakendown' }
         })
         expect(asked()).toHaveLength(1)
+        await setStatus('active')
+        expect(await notifyWrite(ref, FRIEND)).toEqual(UNDECIDED)
+        await setStatus('active')
+        await writeAs(LISTED, ref)
+        await notifySpaceRepoUpdateJob(database, takeWriteJobs()[0])
+        expect(asked()).toHaveLength(2)
+        expect(takeWriteJobs()).toMatchObject([{ delaySeconds: 60 }])
       } finally {
         await setStatus('active')
       }
+      expect(await writersOf(ref)).toEqual([])
       manager.onCheck = () => {}
       expect(await authorize(ref, FRIEND)).toMatchObject(ALLOWED)
     })
@@ -923,6 +989,72 @@ describe('managed Spaces', () => {
       expect(asked()).toHaveLength(PDS_SPACE_DECISION_ROUNDS)
       expect(await writersOf(ref)).toEqual([])
     })
+  })
+
+  it.each(['takendown', 'deactivated'] as const)(
+    'asks nobody for an owner that is %s, and leaves the write for later',
+    async (status) => {
+      const manager = newManager({ [FRIEND]: BOTH, [LISTED]: BOTH })
+      const ref = await createSpace(managedBy(manager))
+      const list = await createSpace({ $type: MEMBERSPACE })
+      await putPdsSpaceMembersForAccount(database, {
+        did: OWNER,
+        ref: list,
+        members: [{ memberDid: FRIEND, canRead: true, canWrite: true }]
+      })
+      await writeAs(LISTED, ref)
+      const [job] = takeWriteJobs()
+      await database.updatePdsRepoStatus({ did: OWNER, status })
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      try {
+        expect(await notifyWrite(ref, FRIEND)).toEqual(UNDECIDED)
+        await notifySpaceRepoUpdateJob(database, job)
+        expect(asked()).toEqual([])
+        expect(
+          consume.mock.calls.filter(([{ key }]) => key.includes('space-check'))
+        ).toEqual([])
+        // A space with a list needs nobody's word, and goes on.
+        expect(await notifyWrite(list, FRIEND)).toMatchObject({ status: 200 })
+      } finally {
+        consume.mockRestore()
+        await database.updatePdsRepoStatus({ did: OWNER, status: 'active' })
+      }
+      expect(await writersOf(ref)).toEqual([])
+      const [later] = takeWriteJobs()
+      expect(later).toMatchObject({ delaySeconds: 60 })
+      await notifySpaceRepoUpdateJob(database, later)
+      expect(await notifyWrite(ref, FRIEND)).toMatchObject({ status: 200 })
+      expect(await writersOf(ref)).toEqual([LISTED, FRIEND])
+    }
+  )
+
+  it('takes 2,000 writers, whomever the app lets in', async () => {
+    const ref = await createSpace(
+      managedBy(newManager({ [FRIEND]: BOTH, [STRANGER]: BOTH }))
+    )
+    expect(await notifyWrite(ref, FRIEND)).toMatchObject({ status: 200 })
+    const { id: spaceId } = await rowOf(ref)
+    for (let i = 1; i < MAX_PDS_SPACE_WRITERS; i += 100) {
+      const length = Math.min(100, MAX_PDS_SPACE_WRITERS - i)
+      await db
+        .insertInto('pds_space_writers')
+        .values(
+          Array.from({ length }, (_, j) => ({
+            spaceId,
+            writerDid: `did:plc:writer${i + j}`,
+            repoRev: '3kaaaaaaaaaa2',
+            data: Buffer.alloc(32),
+            spaceRev: `2${String(i + j).padStart(12, '2')}`
+          }))
+        )
+        .execute()
+    }
+    expect(await notifyWrite(ref, STRANGER)).toMatchObject({
+      status: 400,
+      body: { error: 'TooManyWriters' }
+    })
+    expect(await notifyWrite(ref, FRIEND)).toMatchObject({ status: 200 })
+    expect(await notifyWrite(ref, OWNER)).toMatchObject({ status: 200 })
   })
 
   describe('checks', () => {
@@ -967,6 +1099,22 @@ describe('managed Spaces', () => {
       )
       expect(await authorize(ref, FRIEND)).toMatchObject(TOO_MANY)
       expect(await authorize(ref, STRANGER)).toMatchObject(ALLOWED)
+
+      // Nor may it do so over all of the owner's spaces.
+      const [one, two] = [
+        await createSpace(managedBy(manager)),
+        await createSpace(managedBy(manager))
+      ]
+      for (const space of [one, two]) await authorize(space, STRANGER)
+      await spendAll(
+        'pds-space-check-authority-share',
+        () => authorize(one, STRANGER),
+        1_000
+      )
+      expect(await authorize(two, STRANGER)).toMatchObject(TOO_MANY)
+      await authorize(two, LISTED)
+      manager.grants[LISTED] = BOTH
+      expect(await authorize(two, LISTED)).toMatchObject(ALLOWED)
     })
 
     it('of one address do not use up the other strangers’', async () => {
@@ -974,10 +1122,25 @@ describe('managed Spaces', () => {
       resetTrustProxyIpHeadersConfigCacheForTests()
       try {
         const ref = await createSpace(managedBy(newManager()))
-        const from = (ip: string) => authorize(ref, STRANGER, {}, ip)
-        await spendAll('pds-space-check-client', () => from('198.51.100.1'))
-        expect(await from('198.51.100.1')).toMatchObject(TOO_MANY)
-        expect(await from('203.0.113.9')).toMatchObject(NOT_FOUND)
+        const nowhere = missing()
+        const [flood, other] = ['198.51.100.1', '203.0.113.9']
+        const reads = (about: SpaceRef) => (ip: string) =>
+          authorize(about, STRANGER, {}, ip)
+        const writes = (about: SpaceRef) => (ip: string) =>
+          notifyWrite(about, STRANGER, ip)
+        for (const [from, refused] of [
+          [reads(ref), NOT_FOUND],
+          [writes(ref), FORBIDDEN],
+          [reads(nowhere), NOT_FOUND],
+          [writes(nowhere), FORBIDDEN]
+        ] as const) {
+          await database.deleteRateLimits({
+            keyPrefix: APP_RATE_LIMIT_KEY_PREFIX
+          })
+          await spendAll('pds-space-check-client', () => from(flood), 200)
+          expect(await from(flood)).toMatchObject(TOO_MANY)
+          expect(await from(other)).toMatchObject(refused)
+        }
         expect(calls(CHECK).length).toBeLessThan(
           PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_CLIENT
         )
@@ -1003,6 +1166,40 @@ describe('managed Spaces', () => {
       asked()
       expect(await authorize(ref, FRIEND)).toEqual(UNDECIDED)
       expect(calls(CHECK)).toEqual([])
+    })
+
+    it('pay for the lookup of the app too, at the host that is asked', async () => {
+      const spendHost = (host: string) =>
+        spendAll('pds-space-check-host-unknown', () =>
+          consumePdsSpaceCheckHostRateLimit(database, { host, isKnown: false })
+        )
+      const manager = newManager({ [FRIEND]: BOTH })
+      await spendHost(manager.host)
+      const ref = await createSpace(managedBy(manager))
+      expect(await authorize(ref, FRIEND)).toEqual(UNDECIDED)
+      expect(calls(manager.host)).toEqual([])
+
+      // The app itself is another host.
+      const other = newManager({ [FRIEND]: BOTH })
+      await spendHost(`api.${other.host}`)
+      const unasked = await createSpace(managedBy(other))
+      for (let i = 0; i < 2; i += 1) {
+        expect(await authorize(unasked, FRIEND)).toEqual(UNDECIDED)
+      }
+      expect(calls(CHECK)).toEqual([])
+      // That the budget is spent says nothing of where the app is.
+      expect(calls('did.json')).toHaveLength(1)
+
+      const listed = await createSpace({
+        $type: MANAGEDSPACE,
+        managingApp: `${PLC_MANAGER}#access`
+      })
+      const lookups = () => calls(PLC_MANAGER).length
+      expect(await authorize(listed, FRIEND)).toEqual(UNDECIDED)
+      expect(lookups()).toBe(1)
+      await spendHost('plcDirectory')
+      expect(await authorize(listed, FRIEND)).toEqual(UNDECIDED)
+      expect(lookups()).toBe(1)
     })
 
     it('cost a refused stranger the same, wherever it was refused', async () => {

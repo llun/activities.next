@@ -640,10 +640,9 @@ machine or a cloud dev container only: `yarn test` leaves `test/interop/` out
   space where it may write, and verify a commit MAC and a STAR read from our
   side with its own library in its container.
 - Cursors are opaque and differ (a record path here, an AT-URI there), so pages
-  are compared, not cursors. Known differences it asserts: a managedspace policy is
-  `400 UnsupportedPolicy` here and created there, and a service token is good
-  for one call here. Not reachable there: a MAC request to an account with no
-  KEM key (`400 InvalidSpaceMac` here, a `500` there, where every account has
+  are compared, not cursors. Known difference it asserts: a service token is
+  good for one call here. Not reachable there: a MAC request to an account with
+  no KEM key (`400 InvalidSpaceMac` here, a `500` there, where every account has
   one), and sessions without a grant (our checks refuse them before the
   reference's would; the reference's password session is full access).
 - To move to a newer reference, update the image tag and digest in

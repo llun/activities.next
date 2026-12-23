@@ -13,6 +13,7 @@ import {
   askPdsManagingApp,
   spendPdsSpaceCheck
 } from './managedApp'
+import { readPdsSpaceAuthorityState } from './noticeQueue'
 import {
   type PdsManagingAppAnswer,
   hasOwnPdsSpaceShare,
@@ -41,7 +42,9 @@ export class PdsSpaceWriterForbiddenError extends PdsError {
  * if the space's policy lets it write; null when that is not news. The policy
  * is asked with the space's row held. A managed space's app is asked before
  * that, and its answer counts only if the space still names that app then; if
- * not, all is decided again. `req` is the caller's, null for a job.
+ * not, all is decided again. Nobody is asked in the name of an authority that
+ * is turned off, taken down or not allowed Spaces: that is undecided, where the
+ * other policies go on. `req` is the caller's, null for a job.
  *
  * A refused account is `PdsSpaceWriterForbiddenError`, also when there is no
  * such space, and stays a writer if it was one. `PdsSpaceUndecidedError` and
@@ -60,6 +63,10 @@ export const recordPdsSpaceRepoUpdate = async (
 ): Promise<PdsSpaceUpdate | null> => {
   const authorityDid = ref.spaceDid
   const uri = ref.toString()
+  const requireActiveAuthority = async () => {
+    const state = await readPdsSpaceAuthorityState(database, authorityDid)
+    if (state !== 'active') throw new PdsSpaceUndecidedError()
+  }
   let answer: PdsManagingAppAnswer | null = null
   for (let round = 0; round < PDS_SPACE_DECISION_ROUNDS; round += 1) {
     const space = await database.getPdsSpace({ did: authorityDid, uri })
@@ -74,7 +81,10 @@ export const recordPdsSpaceRepoUpdate = async (
     const decision = mayWrite(answer)(policy, member)
     const managingApp = readPdsManagingApp(policy)
     if (decision === 'unanswered' && managingApp !== null) {
+      await requireActiveAuthority()
       answer = await askPdsManagingApp(database, req, { ref, did, managingApp })
+      // The call can take seconds.
+      await requireActiveAuthority()
     } else if (did !== authorityDid) {
       if (decision !== true) {
         await spendPdsSpaceCheck(database, req, { ref, did })

@@ -35,12 +35,17 @@ const CHECK_TIMEOUT_MS = 10_000
 // The answer is two booleans.
 const CHECK_MAX_BODY_BYTES = 16 * 1024
 const WEB_PREFIX = 'did:web:'
+// How `outsideServiceFetch` fails on an answer it did not take.
+const ANSWERED_CODES = new Set([
+  'ERR_RESPONSE_TOO_LARGE',
+  'ERR_TOO_MANY_REDIRECTS'
+])
 
 const Answer = z.object({ read: z.boolean(), write: z.boolean() })
 
 /**
- * How often one call decides again when the space's policy changed while its
- * app was asked.
+ * How many answers one call asks for at most, when the space's policy comes to
+ * name another app while one is asked.
  */
 export const PDS_SPACE_DECISION_ROUNDS = 3
 
@@ -95,6 +100,12 @@ const readAnswer = (body: string) => {
   }
 }
 
+type NoAnswer = {
+  reason: string
+  /** Whether the app may be somewhere else than where it was looked for. */
+  isUnreached: boolean
+}
+
 const callApp = async (
   database: Database,
   {
@@ -108,7 +119,7 @@ const callApp = async (
     managingApp: string
     isKnown: boolean
   }
-): Promise<z.infer<typeof Answer> | { reason: string }> => {
+): Promise<z.infer<typeof Answer> | NoAnswer> => {
   const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS)
   const [appDid, serviceId] = managingApp.split('#')
   const spend = (host: string) =>
@@ -126,11 +137,13 @@ const callApp = async (
       ),
     { isPrivate: true, signal }
   )
-  if (origin === null) return { reason: 'no address' }
-  if (typeof origin !== 'string') return { reason: 'host budget spent' }
+  if (origin === null) return { reason: 'no address', isUnreached: true }
+  if (typeof origin !== 'string') {
+    return { reason: 'host budget spent', isUnreached: false }
+  }
   const keypair = await loadPdsRepoKeypair(database, ref.spaceDid)
   if (!(await spend(new URL(origin).hostname)).allowed) {
-    return { reason: 'host budget spent' }
+    return { reason: 'host budget spent', isUnreached: false }
   }
 
   const params = new URLSearchParams({ space: ref.toString() })
@@ -154,15 +167,18 @@ const callApp = async (
       signal,
       fetch: outsideServiceFetch
     })
-    if (statusCode < 200 || statusCode >= 300)
-      return { reason: `status ${statusCode}` }
+    if (statusCode < 200 || statusCode >= 300) {
+      return { reason: `status ${statusCode}`, isUnreached: false }
+    }
     return (
       (isJson(headers['content-type']) && readAnswer(body)) || {
-        reason: 'not an answer'
+        reason: 'not an answer',
+        isUnreached: false
       }
     )
   } catch (error) {
-    return { reason: readErrorCode(error) ?? 'request failed' }
+    const reason = readErrorCode(error) ?? 'request failed'
+    return { reason, isUnreached: !ANSWERED_CODES.has(reason) }
   }
 }
 
@@ -170,8 +186,9 @@ const callApp = async (
  * Asks the space's app whether the account may read and write it, from the app
  * `clientId` when that is proven. Spends a check first
  * (`PdsSpaceLookupLimitError` when there is none). Anything but two booleans
- * from the address the app's DID document names now, within 10 seconds, is
- * `PdsSpaceUndecidedError`; the address is then looked up again next time.
+ * from the address the app's DID document names, within 10 seconds, is
+ * `PdsSpaceUndecidedError`. The address is remembered as for any service, but
+ * looked up again next time when nothing answered there.
  */
 export const askPdsManagingApp = async (
   database: Database,
@@ -192,8 +209,10 @@ export const askPdsManagingApp = async (
     isKnown
   })
   if ('reason' in answer) {
-    const [appDid, serviceId] = managingApp.split('#')
-    forgetOutsideServiceOrigin(appDid, serviceId, ref.spaceDid)
+    if (answer.isUnreached) {
+      const [appDid, serviceId] = managingApp.split('#')
+      forgetOutsideServiceOrigin(appDid, serviceId, ref.spaceDid)
+    }
     // Only a code: an error's message can name the app's host.
     logger.info({
       message: 'The app that manages a space did not say who may use it',

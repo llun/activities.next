@@ -1014,7 +1014,9 @@ export interface PdsDatabase {
   ): Promise<{ ops: PdsSpaceRecordOp[]; cursor?: { rev: string; idx: number } }>
   /**
    * Moves the account's writer row in the authority's live space to `repoRev`,
-   * if the space's policy lets it write; an older commit changes nothing.
+   * if the space's policy lets it write; an older commit changes nothing. A
+   * new writer the member list does not name, in a managed space any but the
+   * authority, needs room under `maxWriters`.
    */
   recordPdsSpaceWriter(
     params: RecordPdsSpaceWriterParams

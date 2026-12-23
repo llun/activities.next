@@ -392,18 +392,24 @@ export const authorizePdsSpaceSync = async (
     }
   }
 
+  // Kept from one decision of this call to the next.
+  let answer: PdsManagingAppAnswer | null = null
+  let asked = 0
   const requireRead = async () => {
-    let answer: PdsManagingAppAnswer | null = null
-    for (let round = 0; round < PDS_SPACE_DECISION_ROUNDS; round += 1) {
+    for (;;) {
       const { space, member } = await readSpaceFor(database, ref, did)
       if (space && space.deletedAt !== null) throw deleted()
       const decision =
         space && isServed
           ? decideWith(answer)(space.policy, member)
           : 'accountRefused'
-      if (space && decision === 'allowed') return { space, member, answer }
+      if (space && decision === 'allowed') return { space, member }
       const managingApp = readPdsManagingApp(space?.policy ?? null)
       if (decision === 'unanswered' && managingApp !== null) {
+        if (asked === PDS_SPACE_DECISION_ROUNDS) {
+          throw new PdsSpaceUndecidedError()
+        }
+        asked += 1
         answer = await askPdsManagingApp(database, req, {
           ref,
           did,
@@ -422,14 +428,13 @@ export const authorizePdsSpaceSync = async (
           'AppNotAuthorized'
         )
       }
-      if (answer === null && did !== ref.spaceDid) {
+      if (asked === 0 && did !== ref.spaceDid) {
         await spendPdsSpaceCheck(database, req, { ref, did })
       }
       throw new PdsSpaceNotFoundError()
     }
-    throw new PdsSpaceUndecidedError()
   }
-  const { space, member, answer } = await requireRead()
+  const { space, member } = await requireRead()
 
   const share: PdsSpaceShare =
     did === ref.spaceDid
@@ -500,7 +505,7 @@ export const authorizePdsSpaceSync = async (
   })
   if (registration) {
     const { exp } = parseSpaceToken('credential', credential).payload
-    const register = (given: PdsManagingAppAnswer | null) =>
+    const register = () =>
       database.putPdsSpaceNotifyRegistration({
         spaceId: space.id,
         ...registration,
@@ -510,15 +515,16 @@ export const authorizePdsSpaceSync = async (
         reader: {
           did,
           mayRead: (policy, reader) => {
-            const decision = decideWith(given)(policy, reader)
+            const decision = decideWith(answer)(policy, reader)
             return decision === 'unanswered' ? decision : decision === 'allowed'
           }
         }
       })
-    let registered = await register(answer)
+    let registered = await register()
     if (registered === 'forbidden' || registered === 'unanswered') {
       // Decided again by the policy as it is now, which also says why not.
-      registered = await register((await requireRead()).answer)
+      await requireRead()
+      registered = await register()
     }
     if (registered === 'notFound') throw deleted()
     if (registered === 'forbidden') throw new PdsSpaceNotFoundError()
