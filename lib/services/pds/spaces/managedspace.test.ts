@@ -989,6 +989,31 @@ describe('managed Spaces', () => {
       expect(asked()).toHaveLength(PDS_SPACE_DECISION_ROUNDS)
       expect(await writersOf(ref)).toEqual([])
     })
+
+    it.each([
+      [2, 200, 1],
+      [3, 502, 0]
+    ])(
+      'the space may go to %i other apps while a syncing service signs up',
+      async (changes, status, stored) => {
+        const apps = Array.from({ length: changes + 1 }, () =>
+          newManager({ [FRIEND]: BOTH })
+        )
+        const ref = await createSpace(managedBy(apps[0]))
+        const rest = apps.slice(1)
+        const change = async () => {
+          const next = rest.shift()
+          if (next) await update(ref, managedBy(next))
+        }
+        for (const app of apps.slice(1)) app.onCheck = change
+        onConfirm = change
+        expect(await authorize(ref, FRIEND, { notify: NOTIFY })).toMatchObject({
+          status
+        })
+        expect(asked()).toHaveLength(PDS_SPACE_DECISION_ROUNDS)
+        expect(await registrationsOf(ref)).toHaveLength(stored)
+      }
+    )
   })
 
   it.each(['takendown', 'deactivated'] as const)(
@@ -1007,12 +1032,21 @@ describe('managed Spaces', () => {
       await database.updatePdsRepoStatus({ did: OWNER, status })
       const consume = vi.spyOn(database, 'consumeRateLimit')
       try {
+        // Costs a stranger what a space that is not there costs.
+        const checks = () => {
+          const spent = consume.mock.calls.filter(([{ key }]) =>
+            key.includes('space-check')
+          ).length
+          consume.mockClear()
+          return spent
+        }
         expect(await notifyWrite(ref, FRIEND)).toEqual(UNDECIDED)
+        const spent = checks()
+        expect(spent).toBeGreaterThan(0)
+        expect(await notifyWrite(missing(), FRIEND)).toMatchObject(FORBIDDEN)
+        expect(checks()).toBe(spent)
         await notifySpaceRepoUpdateJob(database, job)
         expect(asked()).toEqual([])
-        expect(
-          consume.mock.calls.filter(([{ key }]) => key.includes('space-check'))
-        ).toEqual([])
         // A space with a list needs nobody's word, and goes on.
         expect(await notifyWrite(list, FRIEND)).toMatchObject({ status: 200 })
       } finally {

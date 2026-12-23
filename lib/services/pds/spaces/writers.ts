@@ -63,10 +63,8 @@ export const recordPdsSpaceRepoUpdate = async (
 ): Promise<PdsSpaceUpdate | null> => {
   const authorityDid = ref.spaceDid
   const uri = ref.toString()
-  const requireActiveAuthority = async () => {
-    const state = await readPdsSpaceAuthorityState(database, authorityDid)
-    if (state !== 'active') throw new PdsSpaceUndecidedError()
-  }
+  const isAuthorityActive = async () =>
+    (await readPdsSpaceAuthorityState(database, authorityDid)) === 'active'
   let answer: PdsManagingAppAnswer | null = null
   for (let round = 0; round < PDS_SPACE_DECISION_ROUNDS; round += 1) {
     const space = await database.getPdsSpace({ did: authorityDid, uri })
@@ -81,10 +79,14 @@ export const recordPdsSpaceRepoUpdate = async (
     const decision = mayWrite(answer)(policy, member)
     const managingApp = readPdsManagingApp(policy)
     if (decision === 'unanswered' && managingApp !== null) {
-      await requireActiveAuthority()
+      if (!(await isAuthorityActive())) {
+        // Costs what asking about any other space costs.
+        await spendPdsSpaceCheck(database, req, { ref, did })
+        throw new PdsSpaceUndecidedError()
+      }
       answer = await askPdsManagingApp(database, req, { ref, did, managingApp })
       // The call can take seconds.
-      await requireActiveAuthority()
+      if (!(await isAuthorityActive())) throw new PdsSpaceUndecidedError()
     } else if (did !== authorityDid) {
       if (decision !== true) {
         await spendPdsSpaceCheck(database, req, { ref, did })
