@@ -1,3 +1,4 @@
+import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
 import type {
   MediaStorageSaveFileOutput,
   PresignedUrlOutput
@@ -43,6 +44,18 @@ export const throwIfActorMismatch = async (response: Response) => {
   }
 }
 
+/**
+ * Throws the server's "this does not fit in your storage" as it is worded, so
+ * the member reads that rather than a general failure.
+ */
+export const throwIfStorageFull = async (response: Response) => {
+  if (response.status !== 413 && response.status !== 422) return
+  const message = await parseApiError(response.clone(), '')
+  if (isStorageFullMessage(message)) {
+    throw new ApiRequestError(message, response.status)
+  }
+}
+
 export interface UploadMediaParams extends ExpectedActorOption {
   media: File
   thumbnail?: File
@@ -66,6 +79,7 @@ export const uploadMedia = async ({
     headers: expectedActorHeaders(expectedActorId)
   })
   await throwIfActorMismatch(response)
+  await throwIfStorageFull(response)
   if (response.status !== 200) return null
   return response.json()
 }
@@ -110,6 +124,7 @@ export const createUploadPresignedUrl = async ({
   })
   await throwIfActorMismatch(response)
   if (response.status === 404) return null
+  await throwIfStorageFull(response)
   if (response.status !== 200) {
     throw new ApiRequestError('Failed to get presigned URL', response.status)
   }
@@ -179,6 +194,7 @@ const completeUploadPresignedUrlRequest = async ({
     signal: AbortSignal.timeout(30_000)
   })
   await throwIfActorMismatch(response)
+  await throwIfStorageFull(response)
   if (response.status !== 200) {
     return { ok: false, status: response.status }
   }
@@ -244,8 +260,8 @@ const completeUploadPresignedUrlWithRetry = async ({
         }
       }
     } catch (error) {
-      // Only the actor-mismatch refusal is an ApiRequestError here; retrying
-      // as another profile can never succeed.
+      // Only a refusal that another try cannot change is an ApiRequestError
+      // here: the wrong profile, or no storage left.
       if (error instanceof ApiRequestError) throw error
       if (attempt === MAX_PRESIGNED_UPLOAD_COMPLETION_ATTEMPTS) {
         return { completed: null, shouldCleanup: true }

@@ -8,3 +8,11 @@ export class MediaValidationError extends Error {
     this.name = 'MediaValidationError'
   }
 }
+
+/** The account has no room for the file. The message is for its owner. */
+export class StorageFullError extends MediaValidationError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'StorageFullError'
+  }
+}

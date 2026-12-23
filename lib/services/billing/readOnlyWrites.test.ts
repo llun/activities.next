@@ -112,6 +112,8 @@ describe('writes of a read-only account', () => {
         "POST /api/v1/billing/checkout",
         "POST /api/v1/billing/portal",
         "POST /api/v1/billing/refresh",
+        "POST /api/v1/billing/storage",
+        "POST /api/v1/billing/storage/quote",
         "POST /api/v1/bluesky/hosted/move",
         "POST /api/v1/bookmark_folders",
         "PATCH /api/v1/bookmark_folders/[id]",

@@ -46,3 +46,15 @@ export const getBillingAccess = (
   if (days < LAPSE_DELETE_DAYS) return 'frozen'
   return 'expired'
 }
+
+/**
+ * Whether the member can have more or less extra storage: only a plan that is
+ * charged for and goes on can change.
+ */
+export const canChangeExtraStorage = (
+  row: BillingSubscription | null
+): row is BillingSubscription & { providerSubscriptionId: string } =>
+  row?.provider === 'stripe' &&
+  row.status === 'active' &&
+  !row.cancelAtPeriodEnd &&
+  row.providerSubscriptionId !== null

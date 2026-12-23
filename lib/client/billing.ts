@@ -1,5 +1,5 @@
 import type { BillingAccess } from '@/lib/services/billing/access'
-import type { BillingInterval } from '@/lib/services/billing/plans'
+import type { BillingInterval, PlanPrice } from '@/lib/services/billing/plans'
 
 import { throwApiError } from './http'
 
@@ -34,3 +34,44 @@ export const refreshBilling = async (
       "Couldn't check your payment"
     )
   ).access
+
+export type StorageQuote = {
+  /** What to pay for the rest of the period; null when nothing is due. */
+  due: PlanPrice | null
+  quotedAt: number
+}
+
+/** What it costs right now to have this many steps of extra storage. */
+export const quoteExtraStorage = async (
+  steps: number
+): Promise<StorageQuote> => {
+  const { due, quoted_at: quotedAt } = await post(
+    'storage/quote',
+    { steps },
+    "Couldn't look up the price"
+  )
+  return { due, quotedAt }
+}
+
+/**
+ * Buys or gives up extra storage. Answers with the address to pay on when the
+ * card asks for something, and null when all is done.
+ */
+export const changeExtraStorage = async ({
+  steps,
+  from,
+  quotedAt
+}: {
+  steps: number
+  /** The steps the member had when they chose. */
+  from: number
+  /** From the quote; not needed for less storage, which costs nothing. */
+  quotedAt?: number
+}): Promise<string | null> =>
+  (
+    await post(
+      'storage',
+      { steps, from, quoted_at: quotedAt },
+      "Couldn't change your storage"
+    )
+  ).url

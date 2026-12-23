@@ -34,6 +34,8 @@ const toBillingSubscription = (
   // SQLite hands booleans back as 0/1.
   cancelAtPeriodEnd: Boolean(row.cancelAtPeriodEnd),
   paidPeriods: row.paidPeriods,
+  extraStorage: row.extraStorage,
+  nextExtraStorage: row.nextExtraStorage,
   lapsedAt: row.lapsedAt ?? null,
   lapseNotice: (row.lapseNotice ?? null) as LapseNotice | null,
   createdAt: row.createdAt,

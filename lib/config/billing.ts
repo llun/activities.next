@@ -15,6 +15,8 @@ export type BillingConfig = {
   managedPayments: boolean
   /** Stripe price ids. The amounts live in Stripe only. */
   prices: Record<BillingPlan, Record<BillingInterval, string | null>>
+  /** The price of one step of extra storage; not sold until both are set. */
+  storagePrices: Record<BillingInterval, string | null>
 }
 
 const read = (value: string | undefined): string | null => value?.trim() || null
@@ -35,5 +37,9 @@ export const getBillingConfig = (): BillingConfig => ({
       month: read(process.env.ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH),
       year: read(process.env.ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR)
     }
+  },
+  storagePrices: {
+    month: read(process.env.ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH),
+    year: read(process.env.ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR)
   }
 })

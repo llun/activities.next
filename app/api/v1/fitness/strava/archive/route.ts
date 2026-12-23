@@ -9,6 +9,7 @@ import {
 } from '@/lib/services/fitness-files'
 import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
+import { describeStorageFull } from '@/lib/services/medias/quota'
 import { getQueue } from '@/lib/services/queue'
 import {
   getStravaArchiveImportBatchId,
@@ -22,7 +23,6 @@ import {
   ERROR_400,
   ERROR_403,
   ERROR_404,
-  ERROR_413,
   ERROR_422,
   ERROR_500,
   HTTP_STATUS,
@@ -455,7 +455,7 @@ export const POST = traceApiRoute(
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
-          data: ERROR_413,
+          data: { error: await describeStorageFull(database, currentActor) },
           responseStatusCode: 413
         })
       }

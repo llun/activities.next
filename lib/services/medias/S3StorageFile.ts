@@ -54,7 +54,11 @@ import {
   PresignedUploadValidationError,
   probePresignedMedia
 } from '@/lib/services/medias/presignedProbe'
-import { checkQuotaAvailable } from '@/lib/services/medias/quota'
+import {
+  checkQuotaAvailable,
+  describeStorageFull,
+  requireQuota
+} from '@/lib/services/medias/quota'
 import {
   MEDIA_OBJECT_KEY_PREFIX,
   isObjectStorageMediaKey
@@ -273,16 +277,7 @@ export class S3FileStorage implements MediaStorage {
     presignedMedia: PresigedMediaInput
   ) {
     // Check quota before generating presigned URL
-    const quotaCheck = await checkQuotaAvailable(
-      this._database,
-      actor,
-      presignedMedia.size
-    )
-    if (!quotaCheck.available) {
-      throw new Error(
-        `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
-      )
-    }
+    await requireQuota(this._database, actor, presignedMedia.size)
     await checkAnnouncedUpload(this._database, actor, presignedMedia.checksum)
 
     const { bucket } = this._config
@@ -775,7 +770,7 @@ export class S3FileStorage implements MediaStorage {
       )
       if (!quotaCheck.available) {
         throw new PresignedUploadValidationError(
-          'Storage quota exceeded once the uploaded image metadata is removed'
+          await describeStorageFull(this._database, actor)
         )
       }
     }
@@ -982,16 +977,7 @@ export class S3FileStorage implements MediaStorage {
 
     // Enforce the account quota like saveFile, so a thumbnail replacement can't
     // push usage past the limit.
-    const quotaCheck = await checkQuotaAvailable(
-      this._database,
-      actor,
-      file.size
-    )
-    if (!quotaCheck.available) {
-      throw new MediaValidationError(
-        `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
-      )
-    }
+    await requireQuota(this._database, actor, file.size)
 
     await checkUploads(this._database, actor, [file])
 
@@ -1024,16 +1010,7 @@ export class S3FileStorage implements MediaStorage {
     // are not metered afterwards: usage is counter-based and those counters are
     // maintained alongside `medias` rows, which a rendition has none of. Keep
     // renditions few and small.
-    const quotaCheck = await checkQuotaAvailable(
-      this._database,
-      actor,
-      file.size
-    )
-    if (!quotaCheck.available) {
-      throw new MediaValidationError(
-        `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
-      )
-    }
+    await requireQuota(this._database, actor, file.size)
 
     const { outputInfo, path, contentType } = await this._uploadImageToS3(
       Date.now(),

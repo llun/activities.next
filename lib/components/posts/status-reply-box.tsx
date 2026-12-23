@@ -23,6 +23,7 @@ import {
   getHeldPost
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import {
   loadLinkedBlueskyAccount,
   useLinkedBlueskyAccount
@@ -70,6 +71,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
 import { useAutoResizeTextarea } from '@/lib/hooks/useAutoResizeTextarea'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
+import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type {
   Attachment,
@@ -677,15 +679,20 @@ export const StatusReplyBox: FC<Props> = ({
               originalId: attachment.id,
               uploadedAttachment: newAttachment
             }
-          } catch {
+          } catch (error) {
             dispatch(
               updateAttachment(attachment.id, {
                 ...attachment,
                 isLoading: false
               })
             )
+            const reason =
+              error instanceof Error && isStorageFullMessage(error.message)
+                ? `: ${error.message}`
+                : ''
             throw new Error(
-              `Fail to upload ${attachment.file?.name ?? attachment.name ?? 'file'}`
+              `Fail to upload ${attachment.file?.name ?? attachment.name ?? 'file'}${reason}`,
+              { cause: error }
             )
           }
         })
@@ -1142,7 +1149,7 @@ export const StatusReplyBox: FC<Props> = ({
 
             {warningMsg ? (
               <div role="alert" className="text-xs text-destructive-text mt-2">
-                {warningMsg}
+                <StorageFullText>{warningMsg}</StorageFullText>
               </div>
             ) : null}
 

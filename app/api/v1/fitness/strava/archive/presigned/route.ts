@@ -10,6 +10,7 @@ import { getPresignedFitnessFileUrl } from '@/lib/services/fitness-files'
 import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
 import { hasSameOriginProof } from '@/lib/services/guards/sameOriginProof'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
+import { describeStorageFull } from '@/lib/services/medias/quota'
 import { getStravaArchiveSourceBatchId } from '@/lib/services/strava/archiveImport'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -145,7 +146,12 @@ export const POST = traceApiRoute(
       })
 
       if (error instanceof QuotaExceededError) {
-        return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+        return apiResponse({
+          req,
+          allowedMethods: [],
+          data: { error: await describeStorageFull(database, currentActor) },
+          responseStatusCode: HTTP_STATUS.PAYLOAD_TOO_LARGE
+        })
       }
       return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
     }

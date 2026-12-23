@@ -641,8 +641,8 @@ describe('PhotoEditorDialog', () => {
       ],
       [
         'a full quota',
-        new MediaEditError(413, 'Not enough storage left for the edited photo'),
-        'Not enough storage left for the edited photo.'
+        new MediaEditError(413, 'This does not fit in your storage.'),
+        'This does not fit in your storage.'
       ],
       [
         'the rate limit',

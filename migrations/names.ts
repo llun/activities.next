@@ -64,7 +64,8 @@ export const MIGRATION_NAMES = [
   '20261223090856_add_billing',
   '20261223100500_add_content_checks',
   '20261223130000_add_domain_contact_and_sender',
-  '20261223132500_add_domain_sign_up_limit'
+  '20261223132500_add_domain_sign_up_limit',
+  '20261223203752_add_extra_storage'
 ] as const
 
 export type MigrationName = (typeof MIGRATION_NAMES)[number]

@@ -1,4 +1,5 @@
 import { MediaEditError } from '@/lib/client/mediaEdit'
+import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
 
 export interface EditFailure {
   message: string
@@ -22,7 +23,9 @@ export const describeEditError = (error: unknown): EditFailure => {
       return {
         message: /too large/i.test(error.error)
           ? 'The edited photo is too large to save.'
-          : 'Not enough storage left for the edited photo.',
+          : isStorageFullMessage(error.error)
+            ? error.error
+            : 'Not enough storage left for the edited photo.',
         reload: false
       }
     }

@@ -1,12 +1,17 @@
 import { Database } from '@/lib/database/types'
 import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
 import { buildUploadMediaDetails } from '@/lib/services/gallery/uploadMediaDetails'
-import { MediaValidationError } from '@/lib/services/medias/errors'
+import {
+  MediaValidationError,
+  StorageFullError
+} from '@/lib/services/medias/errors'
 import { sanitizeStoredFileName } from '@/lib/services/medias/fileName'
 import { getOwnerMediaAttachment } from '@/lib/services/medias/mediaDetails'
 import {
   checkQuotaAvailable,
-  getUploadQuotaReservation
+  describeStorageFull,
+  getUploadQuotaReservation,
+  requireQuota
 } from '@/lib/services/medias/quota'
 import { readValidThumbnail } from '@/lib/services/medias/thumbnailInput'
 import {
@@ -105,16 +110,7 @@ export const saveMediaFile = async ({
 
   // Check quota before saving; see `getUploadQuotaReservation` for why the
   // thumbnail's share of it is an estimate.
-  const quotaCheck = await checkQuotaAvailable(
-    database,
-    actor,
-    getUploadQuotaReservation(media)
-  )
-  if (!quotaCheck.available) {
-    throw new MediaValidationError(
-      `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
-    )
-  }
+  await requireQuota(database, actor, getUploadQuotaReservation(media))
 
   if (!skipUploadCheck) {
     await checkUploads(database, actor, [file, media.thumbnail])
@@ -181,9 +177,7 @@ export const saveMediaFile = async ({
   )
   if (!storedQuota.available) {
     await reclaim(path, thumbnail?.path)
-    throw new MediaValidationError(
-      `Storage quota exceeded. Used: ${storedQuota.used} bytes, Limit: ${storedQuota.limit} bytes`
-    )
+    throw new StorageFullError(await describeStorageFull(database, actor))
   }
 
   // Read from the ORIGINAL bytes: the stored image is re-encoded without EXIF.

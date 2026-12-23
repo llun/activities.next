@@ -185,7 +185,7 @@ describe('mediaEdit client', () => {
     })
 
     it.each([
-      [413, 'Not enough storage left for the edited photo'],
+      [413, 'This does not fit in your storage.'],
       [429, 'Too many edits. Try again later.']
     ])('throws %i with the server message', async (status, message) => {
       fetchMock.mockResponseOnce(JSON.stringify({ error: message }), { status })

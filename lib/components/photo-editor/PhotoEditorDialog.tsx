@@ -13,6 +13,7 @@ import {
   revertMediaEdit,
   saveMediaEdit
 } from '@/lib/client/mediaEdit'
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
@@ -517,7 +518,7 @@ export const PhotoEditorDialog = ({
 
   const failureAlert = failure ? (
     <Alert
-      title={failure.message}
+      title={<StorageFullText>{failure.message}</StorageFullText>}
       action={
         failure.reload ? (
           <Button

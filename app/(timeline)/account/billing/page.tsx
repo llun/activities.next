@@ -6,16 +6,18 @@ import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { PageHeader } from '@/lib/components/page-header'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
-import { Progress } from '@/lib/components/ui/progress'
 import { getBillingConfig } from '@/lib/config/billing'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { canChangeExtraStorage } from '@/lib/services/billing/access'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { UNPAID_SIGN_UP_MS } from '@/lib/services/billing/lapse'
-import { PLAN_LIMITS } from '@/lib/services/billing/plans'
+import { PLAN_LIMITS, type PlanPrice } from '@/lib/services/billing/plans'
 import {
-  getMemberPrice,
-  getPlanPrices
+  type MemberCharges,
+  getMemberCharges,
+  getPlanPrices,
+  getStoragePrices
 } from '@/lib/services/billing/stripe/prices'
 import { checkQuotaAvailable } from '@/lib/services/medias/quota'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
@@ -24,6 +26,7 @@ import { getPayingActorFromSession } from '@/lib/utils/getActorFromSession'
 import { CheckoutReturn } from './CheckoutReturn'
 import { MembershipSection } from './MembershipSection'
 import { PayCard } from './PayCard'
+import { type ExtraStorage, StorageSection } from './StorageSection'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +36,18 @@ export const metadata: Metadata = {
 
 interface Props {
   searchParams: Promise<{ checkout?: string | string[] }>
+}
+
+// The plan and the extra storage are one payment. Null when it is not known.
+const getNextPayment = (
+  charges: MemberCharges | null,
+  extraSteps: number
+): PlanPrice | null => {
+  if (!charges) return null
+  const { plan, storageStep } = charges
+  if (extraSteps === 0) return plan
+  if (storageStep?.currency !== plan.currency) return null
+  return { ...plan, amount: plan.amount + storageStep.amount * extraSteps }
 }
 
 /**
@@ -83,13 +98,33 @@ const Page = async ({ searchParams }: Props) => {
   }
 
   const isStripe = plan.provider === 'stripe'
-  const [price, { used, limit }, actors] = await Promise.all([
+  const [charges, storagePrices, { used, limit }, actors] = await Promise.all([
     isStripe && plan.providerSubscriptionId && plan.lapsedAt === null
-      ? getMemberPrice(plan.providerSubscriptionId)
+      ? getMemberCharges(plan.providerSubscriptionId)
       : null,
+    getStoragePrices(),
     checkQuotaAvailable(database, actor, 0),
     database.getActorsForAccount({ accountId: account.id })
   ])
+  const interval = plan.billingInterval
+  const storagePrice =
+    charges?.storageStep ?? (interval && storagePrices?.[interval]) ?? null
+  const hasExtraStorage = plan.extraStorage > 0 || plan.nextExtraStorage > 0
+  const extraStorage: ExtraStorage | null =
+    interval &&
+    plan.currentPeriodEnd !== null &&
+    canChangeExtraStorage(plan) &&
+    (storagePrices || hasExtraStorage)
+      ? {
+          now: plan.extraStorage,
+          next: plan.nextExtraStorage,
+          interval,
+          price: storagePrice,
+          periodEnd: plan.currentPeriodEnd,
+          pending: charges?.pendingStorage ?? null,
+          isSold: storagePrices !== null
+        }
+      : null
 
   return (
     <div className="space-y-6">
@@ -109,23 +144,17 @@ const Page = async ({ searchParams }: Props) => {
           cancelAtPeriodEnd: plan.cancelAtPeriodEnd,
           lapsedAt: plan.lapsedAt
         }}
-        price={price}
+        price={charges?.plan ?? null}
+        nextPayment={getNextPayment(charges, plan.nextExtraStorage)}
         hasPaymentPage={isStripe && Boolean(plan.providerCustomerId)}
+      />
+      <StorageSection
+        usedBytes={used}
+        limitBytes={limit}
+        extra={extraStorage}
       />
       <Section title="What your plan includes">
         <FramedList aria-label="What your plan includes">
-          <FramedListItem className="space-y-2 text-sm">
-            <div className="flex flex-wrap justify-between gap-x-3">
-              <span className="font-medium">Photos, videos and activities</span>
-              <span className="text-muted-foreground">
-                {formatFileSize(used)} of {formatFileSize(limit)}
-              </span>
-            </div>
-            <Progress
-              aria-label="Storage used"
-              value={Math.min(100, (used / limit) * 100)}
-            />
-          </FramedListItem>
           <FramedListItem className="flex flex-wrap justify-between gap-x-3 text-sm">
             <span className="font-medium">Profiles</span>
             <span className="text-muted-foreground">

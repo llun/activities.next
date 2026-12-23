@@ -8,8 +8,12 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
+import { EXTRA_STORAGE_PRICES_ENV } from '@/lib/config/environmentTemplates'
 import { describePlanPrice } from '@/lib/services/billing/planPrice'
-import type { PlanPrices } from '@/lib/services/billing/plans'
+import {
+  EXTRA_STORAGE_STEP_BYTES,
+  type PlanPrices
+} from '@/lib/services/billing/plans'
 import {
   ADMIN_DOMAIN_FIELD_LIMITS,
   type AdminDomainDetail
@@ -18,10 +22,13 @@ import {
   DEFAULT_DAILY_SIGN_UPS,
   MAX_DAILY_SIGN_UPS
 } from '@/lib/services/domains/signUpLimit'
+import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 interface Props {
   domain: AdminDomainDetail
   prices: PlanPrices | null
+  /** One step of extra storage; null while none is sold. */
+  storagePrices: PlanPrices | null
   onSaved: (domain: AdminDomainDetail) => void
 }
 
@@ -39,7 +46,12 @@ type Values = ReturnType<typeof pickValues>
  * many can join in a day, and the domain's own contact and sender address,
  * which paid sign-ups need. What is still missing is in the list below it.
  */
-export const DomainPaidPlanBox: FC<Props> = ({ domain, prices, onSaved }) => {
+export const DomainPaidPlanBox: FC<Props> = ({
+  domain,
+  prices,
+  storagePrices,
+  onSaved
+}) => {
   const [values, setValues] = useState(() => pickValues(domain))
   const [baseline, setBaseline] = useState(values)
   const [saving, setSaving] = useState(false)
@@ -119,9 +131,18 @@ export const DomainPaidPlanBox: FC<Props> = ({ domain, prices, onSaved }) => {
         label="Plan"
         htmlFor="domain-plan"
         help={
-          prices
-            ? `What people pay for when they sign up here. Prices come from Stripe: ${describePlanPrice(prices.month, 'month')}, ${describePlanPrice(prices.year, 'year')}.`
-            : 'What people pay for when they sign up here. Prices come from Stripe.'
+          <>
+            {prices
+              ? `What people pay for when they sign up here. Prices come from Stripe: ${describePlanPrice(prices.month, 'month')}, ${describePlanPrice(prices.year, 'year')}.`
+              : 'What people pay for when they sign up here. Prices come from Stripe.'}
+            {isPaid ? (
+              <span className="mt-1 block wrap-anywhere">
+                {storagePrices
+                  ? `Members can add storage, for every ${formatFileSize(EXTRA_STORAGE_STEP_BYTES)}: ${describePlanPrice(storagePrices.month, 'month')}, ${describePlanPrice(storagePrices.year, 'year')}.`
+                  : `Members cannot buy more storage until ${EXTRA_STORAGE_PRICES_ENV} are set, both active in Stripe.`}
+              </span>
+            ) : null}
+          </>
         }
       >
         <Select

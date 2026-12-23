@@ -784,6 +784,32 @@ describe('DomainSettings', () => {
       expect(
         screen.getByText(/Prices come from Stripe: \$1 a month, \$12 a year\./)
       ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          /^Members cannot buy more storage until ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR are set/
+        )
+      ).toBeInTheDocument()
+    })
+
+    it('says what members pay for more storage', () => {
+      render(
+        <DomainSettings
+          domain={PAID}
+          primaryDomain="social.example"
+          server={SERVER}
+          scope={SCOPE}
+          pdsHostname={null}
+          storagePrices={{
+            month: { amount: 100, currency: 'USD' },
+            year: { amount: 1200, currency: 'USD' }
+          }}
+        />
+      )
+      expect(
+        screen.getByText(
+          'Members can add storage, for every 5 GB: $1 a month, $12 a year.'
+        )
+      ).toBeInTheDocument()
     })
 
     it('lists what is done and what is missing, and where to set it', () => {

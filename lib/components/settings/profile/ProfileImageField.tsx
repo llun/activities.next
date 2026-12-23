@@ -3,6 +3,7 @@
 import { ImagePlus, Loader2, Trash2 } from 'lucide-react'
 import { FC, useId, useRef, useState } from 'react'
 
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { uploadProfileImage } from '@/lib/components/settings/uploadProfileImage'
 import { FormRow } from '@/lib/components/surface/FormRow'
@@ -167,7 +168,7 @@ export const ProfileImageField: FC<Props> = ({
                 role="alert"
                 className="text-destructive-text text-xs"
               >
-                {shownImageError}
+                <StorageFullText>{shownImageError}</StorageFullText>
               </p>
             ) : null}
           </div>

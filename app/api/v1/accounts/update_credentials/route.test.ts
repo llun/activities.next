@@ -6,6 +6,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { deleteServerSetting } from '@/lib/database/testing/fixtures'
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
 import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
+import { StorageFullError } from '@/lib/services/medias/errors'
 import { uploadImageFixture } from '@/lib/services/medias/uploadImage.fixture'
 import { enqueueHostedBlueskyProfileSync } from '@/lib/services/pds/profileQueue'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
@@ -604,6 +605,20 @@ describe('PATCH /api/v1/accounts/update_credentials', () => {
     expect(saveMediaMock).not.toHaveBeenCalled()
     expect(updateActor).not.toHaveBeenCalled()
     updateActor.mockRestore()
+  })
+
+  it('says so when an image does not fit in the storage', async () => {
+    const error = 'This does not fit in your storage.'
+    ;(saveMedia as jest.Mock).mockRejectedValueOnce(new StorageFullError(error))
+    const form = new FormData()
+    form.set('avatar', await pngBlob(), 'avatar.png')
+
+    const response = await PATCH(createRequest(form), {
+      params: Promise.resolve({})
+    })
+
+    expect(response.status).toBe(422)
+    await expect(response.json()).resolves.toEqual({ error })
   })
 
   // Regression (F138): MediaSchema admits video and audio and only checks the

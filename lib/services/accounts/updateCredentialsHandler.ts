@@ -29,7 +29,10 @@ import {
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
 import { ACCEPTED_IMAGE_TYPES } from '@/lib/services/medias/constants'
-import { MediaValidationError } from '@/lib/services/medias/errors'
+import {
+  MediaValidationError,
+  StorageFullError
+} from '@/lib/services/medias/errors'
 import { readValidThumbnail } from '@/lib/services/medias/thumbnailInput'
 import {
   MediaSchema,
@@ -327,11 +330,11 @@ export const updateCredentialsHandler = (
           database,
           currentActor.account?.id
         ))
-      const invalidImageResponse = () =>
+      const invalidImageResponse = (error = 'Invalid image file') =>
         apiResponse({
           req,
           allowedMethods: corsHeaders,
-          data: { error: 'Invalid image file' },
+          data: { error },
           responseStatusCode: 422
         })
       if (hasInvalidImage) return invalidImageResponse()
@@ -378,6 +381,9 @@ export const updateCredentialsHandler = (
           currentActor.account?.id,
           savedImages
         )
+        if (error instanceof StorageFullError) {
+          return invalidImageResponse(error.message)
+        }
         if (error instanceof MediaValidationError) {
           return invalidImageResponse()
         }

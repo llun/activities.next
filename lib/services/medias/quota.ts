@@ -1,9 +1,14 @@
 import { getConfig } from '@/lib/config'
+import { getBillingConfig } from '@/lib/config/billing'
 import { Database } from '@/lib/database/types'
+import { canChangeExtraStorage } from '@/lib/services/billing/access'
 import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
+import { MAX_EXTRA_STORAGE_STEPS } from '@/lib/services/billing/plans'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { DEFAULT_QUOTA_PER_ACCOUNT } from './constants'
+import { StorageFullError } from './errors'
+import { getStorageFullMessage } from './storageFull'
 import type { MediaSchema } from './types'
 
 /**
@@ -54,6 +59,41 @@ export const checkQuotaAvailable = async (
 
   const available = used + requiredBytes <= limit
   return { available, used, limit }
+}
+
+/** What to tell the owner of an account that has no room for a file. */
+export const describeStorageFull = async (
+  database: Pick<Database, 'getBillingSubscription' | 'getActorFromId'>,
+  actor: Pick<Actor, 'id'>
+): Promise<string> => {
+  const { month, year } = getBillingConfig().storagePrices
+  const accountId =
+    month && year
+      ? (await database.getActorFromId({ id: actor.id }))?.account?.id
+      : null
+  const subscription = accountId
+    ? await database.getBillingSubscription({ accountId })
+    : null
+  return getStorageFullMessage(
+    canChangeExtraStorage(subscription) &&
+      subscription.extraStorage < MAX_EXTRA_STORAGE_STEPS
+  )
+}
+
+/** Refuses a file the account has no room for. */
+export const requireQuota = async (
+  database: Database,
+  actor: Pick<Actor, 'id'>,
+  requiredBytes: number
+): Promise<void> => {
+  const { available } = await checkQuotaAvailable(
+    database,
+    actor,
+    requiredBytes
+  )
+  if (!available) {
+    throw new StorageFullError(await describeStorageFull(database, actor))
+  }
 }
 
 // What one upload should reserve. `createMedia` meters the original's STORED

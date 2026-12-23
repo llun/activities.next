@@ -9,7 +9,10 @@ import { getPdsConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getAdminAnnouncement } from '@/lib/services/announcements/adminAnnouncement'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
-import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
+import {
+  getPlanPrices,
+  getStoragePrices
+} from '@/lib/services/billing/stripe/prices'
 import { readDomainRouteParam } from '@/lib/services/domains/adminDomainTypes'
 import {
   getAdminDomain,
@@ -74,7 +77,8 @@ const Page = async ({ params }: Props) => {
     everyDomainAnnouncements,
     reports,
     settings,
-    planPrices
+    planPrices,
+    storagePrices
   ] = await Promise.all([
     database.getOwnInstanceRules({ domain: null }),
     // The primary has no rules of its own: its rules are the server rules.
@@ -89,7 +93,8 @@ const Page = async ({ params }: Props) => {
       limit: OPEN_REPORTS_FETCH_LIMIT
     }),
     getResolvedServerSettings(database),
-    isPrimary ? null : getPlanPrices('shared')
+    isPrimary ? null : getPlanPrices('shared'),
+    isPrimary ? null : getStoragePrices()
   ])
 
   const scope: DomainPageScope = {
@@ -131,6 +136,7 @@ const Page = async ({ params }: Props) => {
       pdsHostname={pdsHostname}
       pdsClientSignIn={pdsEntry?.clientSignIn ?? false}
       planPrices={planPrices}
+      storagePrices={storagePrices}
     />
   )
 }

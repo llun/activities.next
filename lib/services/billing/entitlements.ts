@@ -1,7 +1,12 @@
 import type { Database } from '@/lib/database/types'
 
 import { type BillingAccess, getBillingAccess } from './access'
-import { type BillingPlan, PLAN_LIMITS, type PlanLimits } from './plans'
+import {
+  type BillingPlan,
+  EXTRA_STORAGE_STEP_BYTES,
+  PLAN_LIMITS,
+  type PlanLimits
+} from './plans'
 
 /**
  * What an account's plan gives it. An account with no plan (every account on
@@ -19,9 +24,15 @@ export const getAccountEntitlements = async (
 ): Promise<AccountEntitlements> => {
   const subscription = await database.getBillingSubscription({ accountId })
   if (!subscription) return { plan: null, limits: null, access: 'full' }
+  const limits = PLAN_LIMITS[subscription.plan]
   return {
     plan: subscription.plan,
-    limits: PLAN_LIMITS[subscription.plan],
+    limits: {
+      ...limits,
+      storageBytes:
+        limits.storageBytes +
+        subscription.extraStorage * EXTRA_STORAGE_STEP_BYTES
+    },
     access: getBillingAccess(subscription, now)
   }
 }

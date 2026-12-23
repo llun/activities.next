@@ -36,6 +36,11 @@ export type BillingSubscription = {
   cancelAtPeriodEnd: boolean
   // How many periods were paid for.
   paidPeriods: number
+  // Steps of extra storage (lib/services/billing/plans.ts): what the account
+  // has now, and what the next period is paid for. They differ after a member
+  // asked for less, which counts from the next period on.
+  extraStorage: number
+  nextExtraStorage: number
   // When payment stopped: set while `status` is 'canceled', null otherwise.
   lapsedAt: number | null
   // The newest email sent about the lapse; null while `lapsedAt` is.
@@ -57,6 +62,8 @@ export type SaveBillingSubscriptionParams = {
   currentPeriodEnd?: number | null
   cancelAtPeriodEnd?: boolean
   paidPeriods?: number
+  extraStorage?: number
+  nextExtraStorage?: number
   // Used with status 'canceled' only.
   lapsedAt?: number
 }

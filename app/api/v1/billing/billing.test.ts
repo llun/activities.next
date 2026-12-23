@@ -8,6 +8,8 @@ import { createFakeStripe } from '@/lib/services/billing/stripe/fakeStripe.testU
 import { POST as checkout } from './checkout/route'
 import { POST as portal } from './portal/route'
 import { POST as refresh } from './refresh/route'
+import { POST as quote } from './storage/quote/route'
+import { POST as storage } from './storage/route'
 
 const mocks = vi.hoisted(() => ({
   stripe: null as ReturnType<typeof createFakeStripe> | null,
@@ -161,6 +163,104 @@ describe('billing routes', () => {
     await expect(call(portal)).resolves.toMatchObject({ status: 200 })
   })
 
+  it('sells extra storage at the price that was shown', async () => {
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
+    await expect(call(quote, { steps: 1 })).resolves.toMatchObject({
+      status: 409
+    })
+    const { id } = fake.subscribe({ server: 'llun.test', accountId })
+    await database.saveBillingSubscription({
+      accountId,
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      providerSubscriptionId: id,
+      billingInterval: 'month'
+    })
+    const { status, body } = await call(quote, { steps: 2 })
+    expect({ status, body }).toEqual({
+      status: 200,
+      body: {
+        due: { amount: 100, currency: 'USD' },
+        quoted_at: expect.any(Number)
+      }
+    })
+    const buy = { steps: 2, from: 0, quoted_at: body.quoted_at }
+    await expect(call(storage, { steps: 2, from: 0 })).resolves.toMatchObject({
+      status: 409
+    })
+    await expect(call(storage, buy)).resolves.toEqual({
+      status: 200,
+      body: { url: null },
+      cache: 'no-store'
+    })
+    await expect(call(storage, buy)).resolves.toMatchObject({ status: 409 })
+    fake.holdPayments()
+    const more = await call(quote, { steps: 3 })
+    await expect(
+      call(storage, { steps: 3, from: 2, quoted_at: more.body.quoted_at })
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { url: expect.stringContaining('https://pay.example/in_') }
+    })
+    await expect(call(quote, { steps: 4 })).resolves.toMatchObject({
+      status: 409,
+      body: { error: expect.stringContaining('still open') }
+    })
+    for (const steps of [-1, 1.5, 21, '1', null]) {
+      await expect(call(quote, { steps })).resolves.toMatchObject({
+        status: 422
+      })
+      await expect(call(storage, { steps, from: 2 })).resolves.toMatchObject({
+        status: 422
+      })
+    }
+  })
+
+  it('lets a suspended member have less storage, but not more', async () => {
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
+    const subscription = fake.subscribe(
+      { server: 'llun.test', accountId },
+      { customer: 'cus_less' }
+    )
+    subscription.extra = { id: 'si_1', price: 'price_gm', quantity: 1 }
+    await database.saveBillingSubscription({
+      accountId,
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      providerSubscriptionId: subscription.id
+    })
+    const [actor] = await database.getActorsForAccount({ accountId })
+    await database.setActorSuspended({ actorId: actor.id, suspended: true })
+    const quoted_at = Math.floor(Date.now() / 1000)
+    await expect(
+      call(storage, { steps: 2, from: 1, quoted_at })
+    ).resolves.toMatchObject({ status: 403 })
+    await expect(call(storage, { steps: 0, from: 1 })).resolves.toMatchObject({
+      status: 200
+    })
+    expect(subscription.extra).toBeNull()
+  })
+
+  it('counts looking up prices apart from paying', async () => {
+    const { id } = fake.subscribe({ server: 'llun.test', accountId })
+    await database.saveBillingSubscription({
+      accountId,
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      providerSubscriptionId: id
+    })
+    for (let index = 0; index < 60; index += 1) {
+      expect((await call(quote, { steps: 0 })).status).toBe(200)
+    }
+    expect((await call(quote, { steps: 0 })).status).toBe(429)
+    expect((await call(refresh)).status).toBe(200)
+  })
+
   it('does not pass on what went wrong at Stripe', async () => {
     await lapse(1)
     fake.failOn('checkout', 400, { error: { code: 'x', message: 'secret' } })
@@ -187,7 +287,7 @@ describe('billing routes', () => {
   it('is not there on a server that sells nothing', async () => {
     await lapse(1, 'cus_none')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', '')
-    for (const route of [checkout, portal, refresh]) {
+    for (const route of [checkout, portal, refresh, quote, storage]) {
       await expect(call(route, { interval: 'month' })).resolves.toMatchObject({
         status: 404
       })

@@ -1,6 +1,11 @@
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
-import { clearPlanPrices, getMemberPrice, getPlanPrices } from './prices'
+import {
+  clearPlanPrices,
+  getMemberCharges,
+  getPlanPrices,
+  getStoragePrices
+} from './prices'
 
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({ safeRemoteFetch: vi.fn() }))
 
@@ -92,12 +97,36 @@ describe('getPlanPrices', () => {
   )
 })
 
-describe('getMemberPrice', () => {
+describe('getStoragePrices', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('has none until both are set, and then reads them like a plan', async () => {
+    clearPlanPrices()
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_secret')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'gm')
+    await expect(getStoragePrices()).resolves.toBeNull()
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'gy')
+    stripeHas({ gm: price('month', 100), gy: price('year', 1200) })
+    await expect(getStoragePrices()).resolves.toMatchObject({
+      month: { amount: 100 },
+      year: { amount: 1200 }
+    })
+  })
+})
+
+describe('getMemberCharges', () => {
   const stripeAnswers = (statusCode: number, body: object) =>
     vi.mocked(safeRemoteFetch).mockResolvedValue({
       statusCode,
       body: JSON.stringify(body)
     } as Awaited<ReturnType<typeof safeRemoteFetch>>)
+
+  const item = (id: string, amount: number, quantity: number) => ({
+    id: `si_${id}`,
+    quantity,
+    current_period_end: 1800000000,
+    price: { id, unit_amount: amount, currency: 'usd' }
+  })
 
   beforeEach(() => {
     vi.mocked(safeRemoteFetch).mockReset()
@@ -108,15 +137,50 @@ describe('getMemberPrice', () => {
   it("reads the price of the member's own subscription, archived or not", async () => {
     stripeAnswers(200, {
       id: 'sub_1',
-      items: { data: [{ price: price('year', 900, { active: false }) }] }
+      items: { data: [item('price_year', 900, 1)] }
     })
-    await expect(getMemberPrice('sub_1')).resolves.toEqual({
-      amount: 900,
-      currency: 'USD'
+    await expect(getMemberCharges('sub_1')).resolves.toEqual({
+      plan: { amount: 900, currency: 'USD' },
+      storageStep: null,
+      pendingStorage: null
     })
     expect(String(vi.mocked(safeRemoteFetch).mock.calls[0][0].url)).toMatch(
-      /\/subscriptions\/sub_1$/
+      /\/subscriptions\/sub_1\?/
     )
+  })
+
+  it('reads what extra storage costs, and more of it that waits to be paid', async () => {
+    const hosted = { hosted_invoice_url: 'https://pay.example/in_1' }
+    const plan = item('price_plan', 100, 1)
+    stripeAnswers(200, {
+      id: 'sub_1',
+      metadata: { storage_price: 'price_old' },
+      latest_invoice: hosted,
+      items: { data: [item('price_old', 80, 2), plan] }
+    })
+    const charges = {
+      plan: { amount: 100, currency: 'USD' },
+      storageStep: { amount: 80, currency: 'USD' },
+      pendingStorage: null
+    }
+    await expect(getMemberCharges('sub_1')).resolves.toEqual(charges)
+
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_new')
+    // All items or only the changed one: Stripe does not say which.
+    const more = item('price_new', 90, 3)
+    for (const waiting of [[plan, more], [more]]) {
+      stripeAnswers(200, {
+        id: 'sub_1',
+        latest_invoice: hosted,
+        items: { data: [plan] },
+        pending_update: { subscription_items: waiting }
+      })
+      await expect(getMemberCharges('sub_1')).resolves.toEqual({
+        ...charges,
+        storageStep: null,
+        pendingStorage: { steps: 3, url: 'https://pay.example/in_1' }
+      })
+    }
   })
 
   it.each([
@@ -124,6 +188,6 @@ describe('getMemberPrice', () => {
     [200, { id: 'sub_1', items: { data: [] } }]
   ])('knows no price when Stripe answers %i %o', async (status, body) => {
     stripeAnswers(status, body)
-    await expect(getMemberPrice('sub_1')).resolves.toBeNull()
+    await expect(getMemberCharges('sub_1')).resolves.toBeNull()
   })
 })

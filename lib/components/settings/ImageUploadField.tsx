@@ -3,6 +3,7 @@
 import { Loader2, Upload, X } from 'lucide-react'
 import { FC, SyntheticEvent, useEffect, useRef, useState } from 'react'
 
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { uploadProfileImage } from '@/lib/components/settings/uploadProfileImage'
 import { FormRow } from '@/lib/components/surface/FormRow'
@@ -232,7 +233,7 @@ export const ImageUploadField: FC<ImageUploadFieldProps> = ({
               role="alert"
               className="text-destructive-text text-sm"
             >
-              {uploadError}
+              <StorageFullText>{uploadError}</StorageFullText>
             </p>
           )}
         </div>

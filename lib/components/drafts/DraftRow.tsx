@@ -23,6 +23,7 @@ import {
   getDraftBlob,
   resumeQueue
 } from '@/lib/client/drafts'
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { useDrafts } from '@/lib/components/drafts/DraftsProvider'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
@@ -245,7 +246,7 @@ export const DraftRow: FC<Props> = ({
           <Badge tone={chip.tone}>{chip.label}</Badge>
           {queue?.reason ? (
             <p className="text-muted-foreground text-sm break-words">
-              {queue.reason}
+              <StorageFullText>{queue.reason}</StorageFullText>
             </p>
           ) : null}
         </div>

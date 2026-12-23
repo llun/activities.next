@@ -409,7 +409,7 @@ describe('LocalFileStorage image output format', () => {
     )
 
     await expect(createStorage().saveFile(actor, { file })).rejects.toThrow(
-      'Storage quota exceeded'
+      'This does not fit in your storage.'
     )
     expect(database.createMedia).not.toHaveBeenCalled()
     await expect(fs.readdir(mediaRoot)).resolves.toEqual([])
