@@ -4,7 +4,10 @@ import path from 'node:path'
 
 import { POST as shareHeatmap } from '@/app/api/v1/accounts/[id]/fitness-route-heatmap/share/route'
 import { POST as setName } from '@/app/api/v1/accounts/name/route'
-import { POST as setProfile } from '@/app/api/v1/accounts/profile/route'
+import {
+  PATCH as editProfile,
+  POST as setProfile
+} from '@/app/api/v1/accounts/profile/route'
 import { POST as setReading } from '@/app/api/v1/accounts/reading-preferences/route'
 import { POST as presignArchive } from '@/app/api/v1/fitness/strava/archive/presigned/route'
 import { POST as bookmark } from '@/app/api/v1/statuses/[id]/bookmark/route'
@@ -53,100 +56,113 @@ type Handler = (
   context: { params: Promise<Record<string, string>> }
 ) => Promise<Response> | Response
 
-const WRITE_METHOD = /export const (POST|PUT|PATCH)\b/
+const WRITE_METHODS = /export const (POST|PUT|PATCH)\b/g
+const getWriteMethods = (route: string) =>
+  [
+    ...fs.readFileSync(`app${route}/route.ts`, 'utf8').matchAll(WRITE_METHODS)
+  ].map(([, method]) => method)
 
 // Every route a signed-in person writes through, as `/api/v1/x/[id]`.
 const writeRoutes = fs
   .readdirSync('app/api', { recursive: true, encoding: 'utf8' })
   .filter((file) => path.basename(file) === 'route.ts')
-  .filter((file) =>
-    WRITE_METHOD.test(fs.readFileSync(path.join('app/api', file), 'utf8'))
-  )
   .map((file) => `/api/${path.dirname(file)}`)
+  .filter((route) => getWriteMethods(route).length > 0)
   .toSorted()
 
 describe('writes of a read-only account', () => {
   it('allows exactly these routes', () => {
     // A route that appears here is open to an account that does not pay. Check
     // that nobody else sees what it changes before adding it.
-    expect(writeRoutes.filter((route) => isAllowedWhenReadOnly('POST', route)))
-      .toMatchInlineSnapshot(`
+    expect(
+      writeRoutes.flatMap((route) =>
+        getWriteMethods(route)
+          .filter((method) => isAllowedWhenReadOnly(method, route))
+          .map((method) => `${method} ${route}`)
+      )
+    ).toMatchInlineSnapshot(`
       [
-        "/api/oauth/userinfo",
-        "/api/v1/account/archives",
-        "/api/v1/accounts/[id]/block",
-        "/api/v1/accounts/[id]/mute",
-        "/api/v1/accounts/[id]/note",
-        "/api/v1/accounts/[id]/remove_from_followers",
-        "/api/v1/accounts/[id]/unblock",
-        "/api/v1/accounts/[id]/unendorse",
-        "/api/v1/accounts/[id]/unfollow",
-        "/api/v1/accounts/[id]/unmute",
-        "/api/v1/accounts/[id]/unpin",
-        "/api/v1/accounts/aliases",
-        "/api/v1/accounts/birthdate",
-        "/api/v1/accounts/email",
-        "/api/v1/accounts/email-notifications",
-        "/api/v1/accounts/email/verify",
-        "/api/v1/accounts/migration",
-        "/api/v1/accounts/navigation-preferences",
-        "/api/v1/accounts/password",
-        "/api/v1/accounts/profile",
-        "/api/v1/accounts/push-notifications",
-        "/api/v1/accounts/reading-preferences",
-        "/api/v1/actors/cancel-deletion",
-        "/api/v1/actors/default",
-        "/api/v1/actors/delete",
-        "/api/v1/actors/switch",
-        "/api/v1/announcements/[id]/dismiss",
-        "/api/v1/bluesky/hosted/move",
-        "/api/v1/bookmark_folders",
-        "/api/v1/bookmark_folders/[id]",
-        "/api/v1/conversations/[id]/read",
-        "/api/v1/domain_blocks",
-        "/api/v1/emails/confirmations",
-        "/api/v1/filters",
-        "/api/v1/filters/[id]",
-        "/api/v1/fitness/general",
-        "/api/v1/follow_requests/[id]/reject",
-        "/api/v1/gallery/albums/membership",
-        "/api/v1/gallery/settings",
-        "/api/v1/held_posts/[id]/appeal",
-        "/api/v1/markers",
-        "/api/v1/notifications",
-        "/api/v1/notifications/[id]",
-        "/api/v1/notifications/[id]/dismiss",
-        "/api/v1/notifications/clear",
-        "/api/v1/notifications/policy",
-        "/api/v1/notifications/read",
-        "/api/v1/notifications/requests/[id]/accept",
-        "/api/v1/notifications/requests/[id]/dismiss",
-        "/api/v1/notifications/requests/accept",
-        "/api/v1/notifications/requests/dismiss",
-        "/api/v1/push/subscribe",
-        "/api/v1/push/subscription",
-        "/api/v1/reports",
-        "/api/v1/statuses/[id]/bookmark",
-        "/api/v1/statuses/[id]/bookmark_folder",
-        "/api/v1/statuses/[id]/mute",
-        "/api/v1/statuses/[id]/quotes/[quoting_status_id]/revoke",
-        "/api/v1/statuses/[id]/translate",
-        "/api/v1/statuses/[id]/unbookmark",
-        "/api/v1/statuses/[id]/unfavourite",
-        "/api/v1/statuses/[id]/unmute",
-        "/api/v1/statuses/[id]/unpin",
-        "/api/v1/statuses/[id]/unreact/[name]",
-        "/api/v1/statuses/[id]/unreblog",
-        "/api/v1/statuses/reconcile",
-        "/api/v1/tags/[tag]/unfeature",
-        "/api/v1/tags/[tag]/unfollow",
-        "/api/v2/filters",
-        "/api/v2/filters/[id]",
-        "/api/v2/filters/[id]/keywords",
-        "/api/v2/filters/[id]/statuses",
-        "/api/v2/filters/keywords/[id]",
-        "/api/v2/notifications/[group_key]/dismiss",
-        "/api/v2/notifications/policy",
+        "POST /api/oauth/userinfo",
+        "POST /api/v1/account/archives",
+        "POST /api/v1/accounts/[id]/block",
+        "POST /api/v1/accounts/[id]/mute",
+        "POST /api/v1/accounts/[id]/note",
+        "POST /api/v1/accounts/[id]/remove_from_followers",
+        "POST /api/v1/accounts/[id]/unblock",
+        "POST /api/v1/accounts/[id]/unendorse",
+        "POST /api/v1/accounts/[id]/unfollow",
+        "POST /api/v1/accounts/[id]/unmute",
+        "POST /api/v1/accounts/[id]/unpin",
+        "POST /api/v1/accounts/aliases",
+        "POST /api/v1/accounts/birthdate",
+        "POST /api/v1/accounts/email",
+        "POST /api/v1/accounts/email-notifications",
+        "POST /api/v1/accounts/email/verify",
+        "POST /api/v1/accounts/migration",
+        "POST /api/v1/accounts/navigation-preferences",
+        "POST /api/v1/accounts/password",
+        "POST /api/v1/accounts/profile",
+        "POST /api/v1/accounts/push-notifications",
+        "POST /api/v1/accounts/reading-preferences",
+        "POST /api/v1/actors/cancel-deletion",
+        "POST /api/v1/actors/default",
+        "POST /api/v1/actors/delete",
+        "POST /api/v1/actors/switch",
+        "POST /api/v1/announcements/[id]/dismiss",
+        "POST /api/v1/bluesky/hosted/move",
+        "POST /api/v1/bookmark_folders",
+        "PATCH /api/v1/bookmark_folders/[id]",
+        "POST /api/v1/conversations/[id]/read",
+        "POST /api/v1/domain_blocks",
+        "POST /api/v1/emails/confirmations",
+        "POST /api/v1/filters",
+        "PUT /api/v1/filters/[id]",
+        "PATCH /api/v1/filters/[id]",
+        "POST /api/v1/fitness/general",
+        "POST /api/v1/follow_requests/[id]/reject",
+        "POST /api/v1/gallery/albums/membership",
+        "PUT /api/v1/gallery/settings",
+        "POST /api/v1/held_posts/[id]/appeal",
+        "POST /api/v1/markers",
+        "POST /api/v1/notifications",
+        "POST /api/v1/notifications/[id]",
+        "POST /api/v1/notifications/[id]/dismiss",
+        "POST /api/v1/notifications/clear",
+        "PUT /api/v1/notifications/policy",
+        "PATCH /api/v1/notifications/policy",
+        "POST /api/v1/notifications/read",
+        "POST /api/v1/notifications/requests/[id]/accept",
+        "POST /api/v1/notifications/requests/[id]/dismiss",
+        "POST /api/v1/notifications/requests/accept",
+        "POST /api/v1/notifications/requests/dismiss",
+        "POST /api/v1/push/subscribe",
+        "POST /api/v1/push/subscription",
+        "PUT /api/v1/push/subscription",
+        "POST /api/v1/reports",
+        "POST /api/v1/statuses/[id]/bookmark",
+        "PUT /api/v1/statuses/[id]/bookmark_folder",
+        "POST /api/v1/statuses/[id]/mute",
+        "POST /api/v1/statuses/[id]/quotes/[quoting_status_id]/revoke",
+        "POST /api/v1/statuses/[id]/translate",
+        "POST /api/v1/statuses/[id]/unbookmark",
+        "POST /api/v1/statuses/[id]/unfavourite",
+        "POST /api/v1/statuses/[id]/unmute",
+        "POST /api/v1/statuses/[id]/unpin",
+        "POST /api/v1/statuses/[id]/unreact/[name]",
+        "POST /api/v1/statuses/[id]/unreblog",
+        "POST /api/v1/statuses/reconcile",
+        "POST /api/v1/tags/[tag]/unfeature",
+        "POST /api/v1/tags/[tag]/unfollow",
+        "POST /api/v2/filters",
+        "PUT /api/v2/filters/[id]",
+        "PATCH /api/v2/filters/[id]",
+        "POST /api/v2/filters/[id]/keywords",
+        "POST /api/v2/filters/[id]/statuses",
+        "PUT /api/v2/filters/keywords/[id]",
+        "PATCH /api/v2/filters/keywords/[id]",
+        "POST /api/v2/notifications/[group_key]/dismiss",
+        "PATCH /api/v2/notifications/policy",
+        "PUT /api/v2/notifications/policy",
       ]
     `)
   })
@@ -164,7 +180,9 @@ describe('writes of a read-only account', () => {
     expect(
       unguarded.filter(
         (route) =>
-          !isAllowedWhenReadOnly('POST', route) &&
+          getWriteMethods(route).some(
+            (method) => !isAllowedWhenReadOnly(method, route)
+          ) &&
           !fs
             .readFileSync(`app${route}/route.ts`, 'utf8')
             .includes('await refuseReadOnlyWrite(')
@@ -339,6 +357,9 @@ describe('writes of a read-only account', () => {
             .status
         ).toBe(403)
       }
+      expect(
+        (await send(editProfile, 'PATCH', '/api/v1/accounts/profile')).status
+      ).toBe(403)
       await saveProfile({ manuallyApprovesFollowers: 'on' })
       await expect(approves()).resolves.toBe(true)
     })

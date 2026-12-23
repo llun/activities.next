@@ -14,6 +14,7 @@ const READING_METHODS = ['GET', 'HEAD', 'OPTIONS']
 // settings, what it has read, whom it keeps away, taking something back, and
 // everything about leaving or paying. A route that is not here is refused, so a
 // new way to publish needs no thought and a new setting has to be added.
+const PROFILE_FORM = '/api/v1/accounts/profile'
 const ALLOWED_WRITES = [
   // Leaving and paying.
   /^\/api\/v1\/account\/archives$/,
@@ -27,8 +28,7 @@ const ALLOWED_WRITES = [
   /^\/api\/v1\/push\/(subscribe|subscription)$/,
   // Also under the address the OpenID documents name (next.config.ts).
   /^(\/api)?\/oauth\/userinfo$/,
-  // What others may see. The profile form refuses a new name or text itself.
-  /^\/api\/v1\/accounts\/profile$/,
+  // What others may see.
   /^\/api\/v1\/(fitness\/general|gallery\/settings)$/,
   // Reading.
   /^\/api\/v1\/(markers|statuses\/reconcile|gallery\/albums\/membership)$/,
@@ -59,6 +59,9 @@ export const isAllowedWhenReadOnly = (
   READING_METHODS.includes(method) ||
   // Whatever it is, it is gone then.
   method === 'DELETE' ||
+  // The settings form, which has the privacy switches and refuses a new name or
+  // text itself. The profile editor (PATCH) changes nothing else.
+  (method === 'POST' && pathname === PROFILE_FORM) ||
   ALLOWED_WRITES.some((path) => path.test(pathname))
 
 export const isReadOnlyAccess = (access: BillingAccess): boolean =>

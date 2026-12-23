@@ -124,7 +124,7 @@ export const POST = traceApiRoute(
     }
 
     // A read-only account may still say who sees it, not what they see
-    // (ALLOWED_WRITES in readOnlyWrites.ts lets the form through).
+    // (`isAllowedWhenReadOnly` lets the form through).
     if (
       (parsed.data.name !== undefined ||
         parsed.data.summary !== undefined ||

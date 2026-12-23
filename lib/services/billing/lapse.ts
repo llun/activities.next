@@ -113,7 +113,15 @@ const sendNotice = async (
   })
   // Saved last: a warning sent twice is better than one that was never sent,
   // after which the account would be deleted.
-  await database.saveLapseNotice({ subscription, lapseNotice: notice })
+  if (
+    !(await database.saveLapseNotice({ subscription, lapseNotice: notice }))
+  ) {
+    logger.warn({
+      message: 'A lapse notice went out for a plan that changed meanwhile',
+      accountId,
+      notice
+    })
+  }
 }
 
 const deleteAccount = async (database: Database, accountId: string) => {
