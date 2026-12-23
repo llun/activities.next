@@ -588,7 +588,7 @@ const buildAuth = (baseURL: string, serviceName: string) => {
             // Every actor suspended is refused too: the session would be
             // minted only for every guarded route to refuse it.
             let actors
-            let awaitingPayment = false
+            let awaitingPayment: boolean
             try {
               actors = await database.getActorsForAccount({
                 accountId: account.id
