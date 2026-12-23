@@ -44,7 +44,7 @@ export const buildBlueskyEditNotShownEmail = ({
     subject: `Bluesky kept the earlier version of your post from ${brandHost(brand)}`,
     preheader: reason,
     blocks: [
-      typeIcon('bluesky_edit_not_shown'),
+      typeIcon('bluesky_edit_not_shown', brand),
       headline('Bluesky kept the earlier version of your post'),
       paragraph(
         `${withFullStop(reason)} The version edited here is below, and in Notifications.`

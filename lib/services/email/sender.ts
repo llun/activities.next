@@ -46,7 +46,8 @@ export const getEmailSender = (identity: DomainIdentity): Email => {
 // carry a scheme, which the normalised domain does not).
 export const toEmailBrand = (identity: DomainIdentity): EmailBrand => ({
   name: getDomainDisplayName(identity),
-  domain: isSecondary(identity) ? identity.domain : ''
+  domain: isSecondary(identity) ? identity.domain : '',
+  ...(identity.isPaid && isSecondary(identity) ? { servesAssets: true } : {})
 })
 
 /**

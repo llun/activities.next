@@ -52,7 +52,7 @@ export const buildBoostEmail = ({
     subject: `@${actor.username} reposted your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} reposted your post.`,
     blocks: [
-      typeIcon('reblog'),
+      typeIcon('reblog', brand),
       headline([getEmailActorName(actor, brand), ' reposted your post']),
       label('Your post:'),
       quote({

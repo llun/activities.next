@@ -39,7 +39,7 @@ export const buildFollowRequestEmail = ({
     subject: `@${actor.username} wants to follow you in ${brandHost(brand)}`,
     preheader: `${author.displayName} (${author.handle}) has requested to follow you.`,
     blocks: [
-      typeIcon('follow_request'),
+      typeIcon('follow_request', brand),
       headline([getEmailActorName(actor, brand), ' wants to follow you']),
       paragraph(
         'Your account approves followers manually. Review this request to approve or reject it.'

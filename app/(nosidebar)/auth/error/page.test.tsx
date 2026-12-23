@@ -8,6 +8,10 @@ import { logger } from '@/lib/utils/logger'
 
 import Page from './page'
 
+vi.mock('@/app/(nosidebar)/getAuthLogoSrc', () => ({
+  getAuthLogoSrc: async () => '/logo-nav.png'
+}))
+
 vi.mock('@/lib/utils/logger', () => ({
   logger: { warn: vi.fn() }
 }))

@@ -15,6 +15,10 @@ import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedLocalDomainScope } from '@/lib/services/domains/localScope'
+import {
+  getNamedHost,
+  getVisitedBrandAssetSrc
+} from '@/lib/services/domains/visitedHost'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import {
   COMPOSER_MEDIA_QUERY_PARAM,
@@ -128,7 +132,9 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         : null
     return (
       <Landing
-        host={host}
+        host={getNamedHost(identity)}
+        heroLogoSrc={await getVisitedBrandAssetSrc('/logo.png')}
+        feedLogoSrc={await getVisitedBrandAssetSrc('/logo-nav.png')}
         currentTime={Date.now()}
         statuses={prepareStatusesForWeb(publicStatuses, host).map((item) =>
           cleanJson(item)

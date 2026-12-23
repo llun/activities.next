@@ -133,7 +133,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title={`Sign in to ${serviceName}`}
       description={
         identity.isPaid

@@ -37,7 +37,7 @@ const Page: FC = async () => {
   if (signUpDomain.full) {
     return (
       <AuthCard
-        logoSrc={getAuthLogoSrc()}
+        logoSrc={await getAuthLogoSrc()}
         title="Sign-ups are full for today"
         description="Come back tomorrow."
         footer={<BackToSignInButton />}
@@ -58,7 +58,7 @@ const Page: FC = async () => {
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title={`Join ${signUpDomain.displayName}`}
       description={`Create your profile on ${signUpDomain.domain}`}
     >

@@ -5,11 +5,17 @@ import {
   resolveStatusFromPath
 } from '@/app/(timeline)/[actor]/[status]/resolveStatusFromPath'
 import { statusMatchesPathActor } from '@/app/(timeline)/[actor]/[status]/statusPathActor'
-import { getBaseURL, getConfig } from '@/lib/config'
+import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServedDomains } from '@/lib/services/auth/servedDomains'
+import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
+import {
+  getNamedBaseURL,
+  getNamedHost
+} from '@/lib/services/domains/visitedHost'
 import { isPublicLocalProfile } from '@/lib/services/fediverseCreator/metadata'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
 import { getMention, getMentionFromActorID } from '@/lib/types/domain/actor'
 import { getOriginalStatus } from '@/lib/types/domain/status'
@@ -95,6 +101,12 @@ export const GET = traceApiRoute('getOEmbed', async (req) => {
   )
   if (!query.success) return apiCorsError(req, CORS_HEADERS, 400)
 
+  // A paid domain answers in its own name. Resolved first: it refreshes the
+  // served domains the URL is checked against.
+  const provider = await resolveDomainIdentity(
+    database,
+    headerHost(req.headers)
+  )
   const config = getConfig()
   const servedDomains = new Set(
     getServedDomains(getServedHostConfig(config)).map((served) => served.domain)
@@ -176,8 +188,8 @@ export const GET = traceApiRoute('getOEmbed', async (req) => {
       title: `New status by ${authorName}`,
       author_name: authorName,
       author_url: authorUrl,
-      provider_name: config.host,
-      provider_url: getBaseURL(),
+      provider_name: getNamedHost(provider),
+      provider_url: getNamedBaseURL(provider),
       cache_age: CACHE_AGE_SECONDS,
       html,
       width,

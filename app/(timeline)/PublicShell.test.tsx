@@ -16,6 +16,10 @@ import type * as PublicTopBarModule from './PublicTopBar'
 // PublicTopBar is an async server component, which the shell renders as an
 // element; the shell test swaps in a stub and the top bar tests below load the
 // real one.
+vi.mock('@/lib/services/domains/domainIdentity', () => ({
+  getVisitedDomainIdentity: async () => ({ isPaid: false })
+}))
+
 vi.mock('./PublicTopBar', () => ({
   PublicTopBar: () => <header data-testid="public-top-bar" />
 }))

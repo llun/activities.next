@@ -581,6 +581,16 @@ describe('typeIcon', () => {
     )
   })
 
+  it('loads the glyph from a brand that serves its own images only', () => {
+    const brand = { name: 'Paid', domain: 'paid.example' }
+    expect(typeIcon('follow', brand).html).toContain(
+      'src="https://test.llun.dev/email-icons/follow.png"'
+    )
+    expect(typeIcon('follow', { ...brand, servesAssets: true }).html).toContain(
+      'src="https://paid.example/email-icons/follow.png"'
+    )
+  })
+
   it('adds nothing to the plain-text part', () => {
     expect(typeIcon('like').text).toBe('')
   })

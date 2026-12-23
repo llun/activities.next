@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { FC } from 'react'
 
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
-import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
+import { getVisitedBrandAssetSrc } from '@/lib/services/domains/visitedHost'
 import { signInHref } from '@/lib/utils/signInHref'
 
 import { SharedRoutePage } from './SharedRoutePage'
@@ -42,7 +42,7 @@ const Page: FC<PageProps> = async ({ params }) => {
       // Sign in comes back to this shared page.
       signinUrl={signInHref(`/u/routes/${encodeURIComponent(token)}`)}
       signupUrl="/auth/signup"
-      logoSrc={getBrandAssetSrc('/logo-nav.png')}
+      logoSrc={await getVisitedBrandAssetSrc('/logo-nav.png')}
     />
   )
 }

@@ -4,10 +4,10 @@ import { SignInLink } from '@/lib/components/auth/SignInLink'
 import { Logo } from '@/lib/components/layout/logo'
 import { Button } from '@/lib/components/ui/button'
 import { getDatabase } from '@/lib/database'
+import { getVisitedBrandAssetSrc } from '@/lib/services/domains/visitedHost'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { cn } from '@/lib/utils'
-import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
 
 import { PUBLIC_COLUMN_WIDTH_CLASS } from './publicColumn'
 
@@ -25,8 +25,9 @@ export const PublicTopBar = async () => {
     : (await getResolvedServerSettings()).registrations.open
   // Absolute logo URL on the canonical origin (ACTIVITIES_HOST) so it resolves
   // even when this page is served on a CDN alias domain, matching PublicFooter.
-  // In `next dev` it stays root-relative so it loads from the browser's origin.
-  const logoSrc = getBrandAssetSrc('/logo-nav.png')
+  // In `next dev` it stays root-relative so it loads from the browser's origin,
+  // and on a paid domain, which never names the configured host.
+  const logoSrc = await getVisitedBrandAssetSrc('/logo-nav.png')
   return (
     <header
       data-public-top-bar=""

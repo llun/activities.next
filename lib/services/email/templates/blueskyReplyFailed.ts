@@ -47,7 +47,7 @@ export const buildBlueskyReplyFailedEmail = ({
     subject: `Your ${kind} was not posted to Bluesky from ${brandHost(brand)}`,
     preheader: reason,
     blocks: [
-      typeIcon('bluesky_reply_failed'),
+      typeIcon('bluesky_reply_failed', brand),
       headline(`Your ${kind} was not posted to Bluesky`),
       // A reply may be images alone: then there is no text to keep.
       ...(text.trim()

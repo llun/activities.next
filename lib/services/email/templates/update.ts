@@ -48,7 +48,7 @@ export const buildPostEditedEmail = ({
     subject: `@${actor.username} edited a post you reposted in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} edited a post you reposted.`,
     blocks: [
-      typeIcon('update'),
+      typeIcon('update', brand),
       headline([
         getEmailActorName(actor, brand),
         ' edited a post you reposted'

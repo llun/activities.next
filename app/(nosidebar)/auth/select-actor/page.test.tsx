@@ -20,7 +20,7 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 }))
 
 vi.mock('@/app/(nosidebar)/getAuthLogoSrc', () => ({
-  getAuthLogoSrc: () => '/logo-nav.png'
+  getAuthLogoSrc: async () => '/logo-nav.png'
 }))
 
 // The real list is a client component that posts to the switch endpoint; the

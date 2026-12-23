@@ -1,6 +1,6 @@
-import { getBaseURL } from '@/lib/config'
 import {
   type EmailBrand,
+  brandAssetURL,
   brandBaseURL,
   brandHost
 } from '@/lib/services/email/brand'
@@ -40,9 +40,8 @@ export interface RenderEmailOptions {
   footer: EmailFooter
   /**
    * The visited or recipient domain's name and host. The wordmark shows its
-   * name; the header host and every link use its domain. The header logo is
-   * the one exception: it always comes from the configured host, because an
-   * alias domain may redirect elsewhere and not serve the public/ assets.
+   * name; the header host and every link use its domain. Images
+   * come from the configured host, except for a paid domain (`servesAssets`).
    * Omitted, the email reads as the primary host's, with the wordmark
    * "Activities".
    */
@@ -59,15 +58,13 @@ const PREHEADER_PADDING = '&zwnj;&nbsp;'.repeat(30)
 
 const footerLinkStyle = `color:${TEXT_CHROME};text-decoration:underline;`
 
-const renderHeader = (host: string, name: string): string => {
-  // The logo always comes from the configured host (getBaseURL()), never the
-  // brand domain: an alias domain may redirect elsewhere and not serve the
-  // public/ assets, while the primary host serves the file. This is the same
-  // reason the web UI loads brand assets through
-  // getBrandAssetSrc. Absolute, because a root-relative src is unresolvable in
-  // a mail client; getBaseURL() keeps it correct on http/custom-port
-  // deployments and on instances whose host already carries a scheme.
-  const logoUrl = new URL('/logo-nav.png', getBaseURL()).toString()
+const renderHeader = (
+  host: string,
+  name: string,
+  brand?: EmailBrand
+): string => {
+  // Absolute, because a root-relative src is unresolvable in a mail client.
+  const logoUrl = brandAssetURL('/logo-nav.png', brand)
   return (
     // Auto layout: a wordmark and host keep their natural widths, so the 20px
     // wordmark never wraps (fixed layout squeezed it onto two lines at a 320px
@@ -185,7 +182,7 @@ export const renderEmail = ({
     // precisely why the column can shrink at all.
     `<!--[if mso]><table role="presentation" width="${CONTENT_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="width:${CONTENT_WIDTH}px;"><tr><td><![endif]-->\n` +
     `<table role="presentation" width="${CONTENT_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:${CONTENT_WIDTH}px;table-layout:fixed;">\n` +
-    `<tr><td style="padding:0 8px 16px;">${renderHeader(host, name)}</td></tr>\n` +
+    `<tr><td style="padding:0 8px 16px;">${renderHeader(host, name, brand)}</td></tr>\n` +
     `<tr><td bgcolor="${CARD_BACKGROUND}" style="background-color:${CARD_BACKGROUND};border:1px solid ${BORDER};border-radius:${RADIUS_CARD};padding:28px 28px 26px;">${body}</td></tr>\n` +
     `<tr><td style="padding:20px 8px 0;font-family:${FONT_STACK};font-size:12px;line-height:1.7;color:${TEXT_CHROME};">${renderFooterHtml(footer, baseUrl, host)}</td></tr>\n` +
     `</table>\n` +

@@ -31,7 +31,7 @@ const Page: FC<{
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title="Two-factor authentication"
       description="Enter your verification code."
     >

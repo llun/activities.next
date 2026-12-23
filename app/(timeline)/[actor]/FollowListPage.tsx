@@ -21,7 +21,6 @@ import {
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
-import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import {
   BLUESKY_GRAPH_PAGE_LIMIT,
@@ -29,6 +28,7 @@ import {
   encodeBlueskyGraphCursor,
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
+import { getVisitedNamedHost } from '@/lib/services/domains/visitedHost'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import {
@@ -137,7 +137,6 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
   direction
 }) => {
   const config = DIRECTION_CONFIGS[direction]
-  const { host } = getConfig()
   const database = getDatabase()
   if (!database) throw new Error('Database is not available')
 
@@ -182,7 +181,10 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     config.subpath
   )
   if (targetUrl) {
-    const bareHost = host.includes('://') ? new URL(host).host : host
+    const namedHost = await getVisitedNamedHost()
+    const bareHost = namedHost.includes('://')
+      ? new URL(namedHost).host
+      : namedHost
     return (
       <ActorRedirectCard
         host={bareHost}

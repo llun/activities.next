@@ -17,6 +17,10 @@ import Page from './page'
 
 const replace = vi.fn()
 const refresh = vi.fn()
+vi.mock('@/app/(nosidebar)/getAuthLogoSrc', () => ({
+  getAuthLogoSrc: async () => '/logo-nav.png'
+}))
+
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`)

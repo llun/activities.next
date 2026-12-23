@@ -8,7 +8,9 @@ import { LandingHero } from './LandingHero'
 
 describe('LandingHero', () => {
   it('loads the decorative watermark eagerly without high priority, not the header logo', () => {
-    const { container } = render(<LandingHero serviceName="Activities" />)
+    const { container } = render(
+      <LandingHero logoSrc="/logo.png" serviceName="Activities" />
+    )
     const images = Array.from(container.querySelectorAll('img'))
     expect(images).toHaveLength(2)
 

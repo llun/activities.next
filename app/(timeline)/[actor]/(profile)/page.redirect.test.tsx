@@ -18,6 +18,14 @@ const mockDatabase = {
   getActorFromUsername: vi.fn().mockResolvedValue(null)
 }
 
+const mockVisitedIdentity = vi.hoisted(() =>
+  vi.fn(async () => ({ domain: 'visited.example', isPaid: false }))
+)
+
+vi.mock('@/lib/services/domains/domainIdentity', () => ({
+  getVisitedDomainIdentity: mockVisitedIdentity
+}))
+
 vi.mock('@/lib/config', () => ({
   getConfig: () => ({
     host: 'llun.social',

@@ -58,7 +58,7 @@ export const buildAdminReportEmail = ({
     subject: `New report about ${targetHandle} in ${brandHost(brand)}`,
     preheader: `${getShortName(reporter)} reported ${targetHandle}.`,
     blocks: [
-      typeIcon('admin_report'),
+      typeIcon('admin_report', brand),
       headline([
         getEmailActorName(reporter, brand),
         ` reported ${targetHandle}`

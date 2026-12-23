@@ -34,7 +34,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
   }
 
   return (
-    <AuthCard logoSrc={getAuthLogoSrc()} title="Confirm your account">
+    <AuthCard logoSrc={await getAuthLogoSrc()} title="Confirm your account">
       {code ? <ConfirmAccountForm verificationCode={code} /> : <InvalidCode />}
     </AuthCard>
   )

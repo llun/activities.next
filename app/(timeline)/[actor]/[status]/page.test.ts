@@ -8,7 +8,8 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/config', () => ({
   getConfig: vi.fn(),
-  getBaseURL: vi.fn().mockReturnValue('https://llun.test')
+  getBaseURL: vi.fn().mockReturnValue('https://llun.test'),
+  buildBaseURL: (host: string) => `https://${host}`
 }))
 
 vi.mock('@/lib/services/domains/domainIdentity', () => ({
@@ -121,6 +122,52 @@ describe('generateMetadata', () => {
       'application/json+oembed': `https://llun.test/api/oembed?url=${encodeURIComponent(pageUrl)}`
     })
   })
+
+  it.each([
+    ['its own author', 'paid.example', 'https://paid.example'],
+    ['an author of the server', 'llun.test', 'https://llun.test']
+  ])(
+    'on a paid domain, offers its own oEmbed link and the address of %s',
+    async (_label, domain, origin) => {
+      const { getDatabase } = await import('@/lib/database')
+      const { getVisitedDomainIdentity } =
+        await import('@/lib/services/domains/domainIdentity')
+      const { resolveStatusFromPath } = await import('./resolveStatusFromPath')
+      vi.mocked(getVisitedDomainIdentity).mockResolvedValueOnce({
+        name: 'Paid',
+        domain: 'paid.example',
+        isPaid: true
+      } as never)
+      vi.mocked(getDatabase).mockReturnValueOnce({} as never)
+      vi.mocked(resolveStatusFromPath).mockResolvedValueOnce({
+        pathActor: { username: 'ivy', domain },
+        status: {
+          id: 'https://paid.example/users/ivy/statuses/status-1',
+          publicId: '01955555-5555-7555-8555-555555555557',
+          url: 'https://paid.example/@ivy/status-1',
+          actor: { username: 'ivy', domain },
+          isLocalActor: true,
+          type: 'Note',
+          text: 'Hello',
+          summary: '',
+          to: ['https://www.w3.org/ns/activitystreams#Public'],
+          cc: []
+        }
+      } as never)
+
+      const metadata = await generateMetadata({
+        params: Promise.resolve({ actor: `@ivy@${domain}`, status: 'status-1' })
+      })
+
+      expect(metadata.alternates?.canonical).toBe(
+        `${origin}/@ivy@${domain}/01955555-5555-7555-8555-555555555557`
+      )
+      const pageUrl = `https://paid.example/%40ivy%40${domain}/status-1`
+      expect(metadata.alternates?.types).toEqual({
+        'application/json+oembed': `https://paid.example/api/oembed?url=${encodeURIComponent(pageUrl)}`
+      })
+    }
+  )
 
   it('does not set noindex for a local public post on a secondary allowed actor domain or port', async () => {
     const { getBaseURL, getConfig } = await import('@/lib/config')

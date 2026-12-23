@@ -66,7 +66,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
       <div>
         <BackToTimelineLink />
         <AuthorizeInteractionError
-          logoSrc={getAuthLogoSrc()}
+          logoSrc={await getAuthLogoSrc()}
           title="Nothing to open"
           description="This link is missing the account or post to open. Open it again from the other server, or search for it here."
         />
@@ -85,7 +85,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
       <div>
         <BackToTimelineLink />
         <AuthorizeInteractionError
-          logoSrc={getAuthLogoSrc()}
+          logoSrc={await getAuthLogoSrc()}
           title="You can't follow or interact right now"
           description="This account is suspended, disabled, or its e-mail address is not confirmed. Contact the server administrator if you think this is a mistake."
         />
@@ -134,12 +134,13 @@ const Page: FC<Props> = async ({ searchParams }) => {
     if (statusPath) return redirect(statusPath)
   }
 
+  const logoSrc = await getAuthLogoSrc()
   const renderContent = () => {
     switch (result.type) {
       case 'resolved':
         return (
           <AuthorizeInteractionCard
-            logoSrc={getAuthLogoSrc()}
+            logoSrc={logoSrc}
             actor={result.actor}
             isSelf={result.actor.id === currentActor.id}
           />
@@ -147,7 +148,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
       case 'forbidden':
         return (
           <AuthorizeInteractionError
-            logoSrc={getAuthLogoSrc()}
+            logoSrc={logoSrc}
             title="Can't reach that server"
             description="This server does not federate with the server that account is on."
             uri={uri}
@@ -156,7 +157,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
       case 'not-found':
         return (
           <AuthorizeInteractionError
-            logoSrc={getAuthLogoSrc()}
+            logoSrc={logoSrc}
             title="Account or post not found"
             description="We couldn't find that account or post, or it isn't one you can see from here."
             uri={uri}
@@ -165,7 +166,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
       default:
         return (
           <AuthorizeInteractionError
-            logoSrc={getAuthLogoSrc()}
+            logoSrc={logoSrc}
             title="That doesn't look like an account or post"
             description="Expected an address like username@example.com, or a link to a profile or a post."
             uri={uri}

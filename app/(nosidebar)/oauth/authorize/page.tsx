@@ -142,7 +142,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
   return (
     <div>
       <AuthorizeCard
-        logoSrc={getAuthLogoSrc()}
+        logoSrc={await getAuthLogoSrc()}
         searchParams={params}
         client={{ name: client.name ?? null, website: client.website ?? null }}
         actors={actors}

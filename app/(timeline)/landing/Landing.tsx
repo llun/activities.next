@@ -10,6 +10,9 @@ import { LandingPublicFeed } from './LandingPublicFeed'
 
 interface LandingProps {
   host: string
+  /** The brand hero's logo and the feed bar's, from `getVisitedBrandAssetSrc`. */
+  heroLogoSrc: string
+  feedLogoSrc: string
   currentTime: number
   /** Recent public statuses to preview. Empty → the brand hero is shown. */
   statuses: Status[]
@@ -40,6 +43,8 @@ interface LandingProps {
  */
 export const Landing: FC<LandingProps> = ({
   host,
+  heroLogoSrc,
+  feedLogoSrc,
   currentTime,
   statuses,
   serviceName,
@@ -59,11 +64,16 @@ export const Landing: FC<LandingProps> = ({
         {hasPublicPosts ? (
           <LandingPublicFeed
             host={host}
+            logoSrc={feedLogoSrc}
             currentTime={currentTime}
             statuses={statuses}
           />
         ) : (
-          <LandingHero serviceName={serviceName} paidDomain={paidDomain} />
+          <LandingHero
+            logoSrc={heroLogoSrc}
+            serviceName={serviceName}
+            paidDomain={paidDomain}
+          />
         )}
       </div>
       <div className="flex min-h-0 flex-col bg-background/80 md:overflow-y-auto">
