@@ -7,6 +7,7 @@ import type {
   Updateable
 } from 'kysely'
 
+import { isMediaInOpenHeldPost } from '@/lib/database/domains/contentCheck/queries'
 import {
   lockGalleryAlbumActor,
   removeMediaFromGalleryAlbums
@@ -999,6 +1000,10 @@ export const deleteMediaForAccount = async (
         .limit(1)
         .executeTakeFirst()
       if (attached) return { status: 'in-use' }
+      // So is one in a post that a check keeps back, or it could not go out.
+      if (await isMediaInOpenHeldPost(trx, { mediaId: media.id, accountId })) {
+        return { status: 'in-use' }
+      }
 
       // The owner's album lock first, then the media row, then the album rows.
       await lockGalleryAlbumActor(trx, media.actorId)

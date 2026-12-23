@@ -254,6 +254,30 @@ describe('ContentCheckDatabase', () => {
     ).resolves.toBe(false)
   })
 
+  it('keeps the files of a post that may still go out', async () => {
+    const { accountId, actorId: author } = await createActor('photographer')
+    const media = await database.createMedia({
+      actorId: author,
+      original: {
+        path: 'kept.png',
+        bytes: 1,
+        mimeType: 'image/png',
+        metaData: { width: 1, height: 1 }
+      }
+    })
+    const mediaId = String(media!.id)
+    const remove = () => database.deleteMediaForAccount({ mediaId, accountId })
+    const { id } = await hold({
+      actorId: author,
+      draft: { ...draft, mediaIds: [mediaId] }
+    })
+    await expect(remove()).resolves.toEqual({ status: 'in-use' })
+    await database.updateHeldPost({ id, from: ['held'], state: 'released' })
+    await expect(remove()).resolves.toEqual({ status: 'in-use' })
+    await database.updateHeldPost({ id, from: ['released'], state: 'upheld' })
+    await expect(remove()).resolves.toMatchObject({ status: 'deleted' })
+  })
+
   it('rolls the migration down and up again', async () => {
     await contentChecksMigration.down(db)
     await contentChecksMigration.down(db)

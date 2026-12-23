@@ -10,6 +10,7 @@ import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { getAccountTrust } from '@/lib/services/billing/accountTrust'
 import { isAccountReadOnly } from '@/lib/services/billing/readOnlyWrites'
 import { checkContent } from '@/lib/services/contentChecks/checkContent'
+import { emailHeldPostAuthor } from '@/lib/services/contentChecks/emailHeldPostAuthor'
 import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import {
   HELD_POST_RETRY_DELAYS,
@@ -128,13 +129,17 @@ const publish = async (database: Database, actor: Actor, post: HeldPost) => {
     },
     status
   )
-  await database.updateHeldPost({
+  const settled = await database.updateHeldPost({
     id: post.id,
     from: ['released'],
     ...(status
       ? { state: 'published', statusId: status.id }
       : { state: 'failed' })
   })
+  // Nothing to say about one that only had to wait for its check.
+  if (settled && (settled.state === 'failed' || settled.decidedByActorId)) {
+    await emailHeldPostAuthor(database, settled)
+  }
 }
 
 /** Moves a kept-back post on: checks one that waits, publishes a released one. */

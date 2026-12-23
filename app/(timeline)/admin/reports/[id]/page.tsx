@@ -4,6 +4,8 @@ import { BackLink } from '@/lib/components/back-link'
 import { PageHeader } from '@/lib/components/page-header'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getReportedHeldPostId } from '@/lib/services/contentChecks/heldPostReports'
+import { serializeHeldPost } from '@/lib/services/contentChecks/serializeHeldPosts'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 
 import { AdminReportDetail } from './AdminReportDetail'
@@ -34,12 +36,28 @@ const Page = async ({ params }: Props) => {
   const targetAccountHref = target?.account
     ? `/admin/accounts/${encodeURIComponent(target.account.id)}`
     : undefined
+  // A report the server filed about a post that a check kept back.
+  const heldPostId = report
+    ? await getReportedHeldPostId(database, report)
+    : null
+  const heldPost = heldPostId
+    ? await database.getHeldPost({ id: heldPostId })
+    : null
 
   return (
     <div className="space-y-6">
       <BackLink href="/admin/reports" accessibleName="Back to reports list" />
       <PageHeader title="Report" />
-      <AdminReportDetail reportId={id} targetAccountHref={targetAccountHref} />
+      <AdminReportDetail
+        reportId={id}
+        targetAccountHref={targetAccountHref}
+        heldPost={
+          heldPost && heldPost.actorId === report?.targetActorId
+            ? await serializeHeldPost(database, heldPost)
+            : null
+        }
+        isHeldPostGone={heldPostId !== null && !heldPost}
+      />
     </div>
   )
 }

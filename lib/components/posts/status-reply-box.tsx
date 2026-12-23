@@ -19,7 +19,8 @@ import { replyBoxFingerprint } from '@/lib/client/drafts/submitRequest'
 import {
   ApiRequestError,
   DRAFT_LOCKED_NOTICE,
-  classifyFailedPost
+  classifyFailedPost,
+  getHeldPost
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
 import {
@@ -775,6 +776,23 @@ export const StatusReplyBox: FC<Props> = ({
     } catch (error) {
       isSubmittingRef.current = false
       setIsPosting(false)
+      const heldPost = getHeldPost(error)
+      if (heldPost) {
+        // Kept back by a check. The server has the reply and its media now,
+        // and it is on the Drafts page: let go of it as of a posted one.
+        submitIdempotencyRef.current = null
+        setLockedMessage(null)
+        void composerDraft.release()
+        postExtensionRef.current = createDefaultState()
+        dispatch(resetExtension())
+        removedAttachmentIdsRef.current.clear()
+        setText('')
+        textRef.current = ''
+        sent = true
+        drafts?.notifyHeldPost(heldPost.state)
+        onCancel()
+        return
+      }
       reportRequestFailure(error)
       if (
         isBlueskyReply &&

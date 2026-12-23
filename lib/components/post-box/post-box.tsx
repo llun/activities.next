@@ -43,6 +43,7 @@ import {
   ApiRequestError,
   DRAFT_LOCKED_NOTICE,
   classifyFailedPost,
+  getHeldPost,
   isPostKeptByServer
 } from '@/lib/client/http'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
@@ -1878,6 +1879,29 @@ export const PostBox: FC<Props> = ({
       sent = true
     } catch (error) {
       setIsPosting(false)
+      const heldPost = editStatus ? null : getHeldPost(error)
+      if (heldPost) {
+        // Kept back by a check. The server has the post and its media now, and
+        // it is on the Drafts page: let go of it as of a posted one.
+        submitIdempotencyRef.current = null
+        setLockedMessage(null)
+        markAttachmentsPosted(createAttempt)
+        if (createFitnessFileId) {
+          keptFitnessFileIdsRef.current.add(createFitnessFileId)
+        }
+        void composerDraft.release()
+        postExtensionRef.current = createDefaultState()
+        dispatch(resetExtension())
+        resetMediaState()
+        dispatch(setQuoteApprovalPolicy(defaultQuotePolicyRef.current))
+        setText('')
+        textRef.current = ''
+        setAllowPost(false)
+        sent = true
+        drafts?.notifyHeldPost(heldPost.state)
+        onHandedOff?.()
+        return
+      }
       reportRequestFailure(error)
       if (
         isBlueskyOnly &&

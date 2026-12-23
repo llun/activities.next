@@ -25,6 +25,9 @@ export const HeldPost = z.object({
   media_attachments: MediaAttachment.array(),
   // The post it became.
   status_id: z.string().nullable(),
-  appeal: z.object({ text: z.string(), created_at: z.string() }).nullable()
+  appeal: z.object({ text: z.string(), created_at: z.string() }).nullable(),
+  // What its author can still do with it.
+  can_appeal: z.boolean(),
+  can_delete: z.boolean()
 })
 export type HeldPost = z.infer<typeof HeldPost>

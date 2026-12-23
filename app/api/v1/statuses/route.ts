@@ -973,7 +973,11 @@ export const POST = traceApiRoute(
           apiResponse({
             req,
             allowedMethods: CORS_HEADERS,
-            data: { error: describeHeldPost(post) },
+            // `held_post`: the post is saved, so a client can let go of it.
+            data: {
+              error: describeHeldPost(post),
+              held_post: { id: post.id, state: post.state }
+            },
             responseStatusCode: 422
           })
 

@@ -1,6 +1,7 @@
 import type { DraftRecord } from '@/lib/client/drafts'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
+import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 
 export const NOW = new Date('2026-10-21T12:00:00.000Z').getTime()
 
@@ -38,3 +39,23 @@ export const targetStatus = (username: string, domain: string): Status =>
     type: 'Note',
     text: 'Original'
   }) as unknown as Status
+
+/** A post that a check kept back until a moderator decides. */
+export const heldPost = (patch: Partial<HeldPost> = {}): HeldPost => ({
+  id: 'held-1',
+  state: 'held',
+  reasons: ['violence'],
+  message: '',
+  created_at: new Date(NOW - 20 * 60_000).toISOString(),
+  text: 'A post a check objects to',
+  spoiler_text: '',
+  visibility: 'public',
+  sensitive: false,
+  poll_options: [],
+  media_attachments: [],
+  status_id: null,
+  appeal: null,
+  can_appeal: true,
+  can_delete: true,
+  ...patch
+})

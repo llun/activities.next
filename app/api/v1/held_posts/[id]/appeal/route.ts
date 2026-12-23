@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { heldPostReference } from '@/lib/services/contentChecks/heldPostReports'
 import { reportContent } from '@/lib/services/contentChecks/reportContent'
 import { serializeHeldPost } from '@/lib/services/contentChecks/serializeHeldPosts'
 import {
@@ -59,7 +60,7 @@ export const POST = traceApiRoute(
       }
       await reportContent(database, {
         actorId: currentActor.id,
-        comment: `The author appealed against a post being kept back: ${text}\nHeld post: ${id}`
+        comment: `The author appealed against a post being kept back: ${text}\n${heldPostReference(id)}`
       })
       return apiResponse({
         req,

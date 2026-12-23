@@ -1,11 +1,19 @@
 import type { HeldPost } from '@/lib/database/domains/contentCheck/types'
 import type { Database } from '@/lib/database/types'
 import { hydrateMediaAttachments } from '@/lib/services/statuses/scheduledStatusSerializer'
+import type { Actor } from '@/lib/types/domain/actor'
 import { HeldPost as MastodonHeldPost } from '@/lib/types/mastodon/heldPost'
 import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 import { getClientStatusId } from '@/lib/utils/publicId'
 
 import { describeHeldPost } from './newPosts'
+
+// As `appealHeldPost` and `deleteHeldPost` decide it.
+const isHeldPostAppealable = ({ state, appealedAt }: HeldPost) =>
+  (state === 'held' || state === 'upheld') && appealedAt === null
+const isHeldPostDeletable = ({ state, decidedAt }: HeldPost) =>
+  state === 'failed' ||
+  ((state === 'waiting' || state === 'held') && decidedAt === null)
 
 export const serializeHeldPost = async (
   database: Database,
@@ -39,6 +47,33 @@ export const serializeHeldPost = async (
             text: post.appealText,
             created_at: getISOTimeUTC(post.appealedAt)
           }
-        : null
+        : null,
+    can_appeal: isHeldPostAppealable(post),
+    can_delete: isHeldPostDeletable(post)
   })
+}
+
+// How long the author is shown a post that a moderator kept back.
+const UPHELD_VISIBLE_MS = 30 * 24 * 60 * 60 * 1000
+const MAX_AUTHOR_POSTS = 40
+
+/** The author's posts that are not out, for the Drafts page, newest first. */
+export const getAuthorHeldPosts = async (
+  database: Database,
+  actor: Actor,
+  now: number
+): Promise<MastodonHeldPost[]> => {
+  const posts = await database.getHeldPosts({
+    actorId: actor.id,
+    states: ['waiting', 'held', 'released', 'failed', 'upheld'],
+    limit: MAX_AUTHOR_POSTS
+  })
+  return Promise.all(
+    posts
+      .filter(
+        ({ state, decidedAt }) =>
+          state !== 'upheld' || (decidedAt ?? 0) > now - UPHELD_VISIBLE_MS
+      )
+      .map((post) => serializeHeldPost(database, post, actor.account?.id))
+  )
 }

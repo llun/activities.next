@@ -19,6 +19,8 @@ import {
   unassignAdminReport,
   updateAdminReport
 } from '@/lib/client'
+import { releaseHeldPost } from '@/lib/client/heldPosts'
+import { heldPost } from '@/lib/components/drafts/draftFixtures.testUtils'
 import { createDeferred } from '@/lib/testing/deferred'
 import { AdminReport } from '@/lib/types/mastodon/admin/report'
 
@@ -35,6 +37,11 @@ vi.mock('@/lib/client', () => ({
   unassignAdminReport: vi.fn(),
   resolveAdminReport: vi.fn(),
   reopenAdminReport: vi.fn()
+}))
+
+vi.mock('@/lib/client/heldPosts', () => ({
+  releaseHeldPost: vi.fn(),
+  upholdHeldPost: vi.fn()
 }))
 
 const mockGetAdminReport = getAdminReport as unknown as ReturnType<typeof vi.fn>
@@ -348,5 +355,26 @@ describe('AdminReportDetail', () => {
 
     update.resolve(report({ category: 'legal' }))
     await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+  })
+
+  it('publishes a kept-back post and reads the page again', async () => {
+    mockGetAdminReport.mockResolvedValue(report({}))
+    vi.mocked(releaseHeldPost).mockResolvedValue(heldPost())
+    render(<AdminReportDetail reportId="report-1" heldPost={heldPost()} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish' }))
+
+    await waitFor(() => expect(mockRouterRefresh).toHaveBeenCalledTimes(1))
+    expect(releaseHeldPost).toHaveBeenCalledExactlyOnceWith('held-1')
+    expect(mockGetAdminReport).toHaveBeenCalledTimes(2)
+  })
+
+  it('says when the author deleted the post', async () => {
+    mockGetAdminReport.mockResolvedValue(report({}))
+    render(<AdminReportDetail reportId="report-1" isHeldPostGone />)
+    expect(
+      await screen.findByText(/The author deleted this post/)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull()
   })
 })

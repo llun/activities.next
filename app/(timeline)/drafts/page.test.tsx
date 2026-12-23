@@ -46,7 +46,7 @@ describe('drafts page', () => {
       host: 'llun.test',
       mediaStorage: { type: 'fs' }
     })
-    mockGetDatabase.mockReturnValue({})
+    mockGetDatabase.mockReturnValue({ getHeldPosts: async () => [] })
     mockGetServerAuthSession.mockResolvedValue({ session: {} })
     mockGetActorFromSession.mockResolvedValue(actor)
   })
@@ -82,7 +82,8 @@ describe('drafts page', () => {
       profile: { id: actor.id, username: 'me' },
       // A number, never a Date: it crosses the server/client boundary.
       currentTime: new Date('2026-10-21T12:00:00.000Z').getTime(),
-      isMediaUploadEnabled: true
+      isMediaUploadEnabled: true,
+      heldPosts: []
     })
   })
 

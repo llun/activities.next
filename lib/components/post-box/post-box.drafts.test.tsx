@@ -96,6 +96,13 @@ vi.mock('@/lib/client', () => ({
   uploadFitnessFile: vi.fn()
 }))
 
+// Tested on its own; it needs the app router.
+vi.mock('@/lib/components/drafts/HeldPostNote', () => ({
+  HeldPostNote: ({ held }: { held: { state: string } }) => (
+    <p>note: {held.state}</p>
+  )
+}))
+
 vi.mock('@/lib/utils/resizeImage', () => ({
   resizeImage: vi.fn((file) => Promise.resolve(file))
 }))
@@ -770,6 +777,33 @@ describe('PostBox on-device drafts', () => {
       ).toBeDisabled()
     })
   })
+
+  it.each(['note', 'poll'])(
+    'lets go of a %s that a check kept back, and says so',
+    async (kind) => {
+      const onHandedOff = vi.fn()
+      const kept = new ApiRequestError('Saved', 422, undefined, {
+        held_post: { id: 'held-1', state: 'held' }
+      })
+      render(composer({ onHandedOff }))
+      await waitForEpoch()
+      if (kind === 'poll') {
+        vi.mocked(createPoll).mockRejectedValueOnce(kept)
+        await choosePostOption('Poll')
+      } else failOnce(kept)
+      type('Something a check objects to')
+      await waitForSaved()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+      expect(await screen.findByText('note: held')).toBeInTheDocument()
+      expect(textarea().value).toBe('')
+      expect(sendAlerts()).toHaveLength(0)
+      expect(onHandedOff).toHaveBeenCalledTimes(1)
+      await waitFor(async () => expect(await storedDrafts()).toEqual([]))
+      expect(deleteUnpostedMedia).not.toHaveBeenCalled()
+    }
+  )
 
   describe('media a saved draft owns', () => {
     it('does not delete the media when the composer goes away', async () => {
