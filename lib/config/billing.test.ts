@@ -13,7 +13,8 @@ describe('getBillingConfig', () => {
       prices: {
         shared: { month: null, year: null },
         domain: { month: null, year: null }
-      }
+      },
+      storagePrices: { month: null, year: null }
     })
   })
 
@@ -24,6 +25,8 @@ describe('getBillingConfig', () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR', 'price_sy')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH', 'price_dm')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR', 'price_dy')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
 
     expect(getBillingConfig()).toEqual({
       secretKey: 'sk_test_1',
@@ -32,7 +35,8 @@ describe('getBillingConfig', () => {
       prices: {
         shared: { month: 'price_sm', year: 'price_sy' },
         domain: { month: 'price_dm', year: 'price_dy' }
-      }
+      },
+      storagePrices: { month: 'price_gm', year: 'price_gy' }
     })
   })
 
