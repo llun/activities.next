@@ -21,7 +21,6 @@ import {
 import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
-import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import {
   BLUESKY_GRAPH_PAGE_LIMIT,
@@ -138,7 +137,6 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
   direction
 }) => {
   const config = DIRECTION_CONFIGS[direction]
-  const { host } = getConfig()
   const database = getDatabase()
   if (!database) throw new Error('Database is not available')
 
