@@ -93,7 +93,7 @@ const database = {
 } as unknown as Database
 
 const fetchStatus = (statusId = statusUrl) =>
-  fetchEphemeralRemoteStatus({ database, currentActor: null, statusId })
+  fetchEphemeralRemoteStatus({ database, requester: null, statusId })
 
 describe('fetchEphemeralRemoteStatus', () => {
   beforeEach(() => {
@@ -115,6 +115,20 @@ describe('fetchEphemeralRemoteStatus', () => {
     mockGetNote.mockResolvedValue(makeNote())
     mockGetActorFromId.mockResolvedValue(author)
     mockRecordRemoteActorBestEffort.mockResolvedValue(null)
+  })
+
+  it('signs a signed-out request for the domain it came in on', async () => {
+    const requester = { domain: 'paid.example' }
+    await fetchEphemeralRemoteStatus({
+      database,
+      requester,
+      statusId: statusUrl
+    })
+    expect(mockGetFederationSigningActorSafe).toHaveBeenCalledWith(
+      database,
+      expect.any(String),
+      requester
+    )
   })
 
   it('returns a public remote note fetched with the instance signer, without storing it', async () => {
@@ -250,7 +264,7 @@ describe('fetchEphemeralRemoteStatus', () => {
 
     const status = await fetchEphemeralRemoteStatus({
       database,
-      currentActor: null,
+      requester: null,
       statusId: statusUrl,
       persistActor: false
     })
@@ -286,7 +300,7 @@ describe('fetchEphemeralRemoteStatus', () => {
     expect(
       await fetchEphemeralRemoteStatus({
         database,
-        currentActor: null,
+        requester: null,
         statusId: statusUrl,
         persistActor: true
       })
@@ -309,7 +323,7 @@ describe('fetchEphemeralRemoteStatus', () => {
     expect(
       await fetchEphemeralRemoteStatus({
         database,
-        currentActor: null,
+        requester: null,
         statusId: statusUrl,
         persistActor: false
       })
@@ -325,7 +339,7 @@ describe('fetchEphemeralRemoteStatus', () => {
     expect(
       await fetchEphemeralRemoteStatus({
         database,
-        currentActor: null,
+        requester: null,
         statusId: statusUrl,
         persistActor: false
       })
@@ -344,7 +358,7 @@ describe('fetchEphemeralRemoteStatus', () => {
 
     const status = await fetchEphemeralRemoteStatus({
       database,
-      currentActor: null,
+      requester: null,
       statusId: statusUrl,
       persistActor: false
     })

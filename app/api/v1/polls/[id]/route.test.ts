@@ -18,6 +18,7 @@ const mockDatabase = {
   incrementPollChoiceVotes: vi.fn(),
   recordPollVotes: vi.fn()
 }
+let mockSignedOut = false
 const mockCurrentActor = {
   id: 'https://local.test/users/me'
 }
@@ -74,7 +75,7 @@ vi.mock('@/lib/services/guards/OAuthGuard', () => ({
     (req: NextRequest, context: { params: Promise<{ id: string }> }) =>
       handle(req, {
         database: mockDatabase,
-        currentActor: mockCurrentActor,
+        currentActor: mockSignedOut ? null : mockCurrentActor,
         params: context.params
       })
 }))
@@ -442,6 +443,26 @@ describe('Mastodon poll routes', () => {
 
     expect(response.status).toBe(404)
     expect(mockGetMastodonStatus).not.toHaveBeenCalled()
+  })
+
+  it('signs the sync of a signed-out request for the domain it came in on', async () => {
+    mockSignedOut = true
+    try {
+      mockSyncRemotePoll.mockResolvedValueOnce(pollStatus)
+      await GET(
+        new NextRequest(`https://test.llun.dev/api/v1/polls/${encodedPollId}`, {
+          headers: { host: 'test.llun.dev' }
+        }),
+        { params: Promise.resolve({ id: encodedPollId }) }
+      )
+      expect(mockSyncRemotePoll).toHaveBeenCalledWith({
+        database: mockDatabase,
+        status: pollStatus,
+        signingActor: { domain: 'test.llun.dev' }
+      })
+    } finally {
+      mockSignedOut = false
+    }
   })
 
   it('syncs remote poll when fetching poll details via GET', async () => {

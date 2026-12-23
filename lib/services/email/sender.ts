@@ -7,6 +7,7 @@ import {
   resolveDomainIdentity
 } from '@/lib/services/domains/domainIdentity'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
+import { getPaidDomain } from '@/lib/services/domains/localScope'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 
 import type { EmailBrand } from './brand'
@@ -59,6 +60,36 @@ export const resolveEmailIdentity = async (
 ): Promise<{ brand: EmailBrand; from: Email; contactEmail: string }> => {
   const identity = await resolveDomainIdentity(database, host)
   return {
+    brand: toEmailBrand(identity),
+    from: getEmailSender(identity),
+    contactEmail: identity.contactEmail
+  }
+}
+
+/**
+ * `resolveEmailIdentity` for mail to a member whose profile is on `actorDomain`,
+ * with the `domain` its links are built on (null for the primary). A domain this
+ * server no longer serves sends as the primary. Throws when that would name the
+ * primary to a member of a paid domain only because the domain's settings could
+ * not be read: such an email must not go out.
+ */
+export const resolveMemberEmailIdentity = async (
+  database: Database,
+  actorDomain: string | null | undefined
+): Promise<
+  Awaited<ReturnType<typeof resolveEmailIdentity>> & { domain: string | null }
+> => {
+  await ensureServedDomainsFresh()
+  const domain = getServedLinkDomain(actorDomain)
+  const identity = await resolveDomainIdentity(database, domain)
+  if (
+    identity.isUnresolved ||
+    (!domain && (await getPaidDomain(database, actorDomain)))
+  ) {
+    throw new Error(`The email identity of ${actorDomain} cannot be resolved`)
+  }
+  return {
+    domain,
     brand: toEmailBrand(identity),
     from: getEmailSender(identity),
     contactEmail: identity.contactEmail

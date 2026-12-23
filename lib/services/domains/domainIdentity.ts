@@ -62,6 +62,8 @@ export type DomainIdentity = {
   // domain or an unknown host). The effective switch is the server's AND not
   // listed here.
   disabledFeatures: DomainFeature[]
+  // The domain's own settings could not be read: the rest is the server's.
+  isUnresolved?: boolean
 }
 
 const serverPolicy = (
@@ -201,7 +203,12 @@ export const resolveDomainIdentity = async (
       err: toLoggableError(error)
     })
     // It may be a paid domain, which must not show the server's address.
-    return { ...identity, contactEmail: '', isPaid: true }
+    return {
+      ...identity,
+      contactEmail: '',
+      isPaid: true,
+      isUnresolved: true
+    }
   }
 }
 

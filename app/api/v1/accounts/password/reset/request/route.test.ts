@@ -8,6 +8,7 @@ import {
   PASSWORD_RESET_LIMIT,
   resetRouteRateLimitsForTests
 } from '@/lib/services/auth/routeRateLimits'
+import type { Actor } from '@/lib/types/domain/actor'
 
 import { POST as routePost } from './route'
 
@@ -67,6 +68,8 @@ vi.mock('@/lib/config', () => ({
 type MockDatabase = Pick<
   Database,
   | 'getAccountFromEmail'
+  | 'getActorsForAccount'
+  | 'getPaidDomainNames'
   | 'requestPasswordReset'
   | 'consumeRateLimit'
   | 'deleteRateLimits'
@@ -84,6 +87,8 @@ describe('POST /api/v1/accounts/password/reset/request', () => {
     ReturnType<typeof createInMemoryRateLimitDatabase> = {
     ...createInMemoryRateLimitDatabase(),
     getAccountFromEmail: vi.fn(),
+    getActorsForAccount: vi.fn(),
+    getPaidDomainNames: vi.fn(),
     requestPasswordReset: vi.fn()
   }
   const buildRequest = (body: unknown) =>
@@ -125,6 +130,8 @@ describe('POST /api/v1/accounts/password/reset/request', () => {
       updatedAt: Date.now()
     })
     mockDb.requestPasswordReset.mockResolvedValue(true)
+    mockDb.getPaidDomainNames.mockResolvedValue([])
+    mockDb.getActorsForAccount.mockResolvedValue([])
   })
 
   afterEach(async () => {
@@ -221,6 +228,60 @@ describe('POST /api/v1/accounts/password/reset/request', () => {
     } finally {
       resetServedDomainsForTests()
     }
+  })
+
+  describe('with a paid domain', () => {
+    const requestOn = (host: string) =>
+      POST(
+        new NextRequest(
+          `http://${host}/api/v1/accounts/password/reset/request`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ email: 'test@llun.test' }),
+            headers: {
+              'Content-Type': 'application/json',
+              Host: host,
+              Origin: 'https://client.llun.test'
+            }
+          }
+        )
+      )
+
+    it.each([
+      ['a member of the paid domain on it', 'paid.test', 'paid.test', 1],
+      [
+        'a member of the paid domain on the primary',
+        'paid.test',
+        'llun.test',
+        0
+      ],
+      [
+        'a member of the primary on the paid domain',
+        'llun.test',
+        'paid.test',
+        0
+      ],
+      ['a member of the primary on it', 'llun.test', 'llun.test', 1],
+      ['an old account without a profile on the primary', null, 'llun.test', 1],
+      ['an old account without a profile elsewhere', null, 'paid.test', 0]
+    ])('mails %s only on their side', async (_, domain, host, mails) => {
+      const { setServedDomainsForTests, resetServedDomainsForTests } =
+        await import('@/lib/services/domains/servedDomainSnapshot')
+      setServedDomainsForTests(['paid.test'])
+      mockDb.getPaidDomainNames.mockResolvedValue(['paid.test'])
+      mockDb.getActorsForAccount.mockResolvedValue(
+        domain ? [{ domain } as Actor] : []
+      )
+      try {
+        const response = await requestOn(host)
+        expect(response.status).toBe(200)
+        await expect(response.json()).resolves.toMatchObject({ success: true })
+        expect(mockSendMail).toHaveBeenCalledTimes(mails)
+        expect(mockDb.requestPasswordReset).toHaveBeenCalledTimes(mails)
+      } finally {
+        resetServedDomainsForTests()
+      }
+    })
   })
 
   // The endpoint is public: without a cooldown anyone can mail-bomb an

@@ -150,7 +150,7 @@ describe('POST /api/v1/statuses/:id/translate', () => {
     )
     expect(mockFetchEphemeralRemoteStatus).toHaveBeenCalledWith({
       database: mockDatabase,
-      currentActor: mockCurrentActor,
+      requester: mockCurrentActor,
       statusId: remoteStatusUrl
     })
     expect(mockGetMastodonStatus).toHaveBeenCalledWith(

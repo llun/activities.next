@@ -31,10 +31,8 @@ import {
   LeaseHeldError,
   isLeaseHeld
 } from '@/lib/services/accountArchive/saver'
-import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
-import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { sendMail } from '@/lib/services/email'
-import { resolveEmailIdentity } from '@/lib/services/email/sender'
+import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildAccountArchiveReadyEmail } from '@/lib/services/email/templates/accountArchiveReady'
 import { getQueue } from '@/lib/services/queue'
 import {
@@ -102,11 +100,7 @@ const sendReadyEmail = async ({
       accountId: archive.accountId
     })
     if (!account?.email || archive.bytes === null || !archive.expiresAt) return
-    await ensureServedDomainsFresh()
-    const { brand, from } = await resolveEmailIdentity(
-      database,
-      domain ? getServedLinkDomain(domain) : null
-    )
+    const { brand, from } = await resolveMemberEmailIdentity(database, domain)
     const email = buildAccountArchiveReadyEmail({
       recipientEmail: account.email,
       archiveId: archive.id,

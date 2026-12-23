@@ -1,9 +1,8 @@
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
-import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
-import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { sendMail } from '@/lib/services/email'
-import { resolveEmailIdentity } from '@/lib/services/email/sender'
+import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { RenderedEmail } from '@/lib/services/email/types'
 import { NotificationType } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
@@ -47,17 +46,30 @@ export interface SendNotificationAlertsParams {
 
 // The From for mail to `actorId`: their domain's name on the shared mailbox.
 // A missing actor or a domain this server does not serve sends as the primary.
-// A failed lookup must not drop the email: it goes out as the primary's.
+// A failed lookup must not drop the email: it goes out as the primary's, unless
+// this server has a paid domain, whose members must not get mail from the
+// primary; then the answer is null and the email is not sent.
 const resolveRecipientSender = async (database: Database, actorId: string) => {
   try {
     const recipient = await database.getActorFromId({ id: actorId })
-    await ensureServedDomainsFresh()
-    const { from } = await resolveEmailIdentity(
+    const { from } = await resolveMemberEmailIdentity(
       database,
-      getServedLinkDomain(recipient?.domain)
+      recipient?.domain
     )
     return from
   } catch (error) {
+    const hasPaidDomains = await getLocalDomainScope(database, null).then(
+      Boolean,
+      () => true
+    )
+    if (hasPaidDomains) {
+      logger.error({
+        message: 'Notification email not sent: its sender cannot be resolved',
+        actorId,
+        err: toLoggableError(error)
+      })
+      return null
+    }
     logger.warn({
       message: 'Failed to resolve notification email sender, using primary',
       err: toLoggableError(error)
@@ -137,6 +149,7 @@ export const sendNotificationAlerts = (
           if (!emailContent) return
           // Sent under the recipient actor's domain, the one the body names.
           const from = await resolveRecipientSender(database, actorId)
+          if (from === null) return
           return sendMail({
             from,
             to: [emailContent.recipientEmail],

@@ -1,7 +1,13 @@
+import type { Database } from '@/lib/database/types'
 import type { DomainIdentity } from '@/lib/services/domains/domainIdentity'
 
 import { getAddressFromEmail } from './address'
-import { getEmailSender, resolveActorEmailBrand, toEmailBrand } from './sender'
+import {
+  getEmailSender,
+  resolveActorEmailBrand,
+  resolveMemberEmailIdentity,
+  toEmailBrand
+} from './sender'
 
 const mockConfig = vi.hoisted(() => ({
   host: 'primary.example',
@@ -17,6 +23,11 @@ vi.mock('@/lib/services/domains/domainIdentity', () => ({
 const mockServedLinkDomain = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/services/domains/localDomains', () => ({
   getServedLinkDomain: mockServedLinkDomain
+}))
+
+const mockPaidDomain = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/services/domains/localScope', () => ({
+  getPaidDomain: mockPaidDomain
 }))
 
 const identity = (overrides: Partial<DomainIdentity>): DomainIdentity => ({
@@ -209,5 +220,48 @@ describe('resolveActorEmailBrand', () => {
       resolveActorEmailBrand(null, { domain: 'other.example' })
     ).resolves.toEqual({ name: 'Main', domain: '' })
     expect(mockResolve).toHaveBeenLastCalledWith(null, null)
+  })
+})
+
+describe('resolveMemberEmailIdentity', () => {
+  const database = {} as Database
+
+  it('names the domain of the member', async () => {
+    mockServedLinkDomain.mockReturnValue('acme.example')
+    mockResolve.mockResolvedValue(
+      identity({ isPaid: true, emailFromAddress: 'hello@acme.example' })
+    )
+    await expect(
+      resolveMemberEmailIdentity(database, 'acme.example')
+    ).resolves.toEqual({
+      domain: 'acme.example',
+      brand: { name: 'Acme', domain: 'acme.example' },
+      from: { name: 'Acme', email: 'hello@acme.example' },
+      contactEmail: ''
+    })
+  })
+
+  it('names the primary for a domain no longer served, unless it is paid', async () => {
+    mockServedLinkDomain.mockReturnValue(null)
+    mockResolve.mockResolvedValue(
+      identity({ domain: 'primary.example', source: 'primary', name: 'Main' })
+    )
+    mockPaidDomain.mockResolvedValue(null)
+    await expect(
+      resolveMemberEmailIdentity(database, 'other.example')
+    ).resolves.toMatchObject({ domain: null, brand: { name: 'Main' } })
+
+    mockPaidDomain.mockResolvedValue('paid.example')
+    await expect(
+      resolveMemberEmailIdentity(database, 'paid.example')
+    ).rejects.toThrow('cannot be resolved')
+  })
+
+  it('throws when the settings of the domain cannot be read', async () => {
+    mockServedLinkDomain.mockReturnValue('acme.example')
+    mockResolve.mockResolvedValue(identity({ isUnresolved: true }))
+    await expect(
+      resolveMemberEmailIdentity(database, 'acme.example')
+    ).rejects.toThrow('cannot be resolved')
   })
 })

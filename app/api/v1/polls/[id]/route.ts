@@ -1,4 +1,5 @@
 import { OptionalOAuthGuard } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonStatus } from '@/lib/services/mastodon/getMastodonStatus'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { syncRemotePoll } from '@/lib/services/polls/syncRemotePoll'
@@ -63,7 +64,8 @@ export const GET = traceApiRoute(
       const syncedStatus = await syncRemotePoll({
         database,
         status,
-        signingActor: currentActor ?? undefined
+        // A signed-out request is signed for by the domain it came in on.
+        signingActor: currentActor ?? { domain: headerHost(req.headers) }
       })
 
       const mastodonStatus = await getMastodonStatus(

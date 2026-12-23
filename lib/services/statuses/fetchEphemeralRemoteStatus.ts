@@ -9,7 +9,10 @@ import {
   canFederateWithDomain,
   isLocalFederationDomain
 } from '@/lib/services/federation/domainPolicy'
-import { getFederationSigningActorSafe } from '@/lib/services/federation/getFederationSigningActor'
+import {
+  type FederationRequester,
+  getFederationSigningActorSafe
+} from '@/lib/services/federation/getFederationSigningActor'
 import { detectLanguageFromHtml } from '@/lib/services/language-detection'
 import { isPublicOrUnlisted } from '@/lib/services/statusAccess'
 import { Actor, ActorProfile, getActorProfile } from '@/lib/types/domain/actor'
@@ -36,7 +39,9 @@ export type FetchEphemeralRemoteStatusParams = {
   database: Database
   statusId: string
   // The viewer the fetch is made for; null for a signed-out visitor.
-  currentActor: Actor | null
+  // Who asks: the viewer, or for a signed-out one the visited domain, so that a
+  // paid domain's visitor is not signed for by the primary.
+  requester: FederationRequester | null
   // Persist the author's actor row (with its collection counts and profile-link
   // job) when it is not stored yet. Read-only surfaces such as the public status
   // page pass false so an anonymous visitor's view writes nothing; the
@@ -122,7 +127,7 @@ const resolveAuthorProfile = async ({
 export const fetchEphemeralRemoteStatus = async ({
   database,
   statusId,
-  currentActor,
+  requester,
   persistActor = true
 }: FetchEphemeralRemoteStatusParams): Promise<StatusNote | null> => {
   if (!isUrl(statusId)) return null
@@ -134,7 +139,7 @@ export const fetchEphemeralRemoteStatus = async ({
   const signingActor = await getFederationSigningActorSafe(
     database,
     'for ephemeral remote status fetch',
-    currentActor
+    requester
   )
 
   let fetchedNote: BaseNote | null

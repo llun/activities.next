@@ -4,16 +4,22 @@ import { z } from 'zod'
 
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
+import type { Database } from '@/lib/database/types'
 import {
   PASSWORD_RESET_REQUEST_COOLDOWN_MS,
   hashPasswordResetCode
 } from '@/lib/services/auth/passwordResetCode'
 import { checkPasswordResetRequestRateLimit } from '@/lib/services/auth/routeRateLimits'
+import {
+  getLocalDomainScope,
+  isInLocalDomainScope
+} from '@/lib/services/domains/localScope'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { sendMail } from '@/lib/services/email'
 import { resolveEmailIdentity } from '@/lib/services/email/sender'
 import { buildResetPasswordEmail } from '@/lib/services/email/templates/resetPassword'
 import { headerHost } from '@/lib/services/guards/headerHost'
+import type { Account } from '@/lib/types/domain/account'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -45,6 +51,24 @@ const passwordResetSuccessResponse = (req: NextRequest) =>
     data: { success: true, message: SUCCESS_MESSAGE },
     responseStatusCode: 200
   })
+
+// With a paid domain on this server, a reset asked for on one side is only
+// mailed for an account of that side: the email names the visited domain, which
+// a member of the other side must not learn about.
+const isAccountOnVisitedSide = async (
+  database: Database,
+  account: Account,
+  host: string
+): Promise<boolean> => {
+  const scope = await getLocalDomainScope(database, host)
+  if (!scope) return true
+  const actors = await database.getActorsForAccount({ accountId: account.id })
+  const domains = actors.map((actor) => actor.domain)
+  if (account.signUpDomain) domains.push(account.signUpDomain)
+  // An account that predates the column, and has no profile, is the primary's.
+  if (domains.length === 0) domains.push(getConfig().host)
+  return domains.some((domain) => isInLocalDomainScope(domain, scope))
+}
 
 const badRequestResponse = (req: NextRequest) =>
   apiResponse({
@@ -116,6 +140,16 @@ export const POST = traceApiRoute(
           return passwordResetSuccessResponse(request)
         }
 
+        await ensureServedDomainsFresh()
+        const host = headerHost(request.headers)
+        if (!(await isAccountOnVisitedSide(database, account, host))) {
+          logger.info(
+            { accountId: account.id },
+            'Password reset not issued: the account is not on the visited domain'
+          )
+          return passwordResetSuccessResponse(request)
+        }
+
         const passwordResetCode = crypto.randomBytes(32).toString('base64url')
         const passwordResetCodeHash = hashPasswordResetCode(passwordResetCode)
         const previousPasswordResetCode = account.passwordResetCode ?? null
@@ -140,11 +174,7 @@ export const POST = traceApiRoute(
 
         try {
           // The domain the request came in on: its name, its link, its sender.
-          await ensureServedDomainsFresh()
-          const { brand, from } = await resolveEmailIdentity(
-            database,
-            headerHost(request.headers)
-          )
+          const { brand, from } = await resolveEmailIdentity(database, host)
           const message = buildResetPasswordEmail({
             recipientEmail: email,
             passwordResetCode,

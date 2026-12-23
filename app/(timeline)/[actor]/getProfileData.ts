@@ -1,3 +1,4 @@
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import {
@@ -29,6 +30,7 @@ import {
 } from '@/lib/services/federation/serverSoftware'
 import { toGalleryAudience } from '@/lib/services/gallery/galleryAudience'
 import { GallerySubview } from '@/lib/services/gallery/galleryEntities'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { MAX_PINNED_STATUSES } from '@/lib/services/mastodon/constants'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import {
@@ -763,7 +765,7 @@ const getRemoteProfileData = async (
     getFederationSigningActorSafe(
       database,
       'for remote profile fetch',
-      options.currentActor
+      options.currentActor ?? { domain: headerHost(await headers()) }
     )
   ])
   if (!actorId) return null

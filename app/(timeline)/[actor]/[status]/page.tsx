@@ -40,6 +40,7 @@ import { getPersonalRecordDurations } from '@/lib/services/fitness-files/persona
 import { loadRidePhotoPins } from '@/lib/services/fitness-files/ridePhotoPins'
 import { getStatusFitnessFiles } from '@/lib/services/fitness-files/statusFitnessFiles'
 import { getTrainingZoneSettings } from '@/lib/services/fitness-files/trainingZoneSettings'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import { enrichStatusAttachments } from '@/lib/services/medias/animationMetadata'
 import { getQueue } from '@/lib/services/queue'
@@ -400,7 +401,7 @@ const Page: FC<Props> = async ({ params }) => {
         status = await fetchEphemeralRemoteStatus({
           database,
           statusId: fullStatusId,
-          currentActor,
+          requester: currentActor ?? { domain: headerHost(await headers()) },
           persistActor: Boolean(session)
         })
         statusId = status?.id ?? ''

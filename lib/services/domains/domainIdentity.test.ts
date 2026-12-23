@@ -413,7 +413,8 @@ describe('domainIdentity', () => {
           name: 'Activities.next',
           // It may be a paid domain, so the server's address is not shown.
           contactEmail: '',
-          isPaid: true
+          isPaid: true,
+          isUnresolved: true
         })
         expect(errorSpy).toHaveBeenCalledWith(
           expect.objectContaining({ domain: 'run.example' })
