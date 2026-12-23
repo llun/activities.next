@@ -13,6 +13,7 @@ import { Database } from '@/lib/database/types'
 import {
   getForwardActivityJobMessages,
   getForwardingTargetLocalActorIds,
+  groupForwardingTargets,
   resolveForwardingInboxes,
   shouldForwardActivity
 } from '@/lib/services/federation/forwardingDelivery'
@@ -476,10 +477,13 @@ export const updateNoteJob = createJobHandle(
         cc: note.cc
       })
 
-      if (targetLocalActorIds.length > 0) {
+      for (const group of await groupForwardingTargets(
+        database,
+        targetLocalActorIds
+      )) {
         const inboxes = await resolveForwardingInboxes({
           database,
-          targetLocalActorIds,
+          targetLocalActorIds: group.targetLocalActorIds,
           authorActorId: note.attributedTo,
           to: note.to,
           cc: note.cc
@@ -505,10 +509,13 @@ export const updateNoteJob = createJobHandle(
           }
 
           for (const forwardMessage of getForwardActivityJobMessages({
-            id: getHashFromString(`${note.id}#forward-update/${revision}`),
+            id: getHashFromString(
+              `${note.id}#forward-update/${revision}${group.idSuffix}`
+            ),
             activity: updateActivity,
             inboxes,
-            localActorId: targetLocalActorIds[0]
+            localActorId: group.targetLocalActorIds[0],
+            signingDomain: group.signingDomain
           })) {
             await getQueue().publish(forwardMessage)
           }

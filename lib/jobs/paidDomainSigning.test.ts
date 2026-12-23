@@ -1,9 +1,11 @@
 import { block, forwardActivity, sendFlag, unblock } from '@/lib/activities'
 import { getActorPerson } from '@/lib/activities/getActorPerson'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { createPollVoteJob } from '@/lib/jobs/createPollVoteJob'
 import { forwardActivityJob } from '@/lib/jobs/forwardActivityJob'
 import { moveActorJob } from '@/lib/jobs/moveActorJob'
 import {
+  CREATE_POLL_VOTE_JOB_NAME,
   FORWARD_ACTIVITY_JOB_NAME,
   MOVE_ACTOR_JOB_NAME,
   SEND_BLOCK_JOB_NAME,
@@ -21,6 +23,10 @@ import { sendQuoteRejectJob } from '@/lib/jobs/sendQuoteRejectJob'
 import { sendQuoteRequestJob } from '@/lib/jobs/sendQuoteRequestJob'
 import { sendQuoteRevokeJob } from '@/lib/jobs/sendQuoteRevokeJob'
 import { sendUnblockJob } from '@/lib/jobs/sendUnblockJob'
+import {
+  getForwardActivityJobMessages,
+  groupForwardingTargets
+} from '@/lib/services/federation/forwardingDelivery'
 import { getFederationSigningActorId } from '@/lib/services/federation/instanceActor'
 import { TEST_DOMAIN } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
@@ -224,6 +230,39 @@ describe('instance actor of the jobs sent for a profile', () => {
       }
     ],
     [
+      'poll vote from a voter not stored yet',
+      async (domain) => {
+        const poll = `${memberOf(domain)}/statuses/poll`
+        const voter = `https://remote.example/users/voter-${domain}`
+        await database.createPoll({
+          id: poll,
+          url: poll,
+          actorId: memberOf(domain),
+          text: 'Which one?',
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          reply: '',
+          choices: ['A', 'B'],
+          pollType: 'oneOf',
+          endAt: Date.now() + 60_000,
+          createdAt: Date.now()
+        })
+        await run(createPollVoteJob, CREATE_POLL_VOTE_JOB_NAME, {
+          id: `${voter}/votes/1`,
+          type: 'Note',
+          attributedTo: voter,
+          inReplyTo: poll,
+          name: 'A',
+          content: '',
+          to: [memberOf(domain)],
+          cc: [],
+          published: new Date().toISOString(),
+          tag: []
+        }).catch(() => undefined)
+        return personSigner()
+      }
+    ],
+    [
       'forward without a local profile’s key',
       async (domain) => {
         await run(
@@ -239,6 +278,38 @@ describe('instance actor of the jobs sent for a profile', () => {
       }
     ]
   ]
+
+  it('forwards for each side of a paid domain on its own', async () => {
+    const targets = [memberOf(FREE), memberOf(PAID), memberOf(TEST_DOMAIN)]
+    const groups = await groupForwardingTargets(database, targets)
+    expect(groups).toEqual([
+      {
+        targetLocalActorIds: [memberOf(FREE), memberOf(TEST_DOMAIN)],
+        idSuffix: ''
+      },
+      {
+        targetLocalActorIds: [memberOf(PAID)],
+        signingDomain: PAID,
+        idSuffix: '-group-1'
+      }
+    ])
+    expect(await groupForwardingTargets(database, [])).toEqual([])
+    expect(
+      getForwardActivityJobMessages({
+        id: 'forward',
+        activity: {},
+        inboxes: [`${REMOTE}/inbox`],
+        localActorId: memberOf(PAID),
+        signingDomain: PAID
+      })[0].signingDomain
+    ).toBe(PAID)
+
+    const read = vi.spyOn(database, 'getPaidDomainNames').mockResolvedValue([])
+    expect(await groupForwardingTargets(database, targets)).toEqual([
+      { targetLocalActorIds: targets, idSuffix: '' }
+    ])
+    read.mockRestore()
+  })
 
   it.each(cases)('%s', async (_, signerOf) => {
     for (const [domain, signedBy] of [

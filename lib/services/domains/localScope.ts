@@ -56,6 +56,15 @@ export const getLocalDomainScope = async (
     : { except: paid }
 }
 
+/** Whether `domain` is on the side `scope` shows. */
+export const isInLocalDomainScope = (
+  domain: string,
+  scope: LocalDomainScope
+): boolean => {
+  const name = domain.toLowerCase()
+  return 'only' in scope ? name === scope.only : !scope.except.includes(name)
+}
+
 /** `getLocalDomainScope` of the domain the current page request arrived on. */
 export const getVisitedLocalDomainScope = cache(
   async (database: Database): Promise<LocalDomainScope | null> => {

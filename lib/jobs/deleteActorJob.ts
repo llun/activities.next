@@ -12,6 +12,7 @@ import { purgeAccountArchives } from '@/lib/services/accountArchive/purge'
 import { purgeActorAccountImports } from '@/lib/services/accountImport/purge'
 import { revokeBlueskyAccess } from '@/lib/services/bluesky/revoke'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { sendMail } from '@/lib/services/email'
 import { resolveEmailIdentity } from '@/lib/services/email/sender'
 import { buildActorDeletedEmail } from '@/lib/services/email/templates/actorDeleted'
@@ -394,6 +395,7 @@ export const deleteActorJob = createJobHandle(
             // The admin can leave the instance contact address blank, in which
             // case the notice falls back to naming no address rather than
             // pointing the user at the no-reply sender.
+            await ensureServedDomainsFresh()
             const { brand, from, contactEmail } = await resolveEmailIdentity(
               database,
               getServedLinkDomain(actor.domain)

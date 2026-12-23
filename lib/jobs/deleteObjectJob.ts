@@ -5,6 +5,7 @@ import { Database } from '@/lib/database/types'
 import {
   getForwardActivityJobMessages,
   getForwardingTargetLocalActorIds,
+  groupForwardingTargets,
   resolveForwardingInboxes,
   shouldForwardActivity
 } from '@/lib/services/federation/forwardingDelivery'
@@ -77,10 +78,13 @@ const deleteStatusFromTombstone = async (
       cc: existingStatus.cc
     })
 
-    if (targetLocalActorIds.length > 0) {
+    for (const group of await groupForwardingTargets(
+      database,
+      targetLocalActorIds
+    )) {
       const inboxes = await resolveForwardingInboxes({
         database,
-        targetLocalActorIds,
+        targetLocalActorIds: group.targetLocalActorIds,
         authorActorId: existingStatus.actorId,
         to: existingStatus.to,
         cc: existingStatus.cc
@@ -98,10 +102,11 @@ const deleteStatusFromTombstone = async (
         }
 
         for (const forwardMessage of getForwardActivityJobMessages({
-          id: `${getHashFromString(tombStone.id)}#forward-delete`,
+          id: `${getHashFromString(tombStone.id)}#forward-delete${group.idSuffix}`,
           activity: deleteActivity,
           inboxes,
-          localActorId: targetLocalActorIds[0]
+          localActorId: group.targetLocalActorIds[0],
+          signingDomain: group.signingDomain
         })) {
           await getQueue().publish(forwardMessage)
         }

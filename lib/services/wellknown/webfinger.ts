@@ -1,6 +1,10 @@
 import { getBaseURL } from '@/lib/config'
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
-import { getPaidDomain } from '@/lib/services/domains/localScope'
+import {
+  getPaidDomain,
+  isInLocalDomainScope
+} from '@/lib/services/domains/localScope'
 import type { Actor } from '@/lib/types/domain/actor'
 import { parseAccountUrlHandle } from '@/lib/utils/accountHandle'
 
@@ -34,6 +38,8 @@ interface GetWebFingerParams {
   database: Database
   resource: string
   fallbackDomain?: string
+  // The visited domain's `getLocalDomainScope`.
+  scope?: LocalDomainScope | null
 }
 
 const getAccountFromResource = (
@@ -91,7 +97,8 @@ const getAccountFromResource = (
 export const getWebFingerResponse = async ({
   database,
   resource,
-  fallbackDomain
+  fallbackDomain,
+  scope = null
 }: GetWebFingerParams): Promise<WebFingerResponse | null> => {
   const trimmedResource = resource.trim()
   let actor: Actor | null = null
@@ -123,6 +130,16 @@ export const getWebFingerResponse = async ({
 
   // This is not local actors
   if (!actor?.privateKey) return null
+
+  // A paid domain and the server's others do not answer for each other. The id's
+  // host counts too, so a renamed profile still resolves where it began.
+  if (
+    scope &&
+    !isInLocalDomainScope(actor.domain, scope) &&
+    !isInLocalDomainScope(new URL(actor.id).host, scope)
+  ) {
+    return null
+  }
 
   const profilePageUrl =
     actor.type === 'Service'

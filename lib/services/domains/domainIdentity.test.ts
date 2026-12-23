@@ -410,7 +410,10 @@ describe('domainIdentity', () => {
         ).resolves.toMatchObject({
           domain: 'run.example',
           source: 'database',
-          name: 'Activities.next'
+          name: 'Activities.next',
+          // It may be a paid domain, so the server's address is not shown.
+          contactEmail: '',
+          isPaid: true
         })
         expect(errorSpy).toHaveBeenCalledWith(
           expect.objectContaining({ domain: 'run.example' })

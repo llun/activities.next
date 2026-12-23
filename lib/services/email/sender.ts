@@ -7,6 +7,7 @@ import {
   resolveDomainIdentity
 } from '@/lib/services/domains/domainIdentity'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 
 import type { EmailBrand } from './brand'
 
@@ -71,6 +72,9 @@ export const resolveEmailIdentity = async (
 export const resolveActorEmailBrand = async (
   database: Database | null,
   actor: { domain: string }
-): Promise<EmailBrand> =>
-  (await resolveEmailIdentity(database, getServedLinkDomain(actor.domain)))
-    .brand
+): Promise<EmailBrand> => {
+  await ensureServedDomainsFresh()
+  return (
+    await resolveEmailIdentity(database, getServedLinkDomain(actor.domain))
+  ).brand
+}

@@ -2,6 +2,7 @@ import {
   assertActorCanFederate,
   recordActorIfNeeded
 } from '@/lib/actions/utils'
+import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
 import { ENTITY_TYPE_NOTE, Note } from '@/lib/types/activitypub'
 import { StatusType } from '@/lib/types/domain/status'
@@ -102,7 +103,11 @@ export const createPollVoteJob = createJobHandle(
 
     await recordActorIfNeeded({
       actorId: note.attributedTo,
-      database
+      database,
+      signingActor: await getFederationSigningActor(
+        database,
+        pollStatus.actor ?? { domain: message.signingDomain }
+      )
     })
 
     try {

@@ -1,6 +1,7 @@
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { sendMail } from '@/lib/services/email'
 import { resolveEmailIdentity } from '@/lib/services/email/sender'
 import { RenderedEmail } from '@/lib/services/email/types'
@@ -50,6 +51,7 @@ export interface SendNotificationAlertsParams {
 const resolveRecipientSender = async (database: Database, actorId: string) => {
   try {
     const recipient = await database.getActorFromId({ id: actorId })
+    await ensureServedDomainsFresh()
     const { from } = await resolveEmailIdentity(
       database,
       getServedLinkDomain(recipient?.domain)

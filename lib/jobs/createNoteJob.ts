@@ -20,6 +20,7 @@ import { isLocalDomain } from '@/lib/services/domains/localDomains'
 import {
   getForwardActivityJobMessages,
   getForwardingTargetLocalActorIds,
+  groupForwardingTargets,
   resolveForwardingInboxes,
   shouldForwardActivity
 } from '@/lib/services/federation/forwardingDelivery'
@@ -319,10 +320,13 @@ export const createNoteJob = createJobHandle(
           cc: note.cc
         })
 
-        if (targetLocalActorIds.length > 0) {
+        for (const group of await groupForwardingTargets(
+          database,
+          targetLocalActorIds
+        )) {
           const inboxes = await resolveForwardingInboxes({
             database,
-            targetLocalActorIds,
+            targetLocalActorIds: group.targetLocalActorIds,
             authorActorId: actorId,
             to: note.to,
             cc: note.cc
@@ -341,10 +345,11 @@ export const createNoteJob = createJobHandle(
             }
 
             for (const forwardMessage of getForwardActivityJobMessages({
-              id: `${getHashFromString(note.id)}#forward`,
+              id: `${getHashFromString(note.id)}#forward${group.idSuffix}`,
               activity: createActivity,
               inboxes,
-              localActorId: targetLocalActorIds[0]
+              localActorId: group.targetLocalActorIds[0],
+              signingDomain: group.signingDomain
             })) {
               await getQueue().publish(forwardMessage)
             }

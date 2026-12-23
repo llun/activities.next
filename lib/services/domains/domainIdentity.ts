@@ -200,7 +200,8 @@ export const resolveDomainIdentity = async (
       domain,
       err: toLoggableError(error)
     })
-    return identity
+    // It may be a paid domain, which must not show the server's address.
+    return { ...identity, contactEmail: '', isPaid: true }
   }
 }
 
