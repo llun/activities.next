@@ -49,6 +49,7 @@ import {
   PdsHostedAccountInactiveError,
   PdsHostedAccountLinkedError,
   PdsHostedAccountNotFoundError,
+  PdsHostedAccountReplacedError,
   PdsIdentityMovedError,
   PdsMoveOutPendingError,
   PdsNotAllowedError,
@@ -1194,17 +1195,15 @@ export const changeHostedBlueskyHandle = async ({
 
   const rotationKeypair = await requireRotationKeypair()
   await withPlcUpdateLock(database, actor, async () => {
-    // Again: anything may have changed while waiting. The name's proof is kept
-    // for the DID it was made for.
+    // Again: anything may have changed while waiting.
     const { repo, mustResolve } = await requireHandleChange(
       database,
       actor,
       handle
     )
-    if (
-      mustResolve &&
-      !(checked.mustResolve && checked.repo.did === repo.did)
-    ) {
+    if (repo.did !== checked.repo.did) throw new PdsHostedAccountReplacedError()
+    // This server answered for the name before the wait, and no longer does.
+    if (mustResolve && !checked.mustResolve) {
       throw new PdsHandleNotResolvedError(normalizedHandle)
     }
     await consumeHostedBlueskyRateLimit(database, actor.id, 'handle')
@@ -1257,11 +1256,8 @@ export const setHostedBlueskyRecoveryKey = async ({
   actor: Actor
   recoveryKeyDid: string | null
 }): Promise<HostedBlueskyAccountState> => {
-  await requireRepoDomainContext(
-    database,
-    actor,
-    await requireUpdatableRepo(database, actor)
-  )
+  const checked = await requireUpdatableRepo(database, actor)
+  await requireRepoDomainContext(database, actor, checked)
 
   if (recoveryKeyDid !== null) {
     try {
@@ -1280,6 +1276,7 @@ export const setHostedBlueskyRecoveryKey = async ({
 
   await withPlcUpdateLock(database, actor, async () => {
     const repo = await requireUpdatableRepo(database, actor)
+    if (repo.did !== checked.did) throw new PdsHostedAccountReplacedError()
     await requireRepoDomainContext(database, actor, repo)
     await consumeHostedBlueskyRateLimit(database, actor.id, 'recovery')
     const operation = await createChainedUpdate(repo.did, rotationKeypair, {

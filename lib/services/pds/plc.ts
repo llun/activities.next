@@ -280,6 +280,9 @@ const isSignedByAny = async (
   didKeys: string[]
 ): Promise<boolean> => {
   const signature = Buffer.from(sig, 'base64url')
+  // Padding, whitespace and stray bits are ignored in decoding, but the
+  // directory refuses them.
+  if (signature.toString('base64url') !== sig) return false
   for (const didKey of didKeys) {
     try {
       if (await verifySignature(didKey, bytes, signature)) return true

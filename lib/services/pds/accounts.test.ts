@@ -117,6 +117,7 @@ const ALLOWED_USERNAMES = [
   'hosted-handle',
   'hosted-unresolved',
   'hosted-replaced',
+  'hosted-unserved',
   'hosted-recovery',
   'hosted-badrecovery',
   'hosted-delete',
@@ -2023,8 +2024,51 @@ describe('hosted Bluesky accounts', () => {
       })
     })
 
-    expect(await waiting).toMatchObject({ code: 'HandleNotResolved' })
+    expect(await waiting).toMatchObject({ code: 'HostedAccountReplaced' })
     expect(submissions).toEqual([])
+  })
+
+  it('refuses a served domain that this server stopped serving while the change waited', async () => {
+    const bare = 'unserved.example'
+    const { id, account } = await createActor('hosted-unserved')
+    await testDb.db
+      .updateTable('accounts')
+      .set({ role: 'admin' })
+      .where('id', '=', account!.id)
+      .execute()
+    const actor = (await database.getActorFromId({ id }))!
+    await createHostedBlueskyAccount({
+      database,
+      actor,
+      handle: pdsHandle('hosted-unserved')
+    })
+    await database.createServedDomain({
+      domain: bare,
+      status: 'on',
+      blueskyBareHandleActorId: actor.id
+    })
+    setServedDomainsForTests([bare])
+    submissions = []
+
+    try {
+      let waiting!: Promise<unknown>
+      await withPdsRepoLock(database, `actor:${actor.id}`, async () => {
+        waiting = changeHostedBlueskyHandle({
+          database,
+          actor,
+          handle: bare
+        }).catch((error: unknown) => error)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        resetServedDomainsForTests()
+        await database.deleteServedDomain({ domain: bare })
+      })
+
+      expect(await waiting).toMatchObject({ code: 'HandleNotResolved' })
+      expect(submissions).toEqual([])
+    } finally {
+      resetServedDomainsForTests()
+      await database.deleteServedDomain({ domain: bare })
+    }
   })
 
   describe('moderation #account events', () => {

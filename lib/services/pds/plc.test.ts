@@ -158,7 +158,18 @@ describe('PLC operations', () => {
     ).toBe(true)
 
     // A malformed signature or key is not verified, and hides no good one.
-    for (const sig of ['', 'AAAA', '!!!!', 'A'.repeat(86)]) {
+    // The same signature in another spelling is refused too, as the directory
+    // does: padded, with a newline, or with a bit set that decoding drops.
+    const unusedBit = String.fromCharCode(update.sig.charCodeAt(85) + 1)
+    for (const sig of [
+      '',
+      'AAAA',
+      '!!!!',
+      'A'.repeat(86),
+      `${update.sig}==`,
+      `${update.sig}\n`,
+      update.sig.slice(0, 85) + unusedBit
+    ]) {
       expect(
         await verifyPlcOperationSignature({ ...update, sig }, [keypair.did()])
       ).toBe(false)
@@ -366,6 +377,16 @@ describe('a PLC audit log', () => {
             rotationKeypair: owner
           })
         )
+      ]
+    ],
+    [
+      'has a padded signature',
+      async ({ genesis, current }) => [
+        genesis,
+        await entry({
+          ...current.operation,
+          sig: `${current.operation.sig as string}==`
+        })
       ]
     ],
     [

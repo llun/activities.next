@@ -195,6 +195,17 @@ export class PdsHostedAccountNotFoundError extends PdsError {
   }
 }
 
+/** Another account took the profile's place while an update waited its turn. */
+export class PdsHostedAccountReplacedError extends PdsError {
+  constructor() {
+    super(
+      'This profile’s Bluesky account changed meanwhile, so nothing was updated. Reload the page and check it.',
+      'HostedAccountReplaced',
+      409
+    )
+  }
+}
+
 /** The hosted repo is turned off; its handle changes once it is back on. */
 export class PdsHostedAccountInactiveError extends PdsError {
   constructor(

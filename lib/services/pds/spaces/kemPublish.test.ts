@@ -25,6 +25,7 @@ import {
 import { HOSTED_BLUESKY_RATE_LIMITS } from '@/lib/services/pds/rateLimit'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import type { Actor } from '@/lib/types/domain/actor'
+import { logger } from '@/lib/utils/logger'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import { publishPdsKemKey, reviewPdsKemPublish } from './kemPublish'
@@ -464,7 +465,10 @@ describe('publishing the Spaces key', () => {
           if (path.endsWith('/log/audit')) {
             ;(result as { body: Entry[] }).body.push({
               ...directory.get(did)![0],
-              cid: 'bafyother'
+              operation: {
+                ...directory.get(did)![0].operation,
+                alsoKnownAs: ['at://other.example']
+              }
             })
           }
         }
@@ -489,9 +493,13 @@ describe('publishing the Spaces key', () => {
           return result
         }
 
+        const errorSpy = vi.spyOn(logger, 'error')
         await expect(review(actor)).rejects.toMatchObject({
-          code: 'SpacesKeyConflict'
+          code: 'SpacesKeyConflict',
+          message:
+            'The account’s identity record is changing right now. Try again shortly.'
         })
+        expect(errorSpy).not.toHaveBeenCalled()
       }
     )
 
@@ -505,7 +513,6 @@ describe('publishing the Spaces key', () => {
       ]
     >([
       [
-        // Only the last entry's CID is false: it names the forged operation.
         'the last operation',
         async (did, forger) => {
           const { operation } = standing(did).at(-1)!
@@ -516,7 +523,10 @@ describe('publishing the Spaces key', () => {
             sig: 'AAAA'
           }
           const audit = structuredClone(directory.get(did)!)
-          audit.at(-1)!.cid = await cidForOperation(last)
+          Object.assign(audit.at(-1)!, {
+            operation: last,
+            cid: await cidForOperation(last)
+          })
           return { last, audit }
         }
       ],
@@ -575,11 +585,22 @@ describe('publishing the Spaces key', () => {
           body: forged[path.slice(did.length + 2)]
         })
 
-        const refusal = { code: 'SpacesKeyConflict', statusCode: 409 }
+        const errorSpy = vi.spyOn(logger, 'error').mockReturnValue()
+        const refusal = {
+          code: 'SpacesKeyConflict',
+          statusCode: 409,
+          message:
+            'This account’s identity record could not be verified, so its Spaces key cannot be published.'
+        }
         await expect(review(actor)).rejects.toMatchObject(refusal)
         await expect(
           publish(actor, await cidForOperation(last))
         ).rejects.toMatchObject(refusal)
+        expect(errorSpy).toHaveBeenCalledTimes(2)
+        expect(errorSpy).toHaveBeenLastCalledWith({
+          message: 'PLC directory audit log does not prove itself',
+          did
+        })
         expect(posts).toEqual([])
         expect(await publishedAt(did)).toBeNull()
       }
@@ -884,6 +905,32 @@ describe('publishing the Spaces key', () => {
         expect(await publishedAt(did)).not.toBeNull()
       }
     )
+
+    it('says that the key may be published when the log read back does not prove itself', async () => {
+      const { actor, did } = await hostAccount()
+      const { prev } = await review(actor)
+      answerWith = async (_method, path, accept) => {
+        const result = structuredClone(await accept())
+        if (posts.length > 0 && path.endsWith('/log/audit')) {
+          ;(result as { body: Entry[] }).body[0].cid = 'bafyother'
+        }
+        return result
+      }
+      const errorSpy = vi.spyOn(logger, 'error').mockReturnValue()
+
+      await expect(publish(actor, prev)).rejects.toMatchObject({
+        code: 'SpacesKeyConflict',
+        statusCode: 409,
+        message:
+          'The directory’s answer could not be verified. The key may already be published: wait a minute, then review again.'
+      })
+      expect(errorSpy).toHaveBeenCalledExactlyOnceWith({
+        message: 'PLC directory audit log does not prove itself',
+        did
+      })
+      expect(posts).toHaveLength(1)
+      expect(await publishedAt(did)).toBeNull()
+    })
 
     it('does not say so for a refusal, or before anything is sent', async () => {
       const { actor } = await hostAccount()
@@ -1193,30 +1240,32 @@ describe('publishing the Spaces key', () => {
       ['a handle change', (actor: Actor) => changeHandle(actor)],
       ['a recovery key change', removeRecoveryKey]
     ])(
-      'reads the account again for %s that waited: replaced, or its profile suspended',
+      'refuses %s that waited while its account was replaced, or its profile suspended',
       async (_name, update) => {
         const { actor, did } = await hostAccount()
-        // Another account takes the profile's place; the directory has never
-        // heard of it.
+        // Another account takes the profile's place; the change was not asked
+        // for it.
         const replacement = `did:plc:${randomBytes(12)
           .toString('hex')
           .replace(/[0189]/g, 'a')}`
-        await whileWaiting(
-          actor,
-          () => update(actor),
-          async () => {
-            const repo = (await database.getPdsRepo({ did }))!
-            await database.updatePdsRepoStatus({ did, status: 'deleted' })
-            await database.createPdsRepo({
-              did: replacement,
-              actorId: repo.actorId,
-              domain: repo.domain,
-              signingKey: 'v1:other',
-              signingKeyDid: repo.signingKeyDid
-            })
-          }
-        )
-        expect(requests).toEqual([`GET /${replacement}/log/last`])
+        expect(
+          await whileWaiting(
+            actor,
+            () => update(actor),
+            async () => {
+              const repo = (await database.getPdsRepo({ did }))!
+              await database.updatePdsRepoStatus({ did, status: 'deleted' })
+              await database.createPdsRepo({
+                did: replacement,
+                actorId: repo.actorId,
+                domain: repo.domain,
+                signingKey: 'v1:other',
+                signingKeyDid: repo.signingKeyDid
+              })
+            }
+          )
+        ).toMatchObject({ code: 'HostedAccountReplaced', statusCode: 409 })
+        expect(requests).toEqual([])
 
         const other = await hostAccount()
         expect(

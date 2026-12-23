@@ -78,20 +78,36 @@ const readDirectory = (did: string): Promise<[PlcAuditEntry[], PlcData]> =>
 
 /**
  * Whether the directory's current operation is `operation`: the last one still
- * standing in an audit log that proves itself, and what `/data` answers.
+ * standing in the audit log, and what `/data` answers. Says nothing about
+ * whether the log proves itself (`isPlcAuditLogValid`).
  */
-const isCurrentOperation = async (
+const isCurrentOperation = (
   did: string,
   operation: PlcSignedOperation,
   [audit, data]: [PlcAuditEntry[], PlcData]
-): Promise<boolean> =>
+): boolean =>
   isDeepStrictEqual(
     audit.filter((entry) => !entry.nullified).at(-1)?.operation,
     operation
   ) &&
   data.did === did &&
-  isDeepStrictEqual(identityOf(data), identityOf(operation)) &&
-  (await isPlcAuditLogValid(did, audit))
+  isDeepStrictEqual(identityOf(data), identityOf(operation))
+
+// The directory agrees with itself, so this is no race: the log is not a true
+// record of the account.
+const isLogProven = async (
+  did: string,
+  audit: PlcAuditEntry[]
+): Promise<boolean> => {
+  const valid = await isPlcAuditLogValid(did, audit)
+  if (!valid) {
+    logger.error({
+      message: 'PLC directory audit log does not prove itself',
+      did
+    })
+  }
+  return valid
+}
 
 /** Whether every operation of the last 72 hours stands and is the server's. */
 const isUnchangedByOthers = async (
@@ -171,9 +187,14 @@ const planKemPublish = async (
     getLastPlcOperation(did),
     readDirectory(did)
   ])
-  if (!(await isCurrentOperation(did, last, [audit, data]))) {
+  if (!isCurrentOperation(did, last, [audit, data])) {
     throw new PdsSpacesKeyConflictError(
       'The account’s identity record is changing right now. Try again shortly.'
+    )
+  }
+  if (!(await isLogProven(did, audit))) {
+    throw new PdsSpacesKeyConflictError(
+      'This account’s identity record could not be verified, so its Spaces key cannot be published.'
     )
   }
 
@@ -307,9 +328,15 @@ export const publishPdsKemKey = async ({
       await consumeHostedBlueskyRateLimit(database, did, 'spacesKey')
       operation = await signPlcOperation(plan.next, rotationKeypair)
       await submitKemOperation(did, operation, plan.prev)
-      if (!(await isCurrentOperation(did, operation, await readBack(did)))) {
+      const [audit, data] = await readBack(did)
+      if (!isCurrentOperation(did, operation, [audit, data])) {
         throw new PdsSpacesKeyConflictError(
           'The key was sent, but the directory does not show it yet. Wait a minute, then review again.'
+        )
+      }
+      if (!(await isLogProven(did, audit))) {
+        throw new PdsSpacesKeyConflictError(
+          'The directory’s answer could not be verified. The key may already be published: wait a minute, then review again.'
         )
       }
     } else if (
