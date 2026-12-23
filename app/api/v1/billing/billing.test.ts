@@ -155,9 +155,9 @@ describe('billing routes', () => {
     await lapse(1, `cus_suspended`)
     const [actor] = await database.getActorsForAccount({ accountId })
     await database.setActorSuspended({ actorId: actor.id, suspended: true })
-    await expect(
-      call(checkout, { interval: 'month' })
-    ).resolves.toMatchObject({ status: 403 })
+    await expect(call(checkout, { interval: 'month' })).resolves.toMatchObject({
+      status: 403
+    })
     await expect(call(portal)).resolves.toMatchObject({ status: 200 })
   })
 
@@ -188,9 +188,9 @@ describe('billing routes', () => {
     await lapse(1, 'cus_none')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', '')
     for (const route of [checkout, portal, refresh]) {
-      await expect(
-        call(route, { interval: 'month' })
-      ).resolves.toMatchObject({ status: 404 })
+      await expect(call(route, { interval: 'month' })).resolves.toMatchObject({
+        status: 404
+      })
     }
   })
 })

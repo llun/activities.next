@@ -1,6 +1,5 @@
-import crypto from 'node:crypto'
-
 import { NextRequest } from 'next/server'
+import crypto from 'node:crypto'
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'

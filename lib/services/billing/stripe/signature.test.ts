@@ -16,10 +16,7 @@ describe('isStripeSignatureValid', () => {
   it.each([
     ['what Stripe signed', valid],
     ['either secret while one is replaced', `t=${time},v1=00,v1=${sign(time)}`],
-    [
-      'one four minutes old',
-      `t=${time - 240},v0=junk,v1=${sign(time - 240)}`
-    ]
+    ['one four minutes old', `t=${time - 240},v0=junk,v1=${sign(time - 240)}`]
   ])('accepts %s', (_, header) => {
     expect(isStripeSignatureValid(PAYLOAD, header, SECRET, NOW)).toBe(true)
   })

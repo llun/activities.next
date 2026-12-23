@@ -84,8 +84,7 @@ const getSubscription = async (id: string): Promise<Subscription | null> => {
  */
 export const isOfAnotherServer = (
   metadata: Record<string, string> | null | undefined
-): boolean =>
-  Boolean(metadata?.server) && metadata?.server !== getConfig().host
+): boolean => Boolean(metadata?.server) && metadata?.server !== getConfig().host
 
 const getStatus = ({ status }: Subscription): BillingSubscriptionStatus => {
   switch (status) {

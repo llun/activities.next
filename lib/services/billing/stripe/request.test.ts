@@ -90,8 +90,7 @@ describe('requestStripe', () => {
     ['an outage', () => answer(503, '')],
     [
       'no connection',
-      () =>
-        vi.mocked(safeRemoteFetch).mockRejectedValueOnce(new Error('reset'))
+      () => vi.mocked(safeRemoteFetch).mockRejectedValueOnce(new Error('reset'))
     ]
   ])('throws a StripeError for %s', async (_, prepare) => {
     prepare()

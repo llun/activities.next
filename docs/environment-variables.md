@@ -330,15 +330,15 @@ What Stripe needs besides the prices:
 
 One Stripe account can serve more than one server: each leaves alone what another sold. Never put live keys on a test copy of a server's database, though, as it would act on the same subscriptions.
 
-| Variable                                       | Description                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------- |
-| `ACTIVITIES_BILLING_STRIPE_SECRET_KEY`         | Stripe secret (or restricted) API key.                              |
-| `ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET`     | Signing secret (`whsec_…`) of the webhook endpoint added in Stripe. |
-| `ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS`     | `false` to sell yourself instead of through Stripe's Managed Payments. Default: `true`. |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH` | Price id of the `shared` plan, billed monthly.                      |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR`  | Price id of the `shared` plan, billed yearly.                       |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH` | Price id of the `domain` plan, billed monthly.                      |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR`  | Price id of the `domain` plan, billed yearly.                       |
+| Variable                                       | Description                                                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `ACTIVITIES_BILLING_STRIPE_SECRET_KEY`         | Stripe secret (or restricted) API key.                                                  |
+| `ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET`     | Signing secret (`whsec_…`) of the webhook endpoint added in Stripe.                     |
+| `ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS`   | `false` to sell yourself instead of through Stripe's Managed Payments. Default: `true`. |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH` | Price id of the `shared` plan, billed monthly.                                          |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR`  | Price id of the `shared` plan, billed yearly.                                           |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH` | Price id of the `domain` plan, billed monthly.                                          |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR`  | Price id of the `domain` plan, billed yearly.                                           |
 
 ## Content Checks
 

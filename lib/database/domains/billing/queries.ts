@@ -246,9 +246,7 @@ export const saveBillingEvent = async (
   await db
     .insertInto('billing_events')
     .values({ provider, eventId, type, ...values, createdAt: updatedAt })
-    .onConflict((oc) =>
-      oc.columns(['provider', 'eventId']).doUpdateSet(values)
-    )
+    .onConflict((oc) => oc.columns(['provider', 'eventId']).doUpdateSet(values))
     .execute()
 }
 

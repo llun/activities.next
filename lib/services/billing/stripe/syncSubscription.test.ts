@@ -426,9 +426,7 @@ describe('Stripe subscriptions', () => {
 
     it('says so when Stripe does not answer', async () => {
       fake.failOn('subscriptions/search', 503)
-      await expect(
-        recoverStripeSubscription(database, 'any')
-      ).rejects.toThrow()
+      await expect(recoverStripeSubscription(database, 'any')).rejects.toThrow()
     })
   })
 
