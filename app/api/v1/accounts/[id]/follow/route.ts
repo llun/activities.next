@@ -4,6 +4,10 @@ import { followActor } from '@/lib/actions/followActor'
 import { parseFollowRequestBody } from '@/lib/services/accounts/parseFollowRequestBody'
 import { getRelationship } from '@/lib/services/accounts/relationship'
 import {
+  actionLimitResponse,
+  checkFollowLimit
+} from '@/lib/services/billing/checkActionLimits'
+import {
   blueskyFollowFailure,
   followBlueskyActor
 } from '@/lib/services/bluesky/follow'
@@ -86,6 +90,12 @@ export const POST = traceApiRoute(
         database,
         encodedAccountId
       )
+      const planLimit = await checkFollowLimit(
+        database,
+        currentActor,
+        requestedActorId
+      )
+      if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
       if (isBlueskyId(requestedActorId)) {
         try {
           await followBlueskyActor(database, currentActor, requestedActorId)

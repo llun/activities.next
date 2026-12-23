@@ -8,6 +8,7 @@ import {
 } from '@/lib/database/domains/status/hydration'
 import { sameActorReplyParentMatches } from '@/lib/database/domains/status/replyParent'
 import type {
+  CountActorPostsParams,
   GetActorStatusesCountParams,
   GetActorStatusesParams,
   GetStatusCountsParams,
@@ -143,6 +144,22 @@ export const getStatusReplyRefs = async (
     .limit(Math.max(1, Math.floor(limit)))
     .offset(Math.max(0, Math.floor(offset)))
     .execute()
+
+// How many posts and polls of its own the actor has written, counted up to
+// `limit`; boosts are left out.
+export const countActorPosts = async (
+  db: Db,
+  { actorId, limit }: CountActorPostsParams
+): Promise<number> => {
+  const rows = await db
+    .selectFrom('statuses')
+    .select('id')
+    .where('actorId', '=', actorId)
+    .where('type', 'in', [StatusType.enum.Note, StatusType.enum.Poll])
+    .limit(limit)
+    .execute()
+  return rows.length
+}
 
 export const getActorStatusesCount = async (
   db: Db,

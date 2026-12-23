@@ -17,6 +17,10 @@ import {
   hasFederatedProfileChange
 } from '@/lib/services/actors/hasFederatedProfileChange'
 import {
+  actionLimitResponse,
+  checkMediaUploadLimit
+} from '@/lib/services/billing/checkActionLimits'
+import {
   OAuthGuardAnyScope,
   corsErrorResponse
 } from '@/lib/services/guards/OAuthGuard'
@@ -329,6 +333,12 @@ export const updateCredentialsHandler = (
           responseStatusCode: 422
         })
       if (hasInvalidImage) return invalidImageResponse()
+      const planLimit = await checkMediaUploadLimit(
+        database,
+        currentActor,
+        imageUploads.length
+      )
+      if (planLimit) return actionLimitResponse(req, corsHeaders, planLimit)
 
       const savedImages: MediaStorageSaveFileOutput[] = []
       try {

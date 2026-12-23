@@ -3,6 +3,10 @@ import { z } from 'zod'
 import { userAnnounce } from '@/lib/actions/announce'
 import { movedAccountResponse } from '@/lib/services/accounts/movedAccount'
 import {
+  actionLimitResponse,
+  checkInteractionLimit
+} from '@/lib/services/billing/checkActionLimits'
+import {
   blueskyInteractionFailure,
   repostBlueskyPost
 } from '@/lib/services/bluesky/interactions'
@@ -86,6 +90,14 @@ export const POST = traceApiRoute(
         withReplies: false
       })
       if (!status) return apiCorsError(req, CORS_HEADERS, 404)
+      // Boosting it again changes nothing, so it costs nothing.
+      const checkLimit = async () =>
+        (await database.getActorAnnouncedStatusId({
+          actorId: currentActor.id,
+          originalStatusId: getOriginalStatus(status).id
+        }))
+          ? null
+          : checkInteractionLimit(database, currentActor)
       if (isBlueskyStatus(status)) {
         if (parsedBody.data.visibility === 'private') {
           return apiResponse({
@@ -98,6 +110,8 @@ export const POST = traceApiRoute(
             responseStatusCode: 422
           })
         }
+        const planLimit = await checkLimit()
+        if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
         let announceStatus: Status
         try {
           announceStatus = await repostBlueskyPost(
@@ -125,6 +139,8 @@ export const POST = traceApiRoute(
         })
       }
 
+      const planLimit = await checkLimit()
+      if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
       const announceStatus = await userAnnounce({
         currentActor,
         statusId: status.id,

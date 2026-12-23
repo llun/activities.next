@@ -1,5 +1,9 @@
 import { sendReaction, sendUndoReaction } from '@/lib/activities'
 import { Database } from '@/lib/database/types'
+import {
+  type ActionLimitRefusal,
+  checkInteractionLimit
+} from '@/lib/services/billing/checkActionLimits'
 import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { shouldCreateNotification } from '@/lib/services/notifications/shouldNotify'
@@ -43,6 +47,8 @@ export type ReactStatusResult =
   | { ok: false; reason: 'cap-reached' }
   // A Bluesky post: reacting to one is not supported yet.
   | { ok: false; reason: 'bluesky' }
+  // The account's plan allows no more reactions for now.
+  | { ok: false; reason: 'plan-limit'; refusal: ActionLimitRefusal }
 
 type ResolvedReaction = { name: string; customEmoji: CustomEmojiData | null }
 
@@ -155,11 +161,12 @@ export const reactStatus = async ({
     currentActorId: currentActor.id
   })
   const mine = existing.filter((rollup) => rollup.me)
-  if (
-    mine.length >= MAX_REACTIONS_PER_ACTOR &&
-    !mine.some((rollup) => rollup.name === resolved.name)
-  ) {
-    return { ok: false, reason: 'cap-reached' }
+  if (!mine.some((rollup) => rollup.name === resolved.name)) {
+    if (mine.length >= MAX_REACTIONS_PER_ACTOR) {
+      return { ok: false, reason: 'cap-reached' }
+    }
+    const refusal = await checkInteractionLimit(database, currentActor)
+    if (refusal) return { ok: false, reason: 'plan-limit', refusal }
   }
 
   const changed = await database.createStatusReaction({

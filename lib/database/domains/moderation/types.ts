@@ -109,6 +109,9 @@ export interface ModerationDatabase {
   createModerationAction(
     params: CreateModerationActionParams
   ): Promise<ModerationAction>
+  // When a moderator last restricted the account or one of its profiles (epoch
+  // ms, lifted or not); null when never.
+  getLatestSanctionAt(params: { accountId: string }): Promise<number | null>
   // Revoke every better-auth session for the account (used by disable/suspend).
   // FK-safe: the sessions' OAuth tokens are detached first.
   deleteAllAccountSessions(

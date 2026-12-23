@@ -98,11 +98,12 @@ const S3_STORAGE_TYPES = [
   MediaStorageType.ObjectStorage
 ]
 
-// Re-exported error class and storage factory rather than a storage-delegating
-// function, so they are the exports the matrix below does not describe.
+// The re-exported error class, the storage factory and the check of the storage
+// type delegate nothing, so the matrix below does not describe them.
 const NON_DELEGATING_EXPORTS = [
   'PresignedUploadValidationError',
-  'getMediaStorage'
+  'getMediaStorage',
+  'supportsPresignedUploads'
 ]
 
 interface MediaStorageFunctionCase {
@@ -309,6 +310,23 @@ describe('Media Storage Service', () => {
       expect(result).toBe(mediaFunction.fallbackValue)
       expect(localStorageMock[mediaFunction.method]).not.toHaveBeenCalled()
       expect(s3StorageMock[mediaFunction.method]).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('supportsPresignedUploads', () => {
+    it.each(STORAGE_CONFIGS)(
+      'is true only for a bucket: $description',
+      ({ driver, mediaStorage }) => {
+        configureStorage(mediaStorage)
+        expect(mediaStorageService.supportsPresignedUploads()).toBe(
+          driver === 's3'
+        )
+      }
+    )
+
+    it('is false when no storage is configured', () => {
+      configureStorage(undefined)
+      expect(mediaStorageService.supportsPresignedUploads()).toBe(false)
     })
   })
 

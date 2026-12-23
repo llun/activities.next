@@ -1,5 +1,9 @@
 import { sendLike } from '@/lib/activities'
 import {
+  actionLimitResponse,
+  checkInteractionLimit
+} from '@/lib/services/billing/checkActionLimits'
+import {
   blueskyInteractionFailure,
   likeBlueskyPost
 } from '@/lib/services/bluesky/interactions'
@@ -38,6 +42,16 @@ export const POST = traceApiRoute(
         withReplies: false
       })
       if (!status) return apiCorsError(req, CORS_HEADERS, 404)
+      const liked = await database.isActorLikedStatus({
+        actorId: currentActor.id,
+        statusId: isBlueskyStatus(status)
+          ? getOriginalStatus(status).id
+          : status.id
+      })
+      const planLimit = liked
+        ? null
+        : await checkInteractionLimit(database, currentActor)
+      if (planLimit) return actionLimitResponse(req, CORS_HEADERS, planLimit)
       if (isBlueskyStatus(status)) {
         try {
           await likeBlueskyPost(

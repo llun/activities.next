@@ -6,6 +6,7 @@ import { Database } from '@/lib/database/types'
 import { fetchRemoteStatusJob } from '@/lib/jobs/fetchRemoteStatusJob'
 import { FETCH_REMOTE_STATUS_JOB_NAME } from '@/lib/jobs/names'
 import { resolveAccountTarget } from '@/lib/services/actors/resolveAccountTarget'
+import { checkFollowingTotal } from '@/lib/services/billing/checkActionLimits'
 import { isLocalFederationDomain } from '@/lib/services/federation/domainPolicy'
 import { normalizeActorHost } from '@/lib/services/federation/domainRules'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
@@ -120,6 +121,8 @@ const importAccountRow = async ({
       data.acct
     )
     if (notAllowed) return { imported: false, error: notAllowed }
+    const planLimit = await checkFollowingTotal(database, actor, target.id)
+    if (planLimit) return { imported: false, error: planLimit.error }
     const result = await followActor({
       database,
       currentActor: actor,
@@ -203,6 +206,8 @@ const importAccountRow = async ({
       data.acct
     )
     if (notAllowed) return { imported: false, error: notAllowed }
+    const planLimit = await checkFollowingTotal(database, actor, target.id)
+    if (planLimit) return { imported: false, error: planLimit.error }
     // Plain follow with default options; an existing follow is left alone.
     const result = await followActor({
       database,
