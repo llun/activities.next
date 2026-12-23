@@ -45,7 +45,7 @@ export const buildPollEndedEmail = ({
     subject: `${title} in ${brandHost(brand)}`,
     preheader: result,
     blocks: [
-      typeIcon('poll'),
+      typeIcon('poll', brand),
       headline(title),
       label('Poll:'),
       quote({

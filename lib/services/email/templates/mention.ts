@@ -43,7 +43,7 @@ export const buildMentionEmail = ({
     subject: `@${actor.username} mentions you in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} mentioned you in a post.`,
     blocks: [
-      typeIcon('mention'),
+      typeIcon('mention', brand),
       headline([getEmailActorName(actor, brand), ' mentioned you in a post']),
       quote({
         author: toQuoteAuthor(status.actor ?? actor),

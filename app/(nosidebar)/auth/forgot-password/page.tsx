@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 const Page: FC = async () => {
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title="Forgot your password?"
       description="Enter your email and we'll send you a link to reset it."
     >

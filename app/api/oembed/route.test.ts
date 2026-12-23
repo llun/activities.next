@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 
+import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { Status, StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
@@ -54,7 +55,12 @@ vi.mock('@/lib/config', () => ({
     secretPhase: 'test-secret',
     allowEmails: []
   }),
-  getBaseURL: vi.fn().mockReturnValue('https://llun.test')
+  getBaseURL: vi.fn().mockReturnValue('https://llun.test'),
+  buildBaseURL: (host: string) => `https://${host}`
+}))
+
+vi.mock('@/lib/services/domains/domainIdentity', () => ({
+  resolveDomainIdentity: vi.fn()
 }))
 
 const params = { params: Promise.resolve({}) }
@@ -67,6 +73,10 @@ const request = (query: Record<string, string>) =>
 describe('GET /api/oembed', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(resolveDomainIdentity).mockResolvedValue({
+      domain: 'llun.test',
+      isPaid: false
+    } as Awaited<ReturnType<typeof resolveDomainIdentity>>)
     mockDatabase.getActorFromUsername.mockResolvedValue({
       id: TEST_ACTOR.id,
       privateKey: 'local-private-key'
@@ -115,6 +125,23 @@ describe('GET /api/oembed', () => {
     expect(body.html).toContain('<blockquote class="activities-next-embed">')
     expect(body.html).toContain('Hello &amp; welcome')
     expect(body.html).toContain(url)
+  })
+
+  it('names the paid domain it is asked on, not the server', async () => {
+    vi.mocked(resolveDomainIdentity).mockResolvedValue({
+      domain: 'paid.example',
+      isPaid: true
+    } as Awaited<ReturnType<typeof resolveDomainIdentity>>)
+
+    const response = await GET(
+      request({ url: 'https://llun.test/@test1@llun.test/status-1' }),
+      params
+    )
+
+    await expect(response.json()).resolves.toMatchObject({
+      provider_name: 'paid.example',
+      provider_url: 'https://paid.example'
+    })
   })
 
   it('echoes maxwidth and maxheight', async () => {

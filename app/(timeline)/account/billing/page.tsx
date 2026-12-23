@@ -63,7 +63,7 @@ const Page = async ({ searchParams }: Props) => {
         className="mx-auto w-full max-w-md px-4 py-8 outline-none sm:py-12"
       >
         <PayCard
-          logoSrc={getAuthLogoSrc()}
+          logoSrc={await getAuthLogoSrc()}
           handle={`@${actor.username}@${actor.domain}`}
           interval={plan.billingInterval}
           prices={await getPlanPrices(plan.plan)}

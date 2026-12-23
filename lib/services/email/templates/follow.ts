@@ -34,7 +34,7 @@ export const buildFollowEmail = ({
     subject: `@${actor.username} is following you in ${brandHost(brand)}`,
     preheader: `${author.displayName} (${author.handle}) is now following you.`,
     blocks: [
-      typeIcon('follow'),
+      typeIcon('follow', brand),
       headline([getEmailActorName(actor, brand), ' is following you']),
       quote({ author, profileUrl: getEmailActorUrl(author.handle, brand) }),
       // The LOCAL profile page, not actor.id. The previous template linked the

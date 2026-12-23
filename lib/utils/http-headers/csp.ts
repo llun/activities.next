@@ -129,7 +129,8 @@ const getRemoteMediaCspSources = (
 const remoteMediaSourcesAllow = (sources: string[], origin: string) => {
   const hostname = new URL(origin).hostname
   return sources.some((source) => {
-    if (source === 'https:' || source === origin) return true
+    if (source === origin) return true
+    if (source === 'https:') return origin.startsWith('https://')
     const wildcard = /^https:\/\/\*\.([^/:]+)$/.exec(source)
     return Boolean(wildcard && hostname.endsWith(`.${wildcard[1]}`))
   })
@@ -201,6 +202,8 @@ const buildContentSecurityPolicy = (
   // logo from this absolute origin so it resolves even when the page is served
   // on a CDN alias domain; allow it explicitly so an operator with a strict
   // ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS allowlist doesn't block the logo.
+  // Left out when that list already lets it load (its default does), so the
+  // header does not name the server's address on a domain that never shows it.
   // Read via the sub-path host config (not the @/lib/config barrel) to keep the
   // proxy's static import graph free of filesystem modules. getCspSource
   // normalizes a bare host to https, matching getBaseURL()'s default scheme; the
@@ -239,7 +242,10 @@ const buildContentSecurityPolicy = (
       "'self'",
       'data:',
       'blob:',
-      ...(appOriginSource ? [appOriginSource] : []),
+      ...(appOriginSource &&
+      !remoteMediaSourcesAllow(remoteMediaSources, appOriginSource)
+        ? [appOriginSource]
+        : []),
       ...(allowFreeMapSources ? OPENFREEMAP_CSP_SOURCES : []),
       ...(allowAppleMapSources ? APPLE_MAPKIT_CSP_SOURCES : []),
       // Unconditional, unlike everything below it. The YouTube facade's poster

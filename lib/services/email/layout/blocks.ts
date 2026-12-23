@@ -1,4 +1,4 @@
-import { getBaseURL } from '@/lib/config'
+import { type EmailBrand, brandAssetURL } from '@/lib/services/email/brand'
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
 
 import { QuoteAuthor, getInitials, getMonogramColor } from './actorDisplay'
@@ -174,12 +174,16 @@ export const paragraph = (
  * notification row with it: a 28px tinted square with a 2px corner holding the
  * 15px glyph. The glyph is an image, so with images blocked the tile shows
  * empty in its tint; `alt` stays empty because the headline already says what
- * happened. Like the header logo, the image comes from the configured host.
+ * happened. Like the header logo, the image comes from the configured host
+ * unless the brand serves its own (`brandAssetURL`).
  * The tile adds nothing to the plain-text part.
  */
-export const typeIcon = (type: EmailIconType): EmailBlock => {
+export const typeIcon = (
+  type: EmailIconType,
+  brand?: EmailBrand
+): EmailBlock => {
   const { tile } = EMAIL_ICON_TONES[EMAIL_ICON_TYPES[type]]
-  const src = new URL(getEmailIconPath(type), getBaseURL()).toString()
+  const src = brandAssetURL(getEmailIconPath(type), brand)
   return {
     html:
       // The gap to the headline is padding on an outer cell: Outlook's Word

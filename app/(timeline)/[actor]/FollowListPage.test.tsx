@@ -25,6 +25,14 @@ const mockDatabase = {
   getBlueskyOwnerActorId: vi.fn()
 }
 
+const mockVisitedIdentity = vi.hoisted(() =>
+  vi.fn(async () => ({ domain: 'visited.example', isPaid: false }))
+)
+
+vi.mock('@/lib/services/domains/domainIdentity', () => ({
+  getVisitedDomainIdentity: mockVisitedIdentity
+}))
+
 vi.mock('@/lib/config', () => ({
   getConfig: () => ({
     host: 'llun.social',
@@ -133,6 +141,22 @@ describe('FollowListPage', () => {
       // The redirect is decided before any profile is loaded.
       expect(mockGetProfileIdentity).not.toHaveBeenCalled()
       expect(mockGetProfileData).not.toHaveBeenCalled()
+    })
+
+    it('names the paid domain being left, not the server', async () => {
+      mockVisitedIdentity.mockResolvedValueOnce({
+        domain: 'visited.example',
+        isPaid: true
+      })
+      const element = await FollowListPage({
+        params: Promise.resolve({ actor: '@clairenony@pouet.chapril.org' }),
+        direction: 'followers'
+      })
+      render(<MobileNavigationProvider>{element}</MobileNavigationProvider>)
+
+      expect(
+        screen.getByRole('heading', { name: 'You are leaving visited.example' })
+      ).toBeInTheDocument()
     })
 
     it('renders ActorRedirectCard for non-local actor on following direction', async () => {

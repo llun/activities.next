@@ -70,7 +70,7 @@ export const buildGearServiceDueEmail = ({
     subject: `${subjectName} has passed ${formatKilometres(thresholdMeters)} in ${brandHost(brand)}`,
     preheader: `${subjectName} has reached the distance you set a reminder for.`,
     blocks: [
-      typeIcon('gear_service_due'),
+      typeIcon('gear_service_due', brand),
       headline('Your gear is due for service'),
       paragraph(
         componentName

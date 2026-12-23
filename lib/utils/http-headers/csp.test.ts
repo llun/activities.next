@@ -23,8 +23,10 @@ const getImageSources = () => getDirectiveSources('img-src')
 
 describe('getContentSecurityPolicy img-src app origin', () => {
   const originalHost = process.env.ACTIVITIES_HOST
+  const originalRemoteMedia = process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
 
   beforeEach(() => {
+    delete process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
     resetHostConfigCacheForTests()
     resetContentSecurityPolicyCacheForTests()
   })
@@ -32,16 +34,32 @@ describe('getContentSecurityPolicy img-src app origin', () => {
   afterEach(() => {
     if (originalHost === undefined) delete process.env.ACTIVITIES_HOST
     else process.env.ACTIVITIES_HOST = originalHost
+    if (originalRemoteMedia === undefined) {
+      delete process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS
+    } else {
+      process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS = originalRemoteMedia
+    }
     resetHostConfigCacheForTests()
     resetContentSecurityPolicyCacheForTests()
   })
 
   it('allows the canonical app origin (https-normalized) for the absolute logo URL', () => {
     process.env.ACTIVITIES_HOST = 'app.example.com'
+    process.env.ACTIVITIES_ALLOW_REMOTE_MEDIA_DOMAINS =
+      '["https://media.example"]'
     resetHostConfigCacheForTests()
     resetContentSecurityPolicyCacheForTests()
 
     expect(getImageSources()).toContain('https://app.example.com')
+  })
+
+  it('does not name the app origin when remote media already lets it load', () => {
+    process.env.ACTIVITIES_HOST = 'app.example.com'
+    resetHostConfigCacheForTests()
+    resetContentSecurityPolicyCacheForTests()
+
+    expect(getImageSources()).toContain('https:')
+    expect(getContentSecurityPolicy()).not.toContain('app.example.com')
   })
 
   it('omits the app origin when ACTIVITIES_HOST is unset', () => {

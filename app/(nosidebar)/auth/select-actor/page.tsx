@@ -45,7 +45,7 @@ const Page: FC = async () => {
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title="Select a profile"
       description="Choose which profile to use for this session."
     >

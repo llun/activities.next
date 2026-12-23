@@ -2,8 +2,8 @@ import Image from 'next/image'
 import Link from 'next/link'
 
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
+import { getVisitedBrandAssetSrc } from '@/lib/services/domains/visitedHost'
 import { cn } from '@/lib/utils'
-import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
 
 import { PUBLIC_COLUMN_WIDTH_CLASS } from './publicColumn'
 
@@ -16,8 +16,9 @@ export const PublicFooter = async () => {
   // Absolute URL on the configured host (ACTIVITIES_HOST) so the logo resolves
   // against the canonical origin even when served behind a CDN on an alias
   // domain, where a root-relative `/logo-nav.png` may be redirected away. In
-  // `next dev` it stays root-relative so it loads from the browser's origin.
-  const logoSrc = getBrandAssetSrc('/logo-nav.png')
+  // `next dev` it stays root-relative so it loads from the browser's origin, and
+  // on a paid domain, which never names the configured host.
+  const logoSrc = await getVisitedBrandAssetSrc('/logo-nav.png')
   return (
     // Matches PublicShell/PublicTopBar's column width.
     <footer

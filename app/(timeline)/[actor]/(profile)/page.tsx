@@ -42,6 +42,7 @@ import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { getRelationship } from '@/lib/services/accounts/relationship'
 import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
+import { getVisitedNamedHost } from '@/lib/services/domains/visitedHost'
 import { getFediverseCreatorMetadata } from '@/lib/services/fediverseCreator/metadata'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
@@ -222,7 +223,10 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
     // page.tsx-only gate: only redirect a logged-out visitor (see
     // getNonLocalActorRedirectTarget).
     if (!isLoggedIn && targetUrl) {
-      const bareHost = host.includes('://') ? new URL(host).host : host
+      const namedHost = await getVisitedNamedHost()
+      const bareHost = namedHost.includes('://')
+        ? new URL(namedHost).host
+        : namedHost
       return (
         <ActorRedirectCard
           host={bareHost}

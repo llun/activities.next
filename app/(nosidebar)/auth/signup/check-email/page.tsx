@@ -28,7 +28,7 @@ const Page: FC = async () => {
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title="Check your email"
       description="Your account is almost ready."
     >

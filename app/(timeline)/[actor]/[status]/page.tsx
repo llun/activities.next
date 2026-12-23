@@ -28,6 +28,7 @@ import {
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
+import { getNamedBaseURL } from '@/lib/services/domains/visitedHost'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import {
   canFederateWithDomain,
@@ -132,9 +133,21 @@ const isLocalActorHandleDomain = (
   }
 }
 
+// Where a post hosted here has its canonical address: `baseUrl`, the origin the
+// visited domain goes by. On a paid domain that is its own, and only its own
+// authors' posts belong there; anyone else's stay on the configured host.
+const getAuthorBaseUrl = (
+  actualStatus: NonNullable<ReturnType<typeof getOriginalStatus>>,
+  baseUrl: string
+): string => {
+  const domain = actualStatus.actor?.domain.toLowerCase()
+  return !domain || new URL(baseUrl).host === domain ? baseUrl : getBaseURL()
+}
+
 const getCanonicalStatusUrl = (
   actualStatus: NonNullable<ReturnType<typeof getOriginalStatus>>,
-  fallbackUrl: string
+  fallbackUrl: string,
+  baseUrl: string
 ): { canonicalUrl: string; isRemote: boolean } => {
   if (actualStatus.isLocalActor === false) {
     const remoteUrl =
@@ -149,24 +162,27 @@ const getCanonicalStatusUrl = (
 
   const detailPath = getStatusDetailPath(actualStatus)
   return {
-    canonicalUrl: detailPath ? `${getBaseURL()}${detailPath}` : fallbackUrl,
+    canonicalUrl: detailPath
+      ? `${getAuthorBaseUrl(actualStatus, baseUrl)}${detailPath}`
+      : fallbackUrl,
     isRemote: false
   }
 }
 
 const getAuthorCanonicalUrl = (
   actualStatus: NonNullable<ReturnType<typeof getOriginalStatus>>,
-  fallbackHref: string
+  fallbackHref: string,
+  baseUrl: string
 ): string => {
   if (!actualStatus.actor) {
-    return `${getBaseURL()}${fallbackHref}`
+    return `${baseUrl}${fallbackHref}`
   }
 
   if (actualStatus.isLocalActor === false) {
     return actualStatus.actor.id
   }
 
-  return `${getBaseURL()}/${getActorMentionPathSegment(actualStatus.actor)}`
+  return `${getAuthorBaseUrl(actualStatus, baseUrl)}/${getActorMentionPathSegment(actualStatus.actor)}`
 }
 
 // The `fediverse:creator` meta of a publicly readable post whose author (the
@@ -191,7 +207,9 @@ export const generateMetadata = async ({
 }: Props): Promise<Metadata> => {
   const { actor, status } = await params
   const decodedActor = decodePathParam(actor)
-  const baseUrl = getBaseURL()
+  // A paid domain's page names the domain, never the server's own address.
+  const identity = await getVisitedDomainIdentity()
+  const baseUrl = getNamedBaseURL(identity)
   // Deterministically re-encoded page URL: the status segment can itself be a
   // full remote status URL, so each segment is percent-encoded to survive the
   // round-trip through the oEmbed endpoint's URL parser.
@@ -210,7 +228,7 @@ export const generateMetadata = async ({
     actorDomain && baseHost && !isLocalActorHandleDomain(actorDomain, baseHost)
   )
 
-  const siteName = getDomainDisplayName(await getVisitedDomainIdentity())
+  const siteName = getDomainDisplayName(identity)
   let description = `View ${decodedActor}'s post on ${siteName}`
   let canonicalUrl: string | undefined = isRemoteActorHandle
     ? undefined
@@ -270,7 +288,11 @@ export const generateMetadata = async ({
         )
         const actualStatus = getOriginalStatus(resolved.status)
         if (actualStatus) {
-          const resolvedCanonical = getCanonicalStatusUrl(actualStatus, pageUrl)
+          const resolvedCanonical = getCanonicalStatusUrl(
+            actualStatus,
+            pageUrl,
+            baseUrl
+          )
           canonicalUrl = resolvedCanonical.canonicalUrl
           shouldNoIndex = resolvedCanonical.isRemote
 
@@ -667,18 +689,24 @@ const Page: FC<Props> = async ({ params }) => {
     isStatusStrictlyPublic(status) && !isBlueskyStatus(status)
   let jsonLd: Record<string, unknown> | null = null
   if (isStrictlyPublic && actualStatus) {
-    const fallbackPageUrl = `${getBaseURL()}/${encodeURIComponent(decodePathParam(actor))}/${encodeURIComponent(decodePathParam(statusParam))}`
+    const baseUrl = getNamedBaseURL(await getVisitedDomainIdentity())
+    const fallbackPageUrl = `${baseUrl}/${encodeURIComponent(decodePathParam(actor))}/${encodeURIComponent(decodePathParam(statusParam))}`
     const { canonicalUrl: statusUrl } = getCanonicalStatusUrl(
       actualStatus,
-      fallbackPageUrl
+      fallbackPageUrl,
+      baseUrl
     )
-    const authorUrl = getAuthorCanonicalUrl(actualStatus, authorProfileHref)
+    const authorUrl = getAuthorCanonicalUrl(
+      actualStatus,
+      authorProfileHref,
+      baseUrl
+    )
     jsonLd = buildStatusJsonLd({
       actualStatus,
       statusUrl,
       authorUrl,
       authorFallbackName: authorName,
-      baseUrl: getBaseURL(),
+      baseUrl,
       host,
       isFitnessCompleted
     })

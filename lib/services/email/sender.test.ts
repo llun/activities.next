@@ -199,6 +199,14 @@ describe('toEmailBrand', () => {
       domain: 'acme.example'
     })
   })
+
+  it('loads a paid domain’s images from the domain itself', () => {
+    expect(toEmailBrand(identity({ isPaid: true }))).toEqual({
+      name: 'Acme',
+      domain: 'acme.example',
+      servesAssets: true
+    })
+  })
 })
 
 describe('resolveActorEmailBrand', () => {
@@ -235,7 +243,7 @@ describe('resolveMemberEmailIdentity', () => {
       resolveMemberEmailIdentity(database, 'acme.example')
     ).resolves.toEqual({
       domain: 'acme.example',
-      brand: { name: 'Acme', domain: 'acme.example' },
+      brand: { name: 'Acme', domain: 'acme.example', servesAssets: true },
       from: { name: 'Acme', email: 'hello@acme.example' },
       contactEmail: ''
     })

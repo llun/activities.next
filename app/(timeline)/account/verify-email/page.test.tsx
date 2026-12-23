@@ -9,6 +9,10 @@ import Page from './page'
 const verifyEmailChange = vi.fn()
 const getActorFromSession = vi.fn()
 
+vi.mock('@/app/(nosidebar)/getAuthLogoSrc', () => ({
+  getAuthLogoSrc: async () => '/logo-nav.png'
+}))
+
 vi.mock('@/lib/database', () => ({
   getDatabase: vi.fn(() => ({ verifyEmailChange }))
 }))

@@ -143,7 +143,7 @@ export const buildActivityImportEmail = ({
     preheader:
       'Your fitness activity has been imported and posted on your profile.',
     blocks: [
-      typeIcon('activity_import'),
+      typeIcon('activity_import', brand),
       headline('Your fitness activity was imported'),
       paragraph(
         // An import whose route map failed is still sent — the activity did

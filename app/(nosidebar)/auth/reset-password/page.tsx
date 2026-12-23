@@ -22,7 +22,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title="Reset your password"
       description="Set a new password for your account."
     >

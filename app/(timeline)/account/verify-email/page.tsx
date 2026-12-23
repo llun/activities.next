@@ -115,7 +115,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
     return (
       <div className="mx-auto w-full max-w-md py-8">
         <AuthCard
-          logoSrc={getAuthLogoSrc()}
+          logoSrc={await getAuthLogoSrc()}
           title="Verify email"
           description="Confirm a change to the email address on your account."
         >

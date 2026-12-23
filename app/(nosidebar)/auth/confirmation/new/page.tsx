@@ -22,7 +22,7 @@ const Page: FC = async () => {
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title="Send confirmation email"
       description="Enter the email you signed up with and we'll send the link again."
     >

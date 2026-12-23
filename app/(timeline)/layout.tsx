@@ -117,7 +117,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                 actorId={actor.id}
               >
                 <PausedAccount
-                  logoSrc={getAuthLogoSrc()}
+                  logoSrc={await getAuthLogoSrc()}
                   access={plan.access}
                   lapsedAt={plan.lapsedAt}
                   interval={plan.billingInterval ?? 'year'}

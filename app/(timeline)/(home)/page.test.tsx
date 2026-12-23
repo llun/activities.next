@@ -90,7 +90,8 @@ vi.mock('@/lib/utils/logger', () => ({
 }))
 
 vi.mock('@/lib/config', () => ({
-  getConfig: () => mockGetConfig()
+  getConfig: () => mockGetConfig(),
+  getBaseURL: () => 'https://canonical.example'
 }))
 
 vi.mock('@/lib/services/domains/localScope', () => ({
@@ -485,6 +486,8 @@ describe('(timeline)/(home) page', () => {
       expect(getPlanPrices).toHaveBeenCalledWith('shared')
       expect(landing?.props).toMatchObject({
         prices,
+        // The paid domain itself, not the server's configured host.
+        host: 'paid.example',
         paidDomain: { description: 'A calm place.' },
         signupOpen: true,
         signupFull: false

@@ -44,7 +44,7 @@ export const buildLikeEmail = ({
     subject: `@${actor.username} liked your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} liked your post.`,
     blocks: [
-      typeIcon('like'),
+      typeIcon('like', brand),
       headline([getEmailActorName(actor, brand), ' liked your post']),
       label('Your post:'),
       quote({

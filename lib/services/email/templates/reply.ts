@@ -45,7 +45,7 @@ export const buildReplyEmail = ({
     subject: `@${actor.username} replied to your post in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} replied to your post.`,
     blocks: [
-      typeIcon('reply'),
+      typeIcon('reply', brand),
       headline([getEmailActorName(actor, brand), ' replied to your post']),
       label('Reply:'),
       quote({

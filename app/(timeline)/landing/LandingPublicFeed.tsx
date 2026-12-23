@@ -3,10 +3,12 @@ import { FC } from 'react'
 
 import { Posts } from '@/lib/components/posts/posts'
 import type { Status } from '@/lib/types/domain/status'
-import { getBrandAssetSrc } from '@/lib/utils/getBrandAssetSrc'
 
 interface LandingPublicFeedProps {
+  /** The host the feed is named after. */
   host: string
+  /** From `getVisitedBrandAssetSrc('/logo-nav.png')`. */
+  logoSrc: string
   currentTime: number
   statuses: Status[]
 }
@@ -20,14 +22,10 @@ interface LandingPublicFeedProps {
  */
 export const LandingPublicFeed: FC<LandingPublicFeedProps> = ({
   host,
+  logoSrc,
   currentTime,
   statuses
 }) => {
-  // Absolute URL on the configured host (ACTIVITIES_HOST) so the logo resolves
-  // against the canonical origin even when served behind a CDN on an alias
-  // domain, where a root-relative `/logo-nav.png` may be redirected away. In
-  // `next dev` it stays root-relative so it loads from the browser's origin.
-  const logoSrc = getBrandAssetSrc('/logo-nav.png')
   return (
     // No `h-full` / `min-h-full`: the wrapper must grow to the whole feed so the
     // sticky bar below can stick for the full scroll of the (md+) scrolling

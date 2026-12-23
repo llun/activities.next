@@ -48,7 +48,7 @@ export const buildNewPostEmail = ({
     subject: `New post from @${actor.username} in ${brandHost(brand)}`,
     preheader: `${getShortName(actor)} posted.`,
     blocks: [
-      typeIcon('status'),
+      typeIcon('status', brand),
       headline([getEmailActorName(actor, brand), ' posted']),
       quote({
         author: toQuoteAuthor(status.actor ?? actor),

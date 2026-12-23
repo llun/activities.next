@@ -35,6 +35,8 @@ const renderLanding = (statuses: Status[], signupOpen?: boolean) =>
   render(
     <Landing
       host="llun.social"
+      heroLogoSrc="/logo.png"
+      feedLogoSrc="/logo-nav.png"
       currentTime={1_700_000_000_000}
       statuses={statuses}
       serviceName="Activities"
@@ -133,6 +135,8 @@ describe('Landing', () => {
     render(
       <Landing
         host="birds.example"
+        heroLogoSrc="/logo.png"
+        feedLogoSrc="/logo-nav.png"
         currentTime={1_700_000_000_000}
         statuses={[]}
         serviceName="Bird Notes"
@@ -155,6 +159,8 @@ describe('Landing', () => {
       render(
         <Landing
           host="paid.example"
+          heroLogoSrc="/logo.png"
+          feedLogoSrc="/logo-nav.png"
           currentTime={1_700_000_000_000}
           statuses={[]}
           serviceName="Paid"

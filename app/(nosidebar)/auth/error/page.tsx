@@ -76,7 +76,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
 
   return (
     <AuthCard
-      logoSrc={getAuthLogoSrc()}
+      logoSrc={await getAuthLogoSrc()}
       title={content.title}
       description={content.body}
       footer={<BackToSignInButton />}

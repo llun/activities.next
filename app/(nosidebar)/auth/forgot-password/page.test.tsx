@@ -10,6 +10,10 @@ import { getServerAuthSession } from '@/lib/services/auth/getSession'
 
 import Page from './page'
 
+vi.mock('@/app/(nosidebar)/getAuthLogoSrc', () => ({
+  getAuthLogoSrc: async () => '/logo-nav.png'
+}))
+
 vi.mock('@/lib/database', () => ({
   getDatabase: vi.fn()
 }))

@@ -9,6 +9,6 @@ export const metadata: Metadata = {
   title: 'Timeline'
 }
 
-export default function AppPage() {
-  return <OfflineAppShell logoSrc={getAuthLogoSrc()} />
+export default async function AppPage() {
+  return <OfflineAppShell logoSrc={await getAuthLogoSrc()} />
 }

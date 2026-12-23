@@ -29,6 +29,7 @@ import {
   encodeBlueskyGraphCursor,
   getBlueskyGraphPage
 } from '@/lib/services/bluesky/graph'
+import { getVisitedNamedHost } from '@/lib/services/domains/visitedHost'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import {
@@ -182,7 +183,10 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     config.subpath
   )
   if (targetUrl) {
-    const bareHost = host.includes('://') ? new URL(host).host : host
+    const namedHost = await getVisitedNamedHost()
+    const bareHost = namedHost.includes('://')
+      ? new URL(namedHost).host
+      : namedHost
     return (
       <ActorRedirectCard
         host={bareHost}
