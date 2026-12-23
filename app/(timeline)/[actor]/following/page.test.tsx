@@ -40,6 +40,9 @@ vi.mock('@/lib/database', () => ({
   getDatabase: () => mockDatabase
 }))
 
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers()
+}))
 vi.mock('next/navigation', () => ({
   notFound: vi.fn()
 }))
