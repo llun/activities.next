@@ -4,9 +4,16 @@ import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { PROCESS_FORWARDED_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
 import { processForwardedActivityJob } from '@/lib/jobs/processForwardedActivityJob'
+import { updateNoteJob } from '@/lib/jobs/updateNoteJob'
 import { ACTIVITY_JSON_HEADERS, mockRequests } from '@/lib/stub/activities'
 import { seedDatabase } from '@/lib/stub/database'
 import { StatusPoll, StatusType } from '@/lib/types/domain/status'
+
+vi.mock('@/lib/jobs/updateNoteJob', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/jobs/updateNoteJob')>()
+  return { ...actual, updateNoteJob: vi.fn(actual.updateNoteJob) }
+})
 
 enableFetchMocks()
 
@@ -379,9 +386,14 @@ describe('processForwardedActivityJob', () => {
       { headers: ACTIVITY_JSON_HEADERS }
     )
 
-    await processForwardedActivityJob(
+    await processForwardedActivityJob(database, {
+      ...jobMessage(forwardedActivity('Update', { id: NOTE_ID, type: 'Note' })),
+      signingDomain: 'paid.example'
+    })
+    // The update's own fetches keep the signer of the inbox it arrived at.
+    expect(updateNoteJob).toHaveBeenCalledWith(
       database,
-      jobMessage(forwardedActivity('Update', { id: NOTE_ID, type: 'Note' }))
+      expect.objectContaining({ signingDomain: 'paid.example' })
     )
 
     const stored = await database.getStatus({ statusId: NOTE_ID })

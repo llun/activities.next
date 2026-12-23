@@ -1,3 +1,4 @@
+import { ACTIVITIES_HOST, FORWARDED_HOST } from '@/lib/constants'
 import { getDatabase } from '@/lib/database'
 import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { headerHost } from '@/lib/services/guards/headerHost'
@@ -37,6 +38,10 @@ export const GET = traceApiRoute('getInstancePeers', async (req) => {
     req,
     allowedMethods: CORS_HEADERS,
     data: peers,
-    additionalHeaders: [['Cache-Control', 'public, max-age=3600']]
+    additionalHeaders: [
+      ['Cache-Control', 'public, max-age=3600'],
+      // The answer depends on the visited host (`headerHost`).
+      ['Vary', `${ACTIVITIES_HOST}, ${FORWARDED_HOST}, Host, Origin`]
+    ]
   })
 })

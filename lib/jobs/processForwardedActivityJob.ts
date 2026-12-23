@@ -224,13 +224,15 @@ export const processForwardedActivityJob = createJobHandle(
           await updatePollJob(database, {
             id: note.id,
             name: UPDATE_POLL_JOB_NAME,
-            data: note
+            data: note,
+            signingDomain: message.signingDomain
           })
         } else {
           await updateNoteJob(database, {
             id: note.id,
             name: UPDATE_NOTE_JOB_NAME,
-            data: note
+            data: note,
+            signingDomain: message.signingDomain
           })
         }
         span.setAttribute('outcome', 'update_applied')

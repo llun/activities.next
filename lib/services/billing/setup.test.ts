@@ -104,6 +104,10 @@ describe('getPaidSignUpSetup', () => {
     ['is gone', null],
     ['is on another domain', { ...contact, domain: 'social.example' }],
     ['is suspended', { ...contact, suspendedAt: 1 }],
+    [
+      'has moved away',
+      { ...contact, movedTo: 'https://llun.test/users/someone' }
+    ],
     ['has no account here', { ...contact, account: undefined }]
   ])('misses contact-profile when the profile %s', async (_, actor) => {
     expect(await missing(completeRow, actor as Actor | null)).toEqual([
