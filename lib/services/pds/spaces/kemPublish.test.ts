@@ -45,6 +45,9 @@ const ROTATION_KEY_HEX =
 const RECOVERY_WINDOW_MS = 72 * 60 * 60 * 1000
 const PDS_HOSTNAME = `pds.${TEST_DOMAIN}`
 
+const REVIEW_AGAIN =
+  'The account changed since this review. Close it and review again.'
+
 type Entry = {
   did: string
   operation: PlcSignedOperation
@@ -293,9 +296,12 @@ describe('publishing the Spaces key', () => {
     }
   }
 
-  it('covers every directory request with the lock', () => {
-    // Three steps, each up to twice the timeout.
-    expect(PLC_UPDATE_LOCK_MS).toBeGreaterThan(3 * 2 * PLC_DIRECTORY_TIMEOUT_MS)
+  it('covers every directory request and inner wait with the lock', () => {
+    // Three steps, each up to twice the timeout, and two 30-second waits for
+    // the repo lock.
+    expect(PLC_UPDATE_LOCK_MS).toBeGreaterThan(
+      3 * 2 * PLC_DIRECTORY_TIMEOUT_MS + 2 * 30_000
+    )
   })
 
   describe('review', () => {
@@ -394,23 +400,6 @@ describe('publishing the Spaces key', () => {
         'unchanged'
       ],
       [
-        'a recent operation is one this server cannot read',
-        (did) => {
-          const [genesis] = directory.get(did)!
-          directory.set(did, [
-            {
-              ...genesis,
-              operation: {
-                type: 'plc_tombstone'
-              } as unknown as PlcSignedOperation,
-              nullified: false
-            },
-            genesis
-          ])
-        },
-        'unchanged'
-      ],
-      [
         'an operation has no readable date',
         async (did) => {
           const owner = await Secp256k1Keypair.create()
@@ -503,6 +492,96 @@ describe('publishing the Spaces key', () => {
         await expect(review(actor)).rejects.toMatchObject({
           code: 'SpacesKeyConflict'
         })
+      }
+    )
+
+    it.each<
+      [
+        string,
+        (
+          did: string,
+          forger: Secp256k1Keypair
+        ) => Promise<{ last: PlcSignedOperation; audit: Entry[] }>
+      ]
+    >([
+      [
+        // Only the last entry's CID is false: it names the forged operation.
+        'the last operation',
+        async (did, forger) => {
+          const { operation } = standing(did).at(-1)!
+          const last = {
+            ...operation,
+            rotationKeys: [forger.did(), ...operation.rotationKeys],
+            alsoKnownAs: ['at://other.example'],
+            sig: 'AAAA'
+          }
+          const audit = structuredClone(directory.get(did)!)
+          audit.at(-1)!.cid = await cidForOperation(last)
+          return { last, audit }
+        }
+      ],
+      [
+        // The last one is the server's own, but follows an operation that no
+        // key of the account signed.
+        'an earlier operation',
+        async (did, forger) => {
+          const [genesis] = directory.get(did)!
+          const forged = await createUpdateOperation({
+            previous: genesis.operation,
+            previousCid: genesis.cid,
+            changes: { rotationKeys: [forger.did(), serverKey.did()] },
+            rotationKeypair: forger
+          })
+          const last = await createUpdateOperation({
+            previous: forged,
+            previousCid: await cidForOperation(forged),
+            changes: {},
+            rotationKeypair: serverKey
+          })
+          const audit = [genesis]
+          for (const operation of [forged, last]) {
+            audit.push({
+              ...genesis,
+              operation,
+              cid: await cidForOperation(operation)
+            })
+          }
+          return { last, audit }
+        }
+      ]
+    ])(
+      'refuses a directory that forges %s, and signs nothing',
+      async (_name, forge) => {
+        const { actor, did } = await hostAccount()
+        const { last, audit } = await forge(
+          did,
+          await Secp256k1Keypair.create()
+        )
+        const { rotationKeys, verificationMethods, alsoKnownAs, services } =
+          last
+        const forged: Record<string, unknown> = {
+          'log/last': last,
+          'log/audit': audit,
+          data: {
+            did,
+            rotationKeys,
+            verificationMethods,
+            alsoKnownAs,
+            services
+          }
+        }
+        answerWith = (_method, path) => ({
+          statusCode: 200,
+          body: forged[path.slice(did.length + 2)]
+        })
+
+        const refusal = { code: 'SpacesKeyConflict', statusCode: 409 }
+        await expect(review(actor)).rejects.toMatchObject(refusal)
+        await expect(
+          publish(actor, await cidForOperation(last))
+        ).rejects.toMatchObject(refusal)
+        expect(posts).toEqual([])
+        expect(await publishedAt(did)).toBeNull()
       }
     )
 
@@ -710,8 +789,7 @@ describe('publishing the Spaces key', () => {
 
       await expect(publish(actor, prev)).rejects.toMatchObject({
         code: 'SpacesKeyConflict',
-        message:
-          'The account changed since this review. Close it and review again.'
+        message: REVIEW_AGAIN
       })
       expect(posts).toEqual([])
       expect(await publishedAt(did)).toBeNull()
@@ -731,12 +809,130 @@ describe('publishing the Spaces key', () => {
       }
 
       await expect(publish(actor, prev)).rejects.toMatchObject({
-        code: 'SpacesKeyConflict'
+        code: 'SpacesKeyConflict',
+        message: REVIEW_AGAIN
       })
       expect(posts).toHaveLength(1)
       expect(dataOf(did).verificationMethods).not.toHaveProperty('atproto_kem')
       expect(await publishedAt(did)).toBeNull()
     })
+
+    it('asks to review again when the directory loses the race itself (409)', async () => {
+      const { actor, did } = await hostAccount()
+      const { prev } = await review(actor)
+      answerWith = (method, _path, accept) =>
+        method === 'POST'
+          ? {
+              statusCode: 409,
+              body: {
+                message:
+                  'Proposed prev does not match the most recent operation'
+              }
+            }
+          : accept()
+
+      await expect(publish(actor, prev)).rejects.toMatchObject({
+        code: 'SpacesKeyConflict',
+        message: REVIEW_AGAIN
+      })
+      expect(await publishedAt(did)).toBeNull()
+    })
+
+    it.each<[string, (method: string, path: string) => Answer]>([
+      [
+        'the submit gets no answer',
+        (method) =>
+          method === 'POST' ? new Error('socket hang up') : undefined
+      ],
+      [
+        'the submit gets a 503',
+        (method) => (method === 'POST' ? { statusCode: 503 } : undefined)
+      ],
+      [
+        'the log gets no answer on the way back',
+        (_method, path) =>
+          path.endsWith('/log/audit') ? new Error('timeout') : undefined
+      ],
+      [
+        'the data gets a 502 on the way back',
+        (_method, path) =>
+          path.endsWith('/data') ? { statusCode: 502 } : undefined
+      ]
+    ])(
+      'says that the key may be published when %s, and finishes later',
+      async (_name, fail) => {
+        const { actor, did } = await hostAccount()
+        const { prev } = await review(actor)
+        answerWith = async (method, path, accept) => {
+          const result = await accept()
+          return (posts.length > 0 && fail(method, path)) || result
+        }
+
+        await expect(publish(actor, prev)).rejects.toMatchObject({
+          code: 'SpacesKeyConflict',
+          statusCode: 409,
+          message:
+            'The directory did not answer. The key may already be published: wait a minute, then review again.'
+        })
+        expect(await publishedAt(did)).toBeNull()
+        answerWith = (_method, _path, accept) => accept()
+
+        const again = await review(actor)
+        expect(again.alreadyPublished).toBe(true)
+        await publish(actor, again.prev)
+        expect(posts).toHaveLength(1)
+        expect(await publishedAt(did)).not.toBeNull()
+      }
+    )
+
+    it('does not say so for a refusal, or before anything is sent', async () => {
+      const { actor } = await hostAccount()
+      const { prev } = await review(actor)
+      answerWith = (method, _path, accept) =>
+        method === 'POST' ? { statusCode: 400 } : accept()
+      await expect(publish(actor, prev)).rejects.toMatchObject({
+        name: 'PlcDirectoryError'
+      })
+      answerWith = () => new Error('timeout')
+      await expect(publish(actor, prev)).rejects.toMatchObject({
+        name: 'PlcDirectoryError'
+      })
+    })
+
+    it.each<[string, string, (did: string) => Promise<unknown>]>([
+      [
+        'moved away',
+        'AccountMoved',
+        async (did) => {
+          const repo = (await database.getPdsRepo({ did }))!
+          const operation = JSON.parse(repo.plcOperation!) as PlcSignedOperation
+          operation.services.atproto_pds.endpoint =
+            'https://pds.elsewhere.example'
+          await database.updatePdsRepoIdentity({
+            did,
+            plcOperation: JSON.stringify(operation)
+          })
+        }
+      ],
+      [
+        'deleted',
+        'HostedAccountNotFound',
+        (did) => database.updatePdsRepoStatus({ did, status: 'deleted' })
+      ]
+    ])(
+      'does not answer that an account %s meanwhile is published',
+      async (_name, code, change) => {
+        const { actor, did } = await hostAccount()
+        const { prev } = await review(actor)
+        answerWith = async (method, _path, accept) => {
+          if (method === 'POST') await change(did)
+          return accept()
+        }
+
+        await expect(publish(actor, prev)).rejects.toMatchObject({ code })
+        expect(await publishedAt(did)).toBeNull()
+      }
+    )
 
     it('records a key whose accepted answer was lost, with no second operation', async () => {
       const { actor, did } = await hostAccount()
@@ -747,7 +943,7 @@ describe('publishing the Spaces key', () => {
         return method === 'POST' ? new Error('socket hang up') : result
       }
       await expect(publish(actor, prev)).rejects.toMatchObject({
-        name: 'PlcDirectoryError'
+        code: 'SpacesKeyConflict'
       })
       expect(await publishedAt(did)).toBeNull()
       expect(await identityEvents(did)).toHaveLength(eventsBefore)
@@ -970,6 +1166,100 @@ describe('publishing the Spaces key', () => {
         expect(requests).toEqual([])
       }
     )
+
+    // Runs `change` while `update` waits for the lock a move holds.
+    const whileWaiting = async (
+      actor: Actor,
+      update: () => Promise<unknown>,
+      change: () => Promise<unknown>
+    ) => {
+      requests = []
+      let waiting!: Promise<unknown>
+      await withPdsRepoLock(database, `actor:${actor.id}`, async () => {
+        waiting = update().catch((error: unknown) => error)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        await change()
+      })
+      return waiting
+    }
+    const changeHandle = (
+      actor: Actor,
+      handle = `${actor.username}.${PDS_HOSTNAME}`
+    ) => changeHostedBlueskyHandle({ database, actor, handle })
+    const removeRecoveryKey = (actor: Actor) =>
+      setHostedBlueskyRecoveryKey({ database, actor, recoveryKeyDid: null })
+
+    it.each([
+      ['a handle change', (actor: Actor) => changeHandle(actor)],
+      ['a recovery key change', removeRecoveryKey]
+    ])(
+      'reads the account again for %s that waited: replaced, or its profile suspended',
+      async (_name, update) => {
+        const { actor, did } = await hostAccount()
+        // Another account takes the profile's place; the directory has never
+        // heard of it.
+        const replacement = `did:plc:${randomBytes(12)
+          .toString('hex')
+          .replace(/[0189]/g, 'a')}`
+        await whileWaiting(
+          actor,
+          () => update(actor),
+          async () => {
+            const repo = (await database.getPdsRepo({ did }))!
+            await database.updatePdsRepoStatus({ did, status: 'deleted' })
+            await database.createPdsRepo({
+              did: replacement,
+              actorId: repo.actorId,
+              domain: repo.domain,
+              signingKey: 'v1:other',
+              signingKeyDid: repo.signingKeyDid
+            })
+          }
+        )
+        expect(requests).toEqual([`GET /${replacement}/log/last`])
+
+        const other = await hostAccount()
+        expect(
+          await whileWaiting(
+            other.actor,
+            () => update(other.actor),
+            () =>
+              db
+                .updateTable('actors')
+                .set({ suspendedAt: new Date() })
+                .where('id', '=', other.actor.id)
+                .execute()
+          )
+        ).toMatchObject({ code: 'PdsNotAllowed' })
+        expect(requests).toEqual([])
+      }
+    )
+
+    it('stops a handle change when the account was turned off, or the handle taken, while it waited', async () => {
+      const { actor, did } = await hostAccount()
+      expect(
+        await whileWaiting(
+          actor,
+          () => changeHandle(actor),
+          () => database.updatePdsRepoStatus({ did, status: 'deactivated' })
+        )
+      ).toMatchObject({ code: 'HostedAccountInactive' })
+      expect(requests).toEqual([])
+
+      // The profile's PDS name is free until another account takes it.
+      const first = await hostAccount()
+      const second = await hostAccount()
+      const handle = `${first.actor.username}.${PDS_HOSTNAME}`
+      await database.updatePdsRepoIdentity({ did: first.did, handle: null })
+      expect(
+        await whileWaiting(
+          first.actor,
+          () => changeHandle(first.actor, handle),
+          () => database.updatePdsRepoIdentity({ did: second.did, handle })
+        )
+      ).toMatchObject({ code: 'HandleTaken' })
+      expect(requests).toEqual([])
+    })
 
     it('allows five operations a day, and still records one that landed', async () => {
       const { actor, did } = await hostAccount()

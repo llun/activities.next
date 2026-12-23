@@ -13,12 +13,15 @@ import {
   writeLiveRepo
 } from '@/lib/services/pds/accounts'
 import {
+  PdsAccountMovedError,
   PdsHostedAccountInactiveError,
+  PdsHostedAccountNotFoundError,
   PdsSpacesKeyConflictError,
   PdsSpacesKeyNotAllowedError
 } from '@/lib/services/pds/errors'
 import { formatPdsIdentityEvent } from '@/lib/services/pds/events'
 import {
+  getMovedToHost,
   getPlcOperationPdsEndpoint,
   isPlcOperationPointingAway
 } from '@/lib/services/pds/moved'
@@ -34,6 +37,7 @@ import {
   getLastPlcOperation,
   getPlcAuditLog,
   getPlcData,
+  isPlcAuditLogValid,
   isPlcSignedOperation,
   signPlcOperation,
   submitPlcOperation,
@@ -45,6 +49,7 @@ import type {
   HostedBlueskyAccountState,
   HostedBlueskySpacesKeyReview
 } from '@/lib/utils/blueskyHosted'
+import { logger } from '@/lib/utils/logger'
 
 import { ensurePdsKemKey } from './kem'
 
@@ -72,18 +77,21 @@ const readDirectory = (did: string): Promise<[PlcAuditEntry[], PlcData]> =>
   Promise.all([getPlcAuditLog(did), getPlcData(did)])
 
 /**
- * Whether the directory's current operation is `operation`: the audit log's
- * last one still standing, and what `/data` answers.
+ * Whether the directory's current operation is `operation`: the last one still
+ * standing in an audit log that proves itself, and what `/data` answers.
  */
 const isCurrentOperation = async (
   did: string,
   operation: PlcSignedOperation,
   [audit, data]: [PlcAuditEntry[], PlcData]
 ): Promise<boolean> =>
-  audit.filter((entry) => !entry.nullified).at(-1)?.cid ===
-    (await cidForOperation(operation)) &&
+  isDeepStrictEqual(
+    audit.filter((entry) => !entry.nullified).at(-1)?.operation,
+    operation
+  ) &&
   data.did === did &&
-  isDeepStrictEqual(identityOf(data), identityOf(operation))
+  isDeepStrictEqual(identityOf(data), identityOf(operation)) &&
+  (await isPlcAuditLogValid(did, audit))
 
 /** Whether every operation of the last 72 hours stands and is the server's. */
 const isUnchangedByOthers = async (
@@ -227,7 +235,21 @@ const reviewAgain = () =>
     'The account changed since this review. Close it and review again.'
   )
 
-// 412: another operation landed between the review's read and this submit.
+// Without an answer to the submit or the read back, the operation may have
+// landed for good, so the owner must look again before anything else.
+const mayBePublished = (did: string, error: PlcDirectoryError) => {
+  logger.error({
+    message: 'PLC directory did not confirm the Spaces key operation',
+    did,
+    err: error
+  })
+  return new PdsSpacesKeyConflictError(
+    'The directory did not answer. The key may already be published: wait a minute, then review again.'
+  )
+}
+
+// 412 and 409: another operation landed between the review's read and this
+// submit. 409 is the directory's answer when it lands after `If-Match` passed.
 const submitKemOperation = async (
   did: string,
   operation: PlcSignedOperation,
@@ -236,12 +258,20 @@ const submitKemOperation = async (
   try {
     await submitPlcOperation(did, operation, { ifMatch })
   } catch (error) {
-    if (error instanceof PlcDirectoryError && error.statusCode === 412) {
-      throw reviewAgain()
-    }
+    if (!(error instanceof PlcDirectoryError)) throw error
+    const { statusCode } = error
+    if (statusCode === 412 || statusCode === 409) throw reviewAgain()
+    if (statusCode === 0 || statusCode >= 500) throw mayBePublished(did, error)
     throw error
   }
 }
+
+const readBack = (did: string) =>
+  readDirectory(did).catch((error: unknown) => {
+    throw error instanceof PlcDirectoryError
+      ? mayBePublished(did, error)
+      : error
+  })
 
 /**
  * Publishes the reviewed key. The caller has already checked the account's
@@ -277,9 +307,7 @@ export const publishPdsKemKey = async ({
       await consumeHostedBlueskyRateLimit(database, did, 'spacesKey')
       operation = await signPlcOperation(plan.next, rotationKeypair)
       await submitKemOperation(did, operation, plan.prev)
-      if (
-        !(await isCurrentOperation(did, operation, await readDirectory(did)))
-      ) {
+      if (!(await isCurrentOperation(did, operation, await readBack(did)))) {
         throw new PdsSpacesKeyConflictError(
           'The key was sent, but the directory does not show it yet. Wait a minute, then review again.'
         )
@@ -290,8 +318,10 @@ export const publishPdsKemKey = async ({
       return
     }
 
-    await writeLiveRepo(database, did, (current) =>
-      database.publishPdsRepoKemKey({
+    const recorded = await writeLiveRepo(database, did, async (current) => {
+      const movedTo = getMovedToHost(current)
+      if (movedTo) throw new PdsAccountMovedError(movedTo)
+      return database.publishPdsRepoKemKey({
         did,
         kemKeyDid: plan.key,
         plcOperation: JSON.stringify(operation),
@@ -303,7 +333,9 @@ export const publishPdsKemKey = async ({
           })
         }
       })
-    )
+    })
+    // Deleted meanwhile.
+    if (!recorded) throw new PdsHostedAccountNotFoundError()
   })
 
   return getHostedBlueskyAccountState({ database, actor })

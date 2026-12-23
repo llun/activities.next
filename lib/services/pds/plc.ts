@@ -62,7 +62,7 @@ export type PlcAuditEntry = {
   nullified: boolean
   createdAt: string
   /** A tombstone or a legacy operation is left as the directory sent it. */
-  operation: unknown
+  operation: Record<string, unknown>
 }
 
 export type PlcClientOptions = {
@@ -159,9 +159,11 @@ export const signPlcOperation = async (
 export const didForGenesisOperation = async (
   signedOperation: PlcSignedOperation
 ): Promise<string> => {
-  const digest = sha256(encodeSigned(signedOperation))
-  return `did:plc:${base32Encode(digest).slice(0, 24)}`
+  return didForGenesisBytes(encodeSigned(signedOperation))
 }
+
+const didForGenesisBytes = (signedBytes: Uint8Array): string =>
+  `did:plc:${base32Encode(sha256(signedBytes)).slice(0, 24)}`
 
 /**
  * The CIDv1 dag-cbor sha256 of the signed operation, as a string, for the next
@@ -272,6 +274,22 @@ export const createUpdateOperation = async ({
 }): Promise<PlcSignedOperation> =>
   signPlcOperation(buildUpdateOperation(params), rotationKeypair)
 
+const isSignedByAny = async (
+  bytes: Uint8Array,
+  sig: string,
+  didKeys: string[]
+): Promise<boolean> => {
+  const signature = Buffer.from(sig, 'base64url')
+  for (const didKey of didKeys) {
+    try {
+      if (await verifySignature(didKey, bytes, signature)) return true
+    } catch {
+      // Thrown for a malformed signature or key: not verified by this one.
+    }
+  }
+  return false
+}
+
 /**
  * Verifies the operation's `sig` against any of `didKeys` (the rotation keys
  * that were valid for the previous operation).
@@ -279,15 +297,62 @@ export const createUpdateOperation = async ({
 export const verifyPlcOperationSignature = async (
   operation: PlcSignedOperation,
   didKeys: string[]
+): Promise<boolean> =>
+  isSignedByAny(encodeUnsigned(operation), operation.sig, didKeys)
+
+/**
+ * The keys that may sign the operation after this one; null for one nothing
+ * may follow (a tombstone) or of an unknown type. A legacy `create` names its
+ * two keys apart.
+ */
+const getRotationKeys = (
+  operation: Record<string, unknown>
+): string[] | null => {
+  if (isPlcSignedOperation(operation)) return operation.rotationKeys
+  const { type, recoveryKey, signingKey } = operation
+  return type === 'create' &&
+    typeof recoveryKey === 'string' &&
+    typeof signingKey === 'string'
+    ? [recoveryKey, signingKey]
+    : null
+}
+
+/**
+ * Whether the log's standing entries prove themselves: the first is the
+ * operation the DID was made from, each names the one before it and is signed
+ * by one of its keys, and each CID is its operation's own. Hashes and
+ * signatures cover the operations as the directory sent them, so nothing in
+ * them goes unchecked.
+ */
+export const isPlcAuditLogValid = async (
+  did: string,
+  audit: PlcAuditEntry[]
 ): Promise<boolean> => {
-  const bytes = encodeUnsigned(operation)
-  const signature = Buffer.from(operation.sig, 'base64url')
-  for (const didKey of didKeys) {
-    if (await verifySignature(didKey, bytes, signature)) {
-      return true
+  let previous: { cid: string; keys: string[] } | null = null
+  for (const { cid, operation, nullified } of audit) {
+    if (nullified) continue
+    const { sig, ...unsigned } = operation
+    const keys = getRotationKeys(operation)
+    if (keys === null || typeof sig !== 'string') return false
+    let signedBytes: Uint8Array
+    let unsignedBytes: Uint8Array
+    try {
+      signedBytes = cborEncode(operation as LexValue)
+      unsignedBytes = cborEncode(unsigned as LexValue)
+    } catch {
+      return false
     }
+    if (
+      (await cidForCbor(signedBytes)).toString() !== cid ||
+      operation.prev !== (previous?.cid ?? null) ||
+      (previous === null && didForGenesisBytes(signedBytes) !== did) ||
+      !(await isSignedByAny(unsignedBytes, sig, previous?.keys ?? keys))
+    ) {
+      return false
+    }
+    previous = { cid, keys }
   }
-  return false
+  return previous !== null
 }
 
 const PLC_DID_PATTERN = /^did:plc:[a-z2-7]+$/

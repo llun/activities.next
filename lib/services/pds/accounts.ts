@@ -371,10 +371,13 @@ export const requireUpdatableRepo = async (
   return repo
 }
 
-// The Spaces key's publish, the longest update: the directory's three reads
-// together, the submit and two reads back together, each step up to twice its
-// timeout, plus the local work.
-export const PLC_UPDATE_LOCK_MS = 6 * PLC_DIRECTORY_TIMEOUT_MS + 30_000
+// The Spaces key's publish, the longest update: three steps at the directory
+// (its reads together, the submit, the two reads back together), each up to
+// twice the timeout, and two waits of 30 seconds for the per-DID repo lock (to
+// create the key and to store the operation): 150 seconds, plus 30 for the
+// local work.
+export const PLC_UPDATE_LOCK_MS =
+  3 * 2 * PLC_DIRECTORY_TIMEOUT_MS + 2 * 30_000 + 30_000
 
 /**
  * One PLC update of the actor's account at a time, from reading the
@@ -1087,6 +1090,85 @@ export const reactivateHostedBlueskyAccount = async ({
 }
 
 /**
+ * The actor's repo when its account may take the handle now, and
+ * whether the handle must first resolve to its DID: the PDS handle and the
+ * bare served domain are answered by this server. Asks no other server.
+ */
+const requireHandleChange = async (
+  database: Database,
+  actor: Actor,
+  handle: string
+): Promise<{
+  repo: PdsRepo
+  normalizedHandle: string
+  mustResolve: boolean
+}> => {
+  const repo = await requireUpdatableRepo(database, actor)
+  if (repo.status !== 'active') throw new PdsHostedAccountInactiveError()
+  const context = await requireRepoDomainContext(database, actor, repo)
+
+  const normalizedHandle = normalizeHandleInput(handle)
+  await assertHandleFree(database, normalizedHandle, repo.did, actor.id)
+  const choices = await getHandleChoices(database, actor, context, repo.handle)
+  const selfAnswered = choices.some(
+    (choice) => choice.handle === normalizedHandle
+  )
+  if (selfAnswered) return { repo, normalizedHandle, mustResolve: false }
+
+  const isServedDomain = await getLocalDomainMatcher(database)
+  const ownedElsewhere = isReservedPdsSubdomainHandle(
+    normalizedHandle,
+    isServedDomain,
+    context.config
+  )
+  // A reserved name on a PDS hostname is refused whatever owns it, but the
+  // account that already holds it keeps it (one not among its choices, too).
+  if (
+    normalizedHandle !== repo.handle &&
+    isReservedHostedHandle(normalizedHandle, context.config)
+  ) {
+    throw new PdsHandleNotAllowedError(
+      'That name is reserved. Choose another handle.'
+    )
+  }
+  // The actor's own PDS subdomain handle, when another host owns that name.
+  if (
+    ownedElsewhere &&
+    normalizedHandle === pdsSubdomainHandle(actor, context.entry)
+  ) {
+    throw new PdsHandleNotAllowedError(
+      'That handle belongs to another domain on this server. Choose another handle.'
+    )
+  }
+  // Any other name at or below a PDS hostname can never be verified: this
+  // server's atproto-did answers only a `<username>.<PDS host>` there.
+  if (
+    normalizedHandle !== repo.handle &&
+    isAtOrBelowPdsHostname(normalizedHandle, context.config)
+  ) {
+    throw new PdsHandleNotAllowedError(
+      'That handle is not available on this server. Choose another handle.'
+    )
+  }
+  // A bare served domain is answered by this server, so DNS cannot prove
+  // ownership: only the bare-domain holder check may grant it.
+  if (isServedDomain(normalizedHandle)) {
+    if (
+      !(await database.canHoldInstanceHandle({
+        actorId: actor.id,
+        host: normalizedHandle
+      }))
+    ) {
+      throw new PdsHandleNotAllowedError(
+        'That handle is a domain this server serves. Choose another handle.'
+      )
+    }
+    return { repo, normalizedHandle, mustResolve: false }
+  }
+  return { repo, normalizedHandle, mustResolve: true }
+}
+
+/**
  * Changes the handle: a server-signed PLC update (alsoKnownAs) chained on the
  * directory's last operation, then `#identity`. A custom domain handle must resolve to
  * this DID first; the PDS handle and the bare served domain are answered by
@@ -1101,76 +1183,30 @@ export const changeHostedBlueskyHandle = async ({
   actor: Actor
   handle: string
 }): Promise<HostedBlueskyAccountState> => {
-  const repo = await requireUpdatableRepo(database, actor)
-  if (repo.status !== 'active') throw new PdsHostedAccountInactiveError()
-  const context = await requireRepoDomainContext(database, actor, repo)
-
-  const normalizedHandle = normalizeHandleInput(handle)
-  await assertHandleFree(database, normalizedHandle, repo.did, actor.id)
-  const choices = await getHandleChoices(database, actor, context, repo.handle)
-  const selfAnswered = choices.some(
-    (choice) => choice.handle === normalizedHandle
-  )
-  if (!selfAnswered) {
-    const isServedDomain = await getLocalDomainMatcher(database)
-    const ownedElsewhere = isReservedPdsSubdomainHandle(
-      normalizedHandle,
-      isServedDomain,
-      context.config
-    )
-    // A reserved name on a PDS hostname is refused whatever owns it, but the
-    // account that already holds it keeps it (one not among its choices, too).
-    if (
-      normalizedHandle !== repo.handle &&
-      isReservedHostedHandle(normalizedHandle, context.config)
-    ) {
-      throw new PdsHandleNotAllowedError(
-        'That name is reserved. Choose another handle.'
-      )
-    }
-    // The actor's own PDS subdomain handle, when another host owns that name.
-    if (
-      ownedElsewhere &&
-      normalizedHandle === pdsSubdomainHandle(actor, context.entry)
-    ) {
-      throw new PdsHandleNotAllowedError(
-        'That handle belongs to another domain on this server. Choose another handle.'
-      )
-    }
-    // Any other name at or below a PDS hostname can never be verified: this
-    // server's atproto-did answers only a `<username>.<PDS host>` there.
-    if (
-      normalizedHandle !== repo.handle &&
-      isAtOrBelowPdsHostname(normalizedHandle, context.config)
-    ) {
-      throw new PdsHandleNotAllowedError(
-        'That handle is not available on this server. Choose another handle.'
-      )
-    }
-    // A bare served domain is answered by this server, so DNS cannot prove
-    // ownership: only the bare-domain holder check may grant it.
-    if (isServedDomain(normalizedHandle)) {
-      if (
-        !(await database.canHoldInstanceHandle({
-          actorId: actor.id,
-          host: normalizedHandle
-        }))
-      ) {
-        throw new PdsHandleNotAllowedError(
-          'That handle is a domain this server serves. Choose another handle.'
-        )
-      }
-    } else {
-      const resolvedDid = await resolveHandleDid(normalizedHandle)
-      if (resolvedDid !== repo.did) {
-        throw new PdsHandleNotResolvedError(normalizedHandle)
-      }
-    }
+  const checked = await requireHandleChange(database, actor, handle)
+  const { normalizedHandle } = checked
+  if (
+    checked.mustResolve &&
+    (await resolveHandleDid(normalizedHandle)) !== checked.repo.did
+  ) {
+    throw new PdsHandleNotResolvedError(normalizedHandle)
   }
 
   const rotationKeypair = await requireRotationKeypair()
   await withPlcUpdateLock(database, actor, async () => {
-    await requireUpdatableRepo(database, actor)
+    // Again: anything may have changed while waiting. The name's proof is kept
+    // for the DID it was made for.
+    const { repo, mustResolve } = await requireHandleChange(
+      database,
+      actor,
+      handle
+    )
+    if (
+      mustResolve &&
+      !(checked.mustResolve && checked.repo.did === repo.did)
+    ) {
+      throw new PdsHandleNotResolvedError(normalizedHandle)
+    }
     await consumeHostedBlueskyRateLimit(database, actor.id, 'handle')
     const operation = await createChainedUpdate(repo.did, rotationKeypair, {
       alsoKnownAs: [`at://${normalizedHandle}`]
@@ -1221,8 +1257,11 @@ export const setHostedBlueskyRecoveryKey = async ({
   actor: Actor
   recoveryKeyDid: string | null
 }): Promise<HostedBlueskyAccountState> => {
-  const repo = await requireUpdatableRepo(database, actor)
-  await requireRepoDomainContext(database, actor, repo)
+  await requireRepoDomainContext(
+    database,
+    actor,
+    await requireUpdatableRepo(database, actor)
+  )
 
   if (recoveryKeyDid !== null) {
     try {
@@ -1240,7 +1279,8 @@ export const setHostedBlueskyRecoveryKey = async ({
       : [serverKeyDid]
 
   await withPlcUpdateLock(database, actor, async () => {
-    await requireUpdatableRepo(database, actor)
+    const repo = await requireUpdatableRepo(database, actor)
+    await requireRepoDomainContext(database, actor, repo)
     await consumeHostedBlueskyRateLimit(database, actor.id, 'recovery')
     const operation = await createChainedUpdate(repo.did, rotationKeypair, {
       rotationKeys

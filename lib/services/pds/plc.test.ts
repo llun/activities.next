@@ -1,4 +1,6 @@
 import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
+import { encode as cborEncode } from '@atproto/lex-cbor'
+import type { LexValue } from '@atproto/lex-data'
 
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
@@ -7,6 +9,7 @@ import {
   PLC_DIRECTORY_MAX_BODY_BYTES,
   PLC_DIRECTORY_TIMEOUT_MS,
   PlcDirectoryError,
+  type PlcSignedOperation,
   cidForOperation,
   createGenesisOperation,
   createUpdateOperation,
@@ -14,6 +17,7 @@ import {
   getLastPlcOperation,
   getPlcAuditLog,
   getPlcData,
+  isPlcAuditLogValid,
   signPlcOperation,
   submitPlcOperation,
   verifyPlcOperationSignature
@@ -153,6 +157,16 @@ describe('PLC operations', () => {
       await verifyPlcOperationSignature(update, genesis.operation.rotationKeys)
     ).toBe(true)
 
+    // A malformed signature or key is not verified, and hides no good one.
+    for (const sig of ['', 'AAAA', '!!!!', 'A'.repeat(86)]) {
+      expect(
+        await verifyPlcOperationSignature({ ...update, sig }, [keypair.did()])
+      ).toBe(false)
+    }
+    expect(
+      await verifyPlcOperationSignature(update, ['did:key:zNo', keypair.did()])
+    ).toBe(true)
+
     // The update's own CID is what the next operation would chain to.
     const updateCid = await cidForOperation(update)
     expect(updateCid).not.toBe(genesisCid)
@@ -201,6 +215,185 @@ describe('PLC operations', () => {
       atproto,
       atproto_kem: kem
     })
+  })
+})
+
+describe('a PLC audit log', () => {
+  type Entry = Parameters<typeof isPlcAuditLogValid>[1][number]
+  const entry = async (operation: object, nullified = false) => ({
+    cid: await cidForOperation(operation as PlcSignedOperation),
+    nullified,
+    createdAt: '2026-01-02T03:04:05.000Z',
+    operation: operation as Record<string, unknown>
+  })
+  const sign = async (unsigned: object, keypair: Secp256k1Keypair) => ({
+    ...unsigned,
+    sig: Buffer.from(
+      await keypair.sign(cborEncode(unsigned as LexValue))
+    ).toString('base64url')
+  })
+
+  // Genesis, an update the owner undid and the one that replaced it.
+  const setup = async () => {
+    const server = await loadKeypair(FIXED_PRIVATE_KEY)
+    const owner = await loadKeypair(OTHER_PRIVATE_KEY)
+    const { did, operation } = await createGenesisOperation({
+      rotationKeys: [owner.did(), server.did()],
+      signingKeyDid: 'did:key:zQ3shSigningKey',
+      handle: 'alice.example.com',
+      pdsEndpoint: 'https://pds.example.com',
+      rotationKeypair: server
+    })
+    const genesis = await entry(operation)
+    const update = (alias: string, rotationKeypair: Secp256k1Keypair) =>
+      createUpdateOperation({
+        previous: operation,
+        previousCid: genesis.cid,
+        changes: { alsoKnownAs: [alias], rotationKeys: [server.did()] },
+        rotationKeypair
+      })
+    const undone = await entry(
+      await update('at://undone.example', server),
+      true
+    )
+    const current = await entry(await update('at://bob.example', owner))
+    return { did, server, owner, genesis, undone, current }
+  }
+
+  it('proves itself, undone entries aside', async () => {
+    const { did, genesis, undone, current } = await setup()
+    expect(await isPlcAuditLogValid(did, [genesis])).toBe(true)
+    expect(await isPlcAuditLogValid(did, [genesis, undone, current])).toBe(true)
+  })
+
+  it('starts at a legacy create operation too', async () => {
+    const signing = await loadKeypair(FIXED_PRIVATE_KEY)
+    const recovery = await loadKeypair(OTHER_PRIVATE_KEY)
+    const create = await sign(
+      {
+        type: 'create',
+        signingKey: signing.did(),
+        recoveryKey: recovery.did(),
+        handle: 'alice.example.com',
+        service: 'https://pds.example.com',
+        prev: null
+      },
+      signing
+    )
+    const did = await didForGenesisOperation(
+      create as unknown as PlcSignedOperation
+    )
+    const genesis = await entry(create)
+    const next = async (keypair: Secp256k1Keypair) =>
+      entry(
+        await signPlcOperation(
+          {
+            type: 'plc_operation',
+            rotationKeys: [recovery.did()],
+            verificationMethods: {},
+            alsoKnownAs: [],
+            services: {},
+            prev: genesis.cid
+          },
+          keypair
+        )
+      )
+
+    for (const keypair of [signing, recovery]) {
+      expect(
+        await isPlcAuditLogValid(did, [genesis, await next(keypair)])
+      ).toBe(true)
+    }
+    const stranger = await Secp256k1Keypair.create()
+    expect(await isPlcAuditLogValid(did, [genesis, await next(stranger)])).toBe(
+      false
+    )
+  })
+
+  type Log = Awaited<ReturnType<typeof setup>>
+  it.each<[string, (log: Log) => Promise<Entry[]> | Entry[]]>([
+    ['is empty', () => []],
+    ['has only undone entries', ({ undone }) => [undone]],
+    [
+      'starts at an operation the DID was not made from',
+      async ({ server }) => [
+        await entry(
+          (
+            await createGenesisOperation({
+              rotationKeys: [server.did()],
+              signingKeyDid: 'did:key:zQ3shOther',
+              handle: 'other.example.com',
+              pdsEndpoint: 'https://pds.example.com',
+              rotationKeypair: server
+            })
+          ).operation
+        )
+      ]
+    ],
+    ['does not start at the genesis', ({ current }) => [current]],
+    [
+      'gives an entry another CID',
+      ({ genesis, current, undone }) => [
+        genesis,
+        { ...current, cid: undone.cid }
+      ]
+    ],
+    [
+      'skips an operation',
+      async ({ genesis, current, server }) => [
+        genesis,
+        current,
+        await entry(
+          await createUpdateOperation({
+            previous: current.operation as PlcSignedOperation,
+            previousCid: genesis.cid,
+            changes: {},
+            rotationKeypair: server
+          })
+        )
+      ]
+    ],
+    [
+      'has an operation signed by a key the one before it dropped',
+      async ({ genesis, current, owner }) => [
+        genesis,
+        current,
+        await entry(
+          await createUpdateOperation({
+            previous: current.operation as PlcSignedOperation,
+            previousCid: current.cid,
+            changes: {},
+            rotationKeypair: owner
+          })
+        )
+      ]
+    ],
+    [
+      'has a field its signature does not cover',
+      async ({ genesis, current }) => [
+        genesis,
+        await entry({ ...current.operation, extra: true })
+      ]
+    ],
+    [
+      'ends in a tombstone',
+      async ({ genesis, server }) => [
+        genesis,
+        await entry(
+          await sign({ type: 'plc_tombstone', prev: genesis.cid }, server)
+        )
+      ]
+    ],
+    [
+      'has an operation that cannot be encoded',
+      ({ genesis, current }) => [
+        genesis,
+        { ...current, operation: { ...current.operation, extra: 1.5 } }
+      ]
+    ]
+  ])('does not prove itself when it %s', async (_name, build) => {
+    const log = await setup()
+    expect(await isPlcAuditLogValid(log.did, await build(log))).toBe(false)
   })
 })
 
