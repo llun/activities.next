@@ -150,7 +150,8 @@ const ACCOUNT_MANAGEMENT_METHODS: readonly [PdsXrpcHttpMethod, string][] = [
  * credential may make too, issuing those credentials, the spaces' writers, and
  * the notices of a revoked credential and of a write from another server. The
  * rest of `com.atproto.space.*` (a sync service's notices, export and import)
- * and `com.atproto.managedspace.*` have no entry, so they answer 501.
+ * and `com.atproto.managedspace.checkAccess`, which a space's app serves, have no
+ * entry, so they answer 501.
  */
 export const PDS_SPACE_METHODS: readonly [
   PdsXrpcHttpMethod,

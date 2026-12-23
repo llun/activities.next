@@ -177,7 +177,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
         nsid: 'com.example.bookmarks'
       },
       {
-        text: 'Choose who else can read and write in your own Bookmarks spaces, even everyone',
+        text: 'Choose who else can read and write in your own Bookmarks spaces, even everyone, or leave that choice to another service',
         nsid: 'com.example.bookmarks'
       }
     ])
@@ -296,7 +296,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
       'Read and change your Bookmarks data in any space, whoever runs it',
       "Read other members' Bookmarks data in any space you belong to",
       'Create your own Bookmarks spaces',
-      'Choose who else can read and write in your own Bookmarks spaces, even everyone'
+      'Choose who else can read and write in your own Bookmarks spaces, even everyone, or leave that choice to another service'
     ])
     expect(texts('space:*?authority=*&collection=*&manage=delete')).toEqual([
       'Read and change all your data in any space, whoever runs it',
@@ -324,7 +324,7 @@ describe('describeBlueskyOAuthScopes with space permissions', () => {
     ).toEqual([
       'Read your Bookmarks data in any space, whoever runs it',
       'Create your own Bookmarks spaces',
-      'Choose who else can read and write in your own Bookmarks spaces, even everyone',
+      'Choose who else can read and write in your own Bookmarks spaces, even everyone, or leave that choice to another service',
       'Read your private Bookmarks data'
     ])
   })

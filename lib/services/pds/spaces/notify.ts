@@ -4,10 +4,11 @@ import { LtHash, spaceHostAud } from '@atproto/space'
 import type { DidString } from '@atproto/syntax'
 
 import { isPdsSpacesAllowedOnDomain } from '@/lib/config/blueskyPds'
-import type { PdsRepo, PdsSpace } from '@/lib/database/domains/pds/types'
+import type { PdsSpace } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
 import { NOTIFY_SPACE_REPO_UPDATE_JOB_NAME } from '@/lib/jobs/names'
 import { getEffectivePdsRepoStatus } from '@/lib/services/pds/effectiveStatus'
+import { PdsError } from '@/lib/services/pds/errors'
 import { isHostedPdsRepo } from '@/lib/services/pds/moved'
 import {
   isResolvableDid,
@@ -27,8 +28,14 @@ import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
+import { toSpaceRef } from './ref'
+import { queuePdsSpaceUpdate } from './syncers'
+import { recordPdsSpaceRepoUpdate } from './writers'
+
 // Telling a space's authority, on another server, that an account hosted here
 // wrote to its own repo in the space (`com.atproto.space.notifyRepoUpdate`).
+// When the authority is hosted here and an app manages the space, the job is
+// what asks that app and counts the writer, so that no commit waits for it.
 // The space's URI, the authority's address and the token are never queued or
 // logged.
 
@@ -138,17 +145,46 @@ type Attempt = { done: true } | { done: false; reason: string }
 
 const retry = (reason: string): Attempt => ({ done: false, reason })
 
-// One try. Everything but an answer that settles the notice is retried.
-const send = async (
+// The authority's answer about this account and space, a personal space's
+// refusal of a foreign writer for one: asking again changes nothing.
+const refused = ({ did, id }: PdsSpace, statusCode: number): Attempt => {
+  logger.info({
+    message: 'A Spaces write notice was refused',
+    did,
+    spaceId: id,
+    statusCode
+  })
+  return { done: true }
+}
+
+const digestOf = (space: PdsSpace) =>
+  new LtHash(space.setHash as Buffer).digest()
+
+// What the authority does with the notice, when this server is the authority's.
+const recordHere = async (
   database: Database,
-  space: PdsSpace,
-  repo: PdsRepo
+  space: PdsSpace
 ): Promise<Attempt> => {
-  const { did, authorityDid } = space
-  // The commit is told once the account is back.
-  if ((await getEffectivePdsRepoStatus(database, repo)) !== 'active') {
-    return retry('account inactive')
+  try {
+    const update = await recordPdsSpaceRepoUpdate(database, null, {
+      ref: toSpaceRef(space.uri),
+      did: space.did,
+      repoRev: space.rev as string,
+      data: digestOf(space)
+    })
+    await queuePdsSpaceUpdate(database, update)
+    return { done: true }
+  } catch (error) {
+    if (!(error instanceof PdsError)) throw error
+    return isTransientStatus(error.statusCode)
+      ? retry(error.code)
+      : refused(space, error.statusCode)
   }
+}
+
+// One try. Everything but an answer that settles the notice is retried.
+const send = async (database: Database, space: PdsSpace): Promise<Attempt> => {
+  const { did, authorityDid } = space
   const origin = await resolveOutsideServiceOrigin(
     authorityDid,
     'atproto_pds',
@@ -178,7 +214,7 @@ const send = async (
         space: space.uri,
         repo: did,
         repoRev: space.rev,
-        data: lexToJson(new LtHash(space.setHash as Buffer).digest())
+        data: lexToJson(digestOf(space))
       }),
       auth: {
         keypair,
@@ -197,21 +233,13 @@ const send = async (
   }
   if (statusCode >= 200 && statusCode < 300) return { done: true }
   if (statusCode >= 400 && !isTransientStatus(statusCode)) {
-    // The authority's answer about this account and space, a personal space's
-    // refusal of a foreign writer for one: asking again changes nothing.
-    logger.info({
-      message: 'A Spaces write notice was refused',
-      did,
-      spaceId: space.id,
-      statusCode
-    })
-    return { done: true }
+    return refused(space, statusCode)
   }
   return retry(`status ${statusCode}`)
 }
 
 /**
- * Sends the space authority the account's current rev and set hash, and queues
+ * Gives the space's authority the account's current rev and set hash, and queues
  * the next try when that fails. Nothing is sent once a newer commit has its
  * own job, or the account, its copy of the space or its access to Spaces is
  * gone. A database failure is thrown, for the queue to run the job again.
@@ -236,14 +264,16 @@ export const deliverPdsSpaceRepoUpdate = async (
   if (!isHostedPdsRepo(repo) || !isPdsSpacesAllowedOnDomain(repo.domain, did)) {
     return
   }
-  // An authority hosted here since the commit is never called over the network.
-  if (
-    (await findPdsSpaceAuthority(database, space.authorityDid)) !== 'elsewhere'
-  ) {
-    return
-  }
+  // An authority hosted here is never called over the network.
+  const authority = await findPdsSpaceAuthority(database, space.authorityDid)
+  if (authority === 'unserved') return
 
-  const attempt = await send(database, space, repo)
+  // The commit is told once the account is back.
+  const isActive =
+    (await getEffectivePdsRepoStatus(database, repo)) === 'active'
+  const attempt = isActive
+    ? await (authority === 'here' ? recordHere : send)(database, space)
+    : retry('account inactive')
   if (attempt.done) return
   const about = { did, spaceId, reason: attempt.reason }
   const delaySeconds = nextDelaySeconds(firstAttemptAt)

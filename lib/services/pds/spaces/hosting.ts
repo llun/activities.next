@@ -53,11 +53,23 @@ import { logger } from '@/lib/utils/logger'
 
 import { verifyPdsClientAttestation } from './clientAttestation'
 import { resolvePdsSpaceSigningKey } from './didKeys'
+import {
+  PDS_SPACE_DECISION_ROUNDS,
+  PdsSpaceUndecidedError,
+  askPdsManagingApp,
+  spendPdsSpaceCheck
+} from './managedApp'
 import { findPdsSpaceAuthority } from './notify'
-import { decidePdsSpaceRead } from './policy'
+import {
+  type PdsManagingAppAnswer,
+  decidePdsSpaceRead,
+  hasOwnPdsSpaceShare,
+  readPdsManagingApp
+} from './policy'
 import { PdsSpaceNotFoundError, assertPdsSpaceAuthorityLength } from './ref'
-import { nextPdsSpaceRev, requirePdsSpace, withWritableSpaceRepo } from './repo'
+import { requirePdsSpace, withWritableSpaceRepo } from './repo'
 import { queuePdsSpaceUpdate } from './syncers'
+import { nextPdsSpaceRev } from './writers'
 
 // The space host: what an account's PDS does for the spaces the account is the
 // authority of. It gives a sync service that an account sent (a delegation
@@ -309,14 +321,17 @@ const readSpaceFor = async (
  * client attestation which app does; the space's policy decides on both
  * (`decidePdsSpaceRead`), and an account it refuses hears `SpaceNotFound`, as
  * about a space that does not exist. A request with neither reads a space that
- * is open to all.
+ * is open to all. A managed space's app is asked with nothing locked, and the
+ * space read again once it answered; when it does not, nobody is refused and
+ * nothing withdrawn (`PdsSpaceUndecidedError`).
  *
  * The caller has no session, so only an authorised call spends the space's
  * budgets (its caller's share of them, `PdsSpaceShare`), is written, or makes
  * this server call the endpoint, and only for one that is not registered or has
  * lapsed: `TooManyRegistrations` when the space, or the endpoint's host in it,
  * has all it may. A `Response` is a spent budget's 429. The policy is asked
- * again with the space's row held as the registration is stored.
+ * again with the space's row held as the registration is stored, where an app's
+ * answer counts only if the space still names that app.
  *
  * A refused account or app also withdraws the registration it made before, when
  * the request names it, so a sync service whose access ended is told nothing
@@ -364,10 +379,8 @@ export const authorizePdsSpaceSync = async (
   const isServed =
     did === undefined ||
     (await findPdsSpaceAuthority(database, did)) !== 'unserved'
-  const decide = decidePdsSpaceRead(
-    { authorityDid: ref.spaceDid, did },
-    clientId
-  )
+  const decideWith = (answer: PdsManagingAppAnswer | null) =>
+    decidePdsSpaceRead({ authorityDid: ref.spaceDid, did }, clientId, answer)
   // A sync service may use one endpoint and token for several accounts: only
   // one that registered them takes the registration with it.
   const withdraw = async (spaceId: number) => {
@@ -379,26 +392,56 @@ export const authorizePdsSpaceSync = async (
     }
   }
 
+  // Kept from one decision of this call to the next.
+  let answer: PdsManagingAppAnswer | null = null
+  let asked = 0
   const requireRead = async () => {
-    const { space, member } = await readSpaceFor(database, ref, did)
-    if (space && space.deletedAt !== null) throw deleted()
-    const decision =
-      space && isServed ? decide(space.policy, member) : 'accountRefused'
-    if (space && decision === 'allowed') return { space, member }
-    // Asked about a space that is not there too, for the same work either way.
-    await withdraw(space?.id ?? 0)
-    if (decision === 'appRefused') {
-      throw new PdsError(
-        'Application not authorized for this space',
-        'AppNotAuthorized'
-      )
+    for (;;) {
+      const { space, member } = await readSpaceFor(database, ref, did)
+      if (space && space.deletedAt !== null) throw deleted()
+      const decision =
+        space && isServed
+          ? decideWith(answer)(space.policy, member)
+          : 'accountRefused'
+      if (space && decision === 'allowed') return { space, member }
+      const managingApp = readPdsManagingApp(space?.policy ?? null)
+      if (decision === 'unanswered' && managingApp !== null) {
+        if (asked === PDS_SPACE_DECISION_ROUNDS) {
+          throw new PdsSpaceUndecidedError()
+        }
+        asked += 1
+        answer = await askPdsManagingApp(database, req, {
+          ref,
+          did,
+          clientId,
+          managingApp
+        })
+        // The call can take seconds: the account may be gone since.
+        await requirePdsSpaceHost(database, pdsDomain, ref)
+        continue
+      }
+      // Asked about a space that is not there too, for the same work either way.
+      await withdraw(space?.id ?? 0)
+      if (decision === 'appRefused') {
+        throw new PdsError(
+          'Application not authorized for this space',
+          'AppNotAuthorized'
+        )
+      }
+      if (asked === 0 && did !== ref.spaceDid) {
+        await spendPdsSpaceCheck(database, req, { ref, did })
+      }
+      throw new PdsSpaceNotFoundError()
     }
-    throw new PdsSpaceNotFoundError()
   }
   const { space, member } = await requireRead()
 
   const share: PdsSpaceShare =
-    did === ref.spaceDid ? null : member && did ? did : PDS_SPACE_STRANGERS
+    did === ref.spaceDid
+      ? null
+      : did && hasOwnPdsSpaceShare(space.policy, member)
+        ? did
+        : PDS_SPACE_STRANGERS
   const limit = await consumePdsSpaceSyncRateLimit(database, {
     space: space.uri,
     share
@@ -462,23 +505,30 @@ export const authorizePdsSpaceSync = async (
   })
   if (registration) {
     const { exp } = parseSpaceToken('credential', credential).payload
-    const registered = await database.putPdsSpaceNotifyRegistration({
-      spaceId: space.id,
-      ...registration,
-      expiresAt: exp * 1000,
-      maxRegistrations: max,
-      maxRegistrationsPerEndpoint: maxPerHost,
-      reader: {
-        did,
-        mayRead: (policy, reader) => decide(policy, reader) === 'allowed'
-      }
-    })
-    if (registered === 'notFound') throw deleted()
-    if (registered === 'forbidden') {
-      // Refuses with the reason of the policy as it is now.
+    const register = () =>
+      database.putPdsSpaceNotifyRegistration({
+        spaceId: space.id,
+        ...registration,
+        expiresAt: exp * 1000,
+        maxRegistrations: max,
+        maxRegistrationsPerEndpoint: maxPerHost,
+        reader: {
+          did,
+          mayRead: (policy, reader) => {
+            const decision = decideWith(answer)(policy, reader)
+            return decision === 'unanswered' ? decision : decision === 'allowed'
+          }
+        }
+      })
+    let registered = await register()
+    if (registered === 'forbidden' || registered === 'unanswered') {
+      // Decided again by the policy as it is now, which also says why not.
       await requireRead()
-      throw new PdsSpaceNotFoundError()
+      registered = await register()
     }
+    if (registered === 'notFound') throw deleted()
+    if (registered === 'forbidden') throw new PdsSpaceNotFoundError()
+    if (registered === 'unanswered') throw new PdsSpaceUndecidedError()
     if (registered === 'full') throw tooManyRegistrations(max)
     await rememberPdsSpaceRegistrant(database, {
       spaceId: space.id,

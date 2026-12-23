@@ -133,7 +133,8 @@ export const readErrorCode = (error: unknown): string | null => {
  * is failing (`isTransientStatus`) or sent something other than JSON.
  */
 export const readDidWebDocument = async (
-  did: string
+  did: string,
+  { signal }: { signal?: AbortSignal } = {}
 ): Promise<Record<string, unknown> | null> => {
   const host = getDidWebHost(did)
   if (!host) return null
@@ -144,7 +145,8 @@ export const readDidWebDocument = async (
     maxRedirects: 0,
     allowCrossHostRedirects: false,
     maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
-    timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS
+    timeoutInMilliseconds: OUTSIDE_SERVICE_TIMEOUT_MS,
+    ...(signal ? { signal } : {})
   })
   if (isTransientStatus(response.statusCode)) {
     throw Object.assign(
@@ -176,12 +178,28 @@ export const findDidDocumentEntry = (
 
 const readDidWebEndpoint = async (
   did: string,
-  serviceId: string
+  serviceId: string,
+  signal?: AbortSignal
 ): Promise<unknown> => {
-  const document = await readDidWebDocument(did)
+  const document = await readDidWebDocument(did, { signal })
   return document
     ? findDidDocumentEntry(document, 'service', serviceId)?.serviceEndpoint
     : null
+}
+
+const cacheKey = (did: string, serviceId: string, account: string) =>
+  `${account} ${did}#${serviceId}`
+
+/**
+ * Forgets what `resolveOutsideServiceOrigin` remembers of the service for
+ * `account`, a missing address too, so the next call reads it again.
+ */
+export const forgetOutsideServiceOrigin = (
+  did: string,
+  serviceId: string,
+  account: string
+): void => {
+  cache.delete(cacheKey(did, serviceId, account))
 }
 
 /**
@@ -196,7 +214,7 @@ const readDidWebEndpoint = async (
  * asked before a directory or host is; when it refuses, its refusal is the
  * answer and nothing is asked or kept. With `isPrivate`, whom the account deals
  * with is not for the log: a failed lookup leaves the error's name, code and
- * HTTP status there, not the DID.
+ * HTTP status there, not the DID. `signal` ends the lookup.
  */
 export const resolveOutsideServiceOrigin = async <
   T extends RateLimitConsumeResult
@@ -205,12 +223,15 @@ export const resolveOutsideServiceOrigin = async <
   serviceId: string,
   account: string,
   spendLookup: () => Promise<T>,
-  { isPrivate = false }: { isPrivate?: boolean } = {}
+  {
+    isPrivate = false,
+    signal
+  }: { isPrivate?: boolean; signal?: AbortSignal } = {}
 ): Promise<string | null | T> => {
   // No lookup, and nothing remembered, for a DID no directory is asked about.
   if (!isResolvableDid(did)) return null
 
-  const key = `${account} ${did}#${serviceId}`
+  const key = cacheKey(did, serviceId, account)
   const now = Date.now()
   const cached = cache.get(key)
   if (cached && cached.expiresAt > now) return cached.origin
@@ -222,8 +243,8 @@ export const resolveOutsideServiceOrigin = async <
   try {
     origin = toServiceOrigin(
       PLC_DID_PATTERN.test(did)
-        ? (await getPlcData(did)).services[serviceId]?.endpoint
-        : await readDidWebEndpoint(did, serviceId)
+        ? (await getPlcData(did, { signal })).services[serviceId]?.endpoint
+        : await readDidWebEndpoint(did, serviceId, signal)
     )
   } catch (error) {
     logger.info({

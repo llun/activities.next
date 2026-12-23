@@ -68,6 +68,7 @@ import {
 } from './policy'
 import { PdsSpaceNotFoundError, assertPdsSpaceAuthorityLength } from './ref'
 import { queuePdsSpaceUpdate } from './syncers'
+import { nextPdsSpaceRev } from './writers'
 
 // The write engine of an account's own repo in a space, whoever is the space's
 // authority: the reference PDS's `SpaceTransactor.applyWrites` on our tables.
@@ -254,13 +255,12 @@ const assertStoredBlobs = async (
   }
 }
 
-/** The `spaceRev` after a space's current one; TIDs always move forward. */
-export const nextPdsSpaceRev = (current: string | null): string =>
-  TID.nextStr(current ?? undefined)
-
 type LockedSpaceCommit = {
   rev: string
-  /** The commit another server's authority is to hear of. */
+  /**
+   * The commit another server's authority is to hear of, or the app of a
+   * managed space hosted here is to be asked about.
+   */
   notify: { spaceId: number; rev: string } | null
   /** What the space's sync services are to hear, when it is hosted here. */
   update: PdsSpaceUpdate | null
@@ -369,7 +369,10 @@ const commitLocked = async (
   const { rev } = commit
   return {
     rev,
-    notify: authority === 'elsewhere' ? { spaceId: result.spaceId, rev } : null,
+    notify:
+      authority === 'elsewhere' || result.isWriterUnanswered
+        ? { spaceId: result.spaceId, rev }
+        : null,
     update: result.update
   }
 }
@@ -389,12 +392,13 @@ const notifyCommit = async (
  * Applies `writes` to the account's own repo in the space at `ref` as one
  * commit (one `rev`, one set-hash update), under the repo lock, and tells the
  * space's authority when another server hosts it, or its sync services when
- * this one does. The first commit into another authority's space creates the
- * account's copy of it. A first record there past `MAX_PDS_FOREIGN_SPACES`, or
- * past `MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY`, is `TooManySpaces`. Each write
- * sees the ones before it, so a batch may create and then update a record; a
- * create over an existing record is `RecordAlreadyExists`, an update or delete
- * of a missing one `RecordNotFound`.
+ * this one does; in a managed space of another account hosted here a job asks
+ * the space's app first. The first commit into another authority's space
+ * creates the account's copy of it. A first record there past
+ * `MAX_PDS_FOREIGN_SPACES`, or past `MAX_PDS_FOREIGN_SPACES_PER_AUTHORITY`, is
+ * `TooManySpaces`. Each write sees the ones before it, so a batch may create and
+ * then update a record; a create over an existing record is
+ * `RecordAlreadyExists`, an update or delete of a missing one `RecordNotFound`.
  * `authorize` runs once every `put` is resolved, before anything is stored. No
  * write left (an idempotent delete of a missing record): no commit, `rev` null.
  */

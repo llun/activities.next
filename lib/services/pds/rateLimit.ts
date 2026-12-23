@@ -591,9 +591,9 @@ export const consumePdsSpaceWriteRateLimit = (
     { cost: points }
   )
 
-// Taking access away (members, a writer, or a policy that lets fewer in) has a
-// budget of its own, so that an app that spent the account's write points
-// cannot keep anyone in: twice a full member list.
+// Taking access away (members, a writer, a policy that lets fewer in, or the
+// whole space) has a budget of its own, so that an app that spent the account's
+// write points cannot keep anyone in: twice a full member list.
 export const PDS_SPACE_MEMBER_REMOVALS_PER_HOUR = 2_000
 
 /** Spends `members` whose access the account `did` takes away. */
@@ -868,6 +868,161 @@ export const isPdsSpaceRegistrant = async (
   !(await database.checkRateLimit({ key: registrantKey(registrant), limit: 1 }))
     .allowed
 
+// Asking a managed space's app about an account: this server calls an address
+// the space's owner chose, each time someone who is not the authority asks to
+// read or says it wrote. An account the app let in within the last day or two
+// spends a share of its own. All others share one part, and each client address
+// (when there is one) a part of that, so strangers cannot keep out those the
+// app knows, nor call it much through this server. They spend it for a space
+// that has no app, or that is not there, too: a refusal for want of it then
+// says nothing about the space.
+export const PDS_SPACE_CHECKS_PER_AUTHORITY = 6_000
+export const PDS_SPACE_CHECKS_PER_SPACE = 3_000
+export const PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_AUTHORITY = 2_000
+export const PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_SPACE = 1_000
+export const PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_CLIENT = 200
+export const PDS_SPACE_CHECKS_PER_ACCOUNT_AND_AUTHORITY = 1_000
+export const PDS_SPACE_CHECKS_PER_ACCOUNT_AND_SPACE = 300
+// Over every authority, so that none can aim this server at a host.
+export const PDS_SPACE_CHECKS_PER_HOST = 10_000
+export const PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_HOST = 5_000
+
+type PdsSpaceAccount = { space: string; did: string }
+
+// Whom a space's app let in, one row a day: today's or yesterday's counts, so
+// an account that comes back each day never stops being known.
+const letInKeys = ({ space, did }: PdsSpaceAccount): string[] => {
+  const today = Math.floor(Date.now() / DAY_MS)
+  return [today, today - 1].map(
+    (day) =>
+      `${APP_RATE_LIMIT_KEY_PREFIX}pds-space-let-in:${digestClientKey(`${space}\n${did}\n${day}`)}`
+  )
+}
+
+/** Keeps in mind whether the space's app let the account in, or refused it. */
+export const rememberPdsSpaceLetIn = async (
+  database: Database,
+  account: PdsSpaceAccount,
+  isLetIn: boolean
+): Promise<void> => {
+  const keys = letInKeys(account)
+  if (isLetIn) {
+    await database.consumeRateLimit({
+      key: keys[0],
+      keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
+      limit: 1,
+      windowMs: 2 * DAY_MS
+    })
+    return
+  }
+  for (const keyPrefix of keys) await database.deleteRateLimits({ keyPrefix })
+}
+
+/** Whether the space's app lately let the account in. */
+export const isPdsSpaceLetIn = async (
+  database: Database,
+  account: PdsSpaceAccount
+): Promise<boolean> => {
+  for (const key of letInKeys(account)) {
+    if (!(await database.checkRateLimit({ key, limit: 1 })).allowed) return true
+  }
+  return false
+}
+
+/**
+ * Spends one check of `space` for `knownDid`, an account its app let in, or for
+ * the client of `req` when it is null (none for a job).
+ */
+export const consumePdsSpaceCheckRateLimit = (
+  database: Database,
+  req: NextRequest | Request | null,
+  {
+    authority,
+    space,
+    knownDid
+  }: { authority: string; space: string; knownDid: string | null }
+): Promise<PdsRateLimitResult> => {
+  const clientKey = req ? getPdsClientRateLimitKey(req) : undefined
+  const reportable = false
+  return consumeSharedBudgets(database, [
+    {
+      bucket: 'pds-space-check-authority',
+      id: authority,
+      limit: PDS_SPACE_CHECKS_PER_AUTHORITY,
+      reportable
+    },
+    {
+      bucket: 'pds-space-check-space',
+      id: space,
+      limit: PDS_SPACE_CHECKS_PER_SPACE,
+      reportable
+    },
+    ...(knownDid !== null
+      ? [
+          {
+            bucket: 'pds-space-check-authority-share',
+            id: `${authority} ${knownDid}`,
+            limit: PDS_SPACE_CHECKS_PER_ACCOUNT_AND_AUTHORITY
+          },
+          {
+            bucket: 'pds-space-check-space-share',
+            id: `${space} ${knownDid}`,
+            limit: PDS_SPACE_CHECKS_PER_ACCOUNT_AND_SPACE
+          }
+        ]
+      : [
+          {
+            bucket: 'pds-space-check-authority-unknown',
+            id: authority,
+            limit: PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_AUTHORITY,
+            reportable
+          },
+          {
+            bucket: 'pds-space-check-space-unknown',
+            id: space,
+            limit: PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_SPACE,
+            reportable
+          },
+          ...(clientKey === undefined
+            ? []
+            : [
+                {
+                  bucket: 'pds-space-check-client',
+                  id: `${authority} ${clientKey}`,
+                  limit: PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_CLIENT
+                }
+              ])
+        ])
+  ])
+}
+
+/**
+ * Spends one call to `host` for a check: to the app itself, or to the host that
+ * serves its DID document.
+ */
+export const consumePdsSpaceCheckHostRateLimit = (
+  database: Database,
+  { host, isKnown }: { host: string; isKnown: boolean }
+): Promise<PdsRateLimitResult> =>
+  consumeSharedBudgets(database, [
+    {
+      bucket: 'pds-space-check-host',
+      id: host,
+      limit: PDS_SPACE_CHECKS_PER_HOST,
+      reportable: false
+    },
+    ...(isKnown
+      ? []
+      : [
+          {
+            bucket: 'pds-space-check-host-unknown',
+            id: host,
+            limit: PDS_SPACE_CHECKS_FOR_UNKNOWN_PER_HOST,
+            reportable: false
+          }
+        ])
+  ])
+
 // A new notification endpoint is called once to confirm it, at an address the
 // caller chose: counted per space authority, and per host over every
 // authority, so this server cannot be made to flood anyone. One space may use
@@ -941,9 +1096,9 @@ export const consumePdsSpaceConfirmationRateLimit = (
 // Of the last three, all but what the authority does itself (its own writes,
 // those it removes and the space's deletion) leave it a quarter. Of the rest,
 // each writer (strangers together as one) has a share for the updates it causes,
-// and so do the space's expiry notices: `each` counts an update once per host,
-// so that the registrations others made there do not use up a writer's share,
-// and `calls` holds what it causes to half of the rest, whoever registered. So
+// and so do the space's expiry notices: `each` counts an update once, however
+// many hosts and registrations it goes to, so that those others made do not use
+// up a writer's share, and `calls` holds what it causes to half of the rest. So
 // no writer can keep the others' updates from the sync services, however many
 // it registers.
 export const PDS_SPACE_SYNCER_CALLS_PER_HOST = 10_000
@@ -962,24 +1117,30 @@ const syncerSharesOf = (
   share: PdsSpaceShare,
   bucket: string,
   id: string,
-  { others, calls, each }: { others: number; calls: number; each: number }
+  { others, calls, each }: { others: number; calls: number; each: number },
+  isCounted = false
 ): SharedBudget[] =>
   share === null
     ? []
     : [
         { bucket: `${bucket}-others`, id, limit: others },
         { bucket: `${bucket}-calls`, id: `${id} ${share}`, limit: calls },
-        {
-          bucket: `${bucket}-share`,
-          id: `${id} ${share}`,
-          limit: each,
-          cost: 1
-        }
+        ...(isCounted
+          ? []
+          : [
+              {
+                bucket: `${bucket}-share`,
+                id: `${id} ${share}`,
+                limit: each,
+                cost: 1
+              }
+            ])
       ]
 
 /**
  * Spends one update's `calls` to `origin` about `authority`'s `space`, caused
- * by `share`, or none of them.
+ * by `share`, or none of them. `isCounted` once the update was paid for with
+ * its calls to another host: it is then one update less of `share`'s already.
  */
 export const consumePdsSpaceSyncerCallRateLimit = (
   database: Database,
@@ -988,13 +1149,15 @@ export const consumePdsSpaceSyncerCallRateLimit = (
     space,
     origin,
     share,
-    calls
+    calls,
+    isCounted
   }: {
     authority: string
     space: string
     origin: string
     share: PdsSpaceShare
     calls: number
+    isCounted: boolean
   }
 ): Promise<PdsRateLimitResult> => {
   const authorityAndHost = `${authority} ${origin}`
@@ -1026,9 +1189,16 @@ export const consumePdsSpaceSyncerCallRateLimit = (
         share,
         'pds-space-syncer-authority',
         authority,
-        shares.authority
+        shares.authority,
+        isCounted
       ),
-      ...syncerSharesOf(share, 'pds-space-syncer-space', space, shares.space),
+      ...syncerSharesOf(
+        share,
+        'pds-space-syncer-space',
+        space,
+        shares.space,
+        isCounted
+      ),
       ...syncerSharesOf(
         share,
         'pds-space-syncer-authority-host',

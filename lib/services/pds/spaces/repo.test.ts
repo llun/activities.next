@@ -615,7 +615,7 @@ describe('Spaces write engine', () => {
     expect(rest.records.map((r) => r.collection)).toEqual(['x.a.b.c'])
   })
 
-  it('creates a space once, with a KEM key, and under no managedspace policy', async () => {
+  it('creates a space once, with a KEM key, and under no policy it cannot enforce', async () => {
     const ref = new SpaceRef(
       DID,
       'com.example.test.space' as NsidString,
@@ -626,7 +626,11 @@ describe('Spaces write engine', () => {
     await expect(
       createPdsSpaceForAccount(database, { did: DID, ref, policy: POLICY })
     ).rejects.toMatchObject({ code: 'SpaceAlreadyExists' })
-    for (const $type of ['com.atproto.managedspace.policy']) {
+    for (const [$type, code] of [
+      ['com.example.policy', 'UnsupportedPolicy'],
+      // One that names no app.
+      ['com.atproto.managedspace.policy', 'InvalidRequest']
+    ]) {
       const other = new SpaceRef(DID, ref.spaceType, 'other' as RecordKeyString)
       await expect(
         createPdsSpaceForAccount(database, {
@@ -634,10 +638,10 @@ describe('Spaces write engine', () => {
           ref: other,
           policy: { $type }
         })
-      ).rejects.toMatchObject({ code: 'UnsupportedPolicy' })
+      ).rejects.toMatchObject({ code })
       await expect(
         updatePdsSpaceForAccount(database, { did: DID, ref, policy: { $type } })
-      ).rejects.toMatchObject({ code: 'UnsupportedPolicy' })
+      ).rejects.toMatchObject({ code })
     }
     await expect(
       updatePdsSpaceForAccount(database, {

@@ -800,6 +800,7 @@ export const commitPdsSpaceWrite = async (
       committed: true,
       spaceId,
       update: recorded?.status === 'recorded' ? recorded.update : null,
+      isWriterUnanswered: recorded?.status === 'unanswered',
       deletedBlobStorageKeys
     }
   })
@@ -988,8 +989,8 @@ export const removePdsSpaceWriter = async (
  * Records the account's commit `repoRev` in the authority's own space, held
  * while its policy and member list are asked and its writers change, so neither
  * a change of either nor a delete gets in between. Under a policy that lets
- * anyone write, one the list does not name is new only while the space has
- * fewer than `maxWriters`.
+ * anyone write, or leaves that to an app, one the list does not name is new only
+ * while the space has fewer than `maxWriters`.
  */
 export const recordPdsSpaceWriter = async (
   db: Db,
@@ -1018,7 +1019,8 @@ export const recordPdsSpaceWriter = async (
       spaceId,
       memberDid: writerDid
     })
-    if (!mayWrite(space.policy ?? null, member)) return { status: 'forbidden' }
+    const answer = mayWrite(space.policy ?? null, member)
+    if (answer !== true) return { status: answer || 'forbidden' }
     const update = await recordSpaceWriter(trx, {
       spaceId,
       ...commit,
@@ -1129,7 +1131,7 @@ export const putPdsSpaceNotifyRegistration = async (
     maxRegistrationsPerEndpoint?: number
     reader?: { did: string | undefined; mayRead: MayAccessPdsSpace }
   } & PdsSpaceNotifyEndpoint
-): Promise<'registered' | 'notFound' | 'forbidden' | 'full'> =>
+): Promise<'registered' | 'notFound' | 'forbidden' | 'unanswered' | 'full'> =>
   inTransaction(db, async (trx) => {
     const space = await lockLiveSpace(trx, spaceId)
     if (!space) return 'notFound'
@@ -1138,7 +1140,8 @@ export const putPdsSpaceNotifyRegistration = async (
         reader.did === undefined
           ? null
           : await getPdsSpaceMember(trx, { spaceId, memberDid: reader.did })
-      if (!reader.mayRead(space.policy, member)) return 'forbidden'
+      const answer = reader.mayRead(space.policy, member)
+      if (answer !== true) return answer || 'forbidden'
     }
     // The lock above keeps two calls from taking the same last place.
     if (

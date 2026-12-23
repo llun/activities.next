@@ -686,6 +686,20 @@ describe('member Spaces', () => {
       ).toMatchObject(TOO_MANY)
       expect((await reconfigure({})).status).toBe(200)
       expect((await rowOf(ref)).policy).toContain('"publicWrite":false')
+      // So does a whole space.
+      const closing = await createSpace()
+      const remover = await signIn(
+        OWNER,
+        `atproto space:${TYPE}?authority=${OWNER}&manage=delete&action=read_self`
+      )
+      expect(
+        (
+          await remover('POST', 'com.atproto.space.deleteSpace', {
+            body: { space: closing.toString() }
+          })
+        ).status
+      ).toBe(200)
+      expect((await rowOf(closing)).deletedAt).not.toBeNull()
       // That has an end too.
       await spendAll('pds-space-member-removal', () =>
         call('POST', methods.remove, { body: { space, dids: [UNLISTED] } })
@@ -1476,7 +1490,8 @@ describe('member Spaces', () => {
             .map(([{ cost }]) => cost)
         const registered = [6, 5, 5, 5, 5]
         for (const each of ['authority-share', 'space-share']) {
-          expect(spent(each), each).toEqual(Array(5).fill(1))
+          // Once an update, however many hosts hear of it.
+          expect(spent(each), each).toEqual([1])
         }
         for (const all of [
           'host',

@@ -5,6 +5,7 @@ import {
 } from '@/lib/utils/safeRemoteFetch'
 
 import {
+  forgetOutsideServiceOrigin,
   readDidWebDocument,
   resolveOutsideServiceOrigin
 } from './outsideService'
@@ -107,6 +108,33 @@ describe('resolveOutsideServiceOrigin', () => {
     )
     expect(lookups()).toBe(2)
     expect(spend).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads an address again once told to forget it, a missing one too', async () => {
+    const did = 'did:web:forgotten.example'
+    vi.mocked(safeRemoteFetch).mockResolvedValue(didDocument(did, {}))
+    expect(await labeler(did)).toBeNull()
+    answerEveryHost()
+    forgetOutsideServiceOrigin(did, 'atproto_labeler', OTHER_ACCOUNT)
+    expect(await labeler(did)).toBeNull()
+    forgetOutsideServiceOrigin(did, 'atproto_labeler', ACCOUNT)
+    expect(await labeler(did)).toBe('https://mod.forgotten.example')
+  })
+
+  it('ends a lookup with the caller’s signal', async () => {
+    const { signal } = new AbortController()
+    vi.mocked(safeRemoteFetch).mockRejectedValue(new Error('no network'))
+    for (const did of [
+      'did:web:deadline.example',
+      `did:plc:${'d'.repeat(24)}`
+    ]) {
+      await resolveOutsideServiceOrigin(did, 'bsky_fg', ACCOUNT, allowed, {
+        signal
+      })
+      expect(vi.mocked(safeRemoteFetch).mock.calls.at(-1)![0].signal, did).toBe(
+        signal
+      )
+    }
   })
 
   it('remembers a found address for 10 minutes', async () => {

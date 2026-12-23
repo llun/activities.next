@@ -18,6 +18,7 @@ import {
 } from '@/lib/services/pds/oauth/fixtures/testSupport'
 import {
   PDS_SPACE_EXPIRY_NOTICES,
+  PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST,
   PDS_SPACE_SYNCER_SHARES,
   consumePdsSpaceSyncerCallRateLimit
 } from '@/lib/services/pds/rateLimit'
@@ -40,6 +41,7 @@ import {
   createPdsSpaceForAccount,
   deletePdsSpaceForAccount
 } from './repo'
+import { queuePdsSpaceUpdate } from './syncers'
 
 vi.mock('@/lib/services/queue', () => ({ getQueue: vi.fn() }))
 vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
@@ -520,6 +522,51 @@ describe('Notices to the services that sync a space', () => {
       expect(await rows(id)).toEqual([])
     })
 
+    it('count an update against its writer’s share at the first host that can be paid for', async () => {
+      const guest = 'did:plc:spacesyncguestguestguest'
+      const { ref, id } = await newSpace()
+      await register(id, 'spent.example', 'a')
+      await register(id, 'paid.example', 'b')
+      await register(id, 'also.example', 'c')
+      await database.recordPdsSpaceWriter({
+        authorityDid: OWNER,
+        uri: ref.toString(),
+        writerDid: guest,
+        repoRev: '3kaaaaaaaaaa2',
+        data: new Uint8Array(32),
+        nextSpaceRev: () => '3kaaaaaaaaaa3',
+        mayWrite: () => true,
+        maxWriters: 10
+      })
+      const filled = await consumePdsSpaceSyncerCallRateLimit(database, {
+        authority: OWNER,
+        space: ref.toString(),
+        origin: 'https://spent.example',
+        share: null,
+        calls: PDS_SPACE_SYNCER_CALLS_PER_AUTHORITY_AND_HOST,
+        isCounted: false
+      })
+      expect(filled.allowed).toBe(true)
+      const consume = vi.spyOn(database, 'consumeRateLimit')
+      answers()
+      await queuePdsSpaceUpdate(database, {
+        spaceId: id,
+        spaceRev: '3kaaaaaaaaaa3',
+        prevSpaceRev: null
+      })
+      await run(takeJob(DELIVER_SPACE_UPDATE_JOB_NAME))
+      expect(
+        told()
+          .map(([host]) => host)
+          .toSorted()
+      ).toEqual(['also.example', 'paid.example'])
+      expect(
+        consume.mock.calls.filter(([{ key }]) =>
+          key.includes('pds-space-syncer-space-share')
+        )
+      ).toHaveLength(1)
+    })
+
     it('stop at a host once its budget cannot pay for all of its own, and go on elsewhere', async () => {
       const info = vi.spyOn(logger, 'info').mockReturnValue(undefined)
       const { ref, id } = await newSpace()
@@ -645,7 +692,8 @@ describe('Notices to the services that sync a space', () => {
             space: ref.toString(),
             origin: 'https://lapsed.example',
             share,
-            calls
+            calls,
+            isCounted: false
           })
         ).allowed
       expect(await spend(PDS_SPACE_EXPIRY_NOTICES)).toBe(true)

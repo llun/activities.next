@@ -35,6 +35,7 @@ import {
   queuePdsSpaceNotices,
   readPdsSpaceAuthorityState
 } from './noticeQueue'
+import { hasOwnPdsSpaceShare } from './policy'
 
 // Telling the sync services registered for a space hosted here
 // (`authorizeSpaceSync`) about it, with `com.atproto.space.notifySpaceUpdate`:
@@ -159,14 +160,17 @@ const callSyncers = async (
 
   const waiting: { turn: number; registration: PdsSpaceNotifyRegistration }[] =
     []
+  let isCounted = false
   for (const [origin, group] of byOrigin) {
     const budget = await consumePdsSpaceSyncerCallRateLimit(database, {
       authority: space.authorityDid,
       space: space.uri,
       origin,
       share,
-      calls: group.length
+      calls: group.length,
+      isCounted
     })
+    isCounted ||= budget.allowed
     group.forEach((registration, turn) => {
       if (budget.allowed) waiting.push({ turn, registration })
       else {
@@ -216,8 +220,9 @@ const toUpdateBody = (
   ...(prevSpaceRev === null ? {} : { prevSpaceRev })
 })
 
-// Who caused an update, and so pays for telling it: the writer of a write; the
-// authority, of its own and of a writer's removal, which only it can do.
+// Who caused an update, and so pays for telling it: the writer of a write, with
+// the other strangers when it is one (`hasOwnPdsSpaceShare`); the authority, of
+// its own and of a writer's removal, which only it can do.
 const readShare = async (
   database: Database,
   space: PdsSpace,
@@ -228,7 +233,9 @@ const readShare = async (
     spaceId: space.id,
     memberDid: writerDid
   })
-  return member ? writerDid : PDS_SPACE_STRANGERS
+  return hasOwnPdsSpaceShare(space.policy, member)
+    ? writerDid
+    : PDS_SPACE_STRANGERS
 }
 
 /**

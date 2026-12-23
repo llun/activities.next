@@ -48,6 +48,8 @@ import {
   consumePdsSpaceSyncerCallRateLimit,
   consumePdsSpaceWriteRateLimit,
   getPdsClientRateLimitKey,
+  isPdsSpaceLetIn,
+  rememberPdsSpaceLetIn,
   resetPdsGatewayClientIpWarningForTests
 } from '@/lib/services/pds/rateLimit'
 import {
@@ -679,6 +681,46 @@ describe('Spaces limits for other servers', () => {
     expect(await other('b', 4)).toBe(true)
   })
 
+  it('knows an account a space’s app let in today or the day before, until it is refused', async () => {
+    const { database } = testDb
+    const noon = Date.UTC(2026, 5, 10, 12)
+    const day = 24 * 60 * 60 * 1000
+    const account = { space: 'ats://did:plc:a/space/t/s', did: 'did:plc:m' }
+    const isKnown = () => isPdsSpaceLetIn(database, account)
+    const hear = (isLetIn: boolean) =>
+      rememberPdsSpaceLetIn(database, account, isLetIn)
+    vi.useFakeTimers({ toFake: ['Date'], now: noon })
+    try {
+      expect(await isKnown()).toBe(false)
+      await hear(true)
+      expect(await isKnown()).toBe(true)
+      for (const other of [
+        { ...account, did: 'did:plc:n' },
+        { ...account, space: 'ats://did:plc:a/space/t/r' }
+      ]) {
+        expect(await isPdsSpaceLetIn(database, other)).toBe(false)
+      }
+      vi.setSystemTime(noon + day)
+      expect(await isKnown()).toBe(true)
+      // By the day, not two days to the hour.
+      vi.setSystemTime(noon + 2 * day - day / 4)
+      expect(await isKnown()).toBe(false)
+
+      // Let in on two days, refused on the second: known on neither's account.
+      vi.setSystemTime(noon + 10 * day)
+      await hear(true)
+      vi.setSystemTime(noon + 11 * day)
+      await hear(true)
+      await hear(false)
+      expect(await isKnown()).toBe(false)
+      await hear(true)
+      vi.setSystemTime(noon + 12 * day)
+      expect(await isKnown()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   describe('of calls to sync services', () => {
     const { database } = testDb
     let round = 0
@@ -696,7 +738,8 @@ describe('Spaces limits for other servers', () => {
         space: `ats://did:plc:${authority}${round}/space/com.example.t/${space}`,
         origin: `https://${origin}${round}.example`,
         share,
-        calls
+        calls,
+        isCounted: false
       })
 
     beforeEach(() => {
