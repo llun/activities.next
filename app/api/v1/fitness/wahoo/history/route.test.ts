@@ -51,6 +51,7 @@ type MockDatabase = Pick<
   | 'getAccountFromEmail'
   | 'getActorsForAccount'
   | 'getActorFromId'
+  | 'getBillingSubscription'
 >
 
 let mockDatabase: MockDatabase | null = null
@@ -103,7 +104,8 @@ describe('Wahoo history API', () => {
     releaseImportLock: vi.fn(),
     getAccountFromEmail: vi.fn(),
     getActorsForAccount: vi.fn(),
-    getActorFromId: vi.fn()
+    getActorFromId: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null)
   }
 
   beforeAll(() => {
