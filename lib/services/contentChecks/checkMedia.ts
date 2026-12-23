@@ -70,6 +70,8 @@ export const getAttachmentFiles = (attachments: Attachment[]): StoredFile[] =>
     }
   )
 
+class MissingFileError extends ContentCheckUnavailableError {}
+
 const readStored = async (
   database: Database,
   path: string,
@@ -82,9 +84,7 @@ const readStored = async (
       )
     }
   )
-  if (!stored) {
-    throw new ContentCheckUnavailableError('The stored file is missing')
-  }
+  if (!stored) throw new MissingFileError('The stored file is missing')
   return stored
 }
 
@@ -114,6 +114,10 @@ const checkFile = async (
     : { verdict: 'hold', reasons: ['the file could not be assessed'] }
 }
 
+const isDeleted = async (database: Database, { mediaId }: StoredFile) =>
+  mediaId !== null &&
+  !(await database.getMediaWithAttachedStatusIds({ mediaId }))
+
 /**
  * What these files show. A finding is stored by path, and a path never gets
  * another file, so each is looked at once however often it is posted.
@@ -131,7 +135,19 @@ export const checkFiles = async (
   // again because another one could not.
   const results = await Promise.allSettled(
     [...byPath.values()].map(async (file): Promise<MediaCheck> => {
-      const result = await checkFile(database, file)
+      let result: ContentCheckResult
+      try {
+        result = await checkFile(database, file)
+      } catch (error) {
+        // An upload its owner deleted leaves nothing to look at. Not saved:
+        // it is no finding about a file.
+        if (
+          error instanceof MissingFileError &&
+          (await isDeleted(database, file))
+        )
+          return { path: file.path, verdict: 'ok', reasons: [] }
+        throw error
+      }
       return database.saveMediaCheck({
         path: file.path,
         mediaId: file.mediaId,

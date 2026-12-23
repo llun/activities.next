@@ -13,6 +13,7 @@ import { seedActor1 } from '@/lib/stub/seed/actor1'
 import type { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
+import { checkAnnouncedUpload } from './checkUploads'
 import { getStoredStatusVisibility, isImportAllowed } from './isImportAllowed'
 import {
   checkServices,
@@ -326,5 +327,22 @@ describe('content checks of uploads', () => {
         await getStoredStatusVisibility(database, 'https://llun.test/none')
       ).toBe('public')
     })
+  })
+
+  it('looks up the SHA-1 of an upload that goes to the storage directly', async () => {
+    const sha1 = 'a'.repeat(40)
+    await checkAnnouncedUpload(database, actor, sha1)
+    expect(requestsTo('hash').map(({ body }) => JSON.parse(body))).toEqual([
+      { hashes: [{ sha1 }] }
+    ])
+    checkServices.file = 'known'
+    await expect(checkAnnouncedUpload(database, actor, sha1)).rejects.toThrow()
+    checkServices.file = 'down'
+    await expect(checkAnnouncedUpload(database, actor, sha1)).rejects.toThrow()
+
+    checkServices.reset()
+    const noPlan = { ...actor, account: { ...actor.account!, id: 'no-plan' } }
+    await checkAnnouncedUpload(database, noPlan, sha1)
+    expect(checkServices.requests).toEqual([])
   })
 })

@@ -16,6 +16,7 @@ import {
 } from '@/lib/jobs/names'
 import { processHeldPostJob } from '@/lib/jobs/processHeldPostJob'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
+import { refreshPostsForEditedMedia } from '@/lib/services/medias/edit/refreshPostsForEditedMedia'
 import { revertMediaEdit } from '@/lib/services/medias/edit/saveMediaEdit'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
@@ -24,6 +25,7 @@ import type { StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { urlToId } from '@/lib/utils/urlToId'
 
+import { checkFiles } from './checkMedia'
 import {
   checkServices,
   createPng,
@@ -461,5 +463,62 @@ describe('content checks of pictures in posts', () => {
     const state = await database.getMediaEditState({ mediaId })
     await database.releaseMedia({ paths: [state!.original!.path] })
     expect(await revert()).toMatchObject({ ok: true })
+  })
+
+  it('checks a post again that an edit running at the same time changed', async () => {
+    const accountId = actor.account!.id
+    const { id: mediaId } = await uploadPhoto()
+    await send({ status: 'Look', media_ids: [mediaId] })
+    // No public post showed it when the edit looked, so nobody checked this one.
+    await editPhoto(mediaId, 'late.png')
+    const media = (await database.getMediaByIdForAccount({
+      mediaId,
+      accountId
+    }))!
+    const { updated } = await refreshPostsForEditedMedia({
+      database,
+      media,
+      version: media.edit!.version,
+      accountId
+    })
+    expect(updated).toHaveLength(1)
+    expect(recheckJobs()).toHaveLength(1)
+  })
+
+  it('has nothing to look at in an upload that was deleted', async () => {
+    const { id } = await uploadPhoto()
+    const missing = { path: 'gone.png', mimeType: 'image/png' }
+    await expect(
+      checkFiles(database, [{ ...missing, mediaId: '999999' }])
+    ).resolves.toEqual({ verdict: 'ok', reasons: [] })
+    await expect(
+      database.getMediaChecks({ paths: ['gone.png'] })
+    ).resolves.toEqual([])
+    await expect(
+      checkFiles(database, [{ ...missing, mediaId: id }])
+    ).rejects.toThrow('missing')
+    // Its file can still be there.
+    await fs.writeFile(path.join(storage.path, 'left.png'), png)
+    await expect(
+      checkFiles(database, [
+        { ...missing, path: 'left.png', mediaId: '999999' }
+      ])
+    ).resolves.toMatchObject({ verdict: 'ok' })
+    await expect(
+      database.getMediaChecks({ paths: ['left.png'] })
+    ).resolves.toHaveLength(1)
+  })
+
+  it('does not count a release that could not be queued against the author', async () => {
+    checkServices.text = 'hold'
+    await send({ status: 'Threat' })
+    const [{ id }] = await heldPosts()
+    const press = () => call(releaseHeldPost as Handler, 'POST', {}, { id })
+    expect((await press()).status).toBe(200)
+    queue.publish.mockRejectedValueOnce(new Error('down'))
+    expect((await press()).status).toBe(503)
+    await expect(heldPosts()).resolves.toMatchObject([
+      { state: 'held', decidedAt: null, decidedByActorId: null }
+    ])
   })
 })

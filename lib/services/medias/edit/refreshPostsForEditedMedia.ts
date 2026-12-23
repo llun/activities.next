@@ -1,6 +1,8 @@
 import { updateNoteFromUserInput } from '@/lib/actions/updateNote'
 import { getBaseURL } from '@/lib/config'
 import { Database } from '@/lib/database/types'
+import { getCheckedAuthor } from '@/lib/services/contentChecks/checkContent'
+import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import { MEDIA_FILE_URL_PATH } from '@/lib/services/medias/mediaFileUrl'
 import { Media } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
@@ -9,6 +11,7 @@ import {
   isFitnessAttachment
 } from '@/lib/types/domain/attachment'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
+import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -180,6 +183,14 @@ export const refreshPostsForEditedMedia = async ({
         continue
       }
       updated.push(statusId)
+      // The photo is looked at before the edit only when a public post shows it
+      // then. One posted while the edit was running shows it from here on.
+      const isChecked = await getCheckedAuthor(
+        database,
+        post.actor,
+        getStatusVisibility(result)
+      )
+      await recheckIfNeeded(database, { checked: Boolean(isChecked) }, result)
     } catch (e) {
       logger.warn({
         message: 'Failed to refresh a post for an edited photo',

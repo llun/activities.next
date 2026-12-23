@@ -49,12 +49,19 @@ export const saveMediaCheck = async (
 ): Promise<MediaCheck> => {
   await db
     .insertInto('media_checks')
-    .values({
+    .values((eb) => ({
       path,
-      mediaId: mediaId === null ? null : toMediaRowId(mediaId),
+      // Null as well when the upload is gone: a post can still show its file.
+      mediaId:
+        mediaId === null
+          ? null
+          : eb
+              .selectFrom('medias')
+              .select('medias.id')
+              .where('medias.id', '=', toMediaRowId(mediaId)),
       verdict,
       reasons: JSON.stringify(reasons)
-    })
+    }))
     // One recorded meanwhile can be a moderator's.
     .onConflict((oc) => oc.column('path').doNothing())
     .execute()

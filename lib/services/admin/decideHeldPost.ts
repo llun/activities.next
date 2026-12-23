@@ -64,8 +64,17 @@ export const decideHeldPost = async ({
       await database.updateHeldPost({
         id,
         from: ['released'],
-        state: before.state === 'upheld' ? 'upheld' : 'held',
-        decision: { actorId: before.decidedByActorId, at: before.decidedAt }
+        // Only an upheld post keeps its decision: that one counts against its
+        // author, and an earlier release must not.
+        ...(before.state === 'upheld'
+          ? {
+              state: 'upheld',
+              decision: {
+                actorId: before.decidedByActorId,
+                at: before.decidedAt
+              }
+            }
+          : { state: 'held', decision: { actorId: null, at: null } })
       })
       return apiResponse({
         req,
