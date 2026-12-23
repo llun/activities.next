@@ -107,9 +107,14 @@ const Page = async ({ searchParams }: Props) => {
     database.getActorsForAccount({ accountId: account.id })
   ])
   const interval = plan.billingInterval
-  const storagePrice =
-    charges?.storageStep ?? (interval && storagePrices?.[interval]) ?? null
   const hasExtraStorage = plan.extraStorage > 0 || plan.nextExtraStorage > 0
+  // Who has some may pay the price of before. Without Stripe's answer none is
+  // named, rather than one that may not be theirs.
+  const isNewPrice = charges !== null || !hasExtraStorage
+  const storagePrice =
+    charges?.storageStep ??
+    (isNewPrice && interval ? storagePrices?.[interval] : null) ??
+    null
   const extraStorage: ExtraStorage | null =
     interval &&
     plan.currentPeriodEnd !== null &&

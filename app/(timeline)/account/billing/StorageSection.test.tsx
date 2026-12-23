@@ -169,6 +169,14 @@ describe('StorageSection', () => {
     )
   })
 
+  it('says that a payment is open even without a page to pay it on', () => {
+    renderSection({ now: 1, next: 1, pending: { steps: 2, url: null } })
+    expect(
+      screen.getByText('5 GB more storage waits for your payment')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Pay' })).not.toBeInTheDocument()
+  })
+
   it('offers only less once it is not sold any more', () => {
     renderSection({ now: 2, next: 2, isSold: false }, { used: 20, limit: 15 })
     expect(

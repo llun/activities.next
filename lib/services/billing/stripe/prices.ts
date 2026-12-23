@@ -126,8 +126,8 @@ export type MemberCharges = {
   plan: PlanPrice
   /** One step of extra storage; null for a member who has none. */
   storageStep: PlanPrice | null
-  /** More storage that waits for the member to pay, on Stripe's page. */
-  pendingStorage: { steps: number; url: string } | null
+  /** More storage that waits for a payment, on Stripe's page if it has one. */
+  pendingStorage: { steps: number; url: string | null } | null
 }
 
 const toPlanPrice = ({
@@ -154,7 +154,7 @@ export const getMemberCharges = async (
     )
     const { items, metadata, pending_update: pending } = answer
     const { plan, storage } = splitSubscriptionItems(items.data, metadata)
-    const url = answer.latest_invoice?.hosted_invoice_url
+    const url = answer.latest_invoice?.hosted_invoice_url ?? null
     const { now } = readExtraStorage(items.data, metadata)
     // Stripe does not say whether these are all items or only the changed ones.
     const waiting = pending?.subscription_items ?? []
@@ -162,7 +162,7 @@ export const getMemberCharges = async (
     return {
       plan: toPlanPrice(plan.price),
       storageStep: storage && toPlanPrice(storage.price),
-      pendingStorage: url && steps > now ? { steps, url } : null
+      pendingStorage: steps > now ? { steps, url } : null
     }
   } catch (error) {
     logger.error({

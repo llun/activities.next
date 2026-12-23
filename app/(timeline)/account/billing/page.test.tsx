@@ -201,6 +201,17 @@ describe('Plan & payment page', () => {
     )
   })
 
+  it('names no price that may not be the one the member pays', async () => {
+    vi.mocked(getStoragePrices).mockResolvedValue({
+      month: { amount: 200, currency: 'USD' },
+      year: { amount: 2400, currency: 'USD' }
+    })
+    vi.mocked(getMemberCharges).mockResolvedValue(null)
+    hasPlan({ extraStorage: 1, nextExtraStorage: 1 })
+    await renderPage()
+    expect(screen.getByText('In steps of 5 GB')).toBeInTheDocument()
+  })
+
   it('only takes less from a member once storage is not sold any more', async () => {
     hasPlan({ extraStorage: 1, nextExtraStorage: 1 })
     await renderPage()

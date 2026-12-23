@@ -41,8 +41,8 @@ export interface ExtraStorage {
   /** What one step costs; null when Stripe does not say. */
   price: PlanPrice | null
   periodEnd: number
-  /** More storage that waits for a payment on Stripe's page. */
-  pending: { steps: number; url: string } | null
+  /** More storage that waits for a payment, on Stripe's page if it has one. */
+  pending: { steps: number; url: string | null } | null
   /** Whether more can be bought, or only less be chosen. */
   isSold: boolean
 }
@@ -264,12 +264,14 @@ export const StorageSection: FC<Props> = ({ usedBytes, limitBytes, extra }) => {
           live={false}
           title={`${sizeOf(pending.steps - extra.now)} more storage waits for your payment`}
           action={
-            <Button asChild size="sm" variant="outline">
-              <a href={pending.url}>
-                Pay
-                <ExternalLink aria-hidden="true" />
-              </a>
-            </Button>
+            pending.url ? (
+              <Button asChild size="sm" variant="outline">
+                <a href={pending.url}>
+                  Pay
+                  <ExternalLink aria-hidden="true" />
+                </a>
+              </Button>
+            ) : undefined
           }
         >
           Your card or bank asks for something first. Without a payment nothing
