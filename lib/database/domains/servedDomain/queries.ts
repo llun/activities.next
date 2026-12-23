@@ -18,6 +18,7 @@ import type {
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import type { Domains } from '@/lib/database/kysely/db'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
+import type { BillingPlan } from '@/lib/services/billing/plans'
 import { parseDisabledFeatures } from '@/lib/services/domains/domainFeatures'
 import type { BlueskyHostingPolicy } from '@/lib/services/pds/hostingPolicyTypes'
 import { logger } from '@/lib/utils/logger'
@@ -85,6 +86,7 @@ const SERVED_DOMAIN_COLUMNS = [
   'signupsOpen',
   'allowedEmails',
   'allowExistingUsers',
+  'signupPlan',
   'blueskyHostingPolicy',
   'blueskyHostingAllowEmails',
   'blueskyHostingAllowActors',
@@ -121,6 +123,7 @@ const toServedDomain = (row: ServedDomainRow): ServedDomainData => {
     signupsOpen: Boolean(allowedEmails && row.signupsOpen),
     allowedEmails,
     allowExistingUsers: Boolean(row.allowExistingUsers),
+    signupPlan: (row.signupPlan ?? null) as BillingPlan | null,
     blueskyHostingPolicy: parseHostingPolicy(row.blueskyHostingPolicy),
     blueskyHostingAllowEmails: parseHostingList(row.blueskyHostingAllowEmails),
     blueskyHostingAllowActors: parseHostingList(row.blueskyHostingAllowActors),
@@ -293,6 +296,7 @@ export const createServedDomain = async (
     signupsOpen = false,
     allowedEmails = [],
     allowExistingUsers = false,
+    signupPlan = null,
     check = null
   } = params
   const currentTime = new Date()
@@ -308,6 +312,7 @@ export const createServedDomain = async (
       signupsOpen,
       allowedEmails: JSON.stringify(allowedEmails),
       allowExistingUsers,
+      signupPlan,
       lastCheckedAt: check ? currentTime : null,
       lastCheckStatus: check ? (check.passed ? 'passed' : 'failed') : null,
       lastCheckResult: check ? JSON.stringify(check) : null,
@@ -340,6 +345,7 @@ export const updateServedDomain = async (
     signupsOpen,
     allowedEmails,
     allowExistingUsers,
+    signupPlan,
     check
   } = params
   const currentTime = new Date()
@@ -354,6 +360,7 @@ export const updateServedDomain = async (
         ? { allowedEmails: JSON.stringify(allowedEmails) }
         : null),
       ...(allowExistingUsers !== undefined ? { allowExistingUsers } : null),
+      ...(signupPlan !== undefined ? { signupPlan } : null),
       ...(check !== undefined
         ? {
             lastCheckedAt: currentTime,

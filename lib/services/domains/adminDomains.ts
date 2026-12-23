@@ -67,6 +67,7 @@ const emptyRow = (domain: string): ServedDomainData => ({
   signupsOpen: false,
   allowedEmails: [],
   allowExistingUsers: false,
+  signupPlan: null,
   blueskyHostingPolicy: null,
   blueskyHostingAllowEmails: null,
   blueskyHostingAllowActors: null,

@@ -1,5 +1,7 @@
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
+import type { BillingPlan } from '@/lib/services/billing/plans'
+import { getPaidSignUpSetup } from '@/lib/services/billing/setup'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 import { logger } from '@/lib/utils/logger'
@@ -22,6 +24,9 @@ import { ensureServedDomainsFresh } from './servedDomainSnapshot'
  *   with a profile on social.example, at sign-up or later
  *   (`filterActorDomainsForAccount` holds a new profile on another env
  *   domain to that domain's own sign-up rules).
+ * - A domain whose row names a plan (`signupPlan`) takes sign-ups only once
+ *   everything paid hosting needs is set up (`getPaidSignUpSetup`); until then
+ *   it is closed like any other closed domain, whatever its sign-up switch.
  * - Any other host (a wildcard-matched preview host, an untrusted Host that
  *   fell back) is closed unless it IS the primary.
  */
@@ -35,6 +40,8 @@ export type SignUpDomain = {
   source: 'primary' | 'env' | 'database' | 'other'
   open: boolean
   allowEmails: string[]
+  // The plan a new account here has to pay for; null when sign-up is free.
+  plan: BillingPlan | null
 }
 
 export const resolveSignUpDomain = async (
@@ -55,7 +62,8 @@ export const resolveSignUpDomain = async (
       displayName: settings.instance.name || domain,
       source: 'primary',
       open: settings.registrations.open,
-      allowEmails: settings.registrations.allowEmails
+      allowEmails: settings.registrations.allowEmails,
+      plan: null
     }
   }
 
@@ -66,15 +74,20 @@ export const resolveSignUpDomain = async (
   // An env domain's row is stored off (its trust comes from the env); a row
   // an admin added counts only while it is on.
   const usable = row && (kind === 'env' || row.status === 'on')
+  const plan = (usable && row.signupPlan) || null
+  const switchedOn = Boolean(usable && row.signupsOpen)
   return {
     domain,
     // The identity name, from the row this read already has (the same
     // usable-row rule as resolveDomainIdentity).
     displayName: (usable && row.name) || settings.instance.name || domain,
     source: kind === 'env' ? 'env' : row ? 'database' : 'other',
-    open: Boolean(usable && row.signupsOpen),
+    open:
+      switchedOn &&
+      (!plan || (await getPaidSignUpSetup(database, domain)).ready),
     // An unreadable list leaves `open` false, so empty refuses everyone.
-    allowEmails: (usable && row.allowedEmails) || []
+    allowEmails: (usable && row.allowedEmails) || [],
+    plan
   }
 }
 
@@ -172,6 +185,10 @@ export const isEmailAllowedForSignUpDomain = async (
  * address) or the account already has a profile there. An account that signed
  * up on the primary, or predates the column, keeps every domain; a domain an
  * admin added stays decided by its "Existing users can add profiles here".
+ *
+ * A domain that sells a plan (`signupPlan`) keeps to itself both ways: an
+ * account that signed up on one has profiles only there, and nobody else may
+ * add one there except an admin.
  */
 export const filterActorDomainsForAccount = async (
   database: Database,
@@ -182,8 +199,20 @@ export const filterActorDomainsForAccount = async (
   const account = await database.getAccountFromId({ id: accountId })
   if (!account) return []
   const signUpDomain = normalizeServedDomainChoice(account.signUpDomain)
+  const paidDomains = new Set(
+    (await database.getServedDomains())
+      .filter((row) => row.signupPlan)
+      .map((row) => row.domain)
+  )
+  if (signUpDomain && paidDomains.has(signUpDomain)) {
+    return domains.filter((domain) => domain === signUpDomain)
+  }
+  const candidates =
+    account.role === 'admin'
+      ? [...domains]
+      : domains.filter((domain) => !paidDomains.has(domain))
   if (!signUpDomain || getEnvDomainKind(signUpDomain, env) === 'primary') {
-    return [...domains]
+    return candidates
   }
 
   const actors = await database.getActorsForAccount({ accountId })
@@ -191,7 +220,7 @@ export const filterActorDomainsForAccount = async (
     actors.map((actor) => normalizeServedDomainChoice(actor.domain))
   )
   const allowed: string[] = []
-  for (const domain of domains) {
+  for (const domain of candidates) {
     if (
       !getEnvDomainKind(domain, env) ||
       domain === signUpDomain ||

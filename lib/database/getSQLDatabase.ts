@@ -12,6 +12,7 @@ import { actorHandleQueries } from '@/lib/database/domains/actorHandle/queries'
 import { actorMigrationQueries } from '@/lib/database/domains/actorMigration/queries'
 import { adminQueries } from '@/lib/database/domains/admin/queries'
 import { announcementQueries } from '@/lib/database/domains/announcement/queries'
+import { billingQueries } from '@/lib/database/domains/billing/queries'
 import { blockQueries } from '@/lib/database/domains/block/queries'
 import { blueskyNativeCopyQueries } from '@/lib/database/domains/bluesky/nativeCopies'
 import { blueskyPostEditQueries } from '@/lib/database/domains/bluesky/postEdits'
@@ -139,6 +140,7 @@ export const getSQLDatabase = (
     ...bindDb(kysely, actorDomainBlockQueries),
     ...bindDb(kysely, adminQueries),
     ...bindDb(kysely, announcementQueries),
+    ...bindDb(kysely, billingQueries),
     ...bindDb(kysely, fitnessBestEffortQueries),
     ...bindDb(kysely, fitnessTrainingLoadQueries),
     ...bindDb(kysely, fitnessFileQueries),

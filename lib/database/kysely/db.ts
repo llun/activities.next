@@ -243,6 +243,35 @@ export interface Attachments {
   width: Nullable<number>
 }
 
+export interface BillingEvents {
+  accountId: Nullable<string>
+  createdAt: WithDefault<Timestamp>
+  error: Nullable<string>
+  eventId: string
+  provider: string
+  status: string
+  type: string
+  updatedAt: WithDefault<Timestamp>
+}
+
+export interface BillingSubscriptions {
+  accountId: string
+  billingInterval: Nullable<string>
+  cancelAtPeriodEnd: WithDefault<boolean>
+  createdAt: WithDefault<Timestamp>
+  currentPeriodEnd: Nullable<Timestamp>
+  eventAt: Nullable<Timestamp>
+  lapseNotice: Nullable<string>
+  lapsedAt: Nullable<Timestamp>
+  paidPeriods: WithDefault<number>
+  plan: string
+  provider: string
+  providerCustomerId: Nullable<string>
+  providerSubscriptionId: Nullable<string>
+  status: string
+  updatedAt: WithDefault<Timestamp>
+}
+
 export interface Blocks {
   actorHost: string
   actorId: string
@@ -536,6 +565,7 @@ export interface Domains {
   name: Nullable<string>
   privacyPolicy: Nullable<string>
   privacyPolicyUpdatedAt: Nullable<Timestamp>
+  signupPlan: Nullable<string>
   signupsOpen: WithDefault<boolean>
   status: WithDefault<string>
   termsOfService: Nullable<string>
@@ -1885,6 +1915,8 @@ export interface DB {
   announcement_reads: AnnouncementReads
   announcements: Announcements
   attachments: Attachments
+  billing_events: BillingEvents
+  billing_subscriptions: BillingSubscriptions
   blocks: Blocks
   bluesky_accounts: BlueskyAccounts
   bluesky_crossposts: BlueskyCrossposts

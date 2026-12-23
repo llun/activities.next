@@ -1,0 +1,35 @@
+import { getBillingAccess } from './access'
+
+const NOW = Date.UTC(2027, 0, 31)
+const daysAgo = (days: number) => NOW - days * 24 * 60 * 60 * 1000
+
+describe('getBillingAccess', () => {
+  it('is unpaid until the first payment', () => {
+    expect(getBillingAccess({ status: 'pending', lapsedAt: null }, NOW)).toBe(
+      'unpaid'
+    )
+  })
+
+  it('is full while payment has not stopped, also when a charge is retried', () => {
+    expect(getBillingAccess({ status: 'active', lapsedAt: null }, NOW)).toBe(
+      'full'
+    )
+    expect(getBillingAccess({ status: 'past_due', lapsedAt: null }, NOW)).toBe(
+      'full'
+    )
+  })
+
+  it.each([
+    [0, 'grace'],
+    [13.99, 'grace'],
+    [14, 'read_only'],
+    [44.99, 'read_only'],
+    [45, 'frozen'],
+    [89.99, 'frozen'],
+    [90, 'expired']
+  ])('%s days after payment stopped is %s', (days, access) => {
+    expect(
+      getBillingAccess({ status: 'canceled', lapsedAt: daysAgo(days) }, NOW)
+    ).toBe(access)
+  })
+})

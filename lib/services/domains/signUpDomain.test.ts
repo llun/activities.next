@@ -1,16 +1,19 @@
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
+import * as billingSetup from '@/lib/services/billing/setup'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { logger } from '@/lib/utils/logger'
 
 import {
+  filterActorDomainsForAccount,
   isEmailAllowedForAccount,
   isEmailAllowedForSignUpDomain,
   resolveSignUpDomain,
   resolveSignUpOpenSafely
 } from './signUpDomain'
 
+const setup = vi.spyOn(billingSetup, 'getPaidSignUpSetup')
 const baseConfig = vi.mocked(getConfig)()
 
 describe('signUpDomain', () => {
@@ -56,7 +59,8 @@ describe('signUpDomain', () => {
         displayName: 'Activities.next',
         source: 'primary',
         open: true,
-        allowEmails: ['boss@mail.example']
+        allowEmails: ['boss@mail.example'],
+        plan: null
       })
     })
 
@@ -80,7 +84,8 @@ describe('signUpDomain', () => {
         displayName: 'Activities.next',
         source: 'database',
         open: true,
-        allowEmails: ['ana@mail.example']
+        allowEmails: ['ana@mail.example'],
+        plan: null
       })
     })
 
@@ -125,6 +130,84 @@ describe('signUpDomain', () => {
         expect(result.open).toBe(false)
         expect(result.domain).toBe(host)
       }
+    })
+
+    it('keeps a domain that sells a plan closed until paid hosting is set up', async () => {
+      await database.createServedDomain({
+        domain: 'pay.example',
+        status: 'on',
+        signupsOpen: true,
+        signupPlan: 'shared'
+      })
+      await expect(
+        resolveSignUpDomain(database, 'pay.example')
+      ).resolves.toMatchObject({ open: false, plan: 'shared' })
+
+      setup.mockResolvedValueOnce({ requirements: [], ready: true })
+      await expect(
+        resolveSignUpDomain(database, 'pay.example')
+      ).resolves.toMatchObject({ open: true, plan: 'shared' })
+
+      // Set up, but the domain's own switch is off.
+      await database.updateServedDomain({
+        domain: 'pay.example',
+        signupsOpen: false
+      })
+      setup.mockResolvedValueOnce({ requirements: [], ready: true })
+      await expect(
+        resolveSignUpDomain(database, 'pay.example')
+      ).resolves.toMatchObject({ open: false, plan: 'shared' })
+    })
+  })
+
+  describe('filterActorDomainsForAccount on a domain that sells a plan', () => {
+    const domains = ['social.example', 'club.example', 'pay.example']
+
+    const createAccount = async (username: string, domain: string) =>
+      database.createAccount({
+        email: `${username}@mail.example`,
+        username,
+        domain,
+        passwordHash: 'hash',
+        privateKey: 'private',
+        publicKey: 'public'
+      })
+
+    beforeEach(async () => {
+      // The primary would admit anyone.
+      await database.setServerSettings([
+        { key: 'registrations.allowEmails', value: [] }
+      ])
+      invalidateServerSettingsCache(database)
+      await database.createServedDomain({
+        domain: 'pay.example',
+        status: 'on',
+        allowExistingUsers: true,
+        signupPlan: 'shared'
+      })
+    })
+
+    it('keeps an account that signed up there on that domain', async () => {
+      const accountId = await createAccount('paying', 'pay.example')
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(['pay.example'])
+    })
+
+    it('offers it to an admin only, not to other accounts', async () => {
+      const accountId = await createAccount('member', 'social.example')
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(['social.example', 'club.example'])
+
+      await testDb.db
+        .updateTable('accounts')
+        .set({ role: 'admin' })
+        .where('id', '=', accountId)
+        .execute()
+      await expect(
+        filterActorDomainsForAccount(database, accountId, domains)
+      ).resolves.toEqual(domains)
     })
   })
 
