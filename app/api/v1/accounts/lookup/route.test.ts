@@ -528,7 +528,9 @@ describe('GET /api/v1/accounts/lookup', () => {
     expect(mockRecordActorIfNeeded).toHaveBeenCalledWith({
       actorId: storedActor.id,
       database: expect.anything(),
-      signingActor: undefined
+      signingActor: expect.objectContaining({
+        id: 'https://llun.test/users/viewer'
+      })
     })
     // No webfinger needed for a known actor.
     expect(mockGetWebfingerSelf).not.toHaveBeenCalled()
@@ -566,7 +568,9 @@ describe('GET /api/v1/accounts/lookup', () => {
     expect(mockRecordActorIfNeeded).toHaveBeenCalledWith({
       actorId: storedActor.id,
       database: expect.anything(),
-      signingActor: undefined
+      signingActor: expect.objectContaining({
+        id: 'https://llun.test/users/oauth-user'
+      })
     })
   })
 

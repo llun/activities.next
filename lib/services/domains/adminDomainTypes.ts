@@ -43,6 +43,10 @@ export type AdminDomain = {
 export type AdminDomainDetail = AdminDomain & {
   description: string | null
   contactEmail: string | null
+  // The profile (`username@domain`) a paid domain shows as its contact, and the
+  // address mail for the domain is sent from. Null when not set.
+  contactProfile: string | null
+  emailFromAddress: string | null
   termsOfService: string | null
   privacyPolicy: string | null
   termsOfServiceUpdatedAt: number | null
@@ -96,6 +100,13 @@ export type AdminDomainIdentityPatch = {
   contactEmail?: string | null
 }
 
+// Set through the API only: no box on the domain page has them yet.
+export type AdminDomainContactPatch = {
+  // A local profile on this domain as `username@domain`; null clears it.
+  contactProfile?: string | null
+  emailFromAddress?: string | null
+}
+
 export type AdminDomainPoliciesPatch = {
   termsOfService?: string | null
   privacyPolicy?: string | null
@@ -120,6 +131,7 @@ export type AdminDomainHostingPatch = {
 
 export type AdminDomainSettingsPatch = AdminDomainRegistrationsPatch &
   AdminDomainIdentityPatch &
+  AdminDomainContactPatch &
   AdminDomainPoliciesPatch &
   AdminDomainFeaturesPatch &
   AdminDomainHostingPatch
@@ -133,6 +145,7 @@ export const ADMIN_DOMAIN_FIELD_LIMITS = {
   name: 255,
   description: 5000,
   contactEmail: 255,
+  emailFromAddress: 255,
   termsOfService: 100_000,
   privacyPolicy: 100_000
 } as const

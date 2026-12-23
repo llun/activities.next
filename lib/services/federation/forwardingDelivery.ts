@@ -1,6 +1,7 @@
 import { Database } from '@/lib/database/types'
 import { FORWARD_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
 import { getLocalDomainMatcher } from '@/lib/services/domains/localDomains'
+import { getPaidDomain } from '@/lib/services/domains/localScope'
 import { filterFederatedUrls } from '@/lib/services/federation/domainPolicy'
 import { JobMessage } from '@/lib/services/queue/type'
 import { normalizeActorId, toRecipientArray } from '@/lib/utils/activitypub'
@@ -133,6 +134,42 @@ export const getForwardingTargetLocalActorIds = async ({
   return [...targetLocalActorIds]
 }
 
+export interface ForwardingGroup {
+  targetLocalActorIds: string[]
+  // Set for the profiles of a paid domain (`JobMessage.signingDomain`).
+  signingDomain?: string
+  // Keeps the job ids of one activity's groups apart; '' for the first.
+  idSuffix: string
+}
+
+/**
+ * The profiles an activity is forwarded for, split so that one delivery never
+ * covers two sides of a paid domain: its followers' servers get it signed by a
+ * profile of the domain they follow. One group when no domain sells a plan.
+ */
+export const groupForwardingTargets = async (
+  database: Database,
+  targetLocalActorIds: string[]
+): Promise<ForwardingGroup[]> => {
+  if (targetLocalActorIds.length === 0) return []
+  if ((await database.getPaidDomainNames()).length === 0) {
+    return [{ targetLocalActorIds, idSuffix: '' }]
+  }
+
+  const actors = await database.getActorsFromIds({ ids: targetLocalActorIds })
+  const domains = new Map(actors.map((actor) => [actor.id, actor.domain]))
+  const groups = new Map<string, string[]>()
+  for (const id of targetLocalActorIds) {
+    const signingDomain = (await getPaidDomain(database, domains.get(id))) ?? ''
+    groups.set(signingDomain, [...(groups.get(signingDomain) ?? []), id])
+  }
+  return [...groups].map(([signingDomain, ids], index) => ({
+    targetLocalActorIds: ids,
+    ...(signingDomain ? { signingDomain } : {}),
+    idSuffix: index === 0 ? '' : `-group-${index}`
+  }))
+}
+
 export interface ResolveForwardingInboxesParams {
   database: Database
   targetLocalActorIds: string[]
@@ -253,13 +290,15 @@ export interface GetForwardActivityJobMessagesParams {
   activity: Record<string, unknown>
   inboxes: string[]
   localActorId?: string
+  signingDomain?: string
 }
 
 export const getForwardActivityJobMessages = ({
   id,
   activity,
   inboxes,
-  localActorId
+  localActorId,
+  signingDomain
 }: GetForwardActivityJobMessagesParams): JobMessage[] => {
   const messages: JobMessage[] = []
   for (
@@ -271,6 +310,7 @@ export const getForwardActivityJobMessages = ({
     messages.push({
       id: chunkIndex === 0 ? id : `${id}-${chunkIndex}`,
       name: FORWARD_ACTIVITY_JOB_NAME,
+      ...(signingDomain ? { signingDomain } : {}),
       data: {
         activity,
         inboxes: inboxes.slice(start, start + MAX_FORWARD_INBOXES_PER_JOB),

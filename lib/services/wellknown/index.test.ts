@@ -322,6 +322,7 @@ describe('wellknown services', () => {
 describe('getWebFingerResponse', () => {
   // Mock database for webfinger tests
   const mockDatabase = {
+    getPaidDomainNames: async () => [],
     getActorFromUsername: vi.fn(),
     getActorFromId: vi.fn()
   }

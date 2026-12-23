@@ -1,6 +1,7 @@
 // The actor's follower, following and status counters, the remote-count sync
 // marker, and the NodeInfo usage statistics.
 import { sql } from 'kysely'
+import { createHash } from 'node:crypto'
 
 import type { ActorCounters } from '@/lib/database/domains/actor/rows'
 import type {
@@ -16,6 +17,10 @@ import {
   setCounterValue
 } from '@/lib/database/kysely/counter'
 import { timestampValue } from '@/lib/database/kysely/dialect'
+import {
+  type LocalDomainScope,
+  isActorListedInScope
+} from '@/lib/database/kysely/visibility/domainScope'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey } from '@/lib/database/utils/counter'
 
@@ -116,10 +121,90 @@ export const getActorFollowersCount = (
   { actorId }: GetActorFollowersCountParams
 ): Promise<number> => getCounterValue(db, CounterKey.totalFollowers(actorId))
 
+// The NodeInfo statistics of one domain scope, counted from the rows (the
+// counters below cover every domain) and kept in counters of that scope's own
+// for an hour. Users are accounts with a profile in the scope.
+const getScopedNodeInfoStats = async (db: Db, scope: LocalDomainScope) => {
+  // Hashed: a counter id is at most 255 characters.
+  const scopeHash = createHash('sha256')
+    .update(JSON.stringify(scope))
+    .digest('hex')
+    .slice(0, 32)
+  const key = (field: string) => CounterKey.nodeinfoScoped(field, scopeHash)
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const cached = await getCounterValues(db, [
+    key('total-users'),
+    key('local-posts'),
+    key('active-month'),
+    key('active-halfyear'),
+    key('computed-at')
+  ])
+  if (
+    nowSeconds - (cached[key('computed-at')] ?? 0) <=
+    ACTIVE_USERS_TTL_SECONDS
+  ) {
+    return {
+      totalUsers: cached[key('total-users')] ?? 0,
+      activeMonth: cached[key('active-month')] ?? 0,
+      activeHalfyear: cached[key('active-halfyear')] ?? 0,
+      localPosts: cached[key('local-posts')] ?? 0
+    }
+  }
+
+  const now = Date.now()
+  const activeSince = (days: number) =>
+    sql<
+      number | string
+    >`count(distinct case when ${sql.ref('statuses.createdAt')} >= ${timestampValue(new Date(now - days * DAY_MS))} then ${sql.ref('statuses.actorId')} end)`
+  const [users, posts] = await Promise.all([
+    db
+      .selectFrom('actors')
+      .where(isLocalActor)
+      .where((eb) => isActorListedInScope(eb, 'actors', scope))
+      .where('actors.deletionStatus', 'is', null)
+      .select((eb) => eb.fn.count('actors.accountId').distinct().as('total'))
+      .executeTakeFirst(),
+    db
+      .selectFrom('statuses')
+      .innerJoin('actors', 'statuses.actorId', 'actors.id')
+      .where(isLocalActor)
+      .where((eb) => isActorListedInScope(eb, 'actors', scope))
+      .select((eb) => [
+        eb.fn.count('statuses.id').as('total'),
+        activeSince(30).as('activeMonth'),
+        activeSince(180).as('activeHalfyear')
+      ])
+      .executeTakeFirst()
+  ])
+  const stats = {
+    totalUsers: Number(users?.total ?? 0),
+    activeMonth: Number(posts?.activeMonth ?? 0),
+    activeHalfyear: Number(posts?.activeHalfyear ?? 0),
+    localPosts: Number(posts?.total ?? 0)
+  }
+  const currentTime = new Date(now)
+  for (const [field, value] of [
+    ['total-users', stats.totalUsers],
+    ['local-posts', stats.localPosts],
+    ['active-month', stats.activeMonth],
+    ['active-halfyear', stats.activeHalfyear],
+    // Last, so a reader never takes a half-written set as fresh.
+    ['computed-at', nowSeconds]
+  ] as const) {
+    await setCounterValue(db, key(field), value, currentTime)
+  }
+  return stats
+}
+
 // Total users and local posts come from their counters. The monthly and
 // half-yearly active users (local profiles, see isLocalActor, that posted in
 // the last 30 or 180 days) are cached in counters for an hour and recomputed when stale.
-export const getNodeInfoStats = async (db: Db) => {
+export const getNodeInfoStats = async (
+  db: Db,
+  { scope }: { scope?: LocalDomainScope | null } = {}
+) => {
+  if (scope) return getScopedNodeInfoStats(db, scope)
+
   const nowSeconds = Math.floor(Date.now() / 1000)
 
   const totalUsers = await getCounterValue(db, CounterKey.nodeinfoTotalUsers())

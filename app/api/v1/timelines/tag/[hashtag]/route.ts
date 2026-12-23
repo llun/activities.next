@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { annotateMastodonStatusesWithFilters } from '@/lib/services/filters/applyFilters'
 import {
   OptionalOAuthGuard,
@@ -130,6 +131,7 @@ export const GET = traceApiRoute(
       const minStatusId =
         resolvedCursors.minStatusId ?? resolvedCursors.sinceStatusId
 
+      const scope = await getLocalDomainScope(database, headerHost(req.headers))
       const { statuses, nextMaxStatusId, prevMinStatusId, filterRecords } =
         await getFilteredStatusPage({
           database,
@@ -147,6 +149,7 @@ export const GET = traceApiRoute(
           fetchBatch: ({ maxStatusId: cursor, limit }) =>
             database.getStatusesByHashtag({
               hashtag,
+              scope,
               limit,
               maxStatusId: cursor ?? undefined,
               minStatusId: minStatusId ?? undefined,

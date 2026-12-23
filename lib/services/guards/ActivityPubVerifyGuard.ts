@@ -687,7 +687,8 @@ export const ActivityPubVerifySenderGuard =
     }
     const storedSenderPublicKey = await getSenderPublicKeyDetails(
       database,
-      signature.keyId
+      signature.keyId,
+      host
     )
     let senderPublicKey = storedSenderPublicKey
     let isSignatureVerified = await verifyWithKey(senderPublicKey.publicKey)
@@ -698,7 +699,8 @@ export const ActivityPubVerifySenderGuard =
       const refreshed = await refreshSenderPublicKeyDetails(
         database,
         signature.keyId,
-        storedSenderPublicKey
+        storedSenderPublicKey,
+        host
       )
       if (refreshed && (await verifyWithKey(refreshed.publicKey))) {
         isSignatureVerified = true

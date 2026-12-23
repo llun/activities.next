@@ -160,7 +160,9 @@ export const moveActorJob: JobHandle = createJobHandle(
       })
       if (states.get(originId)?.suspendedAt) return
 
-      const signingActor = await getFederationSigningActor(database)
+      const signingActor = await getFederationSigningActor(database, {
+        domain: message.signingDomain
+      })
       const origin =
         knownOrigin ??
         (await recordActorIfNeeded({

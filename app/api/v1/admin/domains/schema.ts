@@ -17,8 +17,8 @@ export const AddDomainRequest = z.object({
 const override = (max: number) =>
   z.string().trim().min(1).max(max).nullable().optional()
 
-// A 'listed' profile: `username@domain`, stored lowercase without a leading @.
-const hostingActor = z
+// A 'listed' profile, bare handle holder or contact profile: `username@domain`, stored lowercase without a leading @.
+const profileHandle = z
   .string()
   .trim()
   .max(255)
@@ -31,6 +31,8 @@ const IDENTITY_AND_POLICY_KEYS = [
   'name',
   'description',
   'contactEmail',
+  'contactProfile',
+  'emailFromAddress',
   'termsOfService',
   'privacyPolicy'
 ] as const
@@ -72,13 +74,13 @@ export const UpdateDomainRequest = z
       .nullable()
       .optional(),
     blueskyHostingAllowActors: z
-      .array(hostingActor)
+      .array(profileHandle)
       .max(1000)
       .nullable()
       .optional(),
     // The profile that alone may hold this domain's bare handle; null clears
     // it back to an admin's profile on this domain.
-    blueskyBareHandleHolder: hostingActor.nullable().optional(),
+    blueskyBareHandleHolder: profileHandle.nullable().optional(),
     // "Sign in from Bluesky apps": null clears it back to the environment's
     // `clientSignIn`.
     blueskyClientSignIn: z.boolean().nullable().optional(),
@@ -89,6 +91,14 @@ export const UpdateDomainRequest = z
       .trim()
       .email()
       .max(ADMIN_DOMAIN_FIELD_LIMITS.contactEmail)
+      .nullable()
+      .optional(),
+    contactProfile: profileHandle.nullable().optional(),
+    emailFromAddress: z
+      .string()
+      .trim()
+      .email()
+      .max(ADMIN_DOMAIN_FIELD_LIMITS.emailFromAddress)
       .nullable()
       .optional(),
     termsOfService: override(ADMIN_DOMAIN_FIELD_LIMITS.termsOfService),

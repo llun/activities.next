@@ -13,6 +13,7 @@ import {
   resolveBlueskyProfile
 } from '@/lib/services/bluesky/profiles'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { headerHost } from '@/lib/services/guards/headerHost'
@@ -89,12 +90,14 @@ export const GET = traceApiRoute(
 
       const query = q.trim()
       const accessDomain = headerHost(req.headers)
+      const scope = await getLocalDomainScope(context.database, accessDomain)
       const getSearchParams = (exactActorIds: string[] = []) => {
         return {
           q: query,
           limit,
           offset,
           localDomain: accessDomain,
+          scope,
           exactActorIds,
           ...(following ? { followingActorId: context.currentActor.id } : {})
         }
@@ -189,12 +192,14 @@ export const GET = traceApiRoute(
         if (storedExactActor) {
           exactActorRefresh = refreshKnownRemoteActor({
             database,
-            actor: storedExactActor
+            actor: storedExactActor,
+            signingActor: context.currentActor
           })
         } else if (bridgedActorId) {
           const recordedActor = await recordRemoteActorBestEffort({
             actorId: bridgedActorId,
-            database
+            database,
+            signingActor: context.currentActor
           })
           exactActorId = recordedActor?.id ?? null
         } else if (handle && !(await isLocalDomain(database, handle.domain))) {
@@ -202,7 +207,11 @@ export const GET = traceApiRoute(
             account: `${handle.username}@${handle.domain}`
           })
           const recordedActor = actorId
-            ? await recordRemoteActorBestEffort({ actorId, database })
+            ? await recordRemoteActorBestEffort({
+                actorId,
+                database,
+                signingActor: context.currentActor
+              })
             : null
           exactActorId = recordedActor?.id ?? null
         }

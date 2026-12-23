@@ -466,7 +466,8 @@ describe('ActivityPubVerifySenderGuard', () => {
     expect(response.status).toBe(200)
     expect(mockGetSenderPublicKeyDetails).toHaveBeenCalledWith(
       mockDatabase,
-      keyId
+      keyId,
+      'test.llun.dev'
     )
     expect(handler).toHaveBeenCalled()
   })

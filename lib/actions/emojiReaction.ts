@@ -209,8 +209,9 @@ const getReactionTarget = (activity: ReactionActivity) =>
  */
 export const emojiReactionRequest = async ({
   activity,
-  database
-}: EmojiReactionRequestParams) => {
+  database,
+  signingDomain
+}: EmojiReactionRequestParams & { signingDomain?: string }) => {
   const reaction = getReactionContent(activity)
   if (!reaction) return
 
@@ -239,7 +240,8 @@ export const emojiReactionRequest = async ({
   try {
     await recordActorIfNeeded({
       actorId: activity.actor,
-      database
+      database,
+      signingActor: { domain: signingDomain }
     })
   } catch (error) {
     logger.warn({

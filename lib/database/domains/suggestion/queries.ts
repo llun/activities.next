@@ -1,14 +1,17 @@
+import { sql } from 'kysely'
+
 import type {
   DismissSuggestionParams,
   FriendsOfFriendsSuggestion,
   GetFriendsOfFriendsSuggestionsParams
 } from '@/lib/database/domains/suggestion/types'
 import type { Db } from '@/lib/database/kysely'
+import { isActorListedInScope } from '@/lib/database/kysely/visibility/domainScope'
 import { FollowStatus } from '@/lib/types/domain/follow'
 
 export const getFriendsOfFriendsSuggestions = async (
   db: Db,
-  { actorId, limit }: GetFriendsOfFriendsSuggestionsParams
+  { actorId, limit, scope }: GetFriendsOfFriendsSuggestionsParams
 ): Promise<FriendsOfFriendsSuggestion[]> => {
   // f1: who actorId follows; f2: who those accounts follow. Only Accepted
   // edges count on both hops. A candidate is excluded when the actor already
@@ -70,6 +73,19 @@ export const getFriendsOfFriendsSuggestions = async (
         .where((mute) =>
           mute.or([mute('endsAt', 'is', null), mute('endsAt', '>=', now)])
         )
+    )
+    .$if(Boolean(scope), (qb) =>
+      qb.where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('actors as candidates')
+            .select(sql.lit(1).as('one'))
+            .whereRef('candidates.id', '=', 'f2.targetActorId')
+            .where((candidate) =>
+              isActorListedInScope(candidate, 'candidates', scope!)
+            )
+        )
+      )
     )
     .groupBy('f2.targetActorId')
     .select('f2.targetActorId as targetActorId')

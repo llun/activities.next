@@ -61,6 +61,28 @@ describe('ActorDatabase federation signer', () => {
         expect(actor?.account).toBeUndefined()
       })
 
+      it('keeps one signer per domain, each with its own id, inbox and key', async () => {
+        await withFreshDatabase(async (database) => {
+          const paid = await database.getFederationSigningActor({
+            domain: TEST_DOMAIN_2
+          })
+          const primary = await database.getFederationSigningActor()
+
+          expect(paid).toMatchObject({
+            id: getFederationSigningActorId(TEST_DOMAIN_2),
+            domain: TEST_DOMAIN_2,
+            inboxUrl: `${getFederationSigningActorId(TEST_DOMAIN_2)}/inbox`,
+            sharedInboxUrl: `https://${TEST_DOMAIN_2}/inbox`
+          })
+          expect(JSON.stringify(paid)).not.toContain(`//${TEST_DOMAIN}/`)
+          expect(primary?.id).toBe(getFederationSigningActorId(TEST_DOMAIN))
+          expect(primary?.publicKey).not.toBe(paid?.publicKey)
+          await expect(
+            database.getFederationSigningActor({ domain: TEST_DOMAIN_2 })
+          ).resolves.toMatchObject({ id: paid?.id })
+        })
+      })
+
       it('returns one signer for concurrent first-run bootstrap calls', async () => {
         await withFreshDatabase(async (database) => {
           // The first mint is held open, so the second call arrives while it

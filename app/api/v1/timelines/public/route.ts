@@ -1,3 +1,4 @@
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { annotateMastodonStatusesWithFilters } from '@/lib/services/filters/applyFilters'
 import {
   OptionalOAuthGuard,
@@ -76,6 +77,7 @@ export const GET = traceApiRoute(
       const minStatusId =
         resolvedCursors.minStatusId ?? resolvedCursors.sinceStatusId
 
+      const scope = await getLocalDomainScope(database, headerHost(req.headers))
       const queryTimeline =
         (timeline: Timeline) =>
         ({
@@ -87,6 +89,7 @@ export const GET = traceApiRoute(
         }) =>
           database.getTimeline({
             timeline,
+            scope,
             maxStatusId: cursor,
             minStatusId,
             onlyMedia,

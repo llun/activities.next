@@ -193,8 +193,13 @@ export const GET = traceApiRoute('lookupAccount', async (req: NextRequest) => {
     // actors; failures fall back to the stored actor. Internal actors skip
     // even the auth check — nothing to refresh.
     const isInternal = Boolean(actor.privateKey) || isLocalAccountActor(actor)
-    if (!isInternal && (await getRemoteFetchAuth()).authorized) {
-      actor = await refreshKnownRemoteActor({ database, actor })
+    const auth = isInternal ? null : await getRemoteFetchAuth()
+    if (auth?.authorized) {
+      actor = await refreshKnownRemoteActor({
+        database,
+        actor,
+        signingActor: auth.actor
+      })
     }
   } else if (resolve && blueskyQuery) {
     // Resolved through the viewer's linked Bluesky account; without one (or
@@ -223,7 +228,8 @@ export const GET = traceApiRoute('lookupAccount', async (req: NextRequest) => {
     // An invalid bearer already returned above, so an unauthorized viewer
     // here is credential-less and gets the same 404 an unresolvable handle
     // would.
-    if (!(await getRemoteFetchAuth()).authorized) {
+    const auth = await getRemoteFetchAuth()
+    if (!auth.authorized) {
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
@@ -236,7 +242,11 @@ export const GET = traceApiRoute('lookupAccount', async (req: NextRequest) => {
       account: `${handle.username}@${handle.domain}`
     })
     actor = actorId
-      ? await recordRemoteActorBestEffort({ actorId, database })
+      ? await recordRemoteActorBestEffort({
+          actorId,
+          database,
+          signingActor: auth.actor
+        })
       : null
   }
 

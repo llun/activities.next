@@ -2,6 +2,10 @@ import { NextRequest } from 'next/server'
 
 import { getInboxJobId } from '@/app/api/inbox/getInboxJobId'
 import { PROCESS_FORWARDED_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
+import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
 import { FederationPolicyUnavailableError } from '@/lib/services/federation/policyUnavailable'
 import { setupRecordingTracer } from '@/lib/testing/recordingTracer'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -11,7 +15,9 @@ import { POST } from './route'
 const mockCanFederateWithDomain = vi.fn()
 const mockGetRelayByActorId = vi.fn()
 const mockGetModerationStatesForActors = vi.fn()
+const mockGetPaidDomainNames = vi.fn()
 const mockDatabase = {
+  getPaidDomainNames: () => mockGetPaidDomainNames(),
   getRelayByActorId: (...params: unknown[]) => mockGetRelayByActorId(...params),
   getModerationStatesForActors: (...params: unknown[]) =>
     mockGetModerationStatesForActors(...params)
@@ -89,7 +95,7 @@ vi.mock('@/lib/services/queue', () => ({
   getQueue: () => ({ publish: mockPublish })
 }))
 
-const createRequest = (actor: unknown) => {
+const createRequest = (actor: unknown, host = 'activities.local') => {
   const actorId =
     typeof actor === 'string'
       ? actor
@@ -100,9 +106,10 @@ const createRequest = (actor: unknown) => {
         ? actor.id
         : 'https://invalid.test/users/a'
 
-  return new NextRequest('https://activities.local/api/inbox', {
+  return new NextRequest(`https://${host}/api/inbox`, {
     method: 'POST',
     headers: {
+      host,
       'content-type': 'application/json',
       signature:
         'keyId="https://remote.test/users/a#main-key",algorithm="rsa-sha256",headers="(request-target) host date",signature="signature"'
@@ -132,12 +139,35 @@ describe('POST /api/inbox', () => {
     mockForwarded = false
     mockPublish.mockReset()
     mockGetRelayByActorId.mockResolvedValue(null)
+    mockGetPaidDomainNames.mockResolvedValue([])
     mockGetModerationStatesForActors.mockResolvedValue(new Map())
   })
 
   afterEach(() => {
     harness.cleanup()
   })
+
+  it.each([
+    ['paid.example', 'paid.example'],
+    ['free.example', undefined]
+  ])(
+    'tells the job of a delivery to %s to sign as %s',
+    async (host, expected) => {
+      setServedDomainsForTests(['paid.example', 'free.example'])
+      mockCanFederateWithDomain.mockResolvedValue(true)
+      mockGetPaidDomainNames.mockResolvedValue(['paid.example'])
+      try {
+        await POST(createRequest('https://allowed.test/users/a', host), {
+          params: Promise.resolve({})
+        })
+      } finally {
+        resetServedDomainsForTests()
+      }
+
+      expect(mockPublish).toHaveBeenCalledTimes(1)
+      expect(mockPublish.mock.calls[0][0].signingDomain).toBe(expected)
+    }
+  )
 
   it('hands the verified sender to the followers synchronization hook', async () => {
     mockCanFederateWithDomain.mockResolvedValue(true)

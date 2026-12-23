@@ -3,6 +3,7 @@
 // re-exports them, so existing imports keep working.
 import { z } from 'zod'
 
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import type { ParsedSearchQuery } from '@/lib/services/search/parseSearchQuery'
 
 export const SearchDocumentEntityType = z.enum(['account', 'status', 'hashtag'])
@@ -59,6 +60,9 @@ export type SearchAccountsParams = {
   // Leave out Bluesky accounts (`actors.network = 'bluesky'`): they are for
   // signed-in viewers only.
   excludeBluesky?: boolean
+  // Leaves out other domains' local profiles (exact matches and followed
+  // accounts still show); absent or null: everyone's.
+  scope?: LocalDomainScope | null
 }
 
 export type SearchHashtagsParams = {
@@ -66,6 +70,8 @@ export type SearchHashtagsParams = {
   limit: number
   offset?: number
   excludeUnreviewed?: boolean
+  // Leaves out tags only other domains' local profiles use.
+  scope?: LocalDomainScope | null
 }
 
 export type SearchHashtag = {
@@ -91,6 +97,9 @@ export type SearchStatusesParams = {
   currentActorDomain?: string | null
   // The domain a bare `from:username` names; the viewer's own when absent.
   localDomain?: string | null
+  // Leaves other domains' local profiles out of the posts the viewer has no
+  // part in; absent or null: everyone's.
+  scope?: LocalDomainScope | null
   // `latest` (the default) is newest first with max_id/min_id paging;
   // `relevance` ranks the newest RELEVANCE_CANDIDATE_LIMIT matches and pages
   // with offset only.

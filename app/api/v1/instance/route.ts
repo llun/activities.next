@@ -53,7 +53,7 @@ export const GET = traceApiRoute('getInstance', async (req: NextRequest) => {
   const [stats, contactAccount, serverSettings, signUpOpen, identity] =
     await Promise.all([
       getInstanceStats(database, domain),
-      getInstanceContactAccount(database),
+      getInstanceContactAccount(database, domain),
       getResolvedServerSettings(database),
       // Sign-ups on the domain this request arrived on.
       resolveSignUpOpenSafely(database, domain),
@@ -66,7 +66,9 @@ export const GET = traceApiRoute('getInstance', async (req: NextRequest) => {
     title: identity.name,
     short_description: identity.description,
     description: identity.description,
-    email: identity.contactEmail || getInstanceContactEmail(config),
+    email:
+      identity.contactEmail ||
+      (identity.isPaid ? '' : getInstanceContactEmail(config)),
     version: VERSION,
     // No streaming API: the documented key is present but empty so clients
     // treat streaming as unavailable and fall back to polling.

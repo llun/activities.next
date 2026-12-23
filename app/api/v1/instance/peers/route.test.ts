@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { GET } from './route'
 
 const mockDatabase = {
+  getPaidDomainNames: async () => [],
   getInstancePeers: vi.fn()
 }
 
@@ -39,7 +40,8 @@ describe('GET /api/v1/instance/peers', () => {
 
     expect(response.status).toBe(200)
     expect(mockDatabase.getInstancePeers).toHaveBeenCalledWith({
-      localDomain: 'llun.test'
+      localDomain: 'llun.test',
+      scope: null
     })
     const data = await response.json()
     expect(data).toEqual(['remote1.test', 'remote2.test'])
@@ -55,7 +57,8 @@ describe('GET /api/v1/instance/peers', () => {
 
     expect(response.status).toBe(200)
     expect(mockDatabase.getInstancePeers).toHaveBeenCalledWith({
-      localDomain: 'alias.llun.test'
+      localDomain: 'alias.llun.test',
+      scope: null
     })
   })
 

@@ -1,6 +1,7 @@
 // Parameter and result types of the trends domain.
 // lib/types/database/operations.ts re-exports them, so existing imports keep
 // working.
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 
 // A locally-trending hashtag computed live from the public statuses created
 // within the requested day window. `uses` counts distinct statuses carrying
@@ -24,14 +25,20 @@ export type GetTrendingTagsParams = {
   days: number
   limit: number
   offset: number
+  // Whose local profiles count on the asking domain; absent or null: everyone's.
+  scope?: LocalDomainScope | null
 }
 export type GetTagDailyHistoryParams = {
   // Bare (no leading `#`) normalized hashtag names.
   names: string[]
   days: number
+  // Whose local profiles count on the asking domain; absent or null: everyone's.
+  scope?: LocalDomainScope | null
 }
 export type GetTrendingStatusCandidateIdsParams = {
   days: number
+  // Whose local profiles count on the asking domain; absent or null: everyone's.
+  scope?: LocalDomainScope | null
 }
 
 export interface TrendsDatabase {

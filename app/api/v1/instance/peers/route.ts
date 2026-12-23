@@ -1,4 +1,6 @@
+import { ACTIVITIES_HOST, FORWARDED_HOST } from '@/lib/constants'
 import { getDatabase } from '@/lib/database'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import {
@@ -27,13 +29,19 @@ export const GET = traceApiRoute('getInstancePeers', async (req) => {
     })
   }
 
+  const host = headerHost(req.headers)
   const peers = await database.getInstancePeers({
-    localDomain: headerHost(req.headers)
+    localDomain: host,
+    scope: await getLocalDomainScope(database, host)
   })
   return apiResponse({
     req,
     allowedMethods: CORS_HEADERS,
     data: peers,
-    additionalHeaders: [['Cache-Control', 'public, max-age=3600']]
+    additionalHeaders: [
+      ['Cache-Control', 'public, max-age=3600'],
+      // The answer depends on the visited host (`headerHost`).
+      ['Vary', `${ACTIVITIES_HOST}, ${FORWARDED_HOST}, Host, Origin`]
+    ]
   })
 })

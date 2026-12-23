@@ -23,6 +23,8 @@ type VerifyRemoteQuoteParams = {
   actorId: string
   // The quoted status, if we already have it locally; null otherwise.
   quotedStatus: Status | null
+  // `JobMessage.signingDomain` of the delivery being processed.
+  signingDomain?: string
 }
 
 /**
@@ -51,16 +53,18 @@ export const verifyQuoteAuthorizationStamp = async ({
   stampUri,
   quotedAuthorId,
   quotingStatusId,
-  quotedStatusId
+  quotedStatusId,
+  signingDomain
 }: {
   database: Database
   stampUri: string
   quotedAuthorId: string
   quotingStatusId: string
   quotedStatusId: string
+  signingDomain?: string
 }): Promise<QuoteAuthorizationStampCheck> => {
   if (!isSameActivityPubOrigin(stampUri, quotedAuthorId)) return 'mismatch'
-  const stamp = await fetchQuoteAuthorization(database, stampUri)
+  const stamp = await fetchQuoteAuthorization(database, stampUri, signingDomain)
   if (!stamp) return 'unavailable'
   const matches =
     isSameActivityPubOrigin(stamp.id, quotedAuthorId) &&
@@ -77,7 +81,8 @@ export const verifyQuoteAuthorizationStamp = async ({
  */
 const fetchQuoteAuthorization = async (
   database: Database,
-  stampUri: string
+  stampUri: string,
+  signingDomain?: string
 ): Promise<QuoteAuthorization | null> => {
   try {
     // The stamp uri is remote-supplied and the same-origin check only ties it
@@ -86,7 +91,9 @@ const fetchQuoteAuthorization = async (
     // here — the note row is already written (or this runs inline in an inbox),
     // so a retry cannot redo it and the caller degrades to `pending`.
     if (!(await canFederateWithDomain(database, stampUri))) return null
-    const signingActor = await getFederationSigningActor(database)
+    const signingActor = await getFederationSigningActor(database, {
+      domain: signingDomain
+    })
     const response = await signedActivityPubRequest({
       actor: signingActor,
       database,
@@ -127,7 +134,8 @@ export const verifyRemoteQuote = async ({
   database,
   note,
   actorId,
-  quotedStatus
+  quotedStatus,
+  signingDomain
 }: VerifyRemoteQuoteParams): Promise<QuoteState> => {
   const quotedStatusId = getQuoteTargetId(note)
   if (!quotedStatusId) return 'pending'
@@ -153,7 +161,7 @@ export const verifyRemoteQuote = async ({
   // before the fetch so a foreign-authority uri is never dereferenced.
   if (!isSameActivityPubOrigin(stampUri, quotedAuthorId)) return 'pending'
 
-  const stamp = await fetchQuoteAuthorization(database, stampUri)
+  const stamp = await fetchQuoteAuthorization(database, stampUri, signingDomain)
   if (!stamp) return 'pending'
 
   const valid =

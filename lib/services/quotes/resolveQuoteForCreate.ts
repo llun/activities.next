@@ -49,6 +49,7 @@ export const resolveQuoteForCreate = async ({
       })) ??
       (await fetchQuoteTargetForCreate({
         database,
+        currentActor,
         quotedStatusId: quotedStatusIdInput
       }))
     if (

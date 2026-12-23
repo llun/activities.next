@@ -4,6 +4,7 @@ import { Database } from '@/lib/database/types'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
+import { Actor } from '@/lib/types/domain/actor'
 import { normalizeActorId } from '@/lib/utils/activitypub'
 import { logger } from '@/lib/utils/logger'
 
@@ -15,6 +16,8 @@ type VerifyQuoteInstrumentParams = {
   requesterId: string
   // The status the QuoteRequest asks to quote (the QuoteRequest `object`).
   quotedStatusId: string
+  // The local author of that status, whose domain signs the fetch.
+  quotedActor: Actor
 }
 
 /**
@@ -34,7 +37,8 @@ export const verifyQuoteInstrument = async ({
   database,
   instrumentId,
   requesterId,
-  quotedStatusId
+  quotedStatusId,
+  quotedActor
 }: VerifyQuoteInstrumentParams): Promise<boolean> => {
   try {
     // The instrument id is remote-supplied and this runs in a queued job before
@@ -42,7 +46,7 @@ export const verifyQuoteInstrument = async ({
     // An undecidable policy propagates (the queue retries it) rather than
     // reading as a refusal.
     if (!(await canFederateWithDomain(database, instrumentId))) return false
-    const signingActor = await getFederationSigningActor(database)
+    const signingActor = await getFederationSigningActor(database, quotedActor)
     const note = await getNote({ statusId: instrumentId, signingActor })
     if (!note) return false
 

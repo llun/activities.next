@@ -10,18 +10,21 @@ interface ApplyRemoteBlockParams {
   database: Database
   activity: BlockActivity
   targetActorId: string
+  signingDomain?: string
 }
 
 export const applyRemoteBlock = async ({
   database,
   activity,
-  targetActorId
+  targetActorId,
+  signingDomain
 }: ApplyRemoteBlockParams) => {
   if (getObjectId(activity.object) !== targetActorId) return null
 
   const actor = await recordActorIfNeeded({
     actorId: activity.actor,
-    database
+    database,
+    signingActor: { domain: signingDomain }
   })
   if (!actor) return null
 

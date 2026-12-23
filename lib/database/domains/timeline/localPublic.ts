@@ -2,6 +2,10 @@ import { sql } from 'kysely'
 
 import type { Db } from '@/lib/database/kysely'
 import { getWhereInBatchSize } from '@/lib/database/kysely/inList'
+import {
+  type LocalDomainScope,
+  isActorListedInScope
+} from '@/lib/database/kysely/visibility/domainScope'
 import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { publiclyReadableStatus } from '@/lib/database/kysely/visibility/publiclyReadable'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -33,11 +37,17 @@ const getLocalActorIdLimit = (db: Db) =>
 // then discard the whole list, because the branch it selects only needs the
 // length. Reading one more than the limit still tells "fits" from "does not",
 // which is all either caller asks.
-export const getLocalActorIds = async (db: Db): Promise<string[]> => {
+export const getLocalActorIds = async (
+  db: Db,
+  scope?: LocalDomainScope | null
+): Promise<string[]> => {
   const rows = await db
     .selectFrom('actors')
     .select('id')
     .where(isLocalActor)
+    .$if(Boolean(scope), (qb) =>
+      qb.where((eb) => isActorListedInScope(eb, 'actors', scope!))
+    )
     .limit(getLocalActorIdLimit(db) + 1)
     .execute()
   // The column is a primary key on PostgreSQL; the SQLite schema leaves it
@@ -158,7 +168,11 @@ export const getLocalActorIds = async (db: Db): Promise<string[]> => {
 // application code, not a different predicate — deliberately not built here,
 // because no instance is near the threshold and an untested path for a
 // hypothetical scale is its own liability.
-export const localPublicStatusesQuery = (db: Db, localActorIds: string[]) => {
+export const localPublicStatusesQuery = (
+  db: Db,
+  localActorIds: string[],
+  scope?: LocalDomainScope | null
+) => {
   const query = db
     .selectFrom('statuses')
     .where('statuses.reply', '=', '')
@@ -192,6 +206,9 @@ export const localPublicStatusesQuery = (db: Db, localActorIds: string[]) => {
         .select(sql.lit(1).as('one'))
         .whereRef('actors.id', '=', 'statuses.actorId')
         .where(isLocalActor)
+        .$if(Boolean(scope), (qb) =>
+          qb.where((author) => isActorListedInScope(author, 'actors', scope!))
+        )
     )
   )
 }

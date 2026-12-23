@@ -49,7 +49,8 @@ import { CREATE_NOTE_JOB_NAME, CREATE_POLL_JOB_NAME } from './names'
 // the author — so the id checked here is the id that gets stored.
 export const dispatchCreateNoteOrPollJob = async (
   database: Database,
-  note: BaseNote
+  note: BaseNote,
+  signingDomain?: string
 ): Promise<void> => {
   const attributedTo = extractActivityPubId(note.attributedTo)
   if (!isSameActivityPubOrigin(attributedTo, note.id)) {
@@ -65,13 +66,15 @@ export const dispatchCreateNoteOrPollJob = async (
     await createPollJob(database, {
       id: note.id,
       name: CREATE_POLL_JOB_NAME,
-      data: note
+      data: note,
+      signingDomain
     })
     return
   }
   await createNoteJob(database, {
     id: note.id,
     name: CREATE_NOTE_JOB_NAME,
-    data: note
+    data: note,
+    signingDomain
   })
 }

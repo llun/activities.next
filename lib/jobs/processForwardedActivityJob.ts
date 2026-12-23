@@ -113,7 +113,9 @@ export const processForwardedActivityJob = createJobHandle(
         span.setAttribute('outcome', 'domain_not_federatable')
         return
       }
-      const signingActor = await getFederationSigningActor(database)
+      const signingActor = await getFederationSigningActor(database, {
+        domain: message.signingDomain
+      })
       // Without the instance signing actor we cannot make the signed origin
       // fetch most servers require, so skip rather than fetch unsigned.
       if (!signingActor) {
@@ -222,19 +224,21 @@ export const processForwardedActivityJob = createJobHandle(
           await updatePollJob(database, {
             id: note.id,
             name: UPDATE_POLL_JOB_NAME,
-            data: note
+            data: note,
+            signingDomain: message.signingDomain
           })
         } else {
           await updateNoteJob(database, {
             id: note.id,
             name: UPDATE_NOTE_JOB_NAME,
-            data: note
+            data: note,
+            signingDomain: message.signingDomain
           })
         }
         span.setAttribute('outcome', 'update_applied')
         return
       }
-      await dispatchCreateNoteOrPollJob(database, note)
+      await dispatchCreateNoteOrPollJob(database, note, message.signingDomain)
       span.setAttribute('outcome', 'create_stored')
     })
   }

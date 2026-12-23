@@ -3,6 +3,7 @@ import { FETCH_REMOTE_STATUS_JOB_NAME } from '@/lib/jobs/names'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getQueue } from '@/lib/services/queue'
+import { Actor } from '@/lib/types/domain/actor'
 import { normalizeActivityPubUri } from '@/lib/utils/activitypub'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -76,10 +77,12 @@ const isStored = async (database: Database, reference: string) =>
 export const queueMissingParentFetch = async ({
   database,
   inReplyTo,
+  signingDomain,
   detachInline = false
 }: {
   database: Database
   inReplyTo: string | null | undefined
+  signingDomain?: string
   detachInline?: boolean
 }): Promise<boolean> => {
   // A Bluesky parent is never fetched as ActivityPub.
@@ -118,6 +121,7 @@ export const queueMissingParentFetch = async ({
     await queue.publish({
       id: getParentFetchJobId(key, now),
       name: FETCH_REMOTE_STATUS_JOB_NAME,
+      signingDomain,
       data: {
         statusId: inReplyTo,
         ancestorsOnly: true,
@@ -153,13 +157,16 @@ export const queueMissingParentFetch = async ({
  */
 export const queueThreadGapBackfill = ({
   database,
-  missingParentId
+  missingParentId,
+  currentActor
 }: {
   database: Database
   missingParentId: string
+  currentActor: Actor
 }): Promise<boolean> =>
   queueMissingParentFetch({
     database,
     inReplyTo: missingParentId,
+    signingDomain: currentActor.domain,
     detachInline: true
   })

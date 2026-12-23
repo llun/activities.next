@@ -20,6 +20,7 @@ import { isLocalDomain } from '@/lib/services/domains/localDomains'
 import {
   getForwardActivityJobMessages,
   getForwardingTargetLocalActorIds,
+  groupForwardingTargets,
   resolveForwardingInboxes,
   shouldForwardActivity
 } from '@/lib/services/federation/forwardingDelivery'
@@ -150,7 +151,11 @@ export const createNoteJob = createJobHandle(
     // Recorded before the insert, not alongside it: a policy error from
     // recording must fail the job before the row exists, since a retry stops
     // at the existing-row check above.
-    await recordActorIfNeeded({ actorId, database })
+    await recordActorIfNeeded({
+      actorId,
+      database,
+      signingActor: { domain: message.signingDomain }
+    })
     const createResult = await database.createNoteWithResult({
       id: note.id,
       url:
@@ -215,6 +220,7 @@ export const createNoteJob = createJobHandle(
             database,
             note,
             quotedStatusId,
+            signingDomain: message.signingDomain,
             storeNote: (fetchedQuotedNote, bound) => {
               if (fetchedQuotedNote.type === ENTITY_TYPE_QUESTION) {
                 return createPollJob(database, {
@@ -241,7 +247,8 @@ export const createNoteJob = createJobHandle(
         note,
         actorId,
         quotedStatus,
-        quotedStatusId
+        quotedStatusId,
+        signingDomain: message.signingDomain
       })
     }
 
@@ -313,10 +320,13 @@ export const createNoteJob = createJobHandle(
           cc: note.cc
         })
 
-        if (targetLocalActorIds.length > 0) {
+        for (const group of await groupForwardingTargets(
+          database,
+          targetLocalActorIds
+        )) {
           const inboxes = await resolveForwardingInboxes({
             database,
-            targetLocalActorIds,
+            targetLocalActorIds: group.targetLocalActorIds,
             authorActorId: actorId,
             to: note.to,
             cc: note.cc
@@ -335,10 +345,11 @@ export const createNoteJob = createJobHandle(
             }
 
             for (const forwardMessage of getForwardActivityJobMessages({
-              id: `${getHashFromString(note.id)}#forward`,
+              id: `${getHashFromString(note.id)}#forward${group.idSuffix}`,
               activity: createActivity,
               inboxes,
-              localActorId: targetLocalActorIds[0]
+              localActorId: group.targetLocalActorIds[0],
+              signingDomain: group.signingDomain
             })) {
               await getQueue().publish(forwardMessage)
             }
@@ -357,6 +368,7 @@ export const createNoteJob = createJobHandle(
       await queueMissingParentFetch({
         database,
         inReplyTo: getReply(note.inReplyTo),
+        signingDomain: message.signingDomain,
         detachInline: true
       })
     }

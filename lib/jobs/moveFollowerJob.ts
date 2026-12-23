@@ -276,7 +276,7 @@ export const moveFollowerJob: JobHandle = createJobHandle(
       }
 
       const send = async (followId: string) => {
-        const signingActor = await getFederationSigningActor(database)
+        const signingActor = await getFederationSigningActor(database, follower)
         const sent = await follow(followId, follower, target.id, signingActor)
         if (!sent) throw new Error('Follow of the new account was not sent')
       }

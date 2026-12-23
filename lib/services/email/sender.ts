@@ -7,6 +7,7 @@ import {
   resolveDomainIdentity
 } from '@/lib/services/domains/domainIdentity'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 
 import type { EmailBrand } from './brand'
 
@@ -25,15 +26,16 @@ const isSecondary = (identity: DomainIdentity): boolean =>
 
 /**
  * The From of an email sent for `identity`'s domain. The primary keeps
- * ACTIVITIES_EMAIL_FROM exactly as configured. Any other domain sends from the
- * same mailbox (one verified sender, so SPF/DKIM keep passing) under its own
- * display name. Callers check `config.email` first.
+ * ACTIVITIES_EMAIL_FROM exactly as configured. Any other domain sends under its
+ * own display name from its own address (`emailFromAddress`, which the mail
+ * provider must be allowed to send for) or, when it has none, from the same
+ * mailbox as the primary. Callers check `config.email` first.
  */
 export const getEmailSender = (identity: DomainIdentity): Email => {
   const config = getConfig()
   const configured = config.email?.serviceFromAddress ?? ''
   if (!isSecondary(identity)) return configured
-  const email = bareAddress(configured)
+  const email = identity.emailFromAddress || bareAddress(configured)
   // The name is sanitised again when the header is written (address.ts).
   return { name: getDomainDisplayName(identity), email }
 }
@@ -70,6 +72,9 @@ export const resolveEmailIdentity = async (
 export const resolveActorEmailBrand = async (
   database: Database | null,
   actor: { domain: string }
-): Promise<EmailBrand> =>
-  (await resolveEmailIdentity(database, getServedLinkDomain(actor.domain)))
-    .brand
+): Promise<EmailBrand> => {
+  await ensureServedDomainsFresh()
+  return (
+    await resolveEmailIdentity(database, getServedLinkDomain(actor.domain))
+  ).brand
+}

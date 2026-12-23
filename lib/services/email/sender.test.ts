@@ -25,6 +25,8 @@ const identity = (overrides: Partial<DomainIdentity>): DomainIdentity => ({
   name: 'Acme',
   description: '',
   contactEmail: '',
+  emailFromAddress: null,
+  isPaid: false,
   termsOfService: null,
   privacyPolicy: null,
   disabledFeatures: [],
@@ -60,6 +62,12 @@ describe('getEmailSender', () => {
     expect(getEmailSender(identity({}))).toMatchObject({
       email: 'mail@primary.example'
     })
+  })
+
+  it('sends from the domain’s own address when it has one', () => {
+    expect(
+      getEmailSender(identity({ emailFromAddress: 'hello@acme.example' }))
+    ).toEqual({ name: 'Acme', email: 'hello@acme.example' })
   })
 
   it('falls back to the domain when the name is blank', () => {

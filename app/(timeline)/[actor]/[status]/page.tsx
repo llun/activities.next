@@ -400,6 +400,7 @@ const Page: FC<Props> = async ({ params }) => {
         status = await fetchEphemeralRemoteStatus({
           database,
           statusId: fullStatusId,
+          currentActor,
           persistActor: Boolean(session)
         })
         statusId = status?.id ?? ''
@@ -500,6 +501,7 @@ const Page: FC<Props> = async ({ params }) => {
         await queue.publish({
           id: `fetch-remote-status-${fullStatusId}`,
           name: FETCH_REMOTE_STATUS_JOB_NAME,
+          signingDomain: currentActor?.domain,
           data: { statusId: fullStatusId, firstPageOnly: queue.runsInline }
         })
       } catch (error) {
@@ -527,6 +529,7 @@ const Page: FC<Props> = async ({ params }) => {
       await queue.publish({
         id: `fetch-remote-status-${fullStatusId}`,
         name: FETCH_REMOTE_STATUS_JOB_NAME,
+        signingDomain: currentActor?.domain,
         data: { statusId: fullStatusId, firstPageOnly: queue.runsInline }
       })
     } catch (error) {
@@ -621,7 +624,8 @@ const Page: FC<Props> = async ({ params }) => {
     if (currentActor && isStoredStatus) {
       await queueThreadGapBackfill({
         database,
-        missingParentId: threadContext.missingParentId
+        missingParentId: threadContext.missingParentId,
+        currentActor
       })
     }
   }

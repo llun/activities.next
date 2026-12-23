@@ -179,7 +179,8 @@ const syncAccountRelations = async ({
       try {
         const resolved = await resolveAccountTarget({
           database,
-          input: toAcctKey(row.data.acct ?? '', actor)
+          input: toAcctKey(row.data.acct ?? '', actor),
+          currentActor: actor
         })
         if (resolved.type === 'resolved') resolvedActorId = resolved.actor.id
         resolutionForbidden = resolved.type === 'forbidden'

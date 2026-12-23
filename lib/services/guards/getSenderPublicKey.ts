@@ -441,7 +441,8 @@ export const reserveKeyRefreshAttempt = (owner: string, now: number) => {
 export const refreshSenderPublicKeyDetails = async (
   database: Database,
   keyId: string,
-  stale: SenderPublicKeyDetails
+  stale: SenderPublicKeyDetails,
+  inboxDomain?: string
 ): Promise<RefreshedSenderPublicKeyDetails | null> => {
   const owner = normalizeActorId(stale.owner)
   // A key just fetched from the network is as fresh as a refresh would be.
@@ -458,7 +459,7 @@ export const refreshSenderPublicKeyDetails = async (
 
     const { details, isDefaultKey } = await fetchSenderPublicKeyDetails(
       keyId,
-      await getFederationSigningActor(database),
+      await getFederationSigningActor(database, { domain: inboxDomain }),
       database
     )
     if (!details) return null
@@ -489,12 +490,15 @@ export const persistRefreshedSenderPublicKey = async (
 
 const resolveSenderPublicKeyDetails = async (
   database: Database,
-  actorId: string
+  actorId: string,
+  inboxDomain?: string
 ) => {
   const localPublicKey = await getLocalSenderPublicKeyDetails(database, actorId)
   if (localPublicKey) return localPublicKey
 
-  const signingActor = await getFederationSigningActor(database)
+  const signingActor = await getFederationSigningActor(database, {
+    domain: inboxDomain
+  })
   const response = await fetchSenderPublicKeyDetails(
     actorId,
     signingActor,
@@ -515,13 +519,16 @@ const resolveSenderPublicKeyDetails = async (
   return EMPTY_PUBLIC_KEY_DETAILS
 }
 
+// `inboxDomain`: the served domain the signed request arrived on. A paid one
+// reads the key as its own signer, so the sender never sees the primary.
 export async function getSenderPublicKeyDetails(
   database: Database,
-  actorId: string
+  actorId: string,
+  inboxDomain?: string
 ): Promise<SenderPublicKeyDetails> {
   return withSpan('guard', 'getSenderPublicKey', { actorId }, async (span) => {
     try {
-      return await resolveSenderPublicKeyDetails(database, actorId)
+      return await resolveSenderPublicKeyDetails(database, actorId, inboxDomain)
     } catch (error) {
       // Retried by the sender (5xx), not answered as an unknown key (401).
       rethrowIfFederationPolicyUnavailable(error)

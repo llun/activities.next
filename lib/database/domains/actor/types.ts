@@ -2,6 +2,7 @@
 // settings, counters, deletion state and the Mastodon Account view).
 // lib/types/database/operations.ts re-exports them, so existing imports keep
 // working.
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import type {
   NotificationPolicy,
   UpdateNotificationPolicyParams
@@ -46,6 +47,8 @@ export type CreateActorParams = {
   createdAt: number
 }
 export type GetActorFromEmailParams = { email: string }
+// `domain` is a normalised domain this server serves; the primary when absent.
+export type GetFederationSigningActorParams = { domain?: string }
 export type GetActorFromUsernameParams = { username: string; domain: string }
 export type GetActorFromIdParams = { id: string }
 export type GetActorsFromIdsParams = { ids: string[] }
@@ -74,6 +77,8 @@ export type GetLocalActorsParams = {
   // keeps only this server's account-backed actors. Defaults to true at the
   // database layer to preserve the method's historical behavior.
   local?: boolean
+  // Whose local profiles count on the asking domain; absent or null: everyone's.
+  scope?: LocalDomainScope | null
 }
 export type SetActorCountersParams = {
   actorId: string
@@ -291,7 +296,9 @@ export interface ActorDatabase {
   getActorFromUsername(
     params: GetActorFromUsernameParams
   ): Promise<Actor | null>
-  getFederationSigningActor(): Promise<Actor | null>
+  getFederationSigningActor(
+    params?: GetFederationSigningActorParams
+  ): Promise<Actor | null>
   getMastodonActorFromId(
     params: GetActorFromIdParams & MastodonAccountOptions
   ): Promise<Mastodon.Account | null>
@@ -370,7 +377,8 @@ export interface ActorDatabase {
   updateNotificationPolicy(
     params: UpdateNotificationPolicyParams
   ): Promise<NotificationPolicy>
-  getNodeInfoStats(): Promise<{
+  // `scope` counts one domain's own profiles, or everyone off a paid domain.
+  getNodeInfoStats(params?: { scope?: LocalDomainScope | null }): Promise<{
     totalUsers: number
     activeMonth: number
     activeHalfyear: number

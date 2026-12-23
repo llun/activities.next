@@ -21,6 +21,7 @@ import {
 import type { PdsRepoStatus } from '@/lib/database/domains/pds/types'
 import type { Db } from '@/lib/database/kysely'
 import { selectInChunks } from '@/lib/database/kysely/inList'
+import { isActorListedInScope } from '@/lib/database/kysely/visibility/domainScope'
 import {
   isHostedPdsDomainEnabled,
   resolveEffectivePdsRepoStatus
@@ -239,7 +240,8 @@ export const getLocalMastodonActors = async (
     limit = 40,
     offset = 0,
     order = 'active',
-    local = true
+    local = true,
+    scope
   }: GetLocalActorsParams
 ): Promise<Mastodon.Account[]> => {
   // Actors store the bare host in `domain`, but callers may pass a configured
@@ -278,6 +280,9 @@ export const getLocalMastodonActors = async (
     // Bluesky accounts are for signed-in viewers, and one user's Home sync
     // would otherwise fill everyone's directory with the people they follow.
     .where('actors.network', 'is', null)
+    .$if(Boolean(scope), (qb) =>
+      qb.where((eb) => isActorListedInScope(eb, 'actors', scope!))
+    )
     // local=false lists every known profile (Mastodon's default directory);
     // local=true keeps only this server's account-backed actors.
     .$if(local, (qb) =>

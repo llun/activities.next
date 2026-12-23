@@ -58,6 +58,8 @@ const identityWith = (
   name: 'Activities.next',
   description: '',
   contactEmail: '',
+  emailFromAddress: null,
+  isPaid: false,
   termsOfService: null,
   privacyPolicy: null,
   disabledFeatures: [],

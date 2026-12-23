@@ -5,6 +5,7 @@ import { getActorPerson } from '@/lib/activities/getActorPerson'
 import { ephemeralStatusFromNote } from '@/lib/activities/getRemoteStatus'
 import { getWebfingerSelf } from '@/lib/activities/getWebfingerSelf'
 import type { SearchStatusSort } from '@/lib/database/domains/search/types'
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
 import { localizeAccounts } from '@/lib/services/accounts/localizeAccount'
 import {
@@ -17,6 +18,7 @@ import {
   resolveBlueskyProfile
 } from '@/lib/services/bluesky/profiles'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
 import {
@@ -564,7 +566,8 @@ const searchAccounts = async ({
   limit,
   offset,
   signingActor,
-  accessDomain
+  accessDomain,
+  scope
 }: {
   database: Database
   currentActor: Actor | null
@@ -575,6 +578,7 @@ const searchAccounts = async ({
   offset: number
   signingActor?: Actor
   accessDomain: string
+  scope: LocalDomainScope | null
 }) => {
   const [resolvedAccountId, indexedIds] = await Promise.all([
     offset === 0
@@ -593,6 +597,7 @@ const searchAccounts = async ({
       limit,
       offset,
       localDomain: accessDomain,
+      scope,
       // Bluesky accounts are for signed-in viewers only.
       ...(currentActor ? {} : { excludeBluesky: true }),
       ...(params.following && currentActor
@@ -618,19 +623,22 @@ const searchHashtags = async ({
   params,
   query,
   limit,
-  offset
+  offset,
+  scope
 }: {
   database: Database
   params: ParsedSearchParams
   query: string
   limit: number
   offset: number
+  scope: LocalDomainScope | null
 }) => {
   const hashtags = await database.searchHashtags({
     q: query,
     limit,
     offset,
-    excludeUnreviewed: params.exclude_unreviewed ?? false
+    excludeUnreviewed: params.exclude_unreviewed ?? false,
+    scope
   })
 
   return hashtags.flatMap((hashtag) => {
@@ -648,7 +656,8 @@ const searchStatuses = async ({
   limit,
   offset,
   signingActor,
-  accessDomain
+  accessDomain,
+  scope
 }: {
   database: Database
   currentActor: Actor
@@ -659,6 +668,7 @@ const searchStatuses = async ({
   offset: number
   signingActor?: Actor
   accessDomain: string
+  scope: LocalDomainScope | null
 }) => {
   const indexedLimit = limit * 2
   // account_id/max_id/min_id must be resolved to real ids before they reach
@@ -696,6 +706,7 @@ const searchStatuses = async ({
       parsedQuery,
       sort: params.sort ?? 'latest',
       localDomain: accessDomain,
+      scope,
       limit: indexedLimit,
       offset,
       currentActorId: currentActor.id,
@@ -843,18 +854,21 @@ export const GET = traceApiRoute(
       // best-effort: a missing/failed signer degrades to an unsigned fetch
       // rather than failing the whole search.
       const accessDomain = headerHost(req.headers)
+      const scope = await getLocalDomainScope(database, accessDomain)
       // A query with an operator is never resolved remotely.
       const requiresRemoteSigner =
         params.resolve === true && offset === 0 && !parsedQuery.hasOperators
       const signingActor = requiresRemoteSigner
-        ? await getFederationSigningActor(database).catch((error) => {
-            logger.warn({
-              message:
-                'Failed to resolve federation signing actor for remote search resolution; falling back to an unsigned request',
-              error: error instanceof Error ? error.message : String(error)
-            })
-            return undefined
-          })
+        ? await getFederationSigningActor(database, currentActor).catch(
+            (error) => {
+              logger.warn({
+                message:
+                  'Failed to resolve federation signing actor for remote search resolution; falling back to an unsigned request',
+                error: error instanceof Error ? error.message : String(error)
+              })
+              return undefined
+            }
+          )
         : undefined
 
       const [accounts, hashtags, domainStatuses] = await Promise.all([
@@ -868,7 +882,8 @@ export const GET = traceApiRoute(
               limit,
               offset,
               signingActor,
-              accessDomain
+              accessDomain,
+              scope
             })
           : [],
         includeHashtags
@@ -877,7 +892,8 @@ export const GET = traceApiRoute(
               params,
               query: plainQuery,
               limit,
-              offset
+              offset,
+              scope
             })
           : [],
         includeStatuses && currentActor
@@ -890,7 +906,8 @@ export const GET = traceApiRoute(
               limit,
               offset,
               signingActor,
-              accessDomain
+              accessDomain,
+              scope
             })
           : []
       ])

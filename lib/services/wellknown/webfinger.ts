@@ -1,5 +1,10 @@
 import { getBaseURL } from '@/lib/config'
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
+import {
+  getPaidDomain,
+  isInLocalDomainScope
+} from '@/lib/services/domains/localScope'
 import type { Actor } from '@/lib/types/domain/actor'
 import { parseAccountUrlHandle } from '@/lib/utils/accountHandle'
 
@@ -33,6 +38,8 @@ interface GetWebFingerParams {
   database: Database
   resource: string
   fallbackDomain?: string
+  // The visited domain's `getLocalDomainScope`.
+  scope?: LocalDomainScope | null
 }
 
 const getAccountFromResource = (
@@ -90,7 +97,8 @@ const getAccountFromResource = (
 export const getWebFingerResponse = async ({
   database,
   resource,
-  fallbackDomain
+  fallbackDomain,
+  scope = null
 }: GetWebFingerParams): Promise<WebFingerResponse | null> => {
   const trimmedResource = resource.trim()
   let actor: Actor | null = null
@@ -123,6 +131,16 @@ export const getWebFingerResponse = async ({
   // This is not local actors
   if (!actor?.privateKey) return null
 
+  // A paid domain and the server's others do not answer for each other. The id's
+  // host counts too, so a renamed profile still resolves where it began.
+  if (
+    scope &&
+    !isInLocalDomainScope(actor.domain, scope) &&
+    !isInLocalDomainScope(new URL(actor.id).host, scope)
+  ) {
+    return null
+  }
+
   const profilePageUrl =
     actor.type === 'Service'
       ? actor.id
@@ -150,6 +168,10 @@ export const getWebFingerResponse = async ({
           `acct:${account.username}@${account.normalizedDomain}`
         ]
       : []
+
+  // A paid domain is a server of its own: its profiles never name the primary.
+  const paidDomain = await getPaidDomain(database, actor.domain)
+  const interactionBaseUrl = paidDomain ? `https://${paidDomain}` : getBaseURL()
 
   return {
     subject: `acct:${actor.username}@${actor.domain}`,
@@ -179,11 +201,11 @@ export const getWebFingerResponse = async ({
       // to `%7Buri%7D` and break consumers doing a literal `.replace('{uri}')`.
       {
         rel: REMOTE_FOLLOW_SUBSCRIBE_REL,
-        template: `${getBaseURL()}/authorize_interaction?uri={uri}`
+        template: `${interactionBaseUrl}/authorize_interaction?uri={uri}`
       },
       {
         rel: OBJECT_INTENT_REL,
-        template: `${getBaseURL()}/authorize_interaction?uri={object}`
+        template: `${interactionBaseUrl}/authorize_interaction?uri={object}`
       }
     ]
   }

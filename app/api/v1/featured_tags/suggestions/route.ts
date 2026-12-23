@@ -1,7 +1,9 @@
+import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import {
   OAuthGuardAnyScope,
   corsErrorResponse
 } from '@/lib/services/guards/OAuthGuard'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import { getMastodonTag } from '@/lib/services/mastodon/getMastodonTag'
 import { Scope } from '@/lib/types/database/operations'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -29,8 +31,9 @@ export const GET = traceApiRoute(
         actorId: currentActor.id,
         limit: SUGGESTIONS_LIMIT
       })
+      const scope = await getLocalDomainScope(database, headerHost(req.headers))
       const data = suggestions.map((suggestion) =>
-        getMastodonTag(suggestion.name, false)
+        getMastodonTag(suggestion.name, false, [], undefined, scope)
       )
       return apiResponse({ req, allowedMethods: CORS_HEADERS, data })
     },

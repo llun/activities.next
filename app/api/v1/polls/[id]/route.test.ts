@@ -462,7 +462,8 @@ describe('Mastodon poll routes', () => {
     expect(response.status).toBe(200)
     expect(mockSyncRemotePoll).toHaveBeenCalledWith({
       database: mockDatabase,
-      status: pollStatus
+      status: pollStatus,
+      signingActor: mockCurrentActor
     })
     expect(mockGetMastodonStatus).toHaveBeenCalledWith(
       mockDatabase,

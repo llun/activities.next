@@ -475,7 +475,7 @@ describe('syncRemotePoll', () => {
       signingActor: { id: 'https://local.test/actor' } as unknown as Actor
     })
 
-    expect(getNote).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(getNote).toHaveBeenCalledTimes(1))
 
     const remoteQuestion = {
       '@context': 'https://www.w3.org/ns/activitystreams',

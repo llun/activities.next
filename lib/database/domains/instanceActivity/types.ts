@@ -2,6 +2,7 @@
 // from the bucket counters, federation peers and the contact account).
 // lib/types/database/operations.ts re-exports them, so existing imports keep
 // working.
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 
 export interface InstanceActivityWeek {
   week: string
@@ -27,4 +28,7 @@ export interface InstanceActivityDatabase {
 
 export type GetInstancePeersParams = {
   localDomain: string
+  // Leaves out the domains on the other side of the scope: they are this
+  // server too, which the asking domain's visitors are not told.
+  scope?: LocalDomainScope | null
 }

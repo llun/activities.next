@@ -66,7 +66,11 @@ export const GET = traceApiRoute(
     // fetchable here either.
     const [canFederate, signingActor] = await Promise.all([
       canFederateWithDomain(database, actorId),
-      getFederationSigningActorSafe(database, 'for remote account statuses')
+      getFederationSigningActorSafe(
+        database,
+        'for remote account statuses',
+        currentActor
+      )
     ])
     if (!canFederate) return apiCorsError(req, CORS_HEADERS, 404)
 

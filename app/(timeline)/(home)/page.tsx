@@ -9,6 +9,7 @@ import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
+import { getVisitedLocalDomainScope } from '@/lib/services/domains/localScope'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import {
   COMPOSER_MEDIA_QUERY_PARAM,
@@ -76,9 +77,11 @@ const Page = async ({ searchParams }: PageProps = {}) => {
       // the count stops at LANDING_FEED_MIN_POSTS rather than scanning every
       // public post on each anonymous request. Cached on top of that, because
       // this is the unauthenticated front door and the answer barely moves.
+      const scope = await getVisitedLocalDomainScope(database)
       const publicCount = await getCachedLocalPublicStatusesCount(
         database,
-        LANDING_FEED_MIN_POSTS
+        LANDING_FEED_MIN_POSTS,
+        scope
       )
       if (publicCount >= LANDING_FEED_MIN_POSTS) {
         const { statuses } = await getFilteredStatusPage({
@@ -89,6 +92,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
           fetchBatch: ({ maxStatusId, limit }) =>
             database.getTimeline({
               timeline: Timeline.LOCAL_PUBLIC,
+              scope,
               maxStatusId,
               limit
             })

@@ -2,12 +2,20 @@ import { NextRequest } from 'next/server'
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
+import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
 import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { TEST_DOMAIN, TEST_PASSWORD_HASH } from '@/lib/stub/const'
+import { getPersonFromActor } from '@/lib/utils/getPersonFromActor'
 
 import { GET } from './route'
 
-type MockDatabase = Pick<Database, 'getActorFromId' | 'getActorFromUsername'>
+type MockDatabase = Pick<
+  Database,
+  'getActorFromId' | 'getActorFromUsername' | 'getPaidDomainNames'
+>
 
 let mockDatabase: MockDatabase | null = null
 
@@ -18,12 +26,14 @@ vi.mock('@/lib/database', () => ({
 describe('GET /api/well-known/webfinger', () => {
   const database: jest.Mocked<MockDatabase> = {
     getActorFromId: vi.fn(),
-    getActorFromUsername: vi.fn()
+    getActorFromUsername: vi.fn(),
+    getPaidDomainNames: vi.fn()
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
     database.getActorFromId.mockResolvedValue(null)
+    database.getPaidDomainNames.mockResolvedValue([])
     mockDatabase = database
   })
 
@@ -132,6 +142,104 @@ describe('GET /api/well-known/webfinger', () => {
         rel: 'http://webfinger.net/rel/profile-page'
       })
     )
+  })
+
+  it('answers for a paid domain’s own signer without naming the primary', async () => {
+    const testDb = createTestDatabase()
+    await testDb.prepare()
+    await testDb.database.migrate()
+    setServedDomainsForTests(['paid.example'])
+    try {
+      await testDb.database.createServedDomain({
+        domain: 'paid.example',
+        signupPlan: 'shared'
+      })
+      const signer = await testDb.database.getFederationSigningActor({
+        domain: 'paid.example'
+      })
+      mockDatabase = testDb.database
+      const response = await GET(
+        new NextRequest(
+          `https://paid.example/.well-known/webfinger?resource=acct:${signer!.username}@paid.example`,
+          { headers: { host: 'paid.example' } }
+        ),
+        { params: Promise.resolve({}) }
+      )
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.subject).toBe(`acct:${signer!.username}@paid.example`)
+      expect(data.links).toContainEqual(
+        expect.objectContaining({ rel: 'self', href: signer!.id })
+      )
+      expect(data.links).toContainEqual({
+        rel: 'http://ostatus.org/schema/1.0/subscribe',
+        template: 'https://paid.example/authorize_interaction?uri={uri}'
+      })
+      expect(JSON.stringify(data)).not.toContain('llun.test')
+      expect(JSON.stringify(data)).not.toContain('test.llun.dev')
+
+      const person = getPersonFromActor(signer!)
+      expect(person).toMatchObject({
+        id: signer!.id,
+        type: 'Service',
+        publicKey: { id: `${signer!.id}#main-key`, owner: signer!.id }
+      })
+      expect(JSON.stringify(person)).not.toContain('llun.test')
+    } finally {
+      resetServedDomainsForTests()
+      await testDb.database.destroy()
+    }
+  })
+
+  it('does not answer for a profile across a paid domain', async () => {
+    const testDb = createTestDatabase()
+    await testDb.prepare()
+    await testDb.database.migrate()
+    setServedDomainsForTests(['paid.example', 'free.example'])
+    try {
+      for (const domain of ['paid.example', 'free.example', 'llun.test']) {
+        const id = `https://${domain}/users/member`
+        await testDb.database.createAccount({
+          email: `member@${domain}`,
+          username: 'member',
+          domain,
+          passwordHash: 'hash',
+          privateKey: 'private',
+          publicKey: 'public'
+        })
+        expect(await testDb.database.getActorFromId({ id })).not.toBeNull()
+      }
+      mockDatabase = testDb.database
+      const ask = async (host: string, resource: string) => {
+        const response = await GET(
+          new NextRequest(
+            `https://${host}/.well-known/webfinger?resource=${encodeURIComponent(resource)}`,
+            { headers: { host } }
+          ),
+          { params: Promise.resolve({}) }
+        )
+        return response.status
+      }
+
+      // Without a paid domain every served domain answers for the others.
+      expect(await ask('llun.test', 'acct:member@paid.example')).toBe(200)
+      await testDb.database.createServedDomain({
+        domain: 'paid.example',
+        signupPlan: 'shared'
+      })
+
+      expect(await ask('paid.example', 'acct:member@paid.example')).toBe(200)
+      expect(await ask('paid.example', 'acct:member@llun.test')).toBe(404)
+      expect(
+        await ask('paid.example', 'https://free.example/users/member')
+      ).toBe(404)
+      expect(await ask('llun.test', 'acct:member@paid.example')).toBe(404)
+      expect(await ask('llun.test', 'acct:member@free.example')).toBe(200)
+    } finally {
+      resetServedDomainsForTests()
+      await testDb.database.destroy()
+    }
   })
 
   it('returns 404 when the resource is missing', async () => {

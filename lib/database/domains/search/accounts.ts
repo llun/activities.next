@@ -23,6 +23,7 @@ import type {
   SearchAccountsParams
 } from '@/lib/database/domains/search/types'
 import type { DB, Db } from '@/lib/database/kysely'
+import { isActorOutOfScope } from '@/lib/database/kysely/visibility/domainScope'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import {
@@ -310,7 +311,8 @@ export const searchAccountIds = async (
     localDomain,
     followingActorId,
     exactActorIds = [],
-    excludeBluesky = false
+    excludeBluesky = false,
+    scope
   }: SearchAccountsParams
 ): Promise<string[]> => {
   const normalizedQuery = q.trim().replace(/^@/, '').toLowerCase()
@@ -345,6 +347,11 @@ export const searchAccountIds = async (
     query = query.where((eb) => isFollowedBy(db, eb, followingActorId))
   } else {
     query = query.where('search_documents.discoverable', '=', true)
+    if (scope) {
+      query = query.where((eb) =>
+        eb.not(isActorOutOfScope(eb, 'actors', scope))
+      )
+    }
   }
 
   const rows = await orderAccounts(query, normalizedQuery)

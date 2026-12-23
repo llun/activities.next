@@ -41,8 +41,11 @@ export const sendFlagJob: JobHandle = createJobHandle(
       }
 
       // Forward as the headless instance actor so the reporter stays anonymous
-      // (Mastodon forwards Flags from the instance representative).
-      const signingActor = await getFederationSigningActor(database)
+      // (Mastodon forwards Flags from the instance representative). A report
+      // made on a paid domain goes out from that domain's instance actor.
+      const signingActor = await getFederationSigningActor(database, {
+        domain: message.signingDomain
+      })
       if (!signingActor) {
         span.recordException(new Error('Federation signing actor not found'))
         return

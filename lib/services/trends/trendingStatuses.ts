@@ -1,3 +1,4 @@
+import type { LocalDomainScope } from '@/lib/database/kysely/visibility/domainScope'
 import { Database } from '@/lib/database/types'
 import {
   Status,
@@ -12,6 +13,7 @@ interface GetTrendingStatusesParams {
   database: Database
   limit: number
   offset: number
+  scope: LocalDomainScope | null
   /**
    * When set, the returned domain statuses are hydrated with this actor's
    * like/bookmark/boost flags so the web UI's action buttons show the correct
@@ -42,10 +44,12 @@ export const getTrendingStatuses = async ({
   database,
   limit,
   offset,
+  scope,
   currentActorId
 }: GetTrendingStatusesParams): Promise<Status[]> => {
   const candidateIds = await database.getTrendingStatusCandidateIds({
-    days: CANDIDATE_WINDOW_DAYS
+    days: CANDIDATE_WINDOW_DAYS,
+    scope
   })
   if (candidateIds.length === 0) return []
 

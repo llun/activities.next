@@ -5,6 +5,7 @@ import { Status, StatusType } from '@/lib/types/domain/status'
 import { GET } from './route'
 
 const mockDatabase = {
+  getPaidDomainNames: async () => [],
   getBlockRelations: vi.fn(),
   getFeaturedTagByName: vi.fn(),
   getMuteRelations: vi.fn(),

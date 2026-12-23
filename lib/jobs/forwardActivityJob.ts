@@ -36,15 +36,16 @@ export const forwardActivityJob: JobHandle = createJobHandle(
       const activityId = typeof activity.id === 'string' ? activity.id : ''
 
       let signingActor: Actor | null | undefined = null
-      if (localActorId) {
-        const localActor = await database.getActorFromId({ id: localActorId })
-        if (localActor?.privateKey) {
-          signingActor = localActor
-        }
-      }
+      const localActor = localActorId
+        ? await database.getActorFromId({ id: localActorId })
+        : null
+      if (localActor?.privateKey) signingActor = localActor
 
       if (!signingActor) {
-        signingActor = await getFederationSigningActor(database)
+        signingActor = await getFederationSigningActor(
+          database,
+          localActor ?? { domain: message.signingDomain }
+        )
       }
 
       if (!signingActor) {

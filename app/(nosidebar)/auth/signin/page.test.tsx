@@ -35,6 +35,8 @@ const anIdentity = (name: string, domain = 'test.llun.dev') => ({
   name,
   description: '',
   contactEmail: '',
+  emailFromAddress: null,
+  isPaid: false,
   termsOfService: null,
   privacyPolicy: null,
   disabledFeatures: []

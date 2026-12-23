@@ -2,6 +2,7 @@ import type { Database } from '@/lib/database/types'
 import { CREATE_NOTE_JOB_NAME, CREATE_POLL_JOB_NAME } from '@/lib/jobs/names'
 import { FederationPolicyUnavailableError } from '@/lib/services/federation/policyUnavailable'
 import { fetchQuoteTargetForCreate } from '@/lib/services/quotes/fetchQuoteTargetForCreate'
+import type { Actor } from '@/lib/types/domain/actor'
 import { Status, StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
@@ -41,6 +42,8 @@ vi.mock('@/lib/services/federation/domainPolicy', () => ({
 vi.mock('@/lib/services/federation/getFederationSigningActor', () => ({
   getFederationSigningActorSafe: mockGetFederationSigningActorSafe
 }))
+
+const author = { id: 'https://local.example/users/author' } as Actor
 
 describe('fetchQuoteTargetForCreate', () => {
   const remoteStatusId = 'https://remote.test/users/alice/statuses/1'
@@ -97,6 +100,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
 
@@ -140,6 +144,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: questionId
     })
 
@@ -172,6 +177,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: requestedPermalink
     })
 
@@ -193,6 +199,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
 
@@ -214,6 +221,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
 
@@ -225,6 +233,7 @@ describe('fetchQuoteTargetForCreate', () => {
     const database = makeDatabase()
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: 'not-a-url'
     })
     expect(result).toBeNull()
@@ -236,6 +245,7 @@ describe('fetchQuoteTargetForCreate', () => {
     const database = makeDatabase()
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: 'https://local.test/users/alice/statuses/1'
     })
     expect(result).toBeNull()
@@ -247,6 +257,7 @@ describe('fetchQuoteTargetForCreate', () => {
     const database = makeDatabase()
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
     expect(result).toBeNull()
@@ -270,6 +281,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
 
@@ -282,6 +294,7 @@ describe('fetchQuoteTargetForCreate', () => {
     const database = makeDatabase()
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
     expect(result).toBeNull()
@@ -293,6 +306,7 @@ describe('fetchQuoteTargetForCreate', () => {
     const database = makeDatabase()
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
     expect(result).toBeNull()
@@ -313,6 +327,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
 
@@ -333,6 +348,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
 
@@ -356,6 +372,7 @@ describe('fetchQuoteTargetForCreate', () => {
 
     const result = await fetchQuoteTargetForCreate({
       database,
+      currentActor: author,
       quotedStatusId: remoteStatusId
     })
 
@@ -390,6 +407,7 @@ describe('fetchQuoteTargetForCreate', () => {
       await expect(
         fetchQuoteTargetForCreate({
           database: makeDatabase(),
+          currentActor: author,
           quotedStatusId: remoteStatusId
         })
       ).rejects.toBeInstanceOf(FederationPolicyUnavailableError)

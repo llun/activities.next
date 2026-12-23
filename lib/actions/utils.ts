@@ -6,7 +6,10 @@ import { getActorCollectionCounts } from '@/lib/activities/getActorCollectionCou
 import { getActorPerson } from '@/lib/activities/getActorPerson'
 import { Database } from '@/lib/database/types'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
-import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
+import {
+  type FederationRequester,
+  getFederationSigningActor
+} from '@/lib/services/federation/getFederationSigningActor'
 import { queueProfileLinkVerification } from '@/lib/services/profile-links/queueProfileLinkVerification'
 import { Actor as ActivityPubActor } from '@/lib/types/activitypub'
 import { Actor } from '@/lib/types/domain/actor'
@@ -23,7 +26,8 @@ import { logger } from '@/lib/utils/logger'
 interface RecordActorIfNeededParams {
   actorId: string
   database: Database
-  signingActor?: Actor
+  // The signer itself, or the local profile the fetch is made for.
+  signingActor?: FederationRequester
   // Re-fetch a stored remote actor even when it is not stale, because its
   // origin just announced a change (an inbound Update(Person)).
   forceRefresh?: boolean

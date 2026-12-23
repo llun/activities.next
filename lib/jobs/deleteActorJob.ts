@@ -12,6 +12,7 @@ import { purgeAccountArchives } from '@/lib/services/accountArchive/purge'
 import { purgeActorAccountImports } from '@/lib/services/accountImport/purge'
 import { revokeBlueskyAccess } from '@/lib/services/bluesky/revoke'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { sendMail } from '@/lib/services/email'
 import { resolveEmailIdentity } from '@/lib/services/email/sender'
 import { buildActorDeletedEmail } from '@/lib/services/email/templates/actorDeleted'
@@ -19,7 +20,6 @@ import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/
 import { getFederatedStatusDeliveryInboxes } from '@/lib/services/federation/statusDelivery'
 import { purgeActorPdsBlobs } from '@/lib/services/pds/blobStorage'
 import { getQueue } from '@/lib/services/queue'
-import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
@@ -395,7 +395,7 @@ export const deleteActorJob = createJobHandle(
             // The admin can leave the instance contact address blank, in which
             // case the notice falls back to naming no address rather than
             // pointing the user at the no-reply sender.
-            const { instance } = await getResolvedServerSettings(database)
+            await ensureServedDomainsFresh()
             const { brand, from, contactEmail } = await resolveEmailIdentity(
               database,
               getServedLinkDomain(actor.domain)
@@ -403,8 +403,9 @@ export const deleteActorJob = createJobHandle(
             const email = buildActorDeletedEmail({
               recipient: actor,
               recipientEmail: accountEmail,
-              // The domain's own contact, else the server's.
-              contactEmail: contactEmail || instance.contactEmail || undefined,
+              // The domain's own contact, else the server's (never on a paid
+              // domain).
+              contactEmail: contactEmail || undefined,
               brand
             })
             await sendMail({

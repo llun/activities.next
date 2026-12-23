@@ -1,5 +1,10 @@
 import type { Config } from '@/lib/config'
 import { Database } from '@/lib/database/types'
+import { getDomainContactProfile } from '@/lib/services/domains/contactProfile'
+import {
+  getLocalDomainScope,
+  getPaidDomain
+} from '@/lib/services/domains/localScope'
 import { Mastodon } from '@/lib/types/activitypub'
 import { logger } from '@/lib/utils/logger'
 
@@ -53,9 +58,10 @@ export const getInstanceStats = async (
 ): Promise<InstanceStats> => {
   if (!database) return EMPTY_INSTANCE_STATS
   try {
+    const scope = await getLocalDomainScope(database, localDomain)
     const [nodeInfoStats, peers] = await Promise.all([
-      database.getNodeInfoStats(),
-      database.getInstancePeers({ localDomain })
+      database.getNodeInfoStats({ scope }),
+      database.getInstancePeers({ localDomain, scope })
     ])
     return {
       userCount: nodeInfoStats.totalUsers,
@@ -73,13 +79,18 @@ export const getInstanceStats = async (
 }
 
 // The instance contact account is the earliest-created local actor owned by
-// an account with the admin role, or null when the instance has no admin.
+// an account with the admin role, or null when the instance has no admin. A
+// paid domain (`host`) names its own contact profile and never that admin.
 export const getInstanceContactAccount = async (
-  database: Database | null
+  database: Database | null,
+  host?: string
 ): Promise<Mastodon.Account | null> => {
   if (!database) return null
   try {
-    const actorId = await database.getInstanceAdminActorId()
+    const paidDomain = await getPaidDomain(database, host)
+    const actorId = paidDomain
+      ? (await getDomainContactProfile(database, paidDomain))?.id
+      : await database.getInstanceAdminActorId()
     if (!actorId) return null
     return await database.getMastodonActorFromId({ id: actorId })
   } catch (error) {

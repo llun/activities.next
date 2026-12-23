@@ -106,7 +106,11 @@ export const POST = traceApiRoute(
       return errorResponse(req, 'Actor changed', HTTP_STATUS.CONFLICT)
     }
 
-    const result = await resolveAccountTarget({ database, input: acct })
+    const result = await resolveAccountTarget({
+      database,
+      input: acct,
+      currentActor
+    })
     if (result.type === 'invalid') {
       return errorResponse(req, 'Invalid account')
     }

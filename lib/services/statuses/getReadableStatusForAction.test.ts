@@ -197,7 +197,8 @@ describe('getReadableStatusForAction', () => {
     expect(result).toBe(mockStatus)
     expect(mockGetFederationSigningActorSafe).toHaveBeenCalledWith(
       database,
-      'for remote status action'
+      'for remote status action',
+      currentActor
     )
     expect(mockGetNote).toHaveBeenCalledWith({
       statusId: mockStatus.id,
@@ -205,7 +206,8 @@ describe('getReadableStatusForAction', () => {
     })
     expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
       database,
-      mockNote
+      mockNote,
+      undefined
     )
     expect(mockGetReadableStatus).toHaveBeenCalledTimes(2)
   })
@@ -238,7 +240,8 @@ describe('getReadableStatusForAction', () => {
     })
     expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
       database,
-      noteWithCanonicalId
+      noteWithCanonicalId,
+      undefined
     )
     expect(mockGetReadableStatus).toHaveBeenNthCalledWith(1, {
       database,
@@ -367,7 +370,8 @@ describe('getReadableStatusForAction', () => {
     })
     expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
       database,
-      mockNote
+      mockNote,
+      undefined
     )
   })
 
@@ -384,7 +388,8 @@ describe('getReadableStatusForAction', () => {
     expect(result).toBeNull()
     expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
       database,
-      mockNote
+      mockNote,
+      undefined
     )
     expect(mockGetReadableStatus).toHaveBeenCalledTimes(2)
   })
@@ -514,7 +519,8 @@ describe('getReadableStatusForAction', () => {
       })
       expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
         database,
-        embeddedActorNote
+        embeddedActorNote,
+        undefined
       )
     })
 
@@ -530,7 +536,8 @@ describe('getReadableStatusForAction', () => {
       })
       expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
         database,
-        mockNote
+        mockNote,
+        undefined
       )
     })
 
@@ -544,7 +551,8 @@ describe('getReadableStatusForAction', () => {
       })
       expect(mockDispatchCreateNoteOrPollJob).toHaveBeenCalledWith(
         database,
-        mockNote
+        mockNote,
+        undefined
       )
     })
 

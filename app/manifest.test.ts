@@ -14,6 +14,8 @@ const anIdentity = (domain: string, name: string) => ({
   name,
   description: '',
   contactEmail: '',
+  emailFromAddress: null,
+  isPaid: false,
   termsOfService: null,
   privacyPolicy: null,
   disabledFeatures: []

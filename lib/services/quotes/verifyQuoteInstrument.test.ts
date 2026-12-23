@@ -1,6 +1,7 @@
 import type { Database } from '@/lib/database/types'
 import { FederationPolicyUnavailableError } from '@/lib/services/federation/policyUnavailable'
 import { verifyQuoteInstrument } from '@/lib/services/quotes/verifyQuoteInstrument'
+import type { Actor } from '@/lib/types/domain/actor'
 
 const { mockGetNote, mockCanFederateWithDomain } = vi.hoisted(() => ({
   mockGetNote: vi.fn(),
@@ -31,6 +32,7 @@ const params = (overrides: Record<string, string> = {}) => ({
   instrumentId: INSTRUMENT,
   requesterId: REQUESTER,
   quotedStatusId: TARGET,
+  quotedActor: { id: 'https://ourhost.test/users/bob' } as Actor,
   ...overrides
 })
 

@@ -141,7 +141,11 @@ export const GET = traceApiRoute(
       // walk stops at a parent this instance does not have queues its fetch.
       // "Load earlier posts" can reach a gap the page's first step did not.
       if (currentActor) {
-        await queueThreadGapBackfill({ database, missingParentId })
+        await queueThreadGapBackfill({
+          database,
+          missingParentId,
+          currentActor
+        })
       }
 
       return apiResponse({
