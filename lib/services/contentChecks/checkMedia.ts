@@ -162,12 +162,21 @@ export const checkFiles = async (
   return combineResults(checks)
 }
 
-/** Whether a stored post shows a file that nothing has looked at. */
+/**
+ * Whether a stored post shows a file that nothing has looked at. An upload its
+ * owner deleted does not count: `checkFiles` stores nothing about it.
+ */
 export const hasUncheckedFile = async (
   database: Database,
   attachments: Attachment[]
 ): Promise<boolean> => {
-  const paths = new Set(getAttachmentFiles(attachments).map(({ path }) => path))
-  const checks = await database.getMediaChecks({ paths: [...paths] })
-  return checks.length < paths.size
+  const byPath = new Map(
+    getAttachmentFiles(attachments).map((file) => [file.path, file])
+  )
+  const checks = await database.getMediaChecks({ paths: [...byPath.keys()] })
+  for (const { path } of checks) byPath.delete(path)
+  for (const file of byPath.values()) {
+    if (!(await isDeleted(database, file))) return true
+  }
+  return false
 }

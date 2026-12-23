@@ -20,9 +20,15 @@ export type PictureRefusal = { error: string; status: 422 | 503 }
 
 /**
  * A picture on its way in, or one that is stored already. `read` is called only
- * when the picture is checked.
+ * when the picture is checked, and `onResult` gets what the check found, for a
+ * caller that stores the picture afterwards (`saveMediaCheck`).
  */
-type Picture = { read: () => Promise<StoredImage> } | StoredFile
+type Picture =
+  | {
+      read: () => Promise<StoredImage>
+      onResult?: (result: ContentCheckResult) => unknown
+    }
+  | StoredFile
 
 const checkPicture = async (
   database: Database,
@@ -34,7 +40,9 @@ const checkPicture = async (
     const { buffer, mimeType } = await picture.read()
     // Before anybody else gets to see the picture.
     await checkUploads(database, actor, [buffer])
-    return await classifyImage(buffer, mimeType)
+    const result = await classifyImage(buffer, mimeType)
+    picture.onResult?.(result)
+    return result
   } catch (error) {
     if (!(error instanceof ContentCheckUnavailableError)) throw error
     return {

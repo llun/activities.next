@@ -466,6 +466,22 @@ describe('/api/v1/media/[id]/edit', () => {
       expect(saveEditedImage).not.toHaveBeenCalled()
     })
 
+    it('records what the picture check found about the stored render', async () => {
+      const id = await createMediaFor(ACTOR1_ID)
+      vi.mocked(checkReplacementPicture).mockImplementationOnce(
+        async (_database, _actor, _mediaId, picture) => {
+          if ('onResult' in picture)
+            picture.onResult?.({ verdict: 'sensitive', reasons: ['nudity'] })
+          return null
+        }
+      )
+      expect((await save(id)).status).toBe(200)
+      const { path } = await saveEditedImage.mock.results.at(-1)!.value
+      await expect(database.getMediaChecks({ paths: [path] })).resolves.toEqual(
+        [{ path, verdict: 'sensitive', reasons: ['nudity'] }]
+      )
+    })
+
     it('stores no render the picture check refuses', async () => {
       const id = await createMediaFor(ACTOR1_ID)
       await postWithMedia(id)
