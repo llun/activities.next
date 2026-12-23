@@ -10,12 +10,14 @@ import type { Actor } from '@/lib/types/domain/actor'
 
 // The standing Admin › Accounts filters by. Pending is a sign-up not yet
 // approved; disabled is an account whose login an admin turned off; suspended
-// is an account with a suspended profile; active is none of these.
+// is an account with a suspended profile; active is none of these. On a plan is
+// an account with a billing row, paid or not, whatever else it is.
 export const ADMIN_ACCOUNT_STATUSES = [
   'active',
   'pending',
   'disabled',
-  'suspended'
+  'suspended',
+  'on_plan'
 ] as const
 export type AdminAccountStatus = (typeof ADMIN_ACCOUNT_STATUSES)[number]
 

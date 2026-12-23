@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react'
 import type { MockInstance } from 'vitest'
 
+import type { PaidSignUpSetup } from '@/lib/services/billing/setup'
 import type {
   AdminDomainDetail,
   ServerIdentityView
@@ -34,6 +35,7 @@ const mockCheck = vi.fn()
 const mockRemove = vi.fn()
 const mockPush = vi.fn()
 const mockFeatures = vi.fn()
+const mockPaidPlan = vi.fn()
 const mockCreateRule = vi.fn()
 const mockUpdateRule = vi.fn()
 const mockDeleteRule = vi.fn()
@@ -52,6 +54,7 @@ vi.mock('@/lib/client', async () => {
     checkAdminDomain: (...args: unknown[]) => mockCheck(...args),
     removeAdminDomain: (...args: unknown[]) => mockRemove(...args),
     updateAdminDomainFeatures: (...args: unknown[]) => mockFeatures(...args),
+    updateAdminDomainPaidPlan: (...args: unknown[]) => mockPaidPlan(...args),
     createServerRule: (...args: unknown[]) => mockCreateRule(...args),
     updateServerRule: (...args: unknown[]) => mockUpdateRule(...args),
     deleteServerRule: (...args: unknown[]) => mockDeleteRule(...args),
@@ -417,14 +420,14 @@ describe('DomainSettings', () => {
       expect(screen.getByText('@llun@social.example')).toBeInTheDocument()
       expect(screen.getByText('Same for every domain.')).toBeInTheDocument()
       expect(
-        // Identity, Terms and privacy, Rules, Features and
-        // Bluesky handle each say it.
+        // Identity, Terms and privacy, Rules, Features, Bluesky handle and
+        // Paid plan each say it.
         screen.getAllByText(
           (_, el) =>
             el?.tagName === 'P' &&
             el.textContent === 'Changes apply to run.example only.'
         )
-      ).toHaveLength(5)
+      ).toHaveLength(6)
       expect(saveIn('Identity')).toBeDisabled()
     })
 
@@ -733,6 +736,171 @@ describe('DomainSettings', () => {
         consoleError?.mockRestore()
         hydrated?.unmount()
       }
+    })
+  })
+
+  describe('Paid plan', () => {
+    const setup = (missing: string[] = []): PaidSignUpSetup => ({
+      requirements: (
+        ['secret-key', 'prices', 'terms-of-service', 'email-sender'] as const
+      ).map((key) => ({ key, done: !missing.includes(key) })),
+      ready: missing.length === 0
+    })
+    const PAID: AdminDomainDetail = {
+      ...RUN,
+      signupPlan: 'shared',
+      contactProfile: 'team@run.example',
+      emailFromAddress: 'noreply@run.example',
+      paidSignUpSetup: setup()
+    }
+
+    it('says nothing about a setup while sign-ups are free', () => {
+      renderPage(RUN)
+      expect(screen.getByLabelText('Plan')).toHaveValue('')
+      expect(screen.queryByLabelText('Contact profile')).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Setup' })).toBeNull()
+      expect(screen.queryByText(/Paid sign-ups/)).toBeNull()
+    })
+
+    it('has no plan to set on the primary domain', () => {
+      renderPage({ ...RUN, source: 'primary' })
+      expect(screen.queryByLabelText('Plan')).toBeNull()
+    })
+
+    it('names the prices Stripe has', () => {
+      render(
+        <DomainSettings
+          domain={PAID}
+          primaryDomain="social.example"
+          server={SERVER}
+          scope={SCOPE}
+          pdsHostname={null}
+          planPrices={{
+            month: { amount: 100, currency: 'USD' },
+            year: { amount: 1200, currency: 'USD' }
+          }}
+        />
+      )
+      expect(
+        screen.getByText(/Prices come from Stripe: \$1 a month, \$12 a year\./)
+      ).toBeInTheDocument()
+    })
+
+    it('lists what is done and what is missing, and where to set it', () => {
+      renderPage({
+        ...PAID,
+        paidSignUpSetup: setup(['prices', 'terms-of-service'])
+      })
+      expect(
+        screen.getByText('Paid sign-ups are closed: 2 things are missing')
+      ).toBeInTheDocument()
+      expect(sectionOf('Setup')).toHaveTextContent('2 of 4 done')
+      expect(
+        within(sectionOf('Setup'))
+          .getAllByRole('listitem')
+          .map((item) => item.textContent)
+      ).toEqual([
+        'Stripe keyACTIVITIES_BILLING_STRIPE_SECRET_KEYDone',
+        'Monthly and yearly priceACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR, both active in StripeMissing',
+        'Its own terms of serviceTerms and privacy, on this pageMissing',
+        'Sender addressPaid plan, on this pageDone'
+      ])
+    })
+
+    it.each([
+      [{}, null],
+      [
+        { signupsOpen: false },
+        'Turn on “Sign-ups open” under Registrations to let people join.'
+      ],
+      [
+        { status: 'off' as const },
+        'Turn on the domain, and “Sign-ups open” under Registrations, to let people join.'
+      ]
+    ])('says what is left once the setup is done: %o', (patch, text) => {
+      renderPage({ ...PAID, ...patch })
+      const title = 'Everything for paid sign-ups is set up'
+      if (text === null) expect(screen.queryByText(title)).toBeNull()
+      else {
+        expect(screen.getByText(title)).toBeInTheDocument()
+        expect(screen.getByText(text)).toBeInTheDocument()
+      }
+    })
+
+    it('saves the plan with its number, contact and sender, and takes over the new setup', async () => {
+      mockPaidPlan.mockResolvedValue({
+        ...PAID,
+        signupDailyLimit: 20,
+        paidSignUpSetup: setup(['prices'])
+      })
+      renderPage(RUN)
+      fireEvent.change(screen.getByLabelText('Plan'), {
+        target: { value: 'shared' }
+      })
+      expect(screen.getByLabelText('New members a day')).toHaveValue(50)
+      fireEvent.change(screen.getByLabelText('New members a day'), {
+        target: { value: '20' }
+      })
+      fireEvent.change(screen.getByLabelText('Contact profile'), {
+        target: { value: ' team@run.example ' }
+      })
+      fireEvent.change(screen.getByLabelText('Sender address'), {
+        target: { value: 'noreply@run.example' }
+      })
+      fireEvent.click(saveIn('Paid plan'))
+
+      expect(
+        await screen.findByText('Paid sign-ups are closed: 1 thing is missing')
+      ).toBeInTheDocument()
+      expect(mockPaidPlan).toHaveBeenCalledExactlyOnceWith('run.example', {
+        signupPlan: 'shared',
+        signupDailyLimit: 20,
+        contactProfile: 'team@run.example',
+        emailFromAddress: 'noreply@run.example'
+      })
+      expect(sectionOf('Identity')).toHaveTextContent('@team@run.example')
+      expect(sectionOf('Identity')).toHaveTextContent('Set under Paid plan.')
+    })
+
+    it.each(['', '0', '1.5', '10001'])(
+      'does not save %o new members a day',
+      (value) => {
+        renderPage(PAID)
+        fireEvent.change(screen.getByLabelText('New members a day'), {
+          target: { value }
+        })
+        expect(saveIn('Paid plan')).toBeDisabled()
+        expect(sectionOf('Paid plan')).toHaveTextContent(
+          'New members a day must be from 1 to 10000'
+        )
+      }
+    )
+
+    it('makes sign-ups free again and leaves the rest as it is', async () => {
+      mockPaidPlan.mockResolvedValue(RUN)
+      renderPage(PAID)
+      fireEvent.change(screen.getByLabelText('Plan'), { target: { value: '' } })
+      fireEvent.click(saveIn('Paid plan'))
+      await waitFor(() =>
+        expect(mockPaidPlan).toHaveBeenCalledExactlyOnceWith('run.example', {
+          signupPlan: null
+        })
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole('heading', { name: 'Setup' })).toBeNull()
+      )
+    })
+
+    it('says why a contact profile was refused', async () => {
+      mockPaidPlan.mockRejectedValue(new Error('No such profile here.'))
+      renderPage(PAID)
+      fireEvent.change(screen.getByLabelText('Contact profile'), {
+        target: { value: 'nobody@run.example' }
+      })
+      fireEvent.click(saveIn('Paid plan'))
+      expect(
+        await within(sectionOf('Paid plan')).findByText('No such profile here.')
+      ).toBeInTheDocument()
     })
   })
 })

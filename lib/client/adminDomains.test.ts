@@ -12,6 +12,7 @@ import {
   setAdminDomainStatus,
   updateAdminDomainFeatures,
   updateAdminDomainIdentity,
+  updateAdminDomainPaidPlan,
   updateAdminDomainPolicies,
   updateAdminDomainRegistrations
 } from './adminDomains'
@@ -117,6 +118,22 @@ describe('adminDomains client module', () => {
     expect(lastCall().body).toEqual({
       termsOfService: null,
       privacyPolicy: '# Privacy'
+    })
+  })
+
+  it('PATCHes the plan a domain sells', async () => {
+    fetchMock.mockResponse(JSON.stringify(DOMAIN))
+    const plan = {
+      signupPlan: 'shared' as const,
+      signupDailyLimit: null,
+      contactProfile: 'help@photos.example',
+      emailFromAddress: 'noreply@photos.example'
+    }
+    await updateAdminDomainPaidPlan(DOMAIN.domain, plan)
+    expect(lastCall()).toEqual({
+      url: '/api/v1/admin/domains/photos.example%3A8443',
+      method: 'PATCH',
+      body: plan
     })
   })
 

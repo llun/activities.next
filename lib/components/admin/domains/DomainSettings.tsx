@@ -33,6 +33,7 @@ import { Input } from '@/lib/components/ui/input'
 import { Switch } from '@/lib/components/ui/switch'
 import { Textarea } from '@/lib/components/ui/textarea'
 import type { AdminAnnouncement } from '@/lib/services/announcements/adminAnnouncement'
+import type { PlanPrices } from '@/lib/services/billing/plans'
 import {
   ADMIN_DOMAIN_FIELD_LIMITS,
   type AdminDomain,
@@ -48,8 +49,10 @@ import { DomainBareHandleBox } from './DomainBareHandleBox'
 import { DomainBlueskyHostingBox } from './DomainBlueskyHostingBox'
 import { DomainCheckItems } from './DomainCheckItems'
 import { DomainFeaturesBox } from './DomainFeaturesBox'
+import { DomainPaidPlanBox } from './DomainPaidPlanBox'
 import { DomainReportsBox } from './DomainReportsBox'
 import { DomainRulesBox } from './DomainRulesBox'
+import { PaidSignUpAlert, PaidSignUpSetupList } from './PaidSignUpSetup'
 import {
   getDomainCheckBadge,
   getDomainOnOffBadge,
@@ -85,6 +88,8 @@ interface Props {
   pdsHostname: string | null
   /** ACTIVITIES_BLUESKY_PDS's `clientSignIn` for the domain. */
   pdsClientSignIn?: boolean
+  /** What the shared plan costs; null while Stripe does not say. */
+  planPrices?: PlanPrices | null
 }
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -543,6 +548,9 @@ const IdentityBox: FC<{
     }
   }
 
+  // Only a domain that sells a plan shows a contact of its own.
+  const ownContact = domain.signupPlan ? domain.contactProfile : null
+
   const serverValue: Record<IdentityKey, string> = {
     name: server.name,
     description: server.description,
@@ -611,8 +619,10 @@ const IdentityBox: FC<{
       })}
       <SettingsField label="Contact account" className="sm:items-start">
         <div className="text-sm">
-          <p>
-            {server.contactAccount ? (
+          <p className="wrap-anywhere">
+            {ownContact ? (
+              `@${ownContact}`
+            ) : server.contactAccount ? (
               <>
                 {server.contactAccount}
                 <span className="text-muted-foreground">
@@ -624,7 +634,9 @@ const IdentityBox: FC<{
               <span className="text-muted-foreground">None</span>
             )}
           </p>
-          <p className="text-muted-foreground mt-1">Same for every domain.</p>
+          <p className="text-muted-foreground mt-1">
+            {ownContact ? 'Set under Paid plan.' : 'Same for every domain.'}
+          </p>
         </div>
       </SettingsField>
     </Frame>
@@ -840,7 +852,8 @@ export const DomainSettings: FC<Props> = ({
   server,
   scope,
   pdsHostname,
-  pdsClientSignIn = false
+  pdsClientSignIn = false,
+  planPrices = null
 }) => {
   const [domain, setDomain] = useState(initial)
   const checkBadge = getDomainCheckBadge(domain)
@@ -889,6 +902,8 @@ export const DomainSettings: FC<Props> = ({
         </Alert>
       ) : null}
 
+      <PaidSignUpAlert domain={domain} />
+
       {/* Three groups keep a long page scannable: each box is an h3
           section under its group's h2. */}
       <Section
@@ -932,6 +947,39 @@ export const DomainSettings: FC<Props> = ({
               <RegistrationsBox domain={domain} onSaved={setDomain} />
             )}
           </Section>
+
+          {isPrimary ? null : (
+            <Section
+              headingLevel={3}
+              title="Paid plan"
+              description={
+                domain.signupPlan ? (
+                  <>
+                    People who sign up on{' '}
+                    <span className="wrap-anywhere">{domain.domain}</span> pay
+                    for their account.
+                  </>
+                ) : (
+                  <>
+                    Whether people who sign up on{' '}
+                    <span className="wrap-anywhere">{domain.domain}</span> pay
+                    for their account.
+                  </>
+                )
+              }
+            >
+              <DomainPaidPlanBox
+                key={`paid-plan-${domain.domain}`}
+                domain={domain}
+                prices={planPrices}
+                onSaved={setDomain}
+              />
+            </Section>
+          )}
+
+          {domain.paidSignUpSetup ? (
+            <PaidSignUpSetupList setup={domain.paidSignUpSetup} />
+          ) : null}
 
           {pdsHostname ? (
             <Section

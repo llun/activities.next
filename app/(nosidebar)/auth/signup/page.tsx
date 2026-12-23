@@ -52,6 +52,8 @@ const Page: FC = async () => {
   const prices = signUpDomain.plan
     ? await getPlanPrices(signUpDomain.plan)
     : null
+  // Nobody could pay for the account now.
+  if (signUpDomain.plan && !prices) return redirect('/')
   const hasAgreement = Boolean(termsOfService || privacyPolicy)
 
   return (

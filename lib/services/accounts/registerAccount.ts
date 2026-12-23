@@ -7,6 +7,7 @@ import { isUniqueConstraintError } from '@/lib/database/utils/isUniqueConstraint
 import { sendConfirmationEmail } from '@/lib/services/accounts/sendConfirmationEmail'
 import { hashPassword } from '@/lib/services/auth/passwordHash'
 import type { BillingInterval } from '@/lib/services/billing/plans'
+import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { resolveSignUpDomain } from '@/lib/services/domains/signUpDomain'
 import { getSignUpWindowStart } from '@/lib/services/domains/signUpLimit'
@@ -65,6 +66,10 @@ export const registerAccount = async ({
   const signUpDomain = await resolveSignUpDomain(database, host ?? config.host)
 
   if (!signUpDomain.open) {
+    return { type: 'registration_closed' }
+  }
+  // Nobody could pay for the account while Stripe does not offer the plan.
+  if (signUpDomain.plan && !(await getPlanPrices(signUpDomain.plan))) {
     return { type: 'registration_closed' }
   }
 

@@ -8,7 +8,8 @@ import { ReactNode } from 'react'
 import Page from './page'
 
 const getAccountWithActors = vi.fn()
-const mockDatabase = { getAccountWithActors }
+const getBillingSubscription = vi.fn()
+const mockDatabase = { getAccountWithActors, getBillingSubscription }
 
 vi.mock('@/lib/database', () => ({
   getDatabase: vi.fn(() => mockDatabase)
@@ -80,6 +81,58 @@ const renderPage = async () =>
 describe('/admin/accounts/[id]', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    getBillingSubscription.mockResolvedValue(null)
+  })
+
+  it.each([
+    [{}, /^Shared domain, paid until 1 Feb 2027/],
+    [{ cancelAtPeriodEnd: true }, /^Shared domain, ends on 1 Feb 2027/],
+    [{ currentPeriodEnd: null }, /^Shared domain, paid/],
+    [{ status: 'past_due' }, /^Shared domain, the last payment failed/],
+    [{ status: 'canceled', lapsedAt: Date.UTC(2027, 0, 5) }, /ended on 5 Jan/],
+    [
+      { status: 'pending', providerSubscriptionId: null },
+      /^Shared domain, waiting for the first payment$/
+    ],
+    [
+      { provider: 'manual', providerSubscriptionId: null, plan: 'domain' },
+      /^Own domain, given by an admin$/
+    ]
+  ])('says how the plan of an account stands: %o', async (patch, text) => {
+    getAccountWithActors.mockResolvedValue({
+      account: account({}),
+      actors: []
+    })
+    getBillingSubscription.mockResolvedValue({
+      accountId: 'acct-1',
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      currentPeriodEnd: Date.UTC(2027, 1, 1),
+      cancelAtPeriodEnd: false,
+      lapsedAt: null,
+      providerSubscriptionId: 'sub_1',
+      ...patch
+    })
+
+    await renderPage()
+
+    const row = screen.getByText('Plan').parentElement!
+    expect(row.lastElementChild).toHaveTextContent(text)
+    const link = within(row).queryByRole('link', { name: 'Open in Stripe' })
+    if ('providerSubscriptionId' in patch) expect(link).toBeNull()
+    else {
+      expect(link).toHaveAttribute(
+        'href',
+        'https://dashboard.stripe.com/subscriptions/sub_1'
+      )
+    }
+  })
+
+  it('says nothing about plans for an account without one', async () => {
+    getAccountWithActors.mockResolvedValue({ account: account({}), actors: [] })
+    await renderPage()
+    expect(screen.queryByText('Plan')).toBeNull()
   })
 
   it('marks an admin account in the header', async () => {

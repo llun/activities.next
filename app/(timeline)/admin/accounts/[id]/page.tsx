@@ -10,10 +10,12 @@ import { Section } from '@/lib/components/surface/Section'
 import { Badge } from '@/lib/components/ui/badge'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { getMention } from '@/lib/types/domain/actorHelpers'
 import { getAdminFromSession } from '@/lib/utils/getAdminFromSession'
 import { getClientActorId } from '@/lib/utils/publicId'
 
+import { AccountPlan } from './AccountPlan'
 import { ActorModerationPanel } from './ActorModerationPanel'
 import { formatAccountRole } from './accountDetails'
 
@@ -36,6 +38,7 @@ const Page = async ({ params }: Props) => {
   if (!result) return notFound()
 
   const { account, actors } = result
+  const plan = await getAccountPlan(database, account.id)
 
   return (
     <div className="space-y-6">
@@ -63,7 +66,10 @@ const Page = async ({ params }: Props) => {
                 <FormattedTime value={account.createdAt} format="dateTime" />
               )
             },
-            { label: 'Role', value: formatAccountRole(account.role) }
+            { label: 'Role', value: formatAccountRole(account.role) },
+            ...(plan
+              ? [{ label: 'Plan', value: <AccountPlan plan={plan} /> }]
+              : [])
           ]}
         />
       </Section>

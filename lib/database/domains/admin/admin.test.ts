@@ -882,6 +882,25 @@ describe('AdminDatabase queries over seeded rows', () => {
         expect(await ids({ status })).toEqual(expected)
       })
 
+      it('lists the accounts on a plan, paid or not', async () => {
+        await seedStates()
+        for (const [accountId, status] of [
+          ['acct-active', 'active'],
+          ['acct-pending', 'pending']
+        ] as const) {
+          await testDb.database.saveBillingSubscription({
+            accountId,
+            plan: 'shared',
+            status,
+            provider: 'stripe'
+          })
+        }
+        expect(await ids({ status: 'on_plan' })).toEqual([
+          'acct-active',
+          'acct-pending'
+        ])
+      })
+
       it.each([
         // Email, account name, username and profile name, any case.
         { query: 'ALICE@', expected: ['acct-active'] },

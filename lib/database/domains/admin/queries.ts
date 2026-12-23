@@ -184,6 +184,13 @@ const accountInStatus = (eb: AccountsEb, status: AdminAccountStatus) => {
         eb('accounts.disabledAt', 'is', null),
         eb.not(hasSuspendedProfile(eb))
       ])
+    case 'on_plan':
+      return eb.exists(
+        eb
+          .selectFrom('billing_subscriptions')
+          .select(sql.lit(1).as('one'))
+          .whereRef('billing_subscriptions.accountId', '=', 'accounts.id')
+      )
   }
 }
 

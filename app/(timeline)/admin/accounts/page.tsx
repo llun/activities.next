@@ -55,7 +55,8 @@ const STATUS_LABELS: Record<AdminAccountStatus, string> = {
   active: 'Active',
   pending: 'Pending',
   disabled: 'Disabled',
-  suspended: 'Suspended'
+  suspended: 'Suspended',
+  on_plan: 'On a plan'
 }
 
 const isAccountStatus = (value?: string): value is AdminAccountStatus =>
@@ -128,12 +129,19 @@ const Page = async ({ searchParams }: Props) => {
   const status = isAccountStatus(statusParam) ? statusParam : undefined
   const filtered = Boolean(query || status)
 
-  const { accounts, total } = await database.getAllAccounts({
-    limit: ITEMS_PER_PAGE,
-    offset,
-    ...(query ? { query } : null),
-    ...(status ? { status } : null)
-  })
+  const [{ accounts, total }, onPlan] = await Promise.all([
+    database.getAllAccounts({
+      limit: ITEMS_PER_PAGE,
+      offset,
+      ...(query ? { query } : null),
+      ...(status ? { status } : null)
+    }),
+    database.getAllAccounts({ limit: 1, offset: 0, status: 'on_plan' })
+  ])
+  // Offered once somebody is on one, also after a domain stopped selling it.
+  const statuses = ADMIN_ACCOUNT_STATUSES.filter(
+    (value) => value !== 'on_plan' || onPlan.total > 0 || status === value
+  )
 
   const totalPages = Math.ceil(total / ITEMS_PER_PAGE)
   const count = `${total} account${total !== 1 ? 's' : ''}`
@@ -169,7 +177,7 @@ const Page = async ({ searchParams }: Props) => {
           className="sm:w-40"
         >
           <option value="">All accounts</option>
-          {ADMIN_ACCOUNT_STATUSES.map((value) => (
+          {statuses.map((value) => (
             <option key={value} value={value}>
               {STATUS_LABELS[value]}
             </option>
