@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { POST as shareHeatmap } from '@/app/api/v1/accounts/[id]/fitness-route-heatmap/share/route'
 import { POST as setName } from '@/app/api/v1/accounts/name/route'
+import { POST as setProfile } from '@/app/api/v1/accounts/profile/route'
 import { POST as setReading } from '@/app/api/v1/accounts/reading-preferences/route'
 import { POST as presignArchive } from '@/app/api/v1/fitness/strava/archive/presigned/route'
 import { POST as bookmark } from '@/app/api/v1/statuses/[id]/bookmark/route'
@@ -68,9 +69,8 @@ describe('writes of a read-only account', () => {
   it('allows exactly these routes', () => {
     // A route that appears here is open to an account that does not pay. Check
     // that nobody else sees what it changes before adding it.
-    expect(
-      writeRoutes.filter((route) => isAllowedWhenReadOnly('POST', route))
-    ).toMatchInlineSnapshot(`
+    expect(writeRoutes.filter((route) => isAllowedWhenReadOnly('POST', route)))
+      .toMatchInlineSnapshot(`
       [
         "/api/oauth/userinfo",
         "/api/v1/account/archives",
@@ -91,6 +91,7 @@ describe('writes of a read-only account', () => {
         "/api/v1/accounts/migration",
         "/api/v1/accounts/navigation-preferences",
         "/api/v1/accounts/password",
+        "/api/v1/accounts/profile",
         "/api/v1/accounts/push-notifications",
         "/api/v1/accounts/reading-preferences",
         "/api/v1/actors/cancel-deletion",
@@ -106,8 +107,10 @@ describe('writes of a read-only account', () => {
         "/api/v1/emails/confirmations",
         "/api/v1/filters",
         "/api/v1/filters/[id]",
+        "/api/v1/fitness/general",
         "/api/v1/follow_requests/[id]/reject",
         "/api/v1/gallery/albums/membership",
+        "/api/v1/gallery/settings",
         "/api/v1/held_posts/[id]/appeal",
         "/api/v1/markers",
         "/api/v1/notifications",
@@ -146,6 +149,31 @@ describe('writes of a read-only account', () => {
         "/api/v2/notifications/policy",
       ]
     `)
+  })
+
+  it('is refused by every other route that finds out itself who asks', () => {
+    // These do not go through a guard, which would have refused it.
+    const unguarded = writeRoutes.filter((route) => {
+      const source = fs.readFileSync(`app${route}/route.ts`, 'utf8')
+      return (
+        /resolveSession(Actor|Account)\(|getServerAuthSession\(/.test(source) &&
+        !/(AuthenticatedGuard|OAuthGuard\w*)[(<]/.test(source)
+      )
+    })
+    expect(unguarded).toContain('/api/v1/fitness/strava/archive/presigned')
+    expect(
+      unguarded.filter(
+        (route) =>
+          !isAllowedWhenReadOnly('POST', route) &&
+          !fs
+            .readFileSync(`app${route}/route.ts`, 'utf8')
+            .includes('await refuseReadOnlyWrite(')
+      )
+    ).toEqual([])
+  })
+
+  it('allows POST under both addresses of the OpenID user info', () => {
+    expect(isAllowedWhenReadOnly('POST', '/oauth/userinfo')).toBe(true)
   })
 
   it.each(['GET', 'HEAD', 'OPTIONS', 'DELETE'])('allows every %s', (method) => {
@@ -280,6 +308,39 @@ describe('writes of a read-only account', () => {
           statusId: `${DatabaseSeed.actors.primary.id}/statuses/post-1`
         })
       ).resolves.toBeNull()
+    })
+
+    it('lets it hide its profile but not change what the profile says', async () => {
+      await lapse(50)
+      const saveProfile = (fields: Record<string, string>) => {
+        const body = new FormData()
+        for (const [name, value] of Object.entries(fields))
+          body.set(name, value)
+        return (setProfile as Handler)(
+          new NextRequest('https://llun.test/api/v1/accounts/profile', {
+            method: 'POST',
+            headers: { origin: 'https://llun.test' },
+            body
+          }),
+          { params: Promise.resolve({}) }
+        )
+      }
+      const approves = async () =>
+        (await database.getActorFromEmail({ email: seedActor1.email }))!
+          .manuallyApprovesFollowers
+      for (const fields of [
+        { name: 'New name' },
+        { summary: '' },
+        { iconUrl: '' },
+        { 'fields[0][name]': 'Site', 'fields[0][value]': 'https://a.test' }
+      ] as Record<string, string>[]) {
+        expect(
+          (await saveProfile({ ...fields, manuallyApprovesFollowers: 'on' }))
+            .status
+        ).toBe(403)
+      }
+      await saveProfile({ manuallyApprovesFollowers: 'on' })
+      await expect(approves()).resolves.toBe(true)
     })
 
     it('is over once the plan is paid', async () => {

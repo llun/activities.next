@@ -20,9 +20,11 @@ export type BillingAccess =
   'unpaid' | 'full' | 'grace' | 'read_only' | 'frozen' | 'expired'
 
 export const getBillingAccess = (
-  subscription: Pick<BillingSubscription, 'status' | 'lapsedAt'>,
+  subscription: Pick<BillingSubscription, 'status' | 'lapsedAt' | 'provider'>,
   now: number
 ): BillingAccess => {
+  // An admin granted it: there is nothing to pay, so nothing can lapse.
+  if (subscription.provider === 'manual') return 'full'
   if (subscription.status === 'pending') return 'unpaid'
   if (subscription.status !== 'canceled') return 'full'
   // `saveBillingSubscription` dates every canceled row, so null is only for the

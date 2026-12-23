@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 
 import { getDatabase } from '@/lib/database'
 import { deserializeRegions, serializeRegions } from '@/lib/fitness/regions'
+import { refuseReadOnlyWrite } from '@/lib/services/billing/readOnlyWrites'
 import { hasSameOriginProof } from '@/lib/services/guards/sameOriginProof'
 import { resolveSessionActor } from '@/lib/services/guards/sessionActor'
 import { AppRouterParams } from '@/lib/services/guards/types'
@@ -145,6 +146,8 @@ export const PUT = traceApiRoute(
     }
 
     const currentActor = resolved.actor
+    const refused = await refuseReadOnlyWrite(req, database, currentActor)
+    if (refused) return refused
 
     const { id: encodedAccountId } = await params.params
     const id = await resolveActorIdParam(database, encodedAccountId)

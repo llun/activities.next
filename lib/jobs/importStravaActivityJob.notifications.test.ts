@@ -68,6 +68,34 @@ describe('importStravaActivityJob', () => {
     resetStravaImportMocks(database)
   })
 
+  it('imports nothing for an account that is read-only', async () => {
+    database.getActorFromId.mockResolvedValue({
+      id: 'actor-1',
+      username: 'testuser',
+      domain: 'llun.test',
+      account: { id: 'account-1' }
+    } as never)
+    const getBillingSubscription = vi.fn().mockResolvedValue({
+      plan: 'shared',
+      status: 'canceled',
+      provider: 'stripe',
+      lapsedAt: Date.now() - 20 * 24 * 60 * 60 * 1000
+    })
+    await importStravaActivityJob(
+      { ...database, getBillingSubscription } as unknown as Database,
+      {
+        id: 'job-read-only',
+        name: IMPORT_STRAVA_ACTIVITY_JOB_NAME,
+        data: { actorId: 'actor-1', stravaActivityId: '123' }
+      }
+    )
+    expect(getBillingSubscription).toHaveBeenCalledWith({
+      accountId: 'account-1'
+    })
+    expect(mockGetStravaActivity).not.toHaveBeenCalled()
+    expect(mockImportFitnessFiles).not.toHaveBeenCalled()
+  })
+
   it('defers the activity_import notification on the normal path', async () => {
     await importStravaActivityJob(database as unknown as Database, {
       id: 'job-notify-normal',

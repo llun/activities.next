@@ -2,7 +2,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { sendMail } from '@/lib/services/email'
 
 import { DAY_MS } from './access'
-import { getLapseStep, sweepLapsedPlans } from './lapse'
+import { getLapseStep, sweepLapsedPlans, withBillingLock } from './lapse'
 
 const config = vi.hoisted(() => ({
   host: 'llun.test',
@@ -214,6 +214,89 @@ describe('sweepLapsedPlans', () => {
     await expect(
       database.getBillingSubscription({ accountId })
     ).resolves.toBeNull()
+  })
+
+  it('deletes nobody who paid while the sweep was busy with others', async () => {
+    const [slow, late] = [await createAccount(), await createAccount()]
+    await lapse(slow, 101)
+    const subscription = await lapse(late, 100)
+    await database.saveLapseNotice({
+      subscription,
+      lapseNotice: 'delete_final'
+    })
+    vi.mocked(sendMail).mockImplementationOnce(async () => {
+      await database.saveBillingSubscription({
+        accountId: late,
+        plan: 'shared',
+        status: 'active',
+        provider: 'stripe'
+      })
+    })
+    await sweepLapsedPlans(database, Date.now() + 4 * DAY_MS)
+    expect(sendMail).toHaveBeenCalledTimes(1)
+    const [profile] = await database.getActorsForAccount({ accountId: late })
+    expect(profile.deletionStatus).toBeFalsy()
+  })
+
+  it('waits for a payment that is being saved', async () => {
+    const accountId = await createAccount()
+    await lapse(accountId, 15)
+    const sweep = withBillingLock(database, accountId, async () => {
+      const running = sweepLapsedPlans(database)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      await database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
+        status: 'active',
+        provider: 'stripe'
+      })
+      return { running }
+    })
+    await (
+      await sweep
+    ).running
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
+  it('warns again rather than count a warning that was not saved as sent', async () => {
+    const accountId = await createAccount()
+    await lapse(accountId, 80)
+    const save = vi
+      .spyOn(database, 'saveLapseNotice')
+      .mockRejectedValueOnce(new Error('down'))
+    await sweepLapsedPlans(database)
+    save.mockRestore()
+    await expect(getNotice(accountId)).resolves.toBeNull()
+    await sweepLapsedPlans(database)
+    expect(sendMail).toHaveBeenCalledTimes(2)
+    await expect(getNotice(accountId)).resolves.toBe('delete_soon')
+  })
+
+  it('never touches an account without a plan', async () => {
+    const accountId = await createAccount()
+    await sweepLapsedPlans(database, Date.now() + 400 * DAY_MS)
+    expect(sendMail).not.toHaveBeenCalled()
+    const [profile] = await database.getActorsForAccount({ accountId })
+    expect(profile.deletionStatus).toBeFalsy()
+  })
+
+  it('refuses to remove an account that has a profile', async () => {
+    const accountId = await createAccount()
+    await expect(
+      database.deleteAccountWithoutProfiles({ accountId })
+    ).resolves.toBe(false)
+    await expect(
+      database.getAccountFromId({ id: accountId })
+    ).resolves.toBeTruthy()
+  })
+
+  it('saves no notice over a row somebody else changed', async () => {
+    const accountId = await createAccount()
+    const subscription = await lapse(accountId, 15)
+    const saveNotice = () =>
+      database.saveLapseNotice({ subscription, lapseNotice: 'read_only' })
+    await expect(saveNotice()).resolves.toBe(true)
+    await expect(saveNotice()).resolves.toBe(false)
   })
 
   it('leaves a plan an admin granted alone', async () => {

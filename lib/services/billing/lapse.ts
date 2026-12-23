@@ -9,6 +9,7 @@ import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { sendMail } from '@/lib/services/email'
 import { resolveEmailIdentity } from '@/lib/services/email/sender'
 import { buildPlanLapsedEmail } from '@/lib/services/email/templates/planLapsed'
+import { withImportLock } from '@/lib/services/fitness-files/importLock'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -85,44 +86,35 @@ const sendNotice = async (
     database.getActorsForAccount({ accountId })
   ])
   if (!account?.email) return
-  // Saved first, so that two sweeps at once send one email.
-  if (!(await database.saveLapseNotice({ subscription, lapseNotice: notice })))
-    return
-  try {
-    const { brand, from } = await resolveEmailIdentity(
-      database,
-      // No profile left: mail from the primary domain.
-      getServedLinkDomain(profile?.domain)
-    )
-    const lapsedAt = subscription.lapsedAt ?? now
-    const warningDays =
-      notice === 'delete_soon' || notice === 'delete_final'
-        ? WARNING_DAYS[notice]
-        : 0
-    const email = buildPlanLapsedEmail({
-      recipientEmail: account.email,
-      notice,
-      readOnlyAt: lapsedAt + LAPSE_READ_ONLY_DAYS * DAY_MS,
-      deleteAt: Math.max(
-        lapsedAt + LAPSE_DELETE_DAYS * DAY_MS,
-        now + warningDays * DAY_MS
-      ),
-      brand
-    })
-    await sendMail({
-      from,
-      to: [account.email],
-      subject: email.subject,
-      content: { text: email.text, html: email.html }
-    })
-  } catch (error) {
-    // Not sent: the next sweep tries again.
-    await database.saveLapseNotice({
-      subscription: { ...subscription, lapseNotice: notice },
-      lapseNotice: subscription.lapseNotice
-    })
-    throw error
-  }
+  const { brand, from } = await resolveEmailIdentity(
+    database,
+    // No profile left: mail from the primary domain.
+    getServedLinkDomain(profile?.domain)
+  )
+  const lapsedAt = subscription.lapsedAt ?? now
+  const warningDays =
+    notice === 'delete_soon' || notice === 'delete_final'
+      ? WARNING_DAYS[notice]
+      : 0
+  const email = buildPlanLapsedEmail({
+    recipientEmail: account.email,
+    notice,
+    readOnlyAt: lapsedAt + LAPSE_READ_ONLY_DAYS * DAY_MS,
+    deleteAt: Math.max(
+      lapsedAt + LAPSE_DELETE_DAYS * DAY_MS,
+      now + warningDays * DAY_MS
+    ),
+    brand
+  })
+  await sendMail({
+    from,
+    to: [account.email],
+    subject: email.subject,
+    content: { text: email.text, html: email.html }
+  })
+  // Saved last: a warning sent twice is better than one that was never sent,
+  // after which the account would be deleted.
+  await database.saveLapseNotice({ subscription, lapseNotice: notice })
 }
 
 const deleteAccount = async (database: Database, accountId: string) => {
@@ -143,6 +135,45 @@ const deleteAccount = async (database: Database, accountId: string) => {
 }
 
 /**
+ * Runs `fn` with nobody else changing the account's plan: a payment that
+ * arrives waits, and is then read as it is. Everything that saves what the
+ * payment provider says about a plan has to hold it too.
+ */
+export const withBillingLock = <T>(
+  database: Database,
+  accountId: string,
+  fn: () => Promise<T>
+): Promise<T> =>
+  withImportLock(database, `billing:${accountId}`, fn, { failOnTimeout: true })
+
+const takeLapseStep = async (
+  database: Database,
+  accountId: string,
+  now: number
+) => {
+  // Read again: it may have been paid since the sweep began.
+  const subscription = await database.getBillingSubscription({ accountId })
+  if (!subscription || subscription.provider === 'manual') return
+  const step = getLapseStep(subscription, now)
+  if (step === 'delete') {
+    await deleteAccount(database, accountId)
+  } else if (step && getConfig().email) {
+    await sendNotice(database, subscription, step, now)
+  }
+}
+
+const removeUnpaidSignUp = async (database: Database, accountId: string) => {
+  const subscription = await database.getBillingSubscription({ accountId })
+  if (subscription?.status !== 'pending' || subscription.paidPeriods > 0) return
+  if (await database.rejectPendingAccount({ accountId })) {
+    logger.info({
+      message: 'Removed a sign-up that was never paid for',
+      accountId
+    })
+  }
+}
+
+/**
  * One pass over the accounts on a plan nobody pays for: sends the emails that
  * are due, deletes the accounts whose time is up, and drops sign-ups that were
  * never paid for. A plan an admin granted never lapses.
@@ -151,17 +182,12 @@ export const sweepLapsedPlans = async (
   database: Database,
   now: number = Date.now()
 ): Promise<void> => {
-  // shortcut: every lapsed account on each pass, and no more than one email
-  // or step for each; page through them if they ever number in the thousands.
-  for (const subscription of await database.getLapsedBillingSubscriptions()) {
-    const { accountId } = subscription
+  const handle = async (
+    accountId: string,
+    step: (accountId: string) => Promise<void>
+  ) => {
     try {
-      const step = getLapseStep(subscription, now)
-      if (step === 'delete') {
-        await deleteAccount(database, accountId)
-      } else if (step && getConfig().email) {
-        await sendNotice(database, subscription, step, now)
-      }
+      await withBillingLock(database, accountId, () => step(accountId))
     } catch (error) {
       logger.error({
         message: 'A lapsed plan could not be handled; the next sweep retries',
@@ -171,16 +197,18 @@ export const sweepLapsedPlans = async (
     }
   }
 
+  // shortcut: every lapsed account on each pass, and no more than one email
+  // or step for each; page through them if they ever number in the thousands.
+  for (const subscription of await database.getLapsedBillingSubscriptions()) {
+    if (!getLapseStep(subscription, now)) continue
+    await handle(subscription.accountId, (accountId) =>
+      takeLapseStep(database, accountId, now)
+    )
+  }
   const unpaid = await database.getUnpaidSignUps({
     createdBefore: now - UNPAID_SIGN_UP_MS
   })
-  for (const accountId of unpaid) {
-    await database.rejectPendingAccount({ accountId })
-  }
-  if (unpaid.length > 0) {
-    logger.info({
-      message: 'Removed sign-ups that were never paid for',
-      count: unpaid.length
-    })
+  for (const id of unpaid) {
+    await handle(id, (accountId) => removeUnpaidSignUp(database, accountId))
   }
 }

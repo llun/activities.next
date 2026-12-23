@@ -25,7 +25,11 @@ const ALLOWED_WRITES = [
   /^\/api\/v1\/accounts\/(birthdate|email|email-notifications|email\/verify|navigation-preferences|password|push-notifications|reading-preferences)$/,
   /^\/api\/v1\/emails\/confirmations$/,
   /^\/api\/v1\/push\/(subscribe|subscription)$/,
-  /^\/api\/oauth\/userinfo$/,
+  // Also under the address the OpenID documents name (next.config.ts).
+  /^(\/api)?\/oauth\/userinfo$/,
+  // What others may see. The profile form refuses a new name or text itself.
+  /^\/api\/v1\/accounts\/profile$/,
+  /^\/api\/v1\/(fitness\/general|gallery\/settings)$/,
   // Reading.
   /^\/api\/v1\/(markers|statuses\/reconcile|gallery\/albums\/membership)$/,
   /^\/api\/v[12]\/notifications(\/.*)?$/,
