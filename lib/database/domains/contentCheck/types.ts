@@ -2,10 +2,7 @@
 // in uploaded files, and the posts kept back because of a check.
 import { z } from 'zod'
 
-import type {
-  ContentCheckResult,
-  ContentVerdict
-} from '@/lib/services/contentChecks/verdict'
+import type { ContentCheckResult } from '@/lib/services/contentChecks/verdict'
 import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 
 /**

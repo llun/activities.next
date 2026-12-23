@@ -1060,7 +1060,9 @@ describe('processFitnessFileJob', () => {
           expect.objectContaining({ id: actor.id }),
           expect.objectContaining({
             description: 'A scenic 5km loop around the waterfront.'
-          })
+          }),
+          // The server drew it, so it is not looked up.
+          { skipUploadCheck: true }
         )
 
         const attachments = await database.getAttachments({ statusId })
