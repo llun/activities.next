@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import type { Database } from '@/lib/database/types'
 
-import { isOfAnotherServer, syncStripeSubscription } from './syncSubscription'
+import { syncStripeSubscription } from './syncSubscription'
 
 const reference = z
   .union([z.string(), z.object({ id: z.string() }).transform(({ id }) => id)])
@@ -16,11 +16,7 @@ export const StripeEvent = z.object({
 export type StripeEvent = z.infer<typeof StripeEvent>
 
 const Subscription = z.object({ id: z.string() })
-const Checkout = z.object({
-  subscription: reference,
-  client_reference_id: z.string().nullish(),
-  metadata: z.record(z.string(), z.string()).nullish()
-})
+const Checkout = z.object({ subscription: reference })
 const Invoice = z.object({
   parent: z
     .object({
@@ -29,28 +25,20 @@ const Invoice = z.object({
     .nullish()
 })
 
-type Subject = {
-  subscriptionId: string | null | undefined
-  buyerAccountId?: string | null
-}
-
 // Which subscription the event is about. What the event says about it is not
 // used: events arrive late, twice and out of order.
-const getSubject = ({ type, data }: StripeEvent): Subject | null => {
+const getSubscriptionId = ({
+  type,
+  data
+}: StripeEvent): string | null | undefined => {
   if (type.startsWith('customer.subscription.')) {
-    return { subscriptionId: Subscription.parse(data.object).id }
+    return Subscription.parse(data.object).id
   }
   if (type.startsWith('checkout.session.')) {
-    const session = Checkout.parse(data.object)
-    if (isOfAnotherServer(session.metadata)) return null
-    return {
-      subscriptionId: session.subscription,
-      buyerAccountId: session.client_reference_id
-    }
+    return Checkout.parse(data.object).subscription
   }
   if (type.startsWith('invoice.')) {
-    const { parent } = Invoice.parse(data.object)
-    return { subscriptionId: parent?.subscription_details?.subscription }
+    return Invoice.parse(data.object).parent?.subscription_details?.subscription
   }
   return null
 }
@@ -63,11 +51,8 @@ export const handleStripeEvent = async (
   database: Database,
   event: StripeEvent
 ): Promise<string | null> => {
-  const subject = getSubject(event)
-  if (!subject?.subscriptionId) return null
-  return syncStripeSubscription(
-    database,
-    subject.subscriptionId,
-    subject.buyerAccountId
-  )
+  const subscriptionId = getSubscriptionId(event)
+  return subscriptionId
+    ? syncStripeSubscription(database, subscriptionId)
+    : null
 }

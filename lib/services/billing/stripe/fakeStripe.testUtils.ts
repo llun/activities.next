@@ -9,10 +9,14 @@ type Subscription = {
   periodEnd: number
   endedAt: number | null
   invoice: string | null
+  interval: string
+  cancelAtPeriodEnd: boolean
 }
 
 type Invoice = {
   customer: string
+  subscription: string
+  status: string
   created: number
   amountPaid: number
   paymentIntent: string
@@ -36,9 +40,15 @@ export const createFakeStripe = () => {
   const invoices = new Map<string, Invoice>()
   const checkouts = new Map<string, StripeParams>()
   const refunds: string[] = []
+  const unrefundable = new Set<string>()
   const calls: Call[] = []
   let sequence = 0
-  let failure: { path: string; status: number; body?: object } | null = null
+  let failure: {
+    path: string
+    status: number
+    body?: object
+    when: (call: Call) => boolean
+  } | null = null
   let beforeAnswer: ((call: Call) => Promise<void> | void) | null = null
 
   const show = (subscription: Subscription) => ({
@@ -46,7 +56,7 @@ export const createFakeStripe = () => {
     object: 'subscription',
     status: subscription.status,
     customer: subscription.customer,
-    cancel_at_period_end: false,
+    cancel_at_period_end: subscription.cancelAtPeriodEnd,
     cancel_at: null,
     ended_at: subscription.endedAt && seconds(subscription.endedAt),
     latest_invoice: subscription.invoice,
@@ -55,7 +65,10 @@ export const createFakeStripe = () => {
       data: [
         {
           current_period_end: seconds(subscription.periodEnd),
-          price: { id: subscription.price, recurring: { interval: 'month' } }
+          price: {
+            id: subscription.price,
+            recurring: { interval: subscription.interval }
+          }
         }
       ]
     }
@@ -95,7 +108,13 @@ export const createFakeStripe = () => {
         status: 200,
         body: {
           data: [...invoices.values()]
-            .filter(({ customer }) => customer === params.get('customer'))
+            .filter((invoice) =>
+              (['customer', 'subscription', 'status'] as const).every(
+                (name) =>
+                  !params.has(name) || invoice[name] === params.get(name)
+              )
+            )
+            .slice(0, Number(params.get('limit') ?? 10))
             .map(({ amountPaid }) => ({ amount_paid: amountPaid }))
         }
       }
@@ -105,19 +124,23 @@ export const createFakeStripe = () => {
       return {
         status: 200,
         body: {
-          data: invoice
-            ? [
-                {
-                  status: 'paid',
-                  payment: { payment_intent: invoice.paymentIntent }
-                }
-              ]
-            : []
+          data:
+            invoice?.status === (params.get('status') ?? 'paid')
+              ? [
+                  {
+                    status: 'paid',
+                    payment: { payment_intent: invoice.paymentIntent }
+                  }
+                ]
+              : []
         }
       }
     }
     if (resource === 'refunds') {
       const intent = params.get('payment_intent')!
+      if (unrefundable.has(intent)) {
+        return { status: 400, body: { error: { code: 'charge_disputed' } } }
+      }
       if (refunds.includes(intent)) {
         return {
           status: 400,
@@ -162,7 +185,9 @@ export const createFakeStripe = () => {
     calls.push(call)
     await beforeAnswer?.(call)
     const result =
-      failure && call.path.startsWith(failure.path) ? failure : answer(call)
+      failure && call.path.startsWith(failure.path) && failure.when(call)
+        ? failure
+        : answer(call)
     return { statusCode: result.status, body: JSON.stringify(result.body) }
   }
 
@@ -170,6 +195,8 @@ export const createFakeStripe = () => {
     fetch,
     calls,
     refunds,
+    invoices,
+    unrefundable,
     checkouts,
     /** A subscription that was paid once, unless `status` says otherwise. */
     subscribe: (
@@ -179,12 +206,17 @@ export const createFakeStripe = () => {
         customer = `cus_${sequence + 1}`,
         price = 'price_sm',
         paidAt = Date.now(),
+        isPaid = true,
+        interval = 'month',
         periodEnd = Date.now() + 30 * 24 * 60 * 60 * 1000
       }: {
         status?: string
         customer?: string
         price?: string
         paidAt?: number | null
+        /** False while the money of the invoice is still on its way. */
+        isPaid?: boolean
+        interval?: string
         periodEnd?: number
       } = {}
     ) => {
@@ -193,6 +225,8 @@ export const createFakeStripe = () => {
       if (invoice) {
         invoices.set(invoice, {
           customer,
+          subscription: id,
+          status: isPaid ? 'paid' : 'open',
           created: paidAt!,
           amountPaid: 100,
           paymentIntent: `pi_${sequence}`
@@ -206,14 +240,25 @@ export const createFakeStripe = () => {
         price,
         periodEnd,
         endedAt: null,
-        invoice
+        invoice,
+        interval,
+        cancelAtPeriodEnd: false
       }
       subscriptions.set(id, subscription)
       return subscription
     },
+    end: (subscription: Subscription) => {
+      subscription.status = 'canceled'
+      subscription.endedAt = Date.now()
+    },
     forget: (id: string) => subscriptions.delete(id),
-    failOn: (path: string, status: number, body: object = {}) => {
-      failure = { path, status, body }
+    failOn: (
+      path: string,
+      status: number,
+      body: object = {},
+      when: (call: Call) => boolean = () => true
+    ) => {
+      failure = { path, status, body, when }
     },
     onCall: (listener: typeof beforeAnswer) => {
       beforeAnswer = listener
@@ -223,6 +268,7 @@ export const createFakeStripe = () => {
       invoices.clear()
       checkouts.clear()
       refunds.length = 0
+      unrefundable.clear()
       calls.length = 0
       failure = null
       beforeAnswer = null

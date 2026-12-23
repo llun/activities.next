@@ -9,6 +9,7 @@ describe('getBillingConfig', () => {
     expect(getBillingConfig()).toEqual({
       secretKey: null,
       webhookSecret: null,
+      managedPayments: true,
       prices: {
         shared: { month: null, year: null },
         domain: { month: null, year: null }
@@ -27,10 +28,23 @@ describe('getBillingConfig', () => {
     expect(getBillingConfig()).toEqual({
       secretKey: 'sk_test_1',
       webhookSecret: null,
+      managedPayments: true,
       prices: {
         shared: { month: 'price_sm', year: 'price_sy' },
         domain: { month: 'price_dm', year: 'price_dy' }
       }
     })
+  })
+
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['true', true],
+    ['false', false],
+    [' FALSE ', false],
+    ['nonsense', true]
+  ])('takes managed payments %j as %s', (value, expected) => {
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS', value)
+    expect(getBillingConfig().managedPayments).toBe(expected)
   })
 })

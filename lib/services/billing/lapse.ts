@@ -1,4 +1,5 @@
 import { getConfig } from '@/lib/config'
+import { getBillingConfig } from '@/lib/config/billing'
 import {
   type BillingSubscription,
   LAPSE_NOTICES,
@@ -19,7 +20,7 @@ import {
 } from './access'
 import { withBillingLock } from './lock'
 import {
-  cancelStripeSubscription,
+  endStripeSubscription,
   recoverStripeSubscription,
   syncStripeSubscription
 } from './stripe/syncSubscription'
@@ -29,6 +30,7 @@ export const UNPAID_SIGN_UP_MS = 2 * DAY_MS
 
 // Each is a few requests to Stripe, and the sweep shares its time.
 const MAX_OVERDUE_PER_SWEEP = 20
+const MAX_ASKING_MS = 10_000
 
 // How long before the deletion the two warnings about it go out, and so the
 // least time an account gets after each.
@@ -176,6 +178,76 @@ const removeUnpaidSignUp = async (database: Database, accountId: string) => {
   }
 }
 
+type Handle = (accountId: string, step: () => Promise<unknown>) => Promise<void>
+
+// The plans Stripe charges for: a renewal or an end this server was never told
+// about, and the ones nobody can use any more.
+const askAboutCharges = async (
+  database: Database,
+  now: number,
+  handle: Handle
+) => {
+  const [overdue, unused] = await Promise.all([
+    database.getOverdueSubscriptions({
+      before: now - DAY_MS,
+      limit: MAX_OVERDUE_PER_SWEEP
+    }),
+    database.getSubscriptionsWithoutProfiles()
+  ])
+  if (overdue.length + unused.length === 0) return
+  if (!getBillingConfig().secretKey) {
+    logger.error({
+      message: 'Accounts are on paid plans, but no Stripe key is set',
+      accounts: overdue.length + unused.length
+    })
+    return
+  }
+  // A Stripe that hardly answers must not keep the rest of the sweep waiting.
+  const stopAt = performance.now() + MAX_ASKING_MS
+  for (const subscription of unused) {
+    if (performance.now() > stopAt) return
+    const { accountId, providerSubscriptionId } = subscription
+    await handle(accountId, () =>
+      endStripeSubscription(database, accountId, providerSubscriptionId!)
+    )
+  }
+  for (const { accountId, providerSubscriptionId } of overdue) {
+    if (performance.now() > stopAt) return
+    await handle(accountId, async () => {
+      const id = providerSubscriptionId!
+      if (await syncStripeSubscription(database, id)) return
+      // The keys changed, or it is a leftover of trying things out: a person
+      // has to decide what the account keeps.
+      logger.error({
+        message: 'Stripe does not know the subscription of a paid account',
+        accountId,
+        subscriptionId: id
+      })
+      await database.saveBillingEvent({
+        provider: 'stripe',
+        eventId: `unknown-${id}`,
+        type: 'subscription.unknown',
+        status: 'failed',
+        accountId,
+        error: 'Stripe does not know this subscription'
+      })
+      // Asked again in a day, after the others had their turn.
+      await withBillingLock(database, accountId, async () => {
+        const row = await database.getBillingSubscription({ accountId })
+        if (row?.providerSubscriptionId !== id) return
+        const { plan, status, provider, currentPeriodEnd } = row
+        await database.saveBillingSubscription({
+          accountId,
+          plan,
+          status,
+          provider,
+          currentPeriodEnd
+        })
+      })
+    })
+  }
+}
+
 /**
  * One pass over the accounts on a plan nobody pays for: sends the emails that
  * are due, deletes the accounts whose time is up, and drops sign-ups that were
@@ -187,7 +259,7 @@ export const sweepLapsedPlans = async (
   database: Database,
   now: number = Date.now()
 ): Promise<void> => {
-  const handle = async (accountId: string, step: () => Promise<unknown>) => {
+  const handle: Handle = async (accountId, step) => {
     try {
       await step()
     } catch (error) {
@@ -199,32 +271,7 @@ export const sweepLapsedPlans = async (
     }
   }
 
-  // A renewal or an end this server was never told about.
-  const overdue = await database.getOverdueSubscriptions({
-    before: now - DAY_MS,
-    limit: MAX_OVERDUE_PER_SWEEP
-  })
-  for (const { accountId, providerSubscriptionId } of overdue) {
-    await handle(accountId, async () => {
-      if (await syncStripeSubscription(database, providerSubscriptionId!)) {
-        return
-      }
-      // The keys changed, or it is a leftover of trying things out: a person
-      // has to decide what the account keeps.
-      logger.warn({
-        message: 'Stripe does not know the subscription of a paid account',
-        accountId
-      })
-    })
-  }
-  // Nobody can use these any more, or stop paying for them.
-  for (const subscription of await database.getSubscriptionsWithoutProfiles()) {
-    const id = subscription.providerSubscriptionId!
-    await handle(subscription.accountId, async () => {
-      await cancelStripeSubscription(id)
-      await syncStripeSubscription(database, id)
-    })
-  }
+  await askAboutCharges(database, now, handle)
 
   // shortcut: every lapsed account on each pass, and no more than one email
   // or step for each; page through them if they ever number in the thousands.

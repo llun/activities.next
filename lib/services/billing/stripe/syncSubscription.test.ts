@@ -4,7 +4,7 @@ import type { Actor } from '@/lib/types/domain/actor'
 import { createCheckout, createPortalUrl } from './checkout'
 import { createFakeStripe } from './fakeStripe.testUtils'
 import {
-  cancelStripeSubscription,
+  endStripeSubscription,
   recoverStripeSubscription,
   refreshStripeSubscription,
   syncStripeSubscription
@@ -112,10 +112,10 @@ describe('Stripe subscriptions', () => {
 
     it('keeps the customer of a member who comes back', async () => {
       const accountId = await signUp()
-      const { id } = fake.subscribe(soldTo(accountId), { customer: 'cus_back' })
-      await syncStripeSubscription(database, id)
-      await cancelStripeSubscription(id)
-      await syncStripeSubscription(database, id)
+      const first = fake.subscribe(soldTo(accountId), { customer: 'cus_back' })
+      await syncStripeSubscription(database, first.id)
+      fake.end(first)
+      await syncStripeSubscription(database, first.id)
       fake.calls.length = 0
       vi.stubEnv('ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS', 'false')
       await createCheckout(database, await getActor(accountId), 'month')
@@ -123,6 +123,31 @@ describe('Stripe subscriptions', () => {
       expect(sent.customer).toBe('cus_back')
       expect(sent).not.toHaveProperty('customer_email')
       expect(sent).not.toHaveProperty('managed_payments[enabled]')
+    })
+
+    it('starts over with the email when Stripe no longer has the customer', async () => {
+      const accountId = await signUp()
+      const first = fake.subscribe(soldTo(accountId), { customer: 'cus_gone' })
+      await syncStripeSubscription(database, first.id)
+      fake.end(first)
+      await syncStripeSubscription(database, first.id)
+      fake.calls.length = 0
+      fake.failOn(
+        'checkout',
+        400,
+        { error: { code: 'resource_missing' } },
+        ({ params }) => params.has('customer')
+      )
+      const actor = await getActor(accountId)
+      await expect(
+        createCheckout(database, actor, 'month')
+      ).resolves.toHaveProperty('url')
+      expect(fake.calls).toHaveLength(2)
+      expect(fake.calls[1].params.get('customer_email')).toBe(
+        actor.account!.email
+      )
+      fake.failOn('checkout', 400, { error: { code: 'parameter_invalid' } })
+      await expect(createCheckout(database, actor, 'month')).rejects.toThrow()
     })
 
     it('refuses who has nothing to pay', async () => {
@@ -248,7 +273,7 @@ describe('Stripe subscriptions', () => {
       const accountId = await signUp()
       const old = fake.subscribe(soldTo(accountId))
       await syncStripeSubscription(database, old.id)
-      await cancelStripeSubscription(old.id)
+      fake.end(old)
       await syncStripeSubscription(database, old.id)
       const next = fake.subscribe(soldTo(accountId))
       await syncStripeSubscription(database, next.id)
@@ -288,9 +313,68 @@ describe('Stripe subscriptions', () => {
       const { id } = fake.subscribe(soldTo(accountId))
       await syncStripeSubscription(database, id)
       expect(fake.refunds).toHaveLength(1)
+      // Stripe tells about the end too, and about one that never began.
+      await syncStripeSubscription(database, id)
+      await syncStripeSubscription(
+        database,
+        fake.subscribe(soldTo(accountId), {
+          status: 'incomplete',
+          paidAt: null
+        }).id
+      )
       await expect(getRow(accountId)).resolves.toMatchObject({
         plan: 'domain',
-        provider: 'manual'
+        provider: 'manual',
+        status: 'active',
+        lapsedAt: null
+      })
+    })
+
+    it('waits for the money of a payment that takes days', async () => {
+      const accountId = await signUp()
+      const { id, invoice } = fake.subscribe(soldTo(accountId), {
+        isPaid: false
+      })
+      await syncStripeSubscription(database, id)
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'pending',
+        paidPeriods: 0
+      })
+      fake.invoices.get(invoice!)!.status = 'paid'
+      await syncStripeSubscription(database, id)
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'active',
+        paidPeriods: 1
+      })
+    })
+
+    it('ends a second subscription only once its money is there to pay back', async () => {
+      const accountId = await signUp()
+      await syncStripeSubscription(
+        database,
+        fake.subscribe(soldTo(accountId)).id
+      )
+      const second = fake.subscribe(soldTo(accountId), { isPaid: false })
+      await syncStripeSubscription(database, second.id)
+      expect(second.status).toBe('active')
+      fake.invoices.get(second.invoice!)!.status = 'paid'
+      await syncStripeSubscription(database, second.id)
+      expect(second.status).toBe('canceled')
+      expect(fake.refunds).toHaveLength(1)
+    })
+
+    it('keeps the interval and an end that is planned', async () => {
+      const accountId = await signUp()
+      const subscription = fake.subscribe(soldTo(accountId), {
+        price: 'price_sy',
+        interval: 'year'
+      })
+      subscription.cancelAtPeriodEnd = true
+      await syncStripeSubscription(database, subscription.id)
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        billingInterval: 'year',
+        cancelAtPeriodEnd: true,
+        status: 'active'
       })
     })
 
@@ -320,6 +404,69 @@ describe('Stripe subscriptions', () => {
         `refund-${fake.refunds[0]}`,
         `refund-${fake.refunds[0]}`
       ])
+    })
+
+    it('ends a subscription whose payment cannot be paid back, and writes that down', async () => {
+      const subscription = fake.subscribe(soldTo('gone-4'))
+      const intent = fake.invoices.get(subscription.invoice!)!.paymentIntent
+      fake.unrefundable.add(intent)
+      await syncStripeSubscription(database, subscription.id)
+      expect(subscription.status).toBe('canceled')
+      await expect(
+        database.getBillingEventStatus({
+          provider: 'stripe',
+          eventId: `refund-${intent}`
+        })
+      ).resolves.toBe('failed')
+    })
+
+    it.each([429, 500])(
+      'does not end it when the refund may work later (%i)',
+      async (status) => {
+        const subscription = fake.subscribe(soldTo('gone-5'))
+        fake.failOn('refunds', status)
+        await expect(
+          syncStripeSubscription(database, subscription.id)
+        ).rejects.toThrow()
+        expect(subscription.status).toBe('active')
+      }
+    )
+
+    it('never touches what was sold without the mark of a checkout here', async () => {
+      const accountId = await signUp()
+      const free = await signUp()
+      const sold = [
+        fake.subscribe({ accountId: 'unknown' }),
+        fake.subscribe({ accountId, plan: 'domain' }),
+        fake.subscribe({ accountId: free }, { status: 'trialing' })
+      ]
+      for (const { id } of sold) {
+        await expect(syncStripeSubscription(database, id)).resolves.toBeNull()
+      }
+      expect(sold.map(({ status }) => status)).toEqual([
+        'active',
+        'active',
+        'trialing'
+      ])
+      expect(fake.refunds).toHaveLength(0)
+      for (const id of [accountId, free]) {
+        await expect(getRow(id)).resolves.toMatchObject({
+          status: 'pending',
+          plan: 'shared'
+        })
+      }
+    })
+
+    it('still knows its subscriptions after the server changed its host', async () => {
+      const accountId = await signUp()
+      const subscription = fake.subscribe(soldTo(accountId))
+      await syncStripeSubscription(database, subscription.id)
+      subscription.metadata.server = 'old.test'
+      fake.end(subscription)
+      await syncStripeSubscription(database, subscription.id)
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'canceled'
+      })
     })
 
     it('never touches what another server sold through the same Stripe account', async () => {
@@ -424,9 +571,44 @@ describe('Stripe subscriptions', () => {
       })
     })
 
+    it('counts a payment still on its way, but not one of another server', async () => {
+      const accountId = await signUp()
+      fake.subscribe({ ...soldTo(accountId), server: 'other.test' })
+      await expect(
+        recoverStripeSubscription(database, accountId)
+      ).resolves.toBe(false)
+      fake.subscribe(soldTo(accountId), { isPaid: false })
+      await expect(
+        recoverStripeSubscription(database, accountId)
+      ).resolves.toBe(true)
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'pending'
+      })
+    })
+
     it('says so when Stripe does not answer', async () => {
       fake.failOn('subscriptions/search', 503)
       await expect(recoverStripeSubscription(database, 'any')).rejects.toThrow()
+    })
+  })
+
+  describe('endStripeSubscription', () => {
+    it('pays back 14 days and saves the end', async () => {
+      const [recent, old] = [await signUp(), await signUp()]
+      const ended = [
+        fake.subscribe(soldTo(recent)),
+        fake.subscribe(soldTo(old), { paidAt: Date.now() - 15 * DAY_MS })
+      ]
+      for (const [index, accountId] of [recent, old].entries()) {
+        const { id } = ended[index]
+        await syncStripeSubscription(database, id)
+        await endStripeSubscription(database, accountId, id)
+        await endStripeSubscription(database, accountId, id)
+        await expect(getRow(accountId)).resolves.toMatchObject({
+          status: 'canceled'
+        })
+      }
+      expect(fake.refunds).toHaveLength(1)
     })
   })
 
@@ -441,6 +623,30 @@ describe('Stripe subscriptions', () => {
       await refreshStripeSubscription(database, accountId, 'cs_1')
       await expect(getRow(accountId)).resolves.toMatchObject({
         status: 'active'
+      })
+    })
+
+    it('goes by the plan it has when the checkout is not known', async () => {
+      const accountId = await signUp()
+      const subscription = fake.subscribe(soldTo(accountId))
+      await syncStripeSubscription(database, subscription.id)
+      subscription.status = 'past_due'
+      await refreshStripeSubscription(database, accountId, 'cs_unknown')
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'past_due'
+      })
+    })
+
+    it('gives nothing for a payment link that names the account', async () => {
+      const accountId = await signUp()
+      const { id } = fake.subscribe({})
+      fake.checkouts.set('cs_3', {
+        client_reference_id: accountId,
+        subscription: id
+      })
+      await refreshStripeSubscription(database, accountId, 'cs_3')
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'pending'
       })
     })
 

@@ -8,7 +8,7 @@ import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import type { Actor } from '@/lib/types/domain/actor'
 
-import { requestStripe } from './request'
+import { StripeError, type StripeParams, requestStripe } from './request'
 
 /** The page that Stripe sends people back to. */
 export const BILLING_PATH = '/settings/billing'
@@ -62,21 +62,31 @@ export const createCheckout = async (
     accountId: account.id,
     plan: row.plan
   }
-  return requestStripe('POST', 'checkout/sessions', Session, {
+  const params: StripeParams = {
     mode: 'subscription',
     line_items: [{ price, quantity: 1 }],
     client_reference_id: account.id,
     metadata,
     subscription_data: { metadata },
-    // One customer per account, whose payments are counted together.
-    ...(row.providerCustomerId
-      ? { customer: row.providerCustomerId }
-      : { customer_email: account.email }),
     success_url: `${returnUrl}?checkout={CHECKOUT_SESSION_ID}`,
     cancel_url: returnUrl,
     expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SECONDS,
     ...(managedPayments ? { managed_payments: { enabled: true } } : {})
-  })
+  }
+  const start = (payer: StripeParams) =>
+    requestStripe('POST', 'checkout/sessions', Session, { ...params, ...payer })
+  const byEmail = { customer_email: account.email }
+  if (!row.providerCustomerId) return start(byEmail)
+  try {
+    // One customer per account, whose payments are counted together.
+    return await start({ customer: row.providerCustomerId })
+  } catch (error) {
+    // Deleted in Stripe since then.
+    if (!(error instanceof StripeError) || error.code !== 'resource_missing') {
+      throw error
+    }
+    return start(byEmail)
+  }
 }
 
 /**

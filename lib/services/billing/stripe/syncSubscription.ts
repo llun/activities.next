@@ -79,12 +79,21 @@ const getSubscription = async (id: string): Promise<Subscription | null> => {
 }
 
 /**
- * Whether what carries `metadata` was sold by another server that uses the same
- * Stripe account. Its accounts are unknown here, which must not read as gone.
+ * Whose subscription it is, or null when this server did not sell it. The
+ * Stripe account may sell other things, also to people who type an account id
+ * of this server somewhere, so only two things count: the mark that checkout
+ * writes on every subscription, and a plan that was saved with it before (the
+ * server may have changed its host since).
  */
-export const isOfAnotherServer = (
-  metadata: Record<string, string> | null | undefined
-): boolean => Boolean(metadata?.server) && metadata?.server !== getConfig().host
+const getBuyer = async (
+  database: Database,
+  { id, metadata }: Subscription
+): Promise<string | null> =>
+  (await database.getAccountIdOfProviderSubscription({
+    provider: 'stripe',
+    providerSubscriptionId: id
+  })) ??
+  (metadata?.server === getConfig().host ? (metadata.accountId ?? null) : null)
 
 const getStatus = ({ status }: Subscription): BillingSubscriptionStatus => {
   switch (status) {
@@ -139,9 +148,66 @@ const countPaidPeriods = async (customer: string): Promise<number> => {
   return data.filter((invoice) => invoice.amount_paid > 0).length
 }
 
-// Gives back a payment nobody can use, then ends the subscription. In that
+// A payment method that takes days (a bank debit) makes the subscription
+// active before any money came. Stripe calls the first invoice paid only then.
+const wasEverPaid = async (subscription: string): Promise<boolean> => {
+  const { data } = await requestStripe('GET', 'invoices', Invoices, {
+    subscription,
+    status: 'paid',
+    limit: 1
+  })
+  return data.length > 0
+}
+
+const refund = async (
+  database: Database,
+  accountId: string,
+  paymentIntent: string
+): Promise<boolean> => {
+  try {
+    await requestStripe(
+      'POST',
+      'refunds',
+      Anything,
+      { payment_intent: paymentIntent },
+      `refund-${paymentIntent}`
+    )
+    return true
+  } catch (error) {
+    if (!(error instanceof StripeError)) throw error
+    if (error.code === 'charge_already_refunded') return true
+    // Worth another try: Stripe could not be reached, was busy or broken.
+    const { status } = error
+    if (!status || status < 400 || status >= 500 || status === 429) throw error
+    // Never possible (disputed, or a method without refunds). The
+    // subscription must still end, so it is written down for a person.
+    logger.error({
+      message: 'A payment has to be paid back by hand in Stripe',
+      accountId,
+      paymentIntent,
+      err: error
+    })
+    await database.saveBillingEvent({
+      provider: 'stripe',
+      eventId: `refund-${paymentIntent}`,
+      type: 'refund',
+      status: 'failed',
+      accountId,
+      error: error.message
+    })
+    return false
+  }
+}
+
+// Pays back a payment of the last 14 days, then ends the subscription. In that
 // order, so a failure in between is tried again while it still reads as live.
-const refundAndCancel = async (subscription: Subscription) => {
+const refundAndCancel = async (
+  database: Database,
+  accountId: string,
+  subscription: Subscription,
+  reason: string
+) => {
+  let refunded = 0
   if (subscription.latest_invoice) {
     const id = subscription.latest_invoice
     const invoice = await requestStripe(
@@ -158,30 +224,23 @@ const refundAndCancel = async (subscription: Subscription) => {
       )
       for (const { payment } of data) {
         if (!payment.payment_intent) continue
-        try {
-          await requestStripe(
-            'POST',
-            'refunds',
-            Anything,
-            { payment_intent: payment.payment_intent },
-            `refund-${payment.payment_intent}`
-          )
-        } catch (error) {
-          if (
-            !(error instanceof StripeError) ||
-            error.code !== 'charge_already_refunded'
-          ) {
-            throw error
-          }
+        if (await refund(database, accountId, payment.payment_intent)) {
+          refunded += 1
         }
       }
     }
   }
-  await cancelStripeSubscription(subscription.id)
+  await cancelSubscription(subscription.id)
+  logger.warn({
+    message: 'Ended a subscription nobody can use',
+    reason,
+    accountId,
+    subscriptionId: subscription.id,
+    refunded
+  })
 }
 
-/** Ends a subscription now, without giving money back. */
-export const cancelStripeSubscription = async (id: string): Promise<void> => {
+const cancelSubscription = async (id: string): Promise<void> => {
   try {
     await requestStripe(
       'DELETE',
@@ -216,26 +275,34 @@ const apply = async (
   const subscription = await getSubscription(subscriptionId)
   if (!subscription) return
   const live = isLive(subscription)
+  // Its money is still on the way; the event that it came follows.
+  if (live && !(await wasEverPaid(subscription.id))) return
   const [account, row] = await Promise.all([
     database.getAccountFromId({ id: accountId }),
     database.getBillingSubscription({ accountId })
   ])
-  if (!account || (live && (await hasOtherPlan(row, subscription)))) {
-    if (!live) return
-    logger.warn({
-      message: account
-        ? 'Refunding a second subscription of an account'
-        : 'Refunding a subscription whose account is gone',
-      accountId,
-      subscriptionId
-    })
-    await refundAndCancel(subscription)
+  if (!account) {
+    if (live) {
+      await refundAndCancel(database, accountId, subscription, 'no account')
+    }
+    return
+  }
+  if (live && (await hasOtherPlan(row, subscription))) {
+    await refundAndCancel(database, accountId, subscription, 'second plan')
     return
   }
 
   const isCurrent = row?.providerSubscriptionId === subscription.id
-  // An older subscription of the account ended: the newer one counts.
-  if (!live && row?.providerSubscriptionId && !isCurrent) return
+  // Another subscription of the account ended, or never began: the plan it has
+  // by other means (a newer one, or one an admin granted) counts.
+  if (
+    !live &&
+    row &&
+    !isCurrent &&
+    (row.providerSubscriptionId || row.status !== 'pending')
+  ) {
+    return
+  }
   const found = getPlan(subscription)
   if (!found && !row) return
 
@@ -290,20 +357,11 @@ const apply = async (
  */
 export const syncStripeSubscription = async (
   database: Database,
-  subscriptionId: string,
-  // Whose checkout it came from, when the caller knows.
-  buyerAccountId?: string | null
+  subscriptionId: string
 ): Promise<string | null> => {
   const subscription = await getSubscription(subscriptionId)
   if (!subscription) return null
-  if (isOfAnotherServer(subscription.metadata)) return null
-  const accountId =
-    subscription.metadata?.accountId ??
-    (await database.getAccountIdOfProviderSubscription({
-      provider: 'stripe',
-      providerSubscriptionId: subscription.id
-    })) ??
-    buyerAccountId
+  const accountId = await getBuyer(database, subscription)
   if (!accountId) return null
   await withBillingLock(database, accountId, () =>
     apply(database, accountId, subscription.id)
@@ -311,30 +369,62 @@ export const syncStripeSubscription = async (
   return accountId
 }
 
+/**
+ * Stops charging an account nobody can use any more, paying back what it paid
+ * in the last 14 days.
+ */
+export const endStripeSubscription = async (
+  database: Database,
+  accountId: string,
+  subscriptionId: string
+): Promise<void> => {
+  const subscription = await getSubscription(subscriptionId)
+  if (subscription && isLive(subscription)) {
+    await refundAndCancel(database, accountId, subscription, 'no profiles')
+  }
+  await syncStripeSubscription(database, subscriptionId)
+}
+
 const Found = z.object({ data: z.array(Subscription) })
 
 /**
  * Looks at Stripe for a payment of an account this server was never told
- * about. True when there is one, and the account now has its plan. Must not be
- * called behind the billing lock.
+ * about. True when there is one: the account now has its plan, or will once the
+ * money is there. Throws when Stripe cannot be asked. Must not be called behind
+ * the billing lock.
  */
 export const recoverStripeSubscription = async (
   database: Database,
   accountId: string
 ): Promise<boolean> => {
-  if (!getBillingConfig().secretKey) return false
   const { data } = await requestStripe('GET', 'subscriptions/search', Found, {
     // Account ids are UUIDs; anything else must not reach the query.
-    query: `metadata['accountId']:'${accountId.replace(/[^\w-]/g, '')}'`
+    query: `metadata['accountId']:'${accountId.replace(/[^\w-]/g, '')}'`,
+    limit: 100
   })
-  const paid = data.find(isLive)
-  return Boolean(paid && (await syncStripeSubscription(database, paid.id)))
+  for (const subscription of data.filter(isLive)) {
+    if (await syncStripeSubscription(database, subscription.id)) return true
+  }
+  return false
 }
 
 const CheckoutSession = z.object({
   client_reference_id: z.string().nullish(),
   subscription: reference
 })
+
+const getCheckout = async (id: string) => {
+  try {
+    return await requestStripe(
+      'GET',
+      `checkout/sessions/${encodeURIComponent(id)}`,
+      CheckoutSession
+    )
+  } catch (error) {
+    if (error instanceof StripeError && error.status === 404) return null
+    throw error
+  }
+}
 
 /**
  * Brings the account's plan up to date when its owner asks, for the page they
@@ -346,16 +436,10 @@ export const refreshStripeSubscription = async (
   accountId: string,
   checkoutId?: string
 ): Promise<void> => {
-  if (checkoutId) {
-    const session = await requestStripe(
-      'GET',
-      `checkout/sessions/${encodeURIComponent(checkoutId)}`,
-      CheckoutSession
-    )
-    if (session.client_reference_id === accountId && session.subscription) {
-      await syncStripeSubscription(database, session.subscription, accountId)
-      return
-    }
+  const session = checkoutId ? await getCheckout(checkoutId) : null
+  if (session?.client_reference_id === accountId && session.subscription) {
+    await syncStripeSubscription(database, session.subscription)
+    return
   }
   const row = await database.getBillingSubscription({ accountId })
   if (row?.providerSubscriptionId) {

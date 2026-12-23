@@ -79,6 +79,7 @@ describe('getLapseStep', () => {
 
 describe('sweepLapsedPlans', () => {
   const { database, db, prepare, destroy } = createTestDatabase()
+  const fake = createFakeStripe()
   let sequence = 0
 
   beforeAll(async () => {
@@ -90,6 +91,14 @@ describe('sweepLapsedPlans', () => {
     vi.mocked(sendMail).mockReset()
     config.email = { type: 'smtp', serviceFromAddress: 'noreply@llun.test' }
     await db.deleteFrom('billing_subscriptions').execute()
+    fake.reset()
+    stripe.current = fake
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_1')
+    vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', 'price_sm')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   afterAll(async () => {
@@ -352,18 +361,6 @@ describe('sweepLapsedPlans', () => {
   })
 
   describe('with Stripe', () => {
-    const fake = createFakeStripe()
-
-    beforeEach(() => {
-      fake.reset()
-      stripe.current = fake
-      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_1')
-      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', 'price_sm')
-    })
-    afterEach(() => {
-      vi.unstubAllEnvs()
-    })
-
     const soldTo = (accountId: string) => ({ server: 'llun.test', accountId })
     const getRow = (accountId: string) =>
       database.getBillingSubscription({ accountId })
@@ -433,6 +430,40 @@ describe('sweepLapsedPlans', () => {
         lapsedAt: Math.floor(soon / 1000) * 1000
       })
       expect(fake.calls.some(({ path }) => path.includes('sub_3'))).toBe(false)
+    })
+
+    it('writes down a plan Stripe does not know, and goes on with the others', async () => {
+      const [lost, ended] = [await createAccount(), await createAccount()]
+      const soon = Date.now() + DAY_MS
+      const { id } = await subscribe(lost, soon)
+      fake.forget(id)
+      fake.end(await subscribe(ended, soon))
+      const sweep = () => sweepLapsedPlans(database, Date.now() + 3 * DAY_MS)
+      const before = (await getRow(lost))!
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await sweep()
+      await expect(getRow(ended)).resolves.toMatchObject({ status: 'canceled' })
+      const after = (await getRow(lost))!
+      expect(after).toEqual({ ...before, updatedAt: expect.any(Number) })
+      expect(after.updatedAt).toBeGreaterThan(before.updatedAt)
+      await expect(
+        database.getBillingEventStatus({
+          provider: 'stripe',
+          eventId: `unknown-${id}`
+        })
+      ).resolves.toBe('failed')
+    })
+
+    it('neither asks nor deletes while the keys are missing', async () => {
+      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', '')
+      const [lapsed, unpaid] = [await warnedLapse(), await signUpUnpaid()]
+      await subscribe(await createAccount(), Date.now() + DAY_MS)
+      await sweepLapsedPlans(database, Date.now() + 4 * DAY_MS)
+      expect(fake.calls).toHaveLength(0)
+      expect((await getProfile(lapsed)).deletionStatus).toBeFalsy()
+      await expect(
+        database.getAccountFromId({ id: unpaid })
+      ).resolves.toBeTruthy()
     })
 
     it('stops charging an account whose last profile is gone', async () => {

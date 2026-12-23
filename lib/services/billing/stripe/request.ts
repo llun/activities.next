@@ -5,7 +5,7 @@ import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 const API = 'https://api.stripe.com/v1'
 // Pinned, so an answer keeps its shape whatever version the Stripe account
-// defaults to. Managed Payments needs 2026-04-22 or later.
+// defaults to. Managed Payments needs 2025-03-31.basil or later.
 const API_VERSION = '2026-12-16.endive'
 const TIMEOUT_MS = 8_000
 const MAX_ANSWER_BYTES = 2 * 1024 * 1024

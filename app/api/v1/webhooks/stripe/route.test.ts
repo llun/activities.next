@@ -126,20 +126,21 @@ describe('POST /api/v1/webhooks/stripe', () => {
     }
   })
 
-  it('finds the account through the checkout when the subscription does not name it', async () => {
-    const [ours, theirs] = [await signUp(), await signUp()]
-    const complete = (accountId: string, server: string) =>
+  it('gives nothing for a checkout that only names the account', async () => {
+    const accountId = await signUp()
+    const { id, status } = fake.subscribe({})
+    await expect(
       send(
         event('checkout.session.completed', {
-          subscription: fake.subscribe({}).id,
+          subscription: id,
           client_reference_id: accountId,
-          metadata: { server }
+          metadata: { server: 'llun.test' }
         })
       )
-    await expect(complete(ours, 'llun.test')).resolves.toBe(200)
-    await expect(complete(theirs, 'other.test')).resolves.toBe(200)
-    await expect(getStatus(ours)).resolves.toBe('active')
-    await expect(getStatus(theirs)).resolves.toBe('pending')
+    ).resolves.toBe(200)
+    await expect(getStatus(accountId)).resolves.toBe('pending')
+    expect(status).toBe('active')
+    expect(fake.refunds).toHaveLength(0)
   })
 
   it('works an event off once', async () => {
