@@ -1,0 +1,550 @@
+app/(timeline)/(home)/page.tsx
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 12
+  s_a791e9d93e67fd::t_15f682a63d0367 80,83-84,95
+lib/services/actors/resolveAccountTarget.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 146-147,151-152,170-171
+app/api/v1/instance/activity/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 2-3,6,31-40
+lib/services/quotes/fetchQuoteTargetForCreate.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 46,67,82-83,147-148,155-156
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 15
+lib/database/domains/search/accounts.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 314-315,350,354
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 26,351-353
+app/api/v1/accounts/aliases/route.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 109-113
+lib/services/guards/getSenderPublicKey.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 444-445,462,493-494,522-523,526-527,531
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 499-501
+lib/jobs/sendQuoteRejectJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 50,54-57
+app/api/v1/directory/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+  s_a791e9d93e67fd::t_15f682a63d0367 47,49-50
+lib/services/mastodon/getMastodonTag.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 2
+  s_a791e9d93e67fd::t_15f682a63d0367 5-9,22-24,28
+app/(nosidebar)/auth/signup/page.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 50-51
+app/api/v1/accounts/migration/route.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 134-138
+app/(nosidebar)/authorize_interaction/page.tsx
+  s_a791e9d93e67fd::t_16b4f47788fdf0 118-122
+lib/jobs/dispatchCreateNoteOrPollJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 52-53,69-70,77-78
+lib/actions/handleQuoteRequest.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 96-97
+lib/jobs/likeJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 54-58
+lib/jobs/sendFlagJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 44-48
+app/api/v1/polls/[id]/route.ts
+  s_a791e9d93e67fd::t_b2c010246e9c34 65-66
+app/api/v1/trends/tags/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+  s_a791e9d93e67fd::t_15f682a63d0367 1,40,44-45,58-64
+lib/database/domains/actor/counters.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 124-141,146-198,202-207
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 4,20-23,142-145
+lib/database/domains/status/types.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 163-165,183-184
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 18
+lib/database/domains/timeline/types.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 4,21-23,74-77
+app/(timeline)/(home)/page.test.tsx
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 80-83
+lib/actions/createFollower.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 40-41
+lib/components/admin/domains/DomainFeaturesBox.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 24-25
+lib/database/domains/instanceActivity/types.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 5,31-33
+lib/database/domains/suggestion/types.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 4,18-19
+lib/services/quotes/verifyRemoteQuote.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 26-27,56-57,64,84-85,94-96,137-138
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 67,164
+lib/actions/applyRemoteBlock.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 13,19-20,26-27
+app/api/v1/instance/peers/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 6,43-44,60-61
+lib/services/accounts/registerAccount.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 61-62
+app/api/v1/accounts/[id]/remote-statuses/route.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 69-73
+lib/services/statuses/fetchEphemeralRemoteStatus.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 253,289,312,328,347
+  s_a791e9d93e67fd::t_ada39783738f85 96
+lib/services/quotes/verifyQuoteInstrument.ts
+  s_a791e9d93e67fd::t_7813c7a198f610 19-20
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 7,49
+  s_a791e9d93e67fd::t_16b4f47788fdf0 40-41
+app/(timeline)/(policies)/PolicyDocumentPage.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 49-50
+app/api/v1/tags/[tag]/follow/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 6
+lib/services/mastodon/instance.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 67,86-87,99,118,135,150
+lib/jobs/sendQuoteRequestJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 37-40,44
+lib/jobs/paidDomainSigning.test.ts
+  s_a791e9d93e67fd::t_0205b05a609e6e 1-2,40-41
+  s_a791e9d93e67fd::t_2728907d6d959c 3-39,42-259
+app/(timeline)/[actor]/[status]/page.tsx
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 403,504,532,627-628
+lib/services/actors/resolveAccountTarget.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 247-251,260,274,287,300,314,329,347,363,368,384,401,415,427,441,461,476,495
+app/api/v1/tags/[tag]/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 69,88,93,118
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 4,9
+lib/services/mastodon/getRemoteActorStatuses.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 98,178,197,222-227,235-240,249-254
+lib/services/trends/tagHistory.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 52,56-57,71
+lib/services/guards/ActivityPubVerifyGuard.rfc9421.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 217-218,566-567,629-630
+lib/services/domains/localScope.ts
+  s_a791e9d93e67fd::t_0eca0881911c4a 1-70
+lib/jobs/createPollJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 108-109,194
+lib/jobs/moveFollowerJob.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 279
+lib/services/mastodon/getRemoteActorStatuses.ts
+  s_a791e9d93e67fd::t_7813c7a198f610 14-15
+  s_a791e9d93e67fd::t_16b4f47788fdf0 33,46-50
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 6
+lib/services/polls/syncRemotePoll.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 478
+migrations/schema.sqlite.sql
+  s_a791e9d93e67fd::t_a6bbec99007249 299
+lib/services/domains/localScope.test.ts
+  s_a791e9d93e67fd::t_667f1851695518 287-292
+  s_a791e9d93e67fd::t_096ce42b8774d9 90-109
+  s_a791e9d93e67fd::t_11838e3d646cf2 2-3,7-8,15-17
+  s_a791e9d93e67fd::t_5d55b3f24d8dff 274,280
+  s_a791e9d93e67fd::t_f3522cd7566df9 1,4-6,9-14,18-89,110-189,191-222,246-273,275-279,281-286,293-416
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 190,223-245
+lib/actions/handleQuoteResponse.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 20-21,48-49,125-126
+lib/database/domains/suggestion/queries.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 2,9
+  s_a791e9d93e67fd::t_15f682a63d0367 1,14,77-88
+  s_a791e9d93e67fd::t_a3e0ceafe9e7c9 89
+lib/services/quotes/fetchQuoteTargetForCreate.test.ts
+  s_a791e9d93e67fd::t_4d0505b499a9eb 410
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 5,103,147,180,202,224,236,248,260,284,297,309,330,351,375
+  s_a791e9d93e67fd::t_c3424f1517c1a0 46-47
+lib/jobs/receiveFlagJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 102-106
+app/api/v1/accounts/search/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 53
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 135,176,280,283,308,336,373,393,438,441,467,497,522,570,596,624
+lib/services/email/sender.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 28-31,37
+lib/services/email/sender.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 28-29
+  s_a791e9d93e67fd::t_088b72ab8c13ff 67-72
+lib/services/mastodon/instance.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 61,63-64,82-83,85-86,90-93
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3-7
+lib/services/federation/getFederationSigningActor.test.ts
+  s_a791e9d93e67fd::t_667f1851695518 51
+  s_a791e9d93e67fd::t_2c5f2ccfdc758b 11-12,62-114
+app/api/v1/instance/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 124-125
+lib/services/trends/trendingTagsCache.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 21
+lib/services/domains/contactProfile.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 1-29
+migrations/schema.sql
+  s_a791e9d93e67fd::t_d6529f9147ac4c 566-568
+lib/actions/like.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 18,23-24,40-41
+app/api/v1/featured_tags/suggestions/route.ts
+  s_a791e9d93e67fd::t_ada39783738f85 34
+  s_a791e9d93e67fd::t_15f682a63d0367 1,36
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 6
+app/api/users/[username]/inbox/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 31,562-565,568-571
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 386-387,443-444
+  s_a791e9d93e67fd::t_16b4f47788fdf0 220-226,335-337,521-522,544-548,561,567
+lib/database/domains/trends/types.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 4,28-29,35-36,40-41
+lib/jobs/sendUnblockJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 32,37-40
+app/api/v1/suggestions/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+  s_a791e9d93e67fd::t_15f682a63d0367 1,29-30
+app/api/v1/statuses/[id]/context/route.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 96-100
+app/api/v1/accounts/lookup/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 531-533,571-573
+app/api/v1/tags/[tag]/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 8
+lib/services/imports/overwrite.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 182-183
+lib/services/trends/tagHistory.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 42-43,47-48
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 2
+lib/jobs/updateNoteJob.ts
+  s_a791e9d93e67fd::t_b2c010246e9c34 397
+docs/architecture.md
+  s_a791e9d93e67fd::t_227440ebf63d97 351
+lib/database/utils/counter.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 48-50
+app/api/v1/admin/domains/[domain]/route.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 185-199
+  s_a791e9d93e67fd::t_af792153842ba1 155-184,200-205
+app/(timeline)/[actor]/getProfileData.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 1147-1148
+app/(nosidebar)/auth/signin/page.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 38-39
+lib/database/domains/search/hashtags.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 29-32,311-314
+  s_a791e9d93e67fd::t_15f682a63d0367 49-50,298,300-310,315-319,322
+app/api/v1/accounts/lookup/route.ts
+  s_a791e9d93e67fd::t_b2c010246e9c34 196-202,231-232,245-249
+lib/actions/blockActor.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 126-127
+lib/services/statuses/parentBackfill.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 8,201-204,220-227
+lib/services/trends/trendingStatuses.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 111,168,206,239,251,259,267,304,319,363
+migrations/20261223094537_add_domain_contact_and_sender.ts
+  s_a791e9d93e67fd::t_df9e271a6c1db9 1-2,8-9,17-19,38
+  s_a791e9d93e67fd::t_b6dc31606b5188 3-7,10-16,20-37
+lib/database/domains/search/documents.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 240-242,270
+lib/services/statuses/getReadableStatusForAction.allowlist.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 140-141
+lib/database/domains/moderation/adminAccounts.ts
+  s_a791e9d93e67fd::t_fa1246298418a0 94,112-122
+lib/services/wellknown/index.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 325
+app/api/v1/tags/[tag]/follow/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3,5
+  s_a791e9d93e67fd::t_15f682a63d0367 58-59,63
+app/api/v1/instance/peers/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 31,33-34
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 2
+lib/services/guards/ActivityPubVerifyGuard.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 690,702
+  s_a791e9d93e67fd::t_7813c7a198f610 691,703
+lib/database/domains/instanceActivity/queries.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 3,184-185,197-207,211-216
+  s_a791e9d93e67fd::t_ada39783738f85 1,11-14
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 2,208-210
+lib/services/trends/trendingTagsCache.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 1,51,56-61,68,77-78
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+lib/jobs/deleteActorJob.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 404-406
+lib/services/statuses/fetchEphemeralRemoteStatus.ts
+  s_a791e9d93e67fd::t_7813c7a198f610 38-39
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 125,136-137
+lib/services/imports/importRow.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 101-102,261
+lib/services/queue/type.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 8-12
+app/api/v1/admin/domains/[domain]/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 71-72,99-101,235-241
+  s_a791e9d93e67fd::t_d2830c05febd77 242
+lib/services/quotes/persistInboundQuoteEdge.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 30,45-46,69,75,92-94,123-126,165-166,172-173,224,242,250-251
+lib/database/domains/actor/rows.ts
+  s_a791e9d93e67fd::t_1804942d5b8441 235
+lib/services/timelines/localPublicCount.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+  s_a791e9d93e67fd::t_15f682a63d0367 1,12-14,26,44-45,47-50,58-59
+lib/database/domains/actor/mastodon.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 243-244,283-285
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 24
+lib/services/billing/setup.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 7-20,30-31,38-39,41-44,95-96,103-114,138-140
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+lib/database/domains/actor/types.ts
+  s_a791e9d93e67fd::t_1804942d5b8441 50-51,299-301
+  s_a791e9d93e67fd::t_15f682a63d0367 5,80-81,380
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 381
+app/api/v1/accounts/[id]/block/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 109-110
+app/api/v1/timelines/tag/[hashtag]/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 11
+app/api/v2/instance/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 71
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 170-172
+lib/services/statuses/parentBackfill.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 80,85,124,160-161,165,170
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 6
+app/api/v1/statuses/[id]/thread/route.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 144-148
+lib/services/rss/feeds.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+  s_a791e9d93e67fd::t_15f682a63d0367 188,199
+lib/components/admin/domains/DomainSettings.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 87-88
+lib/services/domains/domainAudience.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 13-14
+app/api/v1/polls/[id]/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 465-466
+lib/services/guards/ActivityPubVerifyGuard.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 469-470
+app/api/inbox/route.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 168-174,240-246
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 10,13
+lib/services/wellknown/nodeinfo.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 99,123,144,168,192
+app/api/v2/instance/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 130-131
+lib/services/pds/hostingPolicy.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 56-57
+lib/services/actors/refreshRemoteActor.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 3,62,122,147
+app/api/v2/search/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 569-570,581,600,626-627,634,640-641,659-660,671,709,857,885-886,895-896,909-910
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 8,21,862-871
+lib/jobs/updateActorJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 39-44
+lib/services/timelines/localPublicCount.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 45,55,67,79,82,89-90,112
+  s_a791e9d93e67fd::t_4d0505b499a9eb 91,98-99
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 33-39,46-48,58-60,70-72,114-116
+lib/services/federation/statusDelivery.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 101-102
+app/api/v1/admin/domains/schema.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 20-21,34-35,77,83,96-101
+  s_a791e9d93e67fd::t_e050af2d04af1a 102-103
+lib/services/domains/domainIdentityCache.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 15-16,55-56
+app/api/v1/statuses/[id]/translate/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 153
+lib/jobs/sendQuoteRevokeJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 51,63-66
+app/api/v2/suggestions/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 1,28-29
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+app/api/v1/accounts/[id]/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 185-186
+lib/services/statuses/getReadableStatusForAction.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 84-85,116
+lib/actions/utils.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 9-12,29-30
+lib/actions/followActor.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 64
+lib/jobs/followTimelineBackfillJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 164,250-251
+lib/services/domains/domainIdentity.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 52-57,86-87,117-121
+app/api/inbox/route.test.ts
+  s_a791e9d93e67fd::t_667f1851695518 98,109,112,142,150-152
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 5-8,153-170
+  s_a791e9d93e67fd::t_6f82fcbc7b410c 18,20,171
+lib/services/quotes/resolveQuoteForCreate.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 52
+app/api/well-known/webfinger/route.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 7
+  s_a791e9d93e67fd::t_bd9ade001efaaf 11-14,25-26,32,143-187
+app/(timeline)/[actor]/getProfileData.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 763-767
+lib/services/wellknown/webfinger.ts
+  s_a791e9d93e67fd::t_fa1246298418a0 155-158,187,191
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+lib/database/domains/servedDomain/queries.ts
+  s_a791e9d93e67fd::t_3f8bbb4bf6488d 85-86,124-125,158-159,169-170,502-511,532
+app/api/v1/tags/[tag]/feature/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 95
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3,8
+  s_a791e9d93e67fd::t_ada39783738f85 84
+app/api/v1/tags/[tag]/unfollow/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3,5
+  s_a791e9d93e67fd::t_15f682a63d0367 58-59,63
+lib/components/admin/domains/DomainBareHandleBox.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 23-24
+lib/jobs/sendQuoteAcceptJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 53,57-60
+app/api/v1/accounts/[id]/route.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 59-63
+lib/services/polls/syncRemotePoll.ts
+  s_a791e9d93e67fd::t_7813c7a198f610 52-55
+  s_a791e9d93e67fd::t_b2c010246e9c34 48-49,209-210
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 4
+lib/jobs/moveActorJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 163
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 164-165
+lib/database/domains/trends/queries.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 52-56,58-60,75,78,107,114-116,143,154
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 20-24
+app/api/v1/accounts/[id]/followCollectionHandler.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 209,279,289,305-309
+lib/services/domains/adminDomains.ts
+  s_a791e9d93e67fd::t_3f8bbb4bf6488d 67-68
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 31
+  s_a791e9d93e67fd::t_15f682a63d0367 163-166,179,333,387-400,402,492-499,519-521
+  s_a791e9d93e67fd::t_142f9223870023 522
+lib/services/accounts/migration/outgoingMove.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 113,123-124,196
+app/api/v1/accounts/search/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 100
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 195-196,201-202,210-214
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 16,93
+app/api/v1/reports/route.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 215
+app/api/v1/tags/[tag]/unfeature/route.ts
+  s_a791e9d93e67fd::t_ada39783738f85 65
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3,8
+  s_a791e9d93e67fd::t_15f682a63d0367 76
+lib/jobs/fetchRemoteStatusJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 375-377
+app/api/v1/trends/statuses/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+  s_a791e9d93e67fd::t_15f682a63d0367 1,38
+lib/database/domains/timeline/localPublic.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 40-43,48-50,171-175,209-211
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 5-8
+lib/services/trends/trendingStatuses.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 1,16,47,51-52
+app/(timeline)/tags/[tag]/page.tsx
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 8
+  s_a791e9d93e67fd::t_15f682a63d0367 55,64,75
+app/api/v1/accounts/[id]/statuses/route.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 364
+lib/database/domains/search/statuses.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 42-45
+  s_a791e9d93e67fd::t_15f682a63d0367 720-721,741-745,878,957
+lib/services/wellknown/nodeinfo.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 154-156,205-207
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 7
+lib/services/auth/authServiceName.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 15-16
+app/api/v1/accounts/[id]/statuses/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 863
+app/api/v1/directory/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 6
+app/api/v1/timelines/public/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 1,80,92
+lib/database/kysely/visibility/domainScope.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 34,48,64
+  s_a791e9d93e67fd::t_15f682a63d0367 1-6,52-53,60,71
+  s_a791e9d93e67fd::t_0eca0881911c4a 7-33,35-47,49-51,54-59,61-63,65-70,72-78
+app/(timeline)/PublicFooter.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 31-32
+lib/jobs/processForwardedActivityJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 116,239
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 117-118
+app/api/v1/emails/confirmations/route.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 562-563
+lib/database/domains/search/types.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 6
+  s_a791e9d93e67fd::t_15f682a63d0367 63-65,73-74,100-102
+lib/actions/like.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 188-189
+lib/database/domains/actor/federationSigner.ts
+  s_a791e9d93e67fd::t_1804942d5b8441 11,138-140,142-143
+lib/services/federation/statusDelivery.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 226
+lib/database/kysely/db.ts
+  s_a791e9d93e67fd::t_a6bbec99007249 556,562
+lib/services/billing/setup.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 4,38
+  s_a791e9d93e67fd::t_15f682a63d0367 21-22,34,45-48,66-71
+lib/actions/emojiReaction.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 212-214,243-244
+app/api/v1/tags/[tag]/unfollow/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 6
+app/api/v2/search/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 80
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 270,278,317,325,332,500,508,527,547,566,574,1677,1876,1884,2173,2180,2256
+app/api/v1/followed_tags/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 58-60
+  s_a791e9d93e67fd::t_ada39783738f85 45-46,48
+  s_a791e9d93e67fd::t_15f682a63d0367 1
+lib/database/domains/status/hashtags.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 31
+  s_a791e9d93e67fd::t_15f682a63d0367 118,138-143,285,287-303
+lib/jobs/sendBlockJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 33,38-41
+lib/jobs/updateActorJob.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 34-35,41
+lib/database/domains/servedDomain/types.ts
+  s_a791e9d93e67fd::t_3f8bbb4bf6488d 42-46,100-101,182-184
+lib/actions/unfollowActor.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 75
+app/manifest.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 17-18
+docs/environment-variables.md
+  s_a791e9d93e67fd::t_227440ebf63d97 218,318
+  s_a791e9d93e67fd::t_60de1fb923ff8a 214-217
+lib/jobs/emojiReactionJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 52-56
+docs/maintenance.md
+  s_a791e9d93e67fd::t_227440ebf63d97 1391-1394
+lib/services/suggestions/getSuggestionAccounts.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 1,23,36-37,41-42
+lib/database/domains/timeline/queries.ts
+  s_a791e9d93e67fd::t_ada39783738f85 64-65,71,336-337
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 19
+  s_a791e9d93e67fd::t_15f682a63d0367 77,89,346-347,381-382,386,389
+lib/jobs/createAnnounceJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 84-86,145-149
+app/api/v1/instance/route.ts
+  s_a791e9d93e67fd::t_15f682a63d0367 56,71
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 69-70
+lib/services/federation/getFederationSigningActor.ts
+  s_a791e9d93e67fd::t_b2c010246e9c34 4,63-75
+  s_a791e9d93e67fd::t_1804942d5b8441 2,11,13-18,20-22,26,28-34,36-43,53-54,56
+  s_a791e9d93e67fd::t_16b4f47788fdf0 9-10,12
+lib/actions/blockActor.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 48-49
+lib/components/admin/domains/DomainBlueskyHostingBox.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 23-24
+app/api/v1/timelines/tag/[hashtag]/route.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 3
+  s_a791e9d93e67fd::t_15f682a63d0367 134,152
+app/api/v1/followed_tags/route.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 6
+lib/services/quotes/resolveQuoteForCreate.test.ts
+  s_a791e9d93e67fd::t_a1fcc77a6f2170 111
+lib/services/domains/adminDomainTypes.ts
+  s_a791e9d93e67fd::t_ada39783738f85 103-104,134
+  s_a791e9d93e67fd::t_15f682a63d0367 46-49,105-107,148
+  s_a791e9d93e67fd::t_bcd88ba3e7a9f3 108-109
+lib/services/statuses/getReadableStatusForAction.test.ts
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 200-201,209-210,243-244,373-374,391-392,522-523,539-540,554-555
+lib/jobs/forwardActivityJob.ts
+  s_a791e9d93e67fd::t_0399e9cceb33aa 39-42,45-48
+lib/services/quotes/verifyQuoteInstrument.test.ts
+  s_a791e9d93e67fd::t_ada39783738f85 35
+  s_a791e9d93e67fd::t_4cfa1f2a6b807f 4
+lib/jobs/createNoteJob.ts
+  s_a791e9d93e67fd::t_16b4f47788fdf0 153-157,222,249-250,366
+app/api/v1/statuses/[id]/translate/route.ts
+  s_a791e9d93e67fd::t_b7b54168f5fc9d 57
+app/layout.test.tsx
+  s_a791e9d93e67fd::t_ada39783738f85 20-21
+app/api/v1/instance/activity/route.test.ts
+  s_a791e9d93e67fd::t_c1deeb35fda0c7 3-7,49-69
+lib/database/domains/actor/actorFederationSigner.test.ts
+  s_a791e9d93e67fd::t_7ebb98acb76d82 64-85
+lib/services/domains/domainIdentity.test.ts
+  s_a791e9d93e67fd::t_6f175eaa678941 88-89,270-298
+migrations/index.ts
+  s_a791e9d93e67fd::t_41d71699bb6c04 64,142-143
+migrations/names.ts
+  s_a791e9d93e67fd::t_afc4af2ff43537 64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dbe4179c19aeff2850c391fc44de5a90ebaf6274",
+  "prompts": {},
+  "sessions": {
+    "s_a791e9d93e67fd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec88dfd8-efb9-42aa-972a-804469d44a65",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}

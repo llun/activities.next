@@ -1,0 +1,21 @@
+docs/architecture.md
+  s_a791e9d93e67fd::t_9023214d802e98 351
+docs/environment-variables.md
+  s_a791e9d93e67fd::t_5ccd258964a53d 318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e94d117f26f1cd697b20ffee696d2e16cee0fc9",
+  "prompts": {},
+  "sessions": {
+    "s_a791e9d93e67fd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec88dfd8-efb9-42aa-972a-804469d44a65",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
