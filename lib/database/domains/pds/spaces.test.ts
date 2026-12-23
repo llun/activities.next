@@ -327,6 +327,7 @@ describe('PDS spaces database domain', () => {
         committed: true,
         spaceId: space.id,
         update: null,
+        isWriterUnanswered: false,
         deletedBlobStorageKeys: []
       })
 
@@ -885,7 +886,7 @@ describe('PDS spaces database domain', () => {
       }: {
         skey?: string
         ops?: CommitPdsSpaceWriteParams['ops']
-        mayWrite?: (policy: string | null) => boolean
+        mayWrite?: (policy: string | null) => boolean | 'unanswered'
       } = {}
     ) =>
       database.commitPdsSpaceWrite({
@@ -1098,6 +1099,19 @@ describe('PDS spaces database domain', () => {
       // Refused or not, the account's own commit stands.
       expect(await listUris(did)).toEqual([space.uri])
 
+      // One the policy leaves to an app is not counted yet, and that is said.
+      const waiting = await createRepo()
+      expect(
+        await writeCopy(waiting, authority, { mayWrite: () => 'unanswered' })
+      ).toMatchObject({
+        committed: true,
+        update: null,
+        isWriterUnanswered: true
+      })
+      expect(await database.listPdsSpaceWriters({ spaceId: space.id })).toEqual(
+        []
+      )
+
       const other = await createRepo()
       await writeCopy(other, authority, { mayWrite: () => true })
       expect(
@@ -1132,7 +1146,15 @@ describe('PDS spaces database domain', () => {
       const space = await createSpace(authority)
       const record = (
         repoRev: string,
-        { uri = space.uri, mayWrite = true, writerDid = 'did:plc:friend' } = {}
+        {
+          uri = space.uri,
+          mayWrite = true,
+          writerDid = 'did:plc:friend'
+        }: {
+          uri?: string
+          mayWrite?: boolean | 'unanswered'
+          writerDid?: string
+        } = {}
       ) =>
         database.recordPdsSpaceWriter({
           authorityDid: authority,
@@ -1147,6 +1169,9 @@ describe('PDS spaces database domain', () => {
       expect(await record('3kaaaaaaaaaa2', { mayWrite: false })).toEqual({
         status: 'forbidden'
       })
+      expect(await record('3kaaaaaaaaaa2', { mayWrite: 'unanswered' })).toEqual(
+        { status: 'unanswered' }
+      )
       expect(await record('3kaaaaaaaaaa2', { uri: `${space.uri}x` })).toEqual({
         status: 'notFound'
       })

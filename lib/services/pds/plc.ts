@@ -57,6 +57,8 @@ export type PlcClientOptions = {
   directory?: string
   fetch?: SafeRemoteFetch
   timeoutMs?: number
+  /** One deadline for the whole call: the timeout above is per phase. */
+  signal?: AbortSignal
 }
 
 export class PlcDirectoryError extends Error {
@@ -362,6 +364,7 @@ const request = async ({
       maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
       reuseConnections: true,
       timeoutInMilliseconds: options.timeoutMs ?? PLC_DIRECTORY_TIMEOUT_MS,
+      ...(options.signal ? { signal: options.signal } : {}),
       ...(body !== undefined
         ? { headers: { 'content-type': 'application/json' }, body }
         : {})

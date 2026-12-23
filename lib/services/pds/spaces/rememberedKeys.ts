@@ -14,7 +14,10 @@ const MISSING_TTL_MS = 60 * 1000
 // not to refuse everyone, short enough that a replaced key stops soon.
 const STALE_KEY_MS = 60 * 60 * 1000
 
-/** The key lookups a call may cause are spent; answered as a 429. */
+/**
+ * What a call may have this server ask of others, or write, is spent; answered
+ * as a 429.
+ */
 export class PdsSpaceLookupLimitError extends PdsError {
   constructor(readonly limit: PdsRateLimitResult) {
     super('Rate limit exceeded', 'RateLimitExceeded', 429)

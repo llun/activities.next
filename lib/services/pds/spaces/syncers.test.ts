@@ -645,7 +645,8 @@ describe('Notices to the services that sync a space', () => {
             space: ref.toString(),
             origin: 'https://lapsed.example',
             share,
-            calls
+            calls,
+            isCounted: false
           })
         ).allowed
       expect(await spend(PDS_SPACE_EXPIRY_NOTICES)).toBe(true)

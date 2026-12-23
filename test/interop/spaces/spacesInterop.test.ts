@@ -54,7 +54,9 @@ import { createServiceAuthToken } from '@/lib/services/pds/serviceAuth'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 
 import {
+  type AppReply,
   runInReferenceContainer,
+  startManagingApp,
   startOurServer,
   startSyncer
 } from './ourServer'
@@ -64,17 +66,22 @@ const holder = vi.hoisted(() => ({
   // The notices our side sent the reference, with its answers.
   sent: [] as { url: string; status: number; body: string }[],
   // Where this process reaches the stand-in sync service.
-  syncer: ''
+  syncer: '',
+  // The stand-in managing app: its address in its DID document, which the
+  // reference calls, and where this process reaches it.
+  manager: { origin: '', localOrigin: '' }
 }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => holder.db }))
 // Our side's outbound calls are https to public hosts only. Here the PLC
 // directory's are answered by the stack's own, whose documents name the
 // reference PDS at a public address that stands for it, calls to that address
-// go to the reference and those to another to the sync service, and nothing
+// go to the reference, those to another to the sync service and those to a
+// third, for the one its DID document gives, to the managing app, and nothing
 // else is answered.
 vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
   const REFERENCE_ORIGIN = 'https://pds.reference.example'
   const SYNCER_ORIGIN = 'https://sync.interop.example'
+  const MANAGER_ORIGIN = 'https://manager.interop.example'
   const safeRemoteFetch = async ({
     url,
     method,
@@ -86,7 +93,7 @@ vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
     headers?: Record<string, string>
     body?: string
   }) => {
-    const { origin, pathname } = new URL(url)
+    const { origin, pathname, search } = new URL(url)
     let response: Response
     let body: string
     if (origin === 'https://plc.directory') {
@@ -97,6 +104,9 @@ vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
       body = (await response.text())
         .split('http://localhost:2583')
         .join(REFERENCE_ORIGIN)
+      if (holder.manager.origin) {
+        body = body.split(holder.manager.origin).join(MANAGER_ORIGIN)
+      }
     } else if (origin === REFERENCE_ORIGIN) {
       response = await fetch(`${process.env.PDS_INTEROP_URL}${pathname}`, {
         method,
@@ -112,13 +122,21 @@ vi.mock('@/lib/utils/safeRemoteFetch', async (importOriginal) => {
         body: requestBody
       })
       body = await response.text()
+    } else if (origin === MANAGER_ORIGIN) {
+      response = await fetch(
+        `${holder.manager.localOrigin}${pathname}${search}`,
+        { method, headers }
+      )
+      body = await response.text()
     } else {
       throw new Error(`No ${origin} here`)
     }
     return {
       body,
       bodyTruncated: false,
-      headers: {},
+      headers: Object.fromEntries(
+        [...response.headers].filter(([name]) => name === 'content-type')
+      ),
       statusCode: response.status,
       url
     }
@@ -137,6 +155,7 @@ const TYPE = 'com.example.interop.space'
 const SKEY = 'interop'
 const PERSONAL = { $type: 'com.atproto.personalspace.policy' }
 const MEMBER = { $type: 'com.atproto.memberspace.policy' }
+const MANAGED = 'com.atproto.managedspace.policy'
 const NOTE = 'com.example.interop.note'
 const AB = 'x.a.b'
 const ABC = 'x.a.b.c'
@@ -374,6 +393,15 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
   // Puts our account's KEM key in its DID document.
   let publishKemKey: (kemKeyDid: string) => Promise<void>
 
+  const submitPlc = async (did: string, signed: PlcSignedOperation) => {
+    const response = await fetch(`${PLC_URL}/${did}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(signed)
+    })
+    expect(response.status, await response.text()).toBe(200)
+  }
+
   // Our account, on the stack's PLC directory as `accounts.ts` puts one on the
   // real one, but at the address the reference reaches this process by.
   const registerOwner = async (signingKey: Secp256k1Keypair) => {
@@ -385,18 +413,11 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       pdsEndpoint: ourServer.origin,
       rotationKeypair
     })
-    const submit = async (signed: PlcSignedOperation) => {
-      const response = await fetch(`${PLC_URL}/${did}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(signed)
-      })
-      expect(response.status, await response.text()).toBe(200)
-    }
-    await submit(operation)
+    await submitPlc(did, operation)
     // The server publishes no KEM key yet, so the suite does.
     publishKemKey = async (kemKeyDid) =>
-      submit(
+      submitPlc(
+        did,
         await createUpdateOperation({
           previous: operation,
           previousCid: await cidForOperation(operation),
@@ -1147,23 +1168,40 @@ describe.skipIf(!PDS_URL)('atproto Spaces against the reference PDS', () => {
       expect(errors.ours, 'ours').toEqual(expected)
     })
 
-    it('refuses a managedspace policy here, which the reference creates', async () => {
-      const errors = await both(async (side) =>
-        errorOf(
-          await side.xrpc('POST', 'com.atproto.space.createSpace', {
-            body: {
-              spaceType: TYPE,
-              skey: 'managed',
-              policy: {
-                $type: 'com.atproto.managedspace.policy',
-                managingApp: 'did:web:app.example#manager'
-              }
-            }
-          })
-        )
-      )
-      expect(errors.reference).toEqual({ status: 200, error: undefined })
-      expect(errors.ours).toEqual({ status: 400, error: 'UnsupportedPolicy' })
+    it('takes a managed space only with an app that is a DID and a service id', async () => {
+      const answers = await both(async (side) => {
+        const out: unknown[] = []
+        for (const [skey, managingApp] of [
+          ['managed-a', 'did:web:app.example#manager'],
+          ['managed-b', 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa#x'],
+          ['managed-c', 'did:web:localhost%3A2583#manager'],
+          ['managed-d', 'did:web:app.example'],
+          ['managed-e', '#manager'],
+          ['managed-f', 'did:web:app.example#'],
+          ['managed-g', 'did:web:app.example#a#b'],
+          ['managed-h', 'did:key:zQ3shX#manager'],
+          ['managed-i', 'https://app.example#manager'],
+          ['managed-j', undefined]
+        ]) {
+          out.push(
+            errorOf(
+              await side.xrpc('POST', 'com.atproto.space.createSpace', {
+                body: {
+                  spaceType: TYPE,
+                  skey,
+                  policy: { $type: MANAGED, managingApp }
+                }
+              })
+            )
+          )
+        }
+        return out
+      })
+      expect(answers.reference).toEqual([
+        ...Array(3).fill({ status: 200, error: undefined }),
+        ...Array(7).fill({ status: 400, error: 'InvalidRequest' })
+      ])
+      expect(answers.ours).toEqual(answers.reference)
     })
   })
 
@@ -2559,6 +2597,287 @@ console.log(JSON.stringify(
         outcomes.reference.out.map((records) => (records as unknown[]).length)
       ).toEqual([1, 4, 4, 3, 0, 0])
       expect(outcomes.reference.members).toEqual([])
+      expect(outcomes.ours).toEqual(outcomes.reference)
+    })
+  })
+
+  describe('check 12: spaces an app manages', () => {
+    const other = (side: Side) =>
+      side.name === 'ours' ? sides.reference : sides.ours
+    const UPSTREAM_FAILURE = {
+      status: 502,
+      body: { error: 'UpstreamFailure', message: 'Managing app did not answer' }
+    }
+    const said = ({ status, body: { error, message } }: Answer) => ({
+      status,
+      body: { error, message }
+    })
+    const NONE = { read: false, write: false }
+
+    let app: Awaited<ReturnType<typeof startManagingApp>>
+    let managingApp = ''
+    // What the app says about each account; `failure` replaces every answer.
+    const grants: Record<string, object> = {}
+    let failure: AppReply | null | undefined
+
+    beforeAll(async () => {
+      app = await startManagingApp(({ repo }) =>
+        failure === undefined ? { body: grants[repo ?? ''] ?? NONE } : failure
+      )
+      holder.manager = app
+      // A did:plc of its own, on the stack's directory.
+      const rotationKeypair = await Secp256k1Keypair.create()
+      const { did, operation } = await createGenesisOperation({
+        rotationKeys: [rotationKeypair.did()],
+        signingKeyDid: (await Secp256k1Keypair.create()).did(),
+        handle: 'manager.example',
+        pdsEndpoint: 'https://pds.example',
+        rotationKeypair
+      })
+      await submitPlc(did, operation)
+      await submitPlc(
+        did,
+        await createUpdateOperation({
+          previous: operation,
+          previousCid: await cidForOperation(operation),
+          changes: {
+            services: {
+              ...operation.services,
+              manager: { type: 'ManagingApp', endpoint: app.origin }
+            }
+          },
+          rotationKeypair
+        })
+      )
+      managingApp = `${did}#manager`
+    })
+
+    beforeEach(() => {
+      for (const did of Object.keys(grants)) delete grants[did]
+      failure = undefined
+      app.calls.length = 0
+    })
+
+    afterAll(async () => {
+      await app?.close()
+    })
+
+    const managed = (side: Side, skey: string) =>
+      newSpace(side, skey, { $type: MANAGED, managingApp })
+
+    // `from`'s account asks to read `space` of `side`; nobody when it is null.
+    const attempt = async (
+      side: Side,
+      space: string,
+      from: Side | null,
+      body: Record<string, unknown> = {}
+    ) =>
+      authorize(side, {
+        space,
+        ...(from ? { delegationToken: await delegate(from, space) } : {}),
+        ...body
+      })
+
+    // The server of the other side's account says that it wrote.
+    const notifyWrite = async (side: Side, space: string) => {
+      const guest = other(side)
+      return side.send('POST', REPO_UPDATE, {
+        headers: {
+          authorization: `Bearer ${await guest.serviceAuth(`${side.did}#atproto_pds`, REPO_UPDATE)}`
+        },
+        body: {
+          space,
+          repo: guest.did,
+          repoRev: TID.nextStr(),
+          data: { $bytes: Buffer.alloc(32, 1).toString('base64') }
+        }
+      })
+    }
+
+    it('lets in the accounts the app says, on both', async () => {
+      const outcomes = await both(async (side) => {
+        const guest = other(side)
+        const space = await managed(side, 'managed')
+        const out: unknown[] = []
+        app.calls.length = 0
+        for (const answer of [
+          NONE,
+          { read: true, write: false },
+          { read: false, write: true },
+          { read: true, write: true }
+        ]) {
+          grants[guest.did] = answer
+          out.push([
+            errorOf(await attempt(side, space, guest)),
+            errorOf(await notifyWrite(side, space))
+          ])
+        }
+        out.push(errorOf(await attempt(side, space, null)))
+        const asked = app.calls.splice(0)
+        out.push(
+          errorOf(await attempt(side, space, side)),
+          // The authority itself needs no app.
+          app.calls.splice(0)
+        )
+        const { body } = (await readAs(side, 'listWriters', { space })).answer
+        const name = (value: unknown) =>
+          value === guest.did
+            ? '<guest>'
+            : value === side.did
+              ? '<authority>'
+              : value === space
+                ? '<space>'
+                : value
+        return {
+          out,
+          writers: (body.repos as { repo: string }[]).map(({ repo }) =>
+            name(repo)
+          ),
+          asked: asked.map(({ path, query, claims }) => ({
+            path,
+            query: Object.fromEntries(
+              Object.entries(query).map(([key, value]) => [key, name(value)])
+            ),
+            iss: name(claims.iss),
+            aud: claims.aud,
+            lxm: claims.lxm
+          }))
+        }
+      })
+      const ok = { status: 200, error: undefined }
+      const unread = { status: 400, error: 'SpaceNotFound' }
+      const unwritten = { status: 403, error: 'Forbidden' }
+      const { out, writers, asked } = outcomes.reference
+      expect(out).toEqual([
+        [unread, unwritten],
+        [ok, unwritten],
+        [unread, ok],
+        [ok, ok],
+        unread,
+        ok,
+        []
+      ])
+      expect(writers).toEqual(['<guest>'])
+      const question = {
+        path: 'GET /xrpc/com.atproto.managedspace.checkAccess',
+        iss: '<authority>',
+        aud: managingApp,
+        lxm: 'com.atproto.managedspace.checkAccess'
+      }
+      expect(asked).toEqual([
+        ...Array(8).fill({
+          ...question,
+          query: { space: '<space>', repo: '<guest>' }
+        }),
+        { ...question, query: { space: '<space>' } }
+      ])
+      expect(outcomes.ours).toEqual(outcomes.reference)
+    })
+
+    it('refuses nobody while the app gives no answer, on both', async () => {
+      const failures: Record<string, AppReply | null> = {
+        unreachable: null,
+        'a server error': { status: 500, body: { read: true, write: true } },
+        'an XRPC error': { status: 403, body: { error: 'Forbidden' } },
+        'words for booleans': { body: { read: 'true', write: 'true' } },
+        'one of the two': { body: { read: true } },
+        'a page': { type: 'text/html', body: '<p>yes</p>' },
+        'no JSON': { body: 'yes' }
+      }
+      const outcomes = await both(async (side) => {
+        const guest = other(side)
+        const space = await managed(side, 'silent')
+        grants[guest.did] = { read: true, write: true }
+        expect(errorOf(await notifyWrite(side, space)).status).toBe(200)
+        const out: Record<string, unknown> = {}
+        for (const [name, reply] of Object.entries(failures)) {
+          failure = reply
+          out[name] = [
+            said(await attempt(side, space, guest)),
+            said(await notifyWrite(side, space))
+          ]
+        }
+        failure = undefined
+        // One whose DID document names no such service.
+        const nowhere = await newSpace(side, 'nowhere', {
+          $type: MANAGED,
+          managingApp: `${managingApp}-gone`
+        })
+        out['no address'] = [
+          said(await attempt(side, nowhere, guest)),
+          said(await notifyWrite(side, nowhere))
+        ]
+        const { body } = (await readAs(side, 'listWriters', { space })).answer
+        return {
+          out,
+          writers: (body.repos as unknown[]).length,
+          after: errorOf(await attempt(side, space, guest)).status
+        }
+      })
+      expect(outcomes.reference).toEqual({
+        out: Object.fromEntries(
+          [...Object.keys(failures), 'no address'].map((name) => [
+            name,
+            [UPSTREAM_FAILURE, UPSTREAM_FAILURE]
+          ])
+        ),
+        writers: 1,
+        after: 200
+      })
+      expect(outcomes.ours).toEqual(outcomes.reference)
+    })
+
+    it('publishes the same policy record, and forgets the members, on both', async () => {
+      const outcomes = await both(async (side) => {
+        const guest = other(side)
+        const space = await newSpace(
+          side,
+          'became-managed',
+          { ...MEMBER, publishMembers: true },
+          [{ did: guest.did, read: true, write: true }]
+        )
+        const out: unknown[] = []
+        for (const policy of [
+          { $type: MANAGED, managingApp, publishPolicy: true },
+          { $type: MANAGED, managingApp },
+          MEMBER,
+          { $type: MANAGED, managingApp, publishPolicy: true },
+          PERSONAL
+        ]) {
+          const updated = await side.xrpc(
+            'POST',
+            'com.atproto.space.updateSpace',
+            { body: { space, policy } }
+          )
+          expect(updated.status, JSON.stringify(updated.body)).toBe(200)
+          const { body } = await side.xrpc(
+            'GET',
+            'com.atproto.space.listRecords',
+            { params: { space, repo: side.did, limit: 100 } }
+          )
+          const got = await side.xrpc('GET', 'com.atproto.space.getSpace', {
+            params: { space }
+          })
+          out.push({
+            records: (body.records as Record<string, unknown>[]).map(
+              ({ collection, rkey, cid, value }) => ({
+                collection,
+                rkey,
+                cid,
+                value
+              })
+            ),
+            policy: got.body.policy,
+            guest: errorOf(await attempt(side, space, guest))
+          })
+        }
+        return out
+      })
+      expect(
+        outcomes.reference.map(
+          (step) => (step as { records: unknown[] }).records.length
+        )
+      ).toEqual([1, 0, 0, 1, 0])
       expect(outcomes.ours).toEqual(outcomes.reference)
     })
   })

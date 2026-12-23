@@ -31,14 +31,14 @@ export const oauthScopesCover = (
 // Marks an approval's `scope` string as given under the words below for space
 // permissions. No client can ask for it, and nothing but these two functions
 // reads it. Change it when those words come to cover more than they said.
-const SPACE_WORDING = 'approved-space-wording:members'
+const SPACE_WORDING = 'approved-space-wording:services'
 
 const isSpaceScope = (value: string) => value.split(/[:?]/, 1)[0] === 'space'
 
 /**
  * What an approval still stands for: one given when a space permission was
- * described as reaching the account's own data alone holds none of them, so
- * they are asked for again.
+ * described as reaching less than it now does holds none of them, so they are
+ * asked for again.
  */
 export const currentOAuthApproval = (
   scope: string | null | undefined
@@ -315,7 +315,7 @@ const spaceLines = (
       )
       if (entry.manage.has('create') || entry.manage.has('update')) {
         texts.push(
-          `Choose who else can read and write in ${every ? 'your own spaces' : `your own ${name} spaces`}, even everyone`
+          `Choose who else can read and write in ${every ? 'your own spaces' : `your own ${name} spaces`}, even everyone, or leave that choice to another service`
         )
       }
     }

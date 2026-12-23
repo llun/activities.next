@@ -11,9 +11,9 @@ import { Readable } from 'node:stream'
 
 import { GET as xrpcGet, POST as xrpcPost } from '@/app/xrpc/[[...nsid]]/route'
 
-// What lets the reference PDS, in its container, call our XRPC route and a
-// stand-in sync service over HTTP, and lets the suite run code in that
-// container. Test code only: the server itself has no setting that lets it
+// What lets the reference PDS, in its container, call our XRPC route, a
+// stand-in sync service and a stand-in managing app over HTTP, and lets the
+// suite run code in that container. Test code only: the server itself has no setting that lets it
 // call, or be called at, a private address.
 
 const PDS_CONTAINER = 'activities-spaces-interop-pds-1'
@@ -91,6 +91,59 @@ const listenForContainer = async (server: Server) => {
   }
 }
 
+// Serves `answer` to the reference PDS and to this process alike.
+const serveBoth = async (
+  answer: (incoming: IncomingMessage, outgoing: ServerResponse) => unknown
+) => {
+  // The test process may connect to loopback alone (`blockOutboundNetwork`).
+  const local = createServer(answer)
+  const localOrigin = `http://127.0.0.1:${await listen(local, '127.0.0.1')}`
+  const served = await listenForContainer(createServer(answer))
+  return {
+    origin: served.origin,
+    /** The origin, as this process reaches it. */
+    localOrigin,
+    close: async () => {
+      await Promise.all([served.close(), close(local)])
+    }
+  }
+}
+
+export type AppReply = { status?: number; type?: string; body: unknown }
+
+/**
+ * The app of a managed space: it answers `checkAccess` with what `reply` says
+ * of the query, null for no answer at all, and keeps what it was asked and the
+ * claims of the token it was asked with.
+ */
+export const startManagingApp = async (
+  reply: (query: Record<string, string>) => AppReply | null
+) => {
+  const calls: {
+    path: string
+    query: Record<string, string>
+    claims: Record<string, unknown>
+  }[] = []
+  const served = await serveBoth((incoming, outgoing) => {
+    const url = new URL(incoming.url ?? '/', 'http://app')
+    const query = Object.fromEntries(url.searchParams)
+    const token = incoming.headers.authorization?.split(' ')[1] ?? ''
+    calls.push({
+      path: `${incoming.method} ${url.pathname}`,
+      query,
+      claims: JSON.parse(
+        Buffer.from(token.split('.')[1] ?? '', 'base64url').toString() || '{}'
+      )
+    })
+    const answer = reply(query)
+    if (!answer) return incoming.socket.destroy()
+    const { status = 200, type = 'application/json', body } = answer
+    outgoing.writeHead(status, type ? { 'content-type': type } : {})
+    outgoing.end(typeof body === 'string' ? body : JSON.stringify(body))
+  })
+  return { ...served, calls }
+}
+
 /**
  * A sync service: it confirms every registration, takes every other call, and
  * keeps what it was sent.
@@ -113,19 +166,7 @@ export const startSyncer = async () => {
     outgoing.writeHead(200, { 'content-type': 'application/json' })
     outgoing.end(JSON.stringify({ challenge: body.challenge }))
   }
-  // The test process may connect to loopback alone (`blockOutboundNetwork`).
-  const local = createServer(answer)
-  const localOrigin = `http://127.0.0.1:${await listen(local, '127.0.0.1')}`
-  const served = await listenForContainer(createServer(answer))
-  return {
-    origin: served.origin,
-    /** The origin, as this process reaches it. */
-    localOrigin,
-    calls,
-    close: async () => {
-      await Promise.all([served.close(), close(local)])
-    }
-  }
+  return { ...(await serveBoth(answer)), calls }
 }
 
 /**

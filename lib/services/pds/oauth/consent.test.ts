@@ -476,7 +476,7 @@ describe('atproto OAuth consent', () => {
   describe('space: permissions', () => {
     const GRANTED =
       'atproto space:com.example.bookmarks?collection=com.example.bookmark'
-    const WORDING = 'approved-space-wording:members'
+    const WORDING = 'approved-space-wording:services'
     const spaceRequest = request({
       parameters: {
         redirect_uri: REDIRECT_URI,
@@ -538,7 +538,7 @@ describe('atproto OAuth consent', () => {
       })
     })
 
-    it('asks again for what was approved before the screen named other members', async () => {
+    it('asks again for what was approved under the screen’s older words', async () => {
       setSpaces(['did:plc:alice'])
       const held = (scope: string) =>
         createDatabase({
@@ -546,7 +546,14 @@ describe('atproto OAuth consent', () => {
           getPdsOAuthAuthorizedClient: vi.fn().mockResolvedValue({ scope })
         })
       const older = held(`${GRANTED} space:com.example.old`)
-      await expect(view(older)).resolves.toMatchObject({ autoApprove: false })
+      for (const approval of [
+        older,
+        held(`${GRANTED} approved-space-wording:members`)
+      ]) {
+        await expect(view(approval)).resolves.toMatchObject({
+          autoApprove: false
+        })
+      }
       await expect(view(held(`${GRANTED} ${WORDING}`))).resolves.toMatchObject({
         autoApprove: true
       })

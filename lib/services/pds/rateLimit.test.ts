@@ -696,7 +696,8 @@ describe('Spaces limits for other servers', () => {
         space: `ats://did:plc:${authority}${round}/space/com.example.t/${space}`,
         origin: `https://${origin}${round}.example`,
         share,
-        calls
+        calls,
+        isCounted: false
       })
 
     beforeEach(() => {

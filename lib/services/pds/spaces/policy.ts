@@ -1,3 +1,4 @@
+import { isAtprotoDidRefAbsolute } from '@atproto/did'
 import { isValidRecordKey, isValidUri } from '@atproto/syntax'
 import { z } from 'zod'
 
@@ -10,6 +11,7 @@ import { PdsError } from '@/lib/services/pds/errors'
 
 export const PERSONALSPACE_POLICY = 'com.atproto.personalspace.policy'
 export const MEMBERSPACE_POLICY = 'com.atproto.memberspace.policy'
+export const MANAGEDSPACE_POLICY = 'com.atproto.managedspace.policy'
 
 export const POLICY_COLLECTION = 'com.atproto.space.policy'
 export const POLICY_RKEY = 'self'
@@ -29,6 +31,8 @@ export const PUBLISHED_COLLECTIONS: readonly string[] = [
 const MAX_ALLOWED_APPS = 100
 /** The longest client id a policy may name, or an app prove. */
 export const MAX_CLIENT_ID_LENGTH = 2048
+// A DID and a service id; the reference sets no end.
+const MAX_MANAGING_APP_LENGTH = 1024
 
 const flag = z.boolean().default(false)
 
@@ -47,17 +51,32 @@ const MemberspacePolicy = z.object({
   publishPolicy: flag,
   publishMembers: flag
 })
+const ManagedspacePolicy = z.object({
+  $type: z.literal(MANAGEDSPACE_POLICY),
+  managingApp: z
+    .string()
+    .max(MAX_MANAGING_APP_LENGTH)
+    .refine(isAtprotoDidRefAbsolute, 'Must be a did#serviceId reference'),
+  publishPolicy: flag
+})
 const SpacePolicy = z.discriminatedUnion('$type', [
   PersonalspacePolicy,
-  MemberspacePolicy
+  MemberspacePolicy,
+  ManagedspacePolicy
 ])
+const POLICY_TYPES = [
+  PERSONALSPACE_POLICY,
+  MEMBERSPACE_POLICY,
+  MANAGEDSPACE_POLICY
+]
 
 type StoredPolicy = z.infer<typeof SpacePolicy>
 
 /**
  * The policy as stored and enforced, as JSON: `personalspace` (the authority
- * alone) or `memberspace` (a member list) with its defaults filled in. Any
- * other type, managedspace included, is `400 UnsupportedPolicy`.
+ * alone), `memberspace` (a member list) or `managedspace` (an outside app is
+ * asked about each account) with its defaults filled in. Any other type is
+ * `400 UnsupportedPolicy`.
  */
 export const normalizePdsSpacePolicy = (policy: unknown): string => {
   const type =
@@ -67,7 +86,7 @@ export const normalizePdsSpacePolicy = (policy: unknown): string => {
   if (typeof type !== 'string') {
     throw new PdsError('policy: expected a typed object', 'InvalidRequest')
   }
-  if (type !== PERSONALSPACE_POLICY && type !== MEMBERSPACE_POLICY) {
+  if (!POLICY_TYPES.includes(type)) {
     throw new PdsError(`Unsupported policy: ${type}`, 'UnsupportedPolicy')
   }
   const parsed = SpacePolicy.safeParse(policy)
@@ -96,6 +115,15 @@ const readMemberspace = (policy: string | null) => {
   return stored?.$type === MEMBERSPACE_POLICY ? stored : null
 }
 
+/**
+ * The app that says who may read and write the space, a `did#serviceId`
+ * reference; null in a space no app manages.
+ */
+export const readPdsManagingApp = (policy: string | null): string | null => {
+  const stored = readPolicy(policy)
+  return stored?.$type === MANAGEDSPACE_POLICY ? stored.managingApp : null
+}
+
 /** Whether the space has a member list. */
 export const isPdsMemberspace = (policy: string | null): boolean =>
   readMemberspace(policy) !== null
@@ -107,8 +135,10 @@ export const isSamePdsSpacePolicyType = (
 ): boolean => readPolicy(a)?.$type === readPolicy(b)?.$type
 
 /** Whether the space's readers are shown its policy, as a record. */
-export const isPdsSpacePolicyPublished = (policy: string | null): boolean =>
-  readMemberspace(policy)?.publishPolicy === true
+export const isPdsSpacePolicyPublished = (policy: string | null): boolean => {
+  const stored = readPolicy(policy)
+  return stored !== null && 'publishPolicy' in stored && stored.publishPolicy
+}
 
 /** Whether the space's readers are shown its member list, as records. */
 export const arePdsSpaceMembersPublished = (policy: string | null): boolean =>
@@ -116,18 +146,25 @@ export const arePdsSpaceMembersPublished = (policy: string | null): boolean =>
 
 /**
  * Whether going from the stored policy `current` to `next` only takes access
- * away: from anyone, from an app, or from the whole member list, with nobody
- * let in and nothing more shown to the space's readers.
+ * away: from anyone, from an app, or from all but the authority, with nobody
+ * and no app let in and nothing more shown to the space's readers.
  */
 export const doesPdsSpacePolicyOnlyClose = (
   current: string | null,
   next: string
 ): boolean => {
-  const from = readMemberspace(current)
-  if (!from) return false
-  const to = readMemberspace(next)
-  // Only the authority is left.
-  if (!to) return readPolicy(next) !== null
+  const from = readPolicy(current)
+  const to = readPolicy(next)
+  if (!from || !to || from.$type === PERSONALSPACE_POLICY) return false
+  // Only the authority is left, and any app of its own: `allowedApps` held it
+  // to some.
+  if (to.$type === PERSONALSPACE_POLICY) {
+    return from.$type === MANAGEDSPACE_POLICY || !from.allowedApps
+  }
+  // Whom an app lets in is not known here.
+  if (from.$type === MANAGEDSPACE_POLICY || to.$type === MANAGEDSPACE_POLICY) {
+    return false
+  }
   const opens = (['publicRead', 'publicWrite'] as const).map(
     (key) => Number(to[key]) - Number(from[key])
   )
@@ -151,54 +188,92 @@ export type PdsSpaceCaller = {
   did: string | undefined
 }
 
+/** What a managed space's app said about one account, and which app did. */
+export type PdsManagingAppAnswer = {
+  managingApp: string
+  read: boolean
+  write: boolean
+}
+
 /**
  * Whether the space's stored `policy` lets an account read or write; `member`
  * is its entry in the member list. The authority always may: only it can change
  * the space, so it cannot lock itself out. A personal space has nobody else. In
  * a memberspace a member may do what its entry says, and anyone may read under
  * `publicRead`; `publicWrite` lets in only those the list does not name, so a
- * member without write access stays out.
+ * member without write access stays out. In a managed space the app the policy
+ * names decides: `answer` counts only while it still names the one that gave
+ * it, and without one the account is `unanswered`, which lets nobody in.
  */
 const mayAccess = (
   access: 'read' | 'write',
   { authorityDid, did }: PdsSpaceCaller,
   policy: string | null,
-  member: PdsSpaceMember | null
-): boolean => {
-  if (did === authorityDid) return readPolicy(policy) !== null
-  const memberspace = readMemberspace(policy)
-  if (!memberspace) return false
+  member: PdsSpaceMember | null,
+  answer: PdsManagingAppAnswer | null
+): boolean | 'unanswered' => {
+  const stored = readPolicy(policy)
+  if (!stored) return false
+  if (did === authorityDid) return true
+  if (stored.$type === MANAGEDSPACE_POLICY) {
+    return answer?.managingApp === stored.managingApp
+      ? answer[access]
+      : 'unanswered'
+  }
+  if (stored.$type !== MEMBERSPACE_POLICY) return false
   if (access === 'read') {
-    return memberspace.publicRead || (did !== undefined && !!member?.canRead)
+    return stored.publicRead || (did !== undefined && !!member?.canRead)
   }
   if (did === undefined) return false
-  return member ? member.canWrite : memberspace.publicWrite
+  return member ? member.canWrite : stored.publicWrite
 }
 
 /** Whether the space counts the account as a writer: see `mayAccess`. */
 export const mayWritePdsSpace =
-  (caller: PdsSpaceCaller & { did: string }) =>
-  (policy: string | null, member: PdsSpaceMember | null): boolean =>
-    mayAccess('write', caller, policy, member)
+  (
+    caller: PdsSpaceCaller & { did: string },
+    answer: PdsManagingAppAnswer | null = null
+  ) =>
+  (
+    policy: string | null,
+    member: PdsSpaceMember | null
+  ): boolean | 'unanswered' =>
+    mayAccess('write', caller, policy, member, answer)
 
 /**
  * What the space's policy answers a sync service that asks to read it for an
  * account, from the app `clientId` (proven, or absent): the account first, so
  * one without access learns nothing, then the app, which a memberspace with
  * `allowedApps` must name. The authority's own apps are held to that list too.
+ * `unanswered` is a managed space whose app gave no `answer` for them yet.
  */
 export const decidePdsSpaceRead =
-  (caller: PdsSpaceCaller, clientId: string | undefined) =>
+  (
+    caller: PdsSpaceCaller,
+    clientId: string | undefined,
+    answer: PdsManagingAppAnswer | null = null
+  ) =>
   (
     policy: string | null,
     member: PdsSpaceMember | null
-  ): 'allowed' | 'accountRefused' | 'appRefused' => {
-    if (!mayAccess('read', caller, policy, member)) return 'accountRefused'
+  ): 'allowed' | 'accountRefused' | 'appRefused' | 'unanswered' => {
+    const access = mayAccess('read', caller, policy, member, answer)
+    if (access !== true) return access || 'accountRefused'
     const allowedApps = readMemberspace(policy)?.allowedApps
     return !allowedApps || allowedApps.some((allowed) => allowed === clientId)
       ? 'allowed'
       : 'appRefused'
   }
+
+/**
+ * Whether an account the space lets in has a share of the space's budgets to
+ * itself: a member, or anyone a managed space's app let in. Those who are in
+ * because everyone is share one.
+ */
+export const hasOwnPdsSpaceShare = (
+  policy: string | null,
+  member: PdsSpaceMember | null
+): boolean => member !== null || readPdsManagingApp(policy) !== null
 
 /**
  * The record key a member's published record has: the DID, with the encoded

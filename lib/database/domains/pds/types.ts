@@ -665,12 +665,14 @@ export type PdsSpaceCopyCap = {
 
 /**
  * Whether the space's `policy` lets an account in, given its entry in the
- * member list. Asked with both read while the space's row is held.
+ * member list. Asked with both read while the space's row is held, so it calls
+ * nobody: `unanswered` is a policy that leaves it to an app that was not asked,
+ * and lets nobody in.
  */
 export type MayAccessPdsSpace = (
   policy: string | null,
   member: PdsSpaceMember | null
-) => boolean
+) => boolean | 'unanswered'
 
 /** One commit of an account's repo in a space. */
 export type PdsSpaceCommit = {
@@ -714,6 +716,8 @@ export type CommitPdsSpaceWriteResult =
       spaceId: number
       /** The change in the authority's space, when `writer` made one. */
       update: PdsSpaceUpdate | null
+      /** Whether that space's app is still to be asked if the account writes. */
+      isWriterUnanswered: boolean
       /** Files of blobs that no public or space record names any more. */
       deletedBlobStorageKeys: string[]
     }
@@ -744,7 +748,7 @@ export type RecordPdsSpaceWriterParams = {
  */
 export type RecordPdsSpaceWriterResult =
   | { status: 'recorded'; update: PdsSpaceUpdate | null }
-  | { status: 'notFound' | 'forbidden' | 'full' }
+  | { status: 'notFound' | 'forbidden' | 'unanswered' | 'full' }
 
 /** A change of a space's configuration by its authority, all or nothing. */
 export type ConfigurePdsSpaceParams = {
@@ -1061,7 +1065,7 @@ export interface PdsDatabase {
       maxRegistrationsPerEndpoint?: number
       reader?: { did: string | undefined; mayRead: MayAccessPdsSpace }
     } & PdsSpaceNotifyEndpoint
-  ): Promise<'registered' | 'notFound' | 'forbidden' | 'full'>
+  ): Promise<'registered' | 'notFound' | 'forbidden' | 'unanswered' | 'full'>
   /** Withdraws a registration, unless a notice is still owed to it. */
   deletePdsSpaceNotifyRegistration(
     params: { spaceId: number } & PdsSpaceNotifyEndpoint

@@ -43,7 +43,6 @@ import { resolvePdsBlobObjectStore } from '@/lib/services/pds/blobStorage'
 import {
   MAX_PDS_NSID_LENGTH,
   MAX_PDS_SPACE_DID_LENGTH,
-  MAX_PDS_SPACE_WRITERS,
   MAX_PDS_WRITES_PER_COMMIT
 } from '@/lib/services/pds/constants'
 import type {
@@ -59,7 +58,6 @@ import {
   consumePdsSpaceMemberRemovalRateLimit,
   consumePdsSpaceNotifyRateLimit,
   consumePdsSpaceRevocationRateLimit,
-  consumePdsSpaceStrangerUpdateRateLimit,
   consumePdsSpaceSyncClientLimit,
   consumePdsSpaceTokenRateLimit,
   consumePdsSpaceUnheldRevocationRateLimit,
@@ -100,8 +98,9 @@ import {
   varyOnPdsSpaceMac,
   withPdsSpaceMac
 } from './mac'
+import { PdsSpaceUndecidedError } from './managedApp'
 import { findPdsSpaceAuthority } from './notify'
-import { assertNotPdsSpacePolicyRecord, mayWritePdsSpace } from './policy'
+import { assertNotPdsSpacePolicyRecord } from './policy'
 import { PdsSpaceNotFoundError, toSpaceRef } from './ref'
 import { PdsSpaceLookupLimitError } from './rememberedKeys'
 import {
@@ -113,7 +112,6 @@ import {
   clearSpaceRecords,
   createPdsSpaceForAccount,
   deletePdsSpaceForAccount,
-  nextPdsSpaceRev,
   putPdsSpaceMembersForAccount,
   removePdsSpaceMembersForAccount,
   requirePdsMemberspace,
@@ -125,6 +123,10 @@ import {
   requirePdsInboundServiceAuth
 } from './serviceAuth'
 import { queuePdsSpaceUpdate } from './syncers'
+import {
+  PdsSpaceWriterForbiddenError,
+  recordPdsSpaceRepoUpdate
+} from './writers'
 
 // The atproto Spaces methods (`com.atproto.space.*`, and the member list's
 // `com.atproto.memberspace.*`): the account's own spaces and its own records in
@@ -375,7 +377,7 @@ export const handleUpdateSpace = spaceMethod(
   }
 )
 
-/** `com.atproto.space.deleteSpace`. */
+/** `com.atproto.space.deleteSpace`, paid for as a member's removal. */
 export const handleDeleteSpace = spaceMethod(
   'write',
   async (database, session, { req }) => {
@@ -386,11 +388,12 @@ export const handleDeleteSpace = spaceMethod(
     return withWriteLimit(
       database,
       session.did,
-      PDS_WRITE_POINTS.delete,
+      1,
       async () => {
         await deletePdsSpaceForAccount(database, { did: session.did, ref })
         return xrpcEmptyResponse()
-      }
+      },
+      consumePdsSpaceMemberRemovalRateLimit
     )
   }
 )
@@ -1156,10 +1159,18 @@ export const handleListSpaceBlobs = spaceRepoRead(
 )
 
 // A call checked with a stranger's key can end with the lookups spent.
-const errorAnswer = (error: unknown): Response =>
-  error instanceof PdsSpaceLookupLimitError
-    ? error.toResponse()
-    : xrpcErrorFromThrown(error)
+const errorAnswer = (error: unknown): Response => {
+  if (error instanceof PdsSpaceLookupLimitError) return error.toResponse()
+  // Its own answer, where any other 5xx is a fault of this server.
+  if (error instanceof PdsSpaceUndecidedError) {
+    return xrpcErrorResponse({
+      error: error.code,
+      message: error.message,
+      status: error.statusCode
+    })
+  }
+  return xrpcErrorFromThrown(error)
+}
 
 // --- Space host -----------------------------------------------------------
 
@@ -1375,9 +1386,6 @@ const CredentialsRevokedBody = z.object({
 
 const forbidden = (message: string) => new PdsError(message, 'Forbidden', 403)
 
-const writerForbidden = () =>
-  forbidden('Repo is not authorized to write to the space')
-
 // One method another server calls about a space: `readNotice` reads the body and
 // refuses a call this server has no use for before the caller's key is looked
 // up (`requirePdsInboundServiceAuth`); once the token is verified, the caller
@@ -1391,7 +1399,11 @@ const spaceNotice =
       claims: PdsInboundServiceClaims
     ) => Promise<T | Response>,
     spend: (database: Database, iss: string) => Promise<PdsRateLimitResult>,
-    run: (database: Database, notice: T) => Promise<PdsRateLimitResult | void>
+    run: (
+      database: Database,
+      notice: T,
+      req: PdsXrpcHandlerContext['req']
+    ) => Promise<PdsRateLimitResult | void>
   ): PdsXrpcHandler =>
   async ({ req, pdsDomain, nsid }) => {
     const database = getDatabase()
@@ -1412,7 +1424,7 @@ const spaceNotice =
       if (notice instanceof Response) return notice
       const limit = await spend(database, notice.iss)
       if (!limit.allowed) return tooMany(limit)
-      const refused = await run(database, notice)
+      const refused = await run(database, notice, req)
       if (refused && !refused.allowed) return tooMany(refused)
       return withXrpcRateLimitHeaders(xrpcEmptyResponse(), limit)
     }
@@ -1528,9 +1540,11 @@ const MAX_REV_AHEAD_MS = 5 * 60 * 1000
  * exists, and one its policy refuses is `403 Forbidden`, as it is about a space
  * that does not exist (the reference answers `SpaceNotFound` there), so it
  * learns nothing about the space. An account hosted here that may not use
- * Spaces is refused the same way. A writer that only an open policy lets in
- * shares a budget with all others like it, and a new one is `TooManyWriters`
- * once the space has `MAX_PDS_SPACE_WRITERS`.
+ * Spaces is refused the same way. A managed space's app is asked, and while it
+ * does not answer the notice is `502 UpstreamFailure`, which the writer's server
+ * sends again. A writer that only an open policy lets in shares a budget with
+ * all others like it, and a new one is `TooManyWriters` once the space has
+ * `MAX_PDS_SPACE_WRITERS` (`recordPdsSpaceRepoUpdate`).
  */
 export const handleNotifySpaceRepoUpdate = spaceNotice(
   async (database, req, pdsDomain, { iss, aud }) => {
@@ -1550,54 +1564,22 @@ export const handleNotifySpaceRepoUpdate = spaceNotice(
       throw new PdsSpaceNotFoundError()
     }
     if ((await findPdsSpaceAuthority(database, iss)) === 'unserved') {
-      throw writerForbidden()
+      throw new PdsSpaceWriterForbiddenError()
     }
     return { iss, ref, repoRev: body.repoRev, data: body.data }
   },
   consumePdsSpaceNotifyRateLimit,
-  async (database, { iss, ref, repoRev, data }) => {
+  async (database, { iss, ref, repoRev, data }, req) => {
     if (TID.fromStr(repoRev).timestamp() / 1000 > Date.now() + MAX_REV_AHEAD_MS)
       throw new PdsError('Repo revision is in the future', 'FutureRev')
-    const target = { authorityDid: ref.spaceDid, uri: ref.toString() }
-    const mayWrite = mayWritePdsSpace({ authorityDid: ref.spaceDid, did: iss })
-    if (iss !== ref.spaceDid) {
-      const space = await database.getPdsSpace({
-        did: ref.spaceDid,
-        uri: target.uri
+    await queuePdsSpaceUpdate(
+      database,
+      await recordPdsSpaceRepoUpdate(database, req, {
+        ref,
+        did: iss,
+        repoRev,
+        data
       })
-      const isStranger =
-        space !== null &&
-        mayWrite(space.policy, null) &&
-        !(await isMemberHere(database, { ...target, did: iss }))
-      if (isStranger) {
-        const limit = await consumePdsSpaceStrangerUpdateRateLimit(
-          database,
-          target.uri
-        )
-        if (!limit.allowed) return limit
-      }
-    }
-    const outcome = await database.recordPdsSpaceWriter({
-      ...target,
-      writerDid: iss,
-      repoRev,
-      data,
-      nextSpaceRev: nextPdsSpaceRev,
-      mayWrite,
-      maxWriters: MAX_PDS_SPACE_WRITERS
-    })
-    if (outcome.status === 'recorded') {
-      return queuePdsSpaceUpdate(database, outcome.update)
-    }
-    if (outcome.status === 'full') {
-      throw new PdsError(
-        `The space takes ${MAX_PDS_SPACE_WRITERS} writers`,
-        'TooManyWriters'
-      )
-    }
-    if (outcome.status === 'notFound' && iss === ref.spaceDid) {
-      throw new PdsSpaceNotFoundError()
-    }
-    throw writerForbidden()
+    )
   }
 )
