@@ -18,7 +18,7 @@ import {
   PdsInsufficientScopeError,
   PdsInvalidTokenError
 } from '@/lib/services/pds/errors'
-import { refusePdsWriteWhileMoving } from '@/lib/services/pds/moveGuard'
+import { refusePdsWrite } from '@/lib/services/pds/moveGuard'
 import { requireActiveHostedPrincipal } from '@/lib/services/pds/principal'
 import { xrpcInternalErrorResponse } from '@/lib/services/pds/serviceProxy'
 
@@ -71,7 +71,7 @@ export const requireSpaceSession = async (
     })
   }
   if (access === 'write') {
-    await refusePdsWriteWhileMoving(database, session.did)
+    await refusePdsWrite(database, session.did)
   }
   return session
 }

@@ -31,7 +31,7 @@ import {
   PdsError
 } from './errors'
 import { type PdsValidationStatus, validatePdsRecord } from './lexicons'
-import { refusePdsWriteWhileMoving } from './moveGuard'
+import { refusePdsWrite } from './moveGuard'
 import type { PdsWriteInput } from './prepare'
 import { requireActiveHostedPrincipal } from './principal'
 import {
@@ -228,7 +228,7 @@ const writeHandler =
           for (const write of repoWrites(body)) permissions.assertRepo(write)
         })
         await requireOwnRepo(database, body.repo, did, context.pdsDomain.domain)
-        await refusePdsWriteWhileMoving(database, did)
+        await refusePdsWrite(database, did)
         const limit = await consumePdsWriteRateLimit(
           database,
           did,
@@ -541,7 +541,7 @@ export const handleUploadBlob: PdsXrpcHandler = async (context) => {
     }
     const mimeType = req.headers.get('content-type')
     if (!mimeType) return respond(invalidRequest('Content-Type is required'))
-    await refusePdsWriteWhileMoving(database, did)
+    await refusePdsWrite(database, did)
     // An empty or invalid Content-Length counts as missing: the largest blob.
     const lengthHeader = req.headers.get('content-length')?.trim() ?? ''
     const declared = Number(lengthHeader)

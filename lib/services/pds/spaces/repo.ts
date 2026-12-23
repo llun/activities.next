@@ -38,7 +38,7 @@ import {
   validatePdsRecord
 } from '@/lib/services/pds/lexicons'
 import { withPdsRepoLock } from '@/lib/services/pds/lock'
-import { refusePdsWriteWhileMoving } from '@/lib/services/pds/moveGuard'
+import { refusePdsWrite } from '@/lib/services/pds/moveGuard'
 import { preparePdsRecordPayload } from '@/lib/services/pds/prepare'
 import {
   PDS_WRITE_POINTS,
@@ -146,7 +146,7 @@ export const withWritableSpaceRepo = <T>(
     did,
     async () => {
       await assertPdsRepoAvailable(database, { did })
-      await refusePdsWriteWhileMoving(database, did)
+      await refusePdsWrite(database, did)
       return run()
     },
     options

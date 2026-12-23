@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { refuseReadOnlyWrite } from '@/lib/services/billing/readOnlyWrites'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { apiErrorResponse } from '@/lib/utils/response'
 
@@ -80,5 +81,8 @@ export const AuthenticatedGuard =
         null
     })
 
-    return handle(req, { currentActor, database, params: context.params })
+    return (
+      (await refuseReadOnlyWrite(req, database, currentActor)) ??
+      handle(req, { currentActor, database, params: context.params })
+    )
   }

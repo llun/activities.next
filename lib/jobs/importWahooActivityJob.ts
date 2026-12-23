@@ -7,6 +7,10 @@ import { getOverlapContextFitnessFileIds } from '@/lib/jobs/fitnessImportOverlap
 import { importFitnessFiles } from '@/lib/jobs/importFitnessFilesJob'
 import { IMPORT_WAHOO_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
 import {
+  READ_ONLY_ERROR,
+  isAccountReadOnly
+} from '@/lib/services/billing/readOnlyWrites'
+import {
   getFitnessFileBuffer,
   saveFitnessFile
 } from '@/lib/services/fitness-files'
@@ -94,6 +98,9 @@ const processImport = async (
   }
 
   if (record.hadStatus && !record.statusId) return
+  if (await isAccountReadOnly(database, actor.account?.id)) {
+    throw new Error(READ_ONLY_ERROR)
+  }
   const workout = await getWahooWorkout(database, settings, record.workoutId)
   const summary = workout.workout_summary?.file?.url
     ? workout.workout_summary
