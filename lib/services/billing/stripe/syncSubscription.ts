@@ -6,13 +6,13 @@ import type {
   BillingSubscriptionStatus
 } from '@/lib/database/domains/billing/types'
 import type { Database } from '@/lib/database/types'
+import { withBillingLock } from '@/lib/services/billing/lock'
 import {
   BILLING_INTERVALS,
   BILLING_PLANS,
   type BillingInterval,
   type BillingPlan
 } from '@/lib/services/billing/plans'
-import { withImportLock } from '@/lib/services/fitness-files/importLock'
 import { logger } from '@/lib/utils/logger'
 
 import { StripeError, requestStripe } from './request'
@@ -100,7 +100,10 @@ const isLive = (subscription: Subscription) =>
 const getPlan = ({
   items,
   metadata
-}: Subscription): { plan: BillingPlan; interval: BillingInterval | null } | null => {
+}: Subscription): {
+  plan: BillingPlan
+  interval: BillingInterval | null
+} | null => {
   const [{ price }] = items.data
   const { prices } = getBillingConfig()
   const plan =
@@ -292,11 +295,8 @@ export const syncStripeSubscription = async (
     })) ??
     buyerAccountId
   if (!accountId) return null
-  await withImportLock(
-    database,
-    `billing:${accountId}`,
-    () => apply(database, accountId, subscription.id),
-    { failOnTimeout: true, maxWaitMs: 10_000 }
+  await withBillingLock(database, accountId, () =>
+    apply(database, accountId, subscription.id)
   )
   return accountId
 }
@@ -305,7 +305,8 @@ const Found = z.object({ data: z.array(Subscription) })
 
 /**
  * Looks at Stripe for a payment of an account this server was never told
- * about. True when there is one, and the account now has its plan.
+ * about. True when there is one, and the account now has its plan. Must not be
+ * called behind the billing lock.
  */
 export const recoverStripeSubscription = async (
   database: Database,
@@ -320,4 +321,36 @@ export const recoverStripeSubscription = async (
   if (!paid) return false
   await syncStripeSubscription(database, paid.id)
   return true
+}
+
+const CheckoutSession = z.object({
+  client_reference_id: z.string().nullish(),
+  subscription: reference
+})
+
+/**
+ * Brings the account's plan up to date when its owner asks, for the page they
+ * come back to before the webhook arrived. `checkoutId` comes from the address
+ * of that page, so it counts only when the checkout was this account's.
+ */
+export const refreshStripeSubscription = async (
+  database: Database,
+  accountId: string,
+  checkoutId?: string
+): Promise<void> => {
+  if (checkoutId) {
+    const session = await requestStripe(
+      'GET',
+      `checkout/sessions/${encodeURIComponent(checkoutId)}`,
+      CheckoutSession
+    )
+    if (session.client_reference_id === accountId && session.subscription) {
+      await syncStripeSubscription(database, session.subscription, accountId)
+      return
+    }
+  }
+  const row = await database.getBillingSubscription({ accountId })
+  if (row?.providerSubscriptionId) {
+    await syncStripeSubscription(database, row.providerSubscriptionId)
+  }
 }

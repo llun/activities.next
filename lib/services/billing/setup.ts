@@ -35,8 +35,8 @@ export type PaidSignUpSetup = {
  * What is done and what is missing for paid sign-ups on `domain`, whose row
  * names the plan (`signupPlan`). Until `ready`, visitors are shown nothing
  * about paid plans: `resolveSignUpDomain` keeps sign-ups there closed. The
- * terms, privacy policy, contacts and sender address have to be the domain's own, because the
- * server's do not cover what a paying member buys.
+ * terms, privacy policy, contacts and sender address have to be the domain's
+ * own, because the server's do not cover what a paying member buys.
  */
 export const getPaidSignUpSetup = async (
   database: Pick<Database, 'getServedDomainWithPolicies' | 'getActorFromId'>,
@@ -55,7 +55,8 @@ export const getPaidSignUpSetup = async (
     { key: 'secret-key', done: Boolean(billing.secretKey) },
     { key: 'webhook-secret', done: Boolean(billing.webhookSecret) },
     { key: 'prices', done: Boolean(prices?.month && prices.year) },
-    // Nothing takes a payment yet, so no configuration can open paid sign-ups.
+    // Payments work, but there is no page to sign up and pay on yet, so no
+    // configuration can open paid sign-ups.
     { key: 'checkout', done: false },
     // Every file is looked up; what is posted on a shared domain is read too.
     { key: 'file-check', done: Boolean(checks.hash) },

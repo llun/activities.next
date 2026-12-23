@@ -2,7 +2,8 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { sendMail } from '@/lib/services/email'
 
 import { DAY_MS } from './access'
-import { getLapseStep, sweepLapsedPlans, withBillingLock } from './lapse'
+import { getLapseStep, sweepLapsedPlans } from './lapse'
+import { withBillingLock } from './lock'
 
 const config = vi.hoisted(() => ({
   host: 'llun.test',

@@ -8,7 +8,6 @@ import type { Database } from '@/lib/database/types'
 import { sendMail } from '@/lib/services/email'
 import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildPlanLapsedEmail } from '@/lib/services/email/templates/planLapsed'
-import { withImportLock } from '@/lib/services/fitness-files/importLock'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -18,9 +17,18 @@ import {
   LAPSE_FROZEN_DAYS,
   LAPSE_READ_ONLY_DAYS
 } from './access'
+import { withBillingLock } from './lock'
+import {
+  cancelStripeSubscription,
+  recoverStripeSubscription,
+  syncStripeSubscription
+} from './stripe/syncSubscription'
 
 /** How long a sign-up that was never paid for keeps its username. */
 export const UNPAID_SIGN_UP_MS = 2 * DAY_MS
+
+// Each is a few requests to Stripe, and the sweep shares its time.
+const MAX_OVERDUE_PER_SWEEP = 20
 
 // How long before the deletion the two warnings about it go out, and so the
 // least time an account gets after each.
@@ -141,18 +149,6 @@ const deleteAccount = async (database: Database, accountId: string) => {
   }
 }
 
-/**
- * Runs `fn` with nobody else changing the account's plan: a payment that
- * arrives waits, and is then read as it is. Everything that saves what the
- * payment provider says about a plan has to hold it too.
- */
-export const withBillingLock = <T>(
-  database: Database,
-  accountId: string,
-  fn: () => Promise<T>
-): Promise<T> =>
-  withImportLock(database, `billing:${accountId}`, fn, { failOnTimeout: true })
-
 const takeLapseStep = async (
   database: Database,
   accountId: string,
@@ -183,39 +179,72 @@ const removeUnpaidSignUp = async (database: Database, accountId: string) => {
 /**
  * One pass over the accounts on a plan nobody pays for: sends the emails that
  * are due, deletes the accounts whose time is up, and drops sign-ups that were
- * never paid for. A plan an admin granted never lapses.
+ * never paid for. A plan an admin granted never lapses. Before anything is
+ * deleted Stripe is asked whether there is a payment this server missed; when
+ * Stripe does not answer, nothing is.
  */
 export const sweepLapsedPlans = async (
   database: Database,
   now: number = Date.now()
 ): Promise<void> => {
-  const handle = async (
-    accountId: string,
-    step: (accountId: string) => Promise<void>
-  ) => {
+  const handle = async (accountId: string, step: () => Promise<unknown>) => {
     try {
-      await withBillingLock(database, accountId, () => step(accountId))
+      await step()
     } catch (error) {
       logger.error({
-        message: 'A lapsed plan could not be handled; the next sweep retries',
+        message: 'A plan could not be looked after; the next sweep retries',
         accountId,
         err: toLoggableError(error)
       })
     }
   }
 
+  // A renewal or an end this server was never told about.
+  const overdue = await database.getOverdueSubscriptions({
+    before: now - DAY_MS,
+    limit: MAX_OVERDUE_PER_SWEEP
+  })
+  for (const { accountId, providerSubscriptionId } of overdue) {
+    await handle(accountId, () =>
+      syncStripeSubscription(database, providerSubscriptionId!)
+    )
+  }
+  // Nobody can use these any more, or stop paying for them.
+  for (const subscription of await database.getSubscriptionsWithoutProfiles()) {
+    const id = subscription.providerSubscriptionId!
+    await handle(subscription.accountId, async () => {
+      await cancelStripeSubscription(id)
+      await syncStripeSubscription(database, id)
+    })
+  }
+
   // shortcut: every lapsed account on each pass, and no more than one email
   // or step for each; page through them if they ever number in the thousands.
   for (const subscription of await database.getLapsedBillingSubscriptions()) {
-    if (!getLapseStep(subscription, now)) continue
-    await handle(subscription.accountId, (accountId) =>
-      takeLapseStep(database, accountId, now)
-    )
+    const step = getLapseStep(subscription, now)
+    if (!step) continue
+    const { accountId } = subscription
+    await handle(accountId, async () => {
+      if (
+        step === 'delete' &&
+        (await recoverStripeSubscription(database, accountId))
+      ) {
+        return
+      }
+      await withBillingLock(database, accountId, () =>
+        takeLapseStep(database, accountId, now)
+      )
+    })
   }
   const unpaid = await database.getUnpaidSignUps({
     createdBefore: now - UNPAID_SIGN_UP_MS
   })
-  for (const id of unpaid) {
-    await handle(id, (accountId) => removeUnpaidSignUp(database, accountId))
+  for (const accountId of unpaid) {
+    await handle(accountId, async () => {
+      if (await recoverStripeSubscription(database, accountId)) return
+      await withBillingLock(database, accountId, () =>
+        removeUnpaidSignUp(database, accountId)
+      )
+    })
   }
 }

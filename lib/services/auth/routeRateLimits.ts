@@ -50,6 +50,8 @@ export const EMAIL_CONFIRMATION_IP_LIMIT = 25
 export const EMAIL_CHANGE_LIMIT = 5
 export const PASSWORD_CHANGE_LIMIT = 10
 export const SIGN_UP_LIMIT = 25
+export const BILLING_ACCOUNT_LIMIT = 20
+export const BILLING_IP_LIMIT = 40
 
 const digest = (value: string) =>
   createHash('sha256').update(value).digest('hex')
@@ -194,6 +196,22 @@ export const checkPasswordChangeRateLimit = (accountId: string) =>
     PASSWORD_CHANGE_LIMIT,
     TEN_MINUTES_MS
   )
+
+// Each call makes Stripe open a page or answer several questions, and a
+// checkout that can be opened at will is a tool for testing stolen cards.
+export const checkBillingRateLimit = async (
+  req: NextRequest,
+  accountId: string
+): Promise<WindowCounterResult> => {
+  const byAccount = await consumeValue(
+    'billing-account',
+    accountId,
+    BILLING_ACCOUNT_LIMIT,
+    ONE_HOUR_MS
+  )
+  if (!byAccount.allowed) return byAccount
+  return consumeByIp('billing-ip', BILLING_IP_LIMIT, ONE_HOUR_MS, req)
+}
 
 export const checkSignUpRateLimit = async (req: NextRequest) =>
   consumeByIp('sign-up-ip', SIGN_UP_LIMIT, FIVE_MINUTES_MS, req)
