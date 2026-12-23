@@ -205,9 +205,17 @@ export const sweepLapsedPlans = async (
     limit: MAX_OVERDUE_PER_SWEEP
   })
   for (const { accountId, providerSubscriptionId } of overdue) {
-    await handle(accountId, () =>
-      syncStripeSubscription(database, providerSubscriptionId!)
-    )
+    await handle(accountId, async () => {
+      if (await syncStripeSubscription(database, providerSubscriptionId!)) {
+        return
+      }
+      // The keys changed, or it is a leftover of trying things out: a person
+      // has to decide what the account keeps.
+      logger.warn({
+        message: 'Stripe does not know the subscription of a paid account',
+        accountId
+      })
+    })
   }
   // Nobody can use these any more, or stop paying for them.
   for (const subscription of await database.getSubscriptionsWithoutProfiles()) {

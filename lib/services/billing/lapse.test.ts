@@ -4,6 +4,7 @@ import { sendMail } from '@/lib/services/email'
 import { DAY_MS } from './access'
 import { getLapseStep, sweepLapsedPlans } from './lapse'
 import { withBillingLock } from './lock'
+import { createFakeStripe } from './stripe/fakeStripe.testUtils'
 
 const config = vi.hoisted(() => ({
   host: 'llun.test',
@@ -15,6 +16,12 @@ vi.mock('@/lib/config', async () => ({
   getConfig: () => config
 }))
 vi.mock('@/lib/services/email', () => ({ sendMail: vi.fn() }))
+const stripe = vi.hoisted(() => ({
+  current: null as ReturnType<typeof createFakeStripe> | null
+}))
+vi.mock('@/lib/utils/safeRemoteFetch', () => ({
+  safeRemoteFetch: (options: never) => stripe.current!.fetch(options)
+}))
 
 const START = Date.UTC(2027, 0, 1)
 
@@ -342,5 +349,137 @@ describe('sweepLapsedPlans', () => {
     await expect(exists(unpaid)).resolves.toBe(false)
     await expect(exists(approved)).resolves.toBe(true)
     await expect(exists(paidBefore)).resolves.toBe(true)
+  })
+
+  describe('with Stripe', () => {
+    const fake = createFakeStripe()
+
+    beforeEach(() => {
+      fake.reset()
+      stripe.current = fake
+      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_1')
+      vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', 'price_sm')
+    })
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    const soldTo = (accountId: string) => ({ server: 'llun.test', accountId })
+    const getRow = (accountId: string) =>
+      database.getBillingSubscription({ accountId })
+    const getProfile = async (accountId: string) =>
+      (await database.getActorsForAccount({ accountId }))[0]
+    // What this server knew of a subscription before Stripe went on without it.
+    const subscribe = async (accountId: string, currentPeriodEnd: number) => {
+      const subscription = fake.subscribe(soldTo(accountId))
+      await database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
+        status: 'active',
+        provider: 'stripe',
+        providerSubscriptionId: subscription.id,
+        paidPeriods: 1,
+        currentPeriodEnd
+      })
+      return subscription
+    }
+    const signUpUnpaid = async () => {
+      const accountId = await createAccount()
+      await database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
+        status: 'pending',
+        provider: 'stripe'
+      })
+      await db
+        .updateTable('accounts')
+        .set({ approvedAt: null })
+        .where('id', '=', accountId)
+        .execute()
+      return accountId
+    }
+    const warnedLapse = async () => {
+      const accountId = await createAccount()
+      const subscription = await lapse(accountId, 100)
+      await database.saveLapseNotice({
+        subscription,
+        lapseNotice: 'delete_final'
+      })
+      return accountId
+    }
+
+    it('asks about a plan whose paid time ended without word', async () => {
+      const [renewed, ended, current] = [
+        await createAccount(),
+        await createAccount(),
+        await createAccount()
+      ]
+      const soon = Date.now() + DAY_MS
+      await subscribe(renewed, soon)
+      const over = await subscribe(ended, soon)
+      over.status = 'canceled'
+      over.endedAt = soon
+      await subscribe(current, Date.now() + 20 * DAY_MS)
+
+      await sweepLapsedPlans(database, Date.now() + 1.5 * DAY_MS)
+      expect(fake.calls).toHaveLength(0)
+      await sweepLapsedPlans(database, Date.now() + 2.5 * DAY_MS)
+      await expect(getRow(renewed)).resolves.toMatchObject({
+        status: 'active',
+        currentPeriodEnd: expect.toSatisfy((time: number) => time > soon)
+      })
+      await expect(getRow(ended)).resolves.toMatchObject({
+        status: 'canceled',
+        lapsedAt: Math.floor(soon / 1000) * 1000
+      })
+      expect(fake.calls.some(({ path }) => path.includes('sub_3'))).toBe(false)
+    })
+
+    it('stops charging an account whose last profile is gone', async () => {
+      const [gone, there] = [await createAccount(), await createAccount()]
+      const later = Date.now() + 20 * DAY_MS
+      const left = await subscribe(gone, later)
+      const kept = await subscribe(there, later)
+      const profile = await getProfile(gone)
+      await database.startActorDeletion({ actorId: profile.id })
+      await sweepLapsedPlans(database)
+      expect(left.status).toBe('active')
+
+      await database.deleteActorData({ actorId: profile.id })
+      await sweepLapsedPlans(database)
+      expect([left.status, kept.status]).toEqual(['canceled', 'active'])
+      await expect(getRow(gone)).resolves.toMatchObject({ status: 'canceled' })
+    })
+
+    it('deletes nobody Stripe has a payment of', async () => {
+      const [lapsed, unpaid] = [await warnedLapse(), await signUpUnpaid()]
+      fake.subscribe(soldTo(lapsed))
+      fake.subscribe(soldTo(unpaid))
+      await sweepLapsedPlans(database, Date.now() + 4 * DAY_MS)
+      expect((await getProfile(lapsed)).deletionStatus).toBeFalsy()
+      for (const accountId of [lapsed, unpaid]) {
+        await expect(getRow(accountId)).resolves.toMatchObject({
+          status: 'active'
+        })
+      }
+    })
+
+    it('deletes nobody while Stripe does not answer, and does when it does', async () => {
+      const [lapsed, unpaid] = [await warnedLapse(), await signUpUnpaid()]
+      fake.failOn('subscriptions/search', 503)
+      const sweep = () => sweepLapsedPlans(database, Date.now() + 4 * DAY_MS)
+      await sweep()
+      expect((await getProfile(lapsed)).deletionStatus).toBeFalsy()
+      await expect(
+        database.getAccountFromId({ id: unpaid })
+      ).resolves.toBeTruthy()
+
+      fake.reset()
+      await sweep()
+      expect((await getProfile(lapsed)).deletionStatus).toBe('scheduled')
+      await expect(
+        database.getAccountFromId({ id: unpaid })
+      ).resolves.toBeFalsy()
+    })
   })
 })

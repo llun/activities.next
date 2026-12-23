@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import type { Database } from '@/lib/database/types'
 
-import { syncStripeSubscription } from './syncSubscription'
+import { isOfAnotherServer, syncStripeSubscription } from './syncSubscription'
 
 const reference = z
   .union([z.string(), z.object({ id: z.string() }).transform(({ id }) => id)])
@@ -18,7 +18,8 @@ export type StripeEvent = z.infer<typeof StripeEvent>
 const Subscription = z.object({ id: z.string() })
 const Checkout = z.object({
   subscription: reference,
-  client_reference_id: z.string().nullish()
+  client_reference_id: z.string().nullish(),
+  metadata: z.record(z.string(), z.string()).nullish()
 })
 const Invoice = z.object({
   parent: z
@@ -41,6 +42,7 @@ const getSubject = ({ type, data }: StripeEvent): Subject | null => {
   }
   if (type.startsWith('checkout.session.')) {
     const session = Checkout.parse(data.object)
+    if (isOfAnotherServer(session.metadata)) return null
     return {
       subscriptionId: session.subscription,
       buyerAccountId: session.client_reference_id

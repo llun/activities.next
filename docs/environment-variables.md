@@ -315,14 +315,26 @@ Optional. Automatically generates accessibility descriptions (alt text) for uplo
 
 ## Paid Plans
 
-Optional, off by default. Sells a plan to people who sign up on a served domain, charged through [Stripe](https://stripe.com). There are two plans: `shared`, a profile on a domain you run, and `domain`, a profile on the member's own domain. Nothing about paid plans is shown to visitors, and sign-ups on a domain that sells one stay closed, until everything the domain needs is set up: these values, the [content checks](#content-checks), email, a passed domain check (not for an `ACTIVITIES_TRUSTED_HOSTS` entry, which Admin does not check), and the domain's own terms of service, privacy policy, contact email, contact profile and sender address (see [Served domains](maintenance.md#served-domains-admin--served-domains)). Taking payments is not built yet, so no configuration opens paid sign-ups for now.
+Optional, off by default. Sells a plan to people who sign up on a served domain, charged through [Stripe](https://stripe.com). There are two plans: `shared`, a profile on a domain you run, and `domain`, a profile on the member's own domain. Nothing about paid plans is shown to visitors, and sign-ups on a domain that sells one stay closed, until everything the domain needs is set up: these values, the [content checks](#content-checks), email, a passed domain check (not for an `ACTIVITIES_TRUSTED_HOSTS` entry, which Admin does not check), and the domain's own terms of service, privacy policy, contact email, contact profile and sender address (see [Served domains](maintenance.md#served-domains-admin--served-domains)). There is no page to sign up and pay on yet, so no configuration opens paid sign-ups for now.
 
-The amounts and the currency live in Stripe only: create one recurring price per plan and billing interval there and put its id (`price_…`) here.
+The amounts and the currency live in Stripe only: create one recurring price per plan and billing interval there and put its id (`price_…`) here. A price you replace keeps counting for the members who already pay it.
+
+By default Stripe sells as the merchant of record ([Managed Payments](https://docs.stripe.com/payments/managed-payments)): it works out, collects and pays the sales tax and answers questions about payments. The Stripe account has to be accepted for it, and the product needs a tax code it covers; set the prices to include tax if the amount shown has to be what members pay. Without it you are the seller, and the tax is yours to handle.
+
+What Stripe needs besides the prices:
+
+- **A webhook endpoint** at `https://<ACTIVITIES_HOST>/api/v1/webhooks/stripe` for the events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`. An event only says which subscription to look at: what the member has is always read from Stripe, so a late, repeated or missed one does no harm.
+- **The customer portal**, saved once in its settings, with cancelling at the end of the period and changing the payment method switched on. Leave switching plans off.
+- **Failed renewals** set to cancel the subscription when all retries have failed; the account's 90 days start then.
+- With a restricted key instead of the secret one: write access to Checkout Sessions, Customer portal, Subscriptions and Refunds, and read access to Invoices, Prices and Customers.
+
+One Stripe account can serve more than one server: each leaves alone what another sold. Never put live keys on a test copy of a server's database, though, as it would act on the same subscriptions.
 
 | Variable                                       | Description                                                         |
 | ---------------------------------------------- | ------------------------------------------------------------------- |
 | `ACTIVITIES_BILLING_STRIPE_SECRET_KEY`         | Stripe secret (or restricted) API key.                              |
 | `ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET`     | Signing secret (`whsec_…`) of the webhook endpoint added in Stripe. |
+| `ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS`     | `false` to sell yourself instead of through Stripe's Managed Payments. Default: `true`. |
 | `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH` | Price id of the `shared` plan, billed monthly.                      |
 | `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR`  | Price id of the `shared` plan, billed yearly.                       |
 | `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH` | Price id of the `domain` plan, billed monthly.                      |

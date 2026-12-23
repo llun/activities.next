@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { buildBaseURL, getBaseURL } from '@/lib/config'
+import { buildBaseURL, getBaseURL, getConfig } from '@/lib/config'
 import { getBillingConfig } from '@/lib/config/billing'
 import type { Database } from '@/lib/database/types'
 import type { BillingInterval } from '@/lib/services/billing/plans'
@@ -57,7 +57,11 @@ export const createCheckout = async (
   if (!price) return { refused: 'not-set-up' }
 
   const returnUrl = await getReturnUrl(actor)
-  const metadata = { accountId: account.id, plan: row.plan }
+  const metadata = {
+    server: getConfig().host,
+    accountId: account.id,
+    plan: row.plan
+  }
   return requestStripe('POST', 'checkout/sessions', Session, {
     mode: 'subscription',
     line_items: [{ price, quantity: 1 }],

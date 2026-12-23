@@ -37,8 +37,8 @@ export const POST = traceApiRoute(
       currentActor,
       parsed.data.interval
     )
-    return 'refused' in result
-      ? refuseBilling(...REFUSALS[result.refused])
-      : { data: { url: result.url } }
+    if ('url' in result) return { data: { url: result.url } }
+    const [status, error] = REFUSALS[result.refused]
+    return refuseBilling(status, error)
   })
 )

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { getConfig } from '@/lib/config'
 import { getBillingConfig } from '@/lib/config/billing'
 import type {
   BillingSubscription,
@@ -76,6 +77,15 @@ const getSubscription = async (id: string): Promise<Subscription | null> => {
     throw error
   }
 }
+
+/**
+ * Whether what carries `metadata` was sold by another server that uses the same
+ * Stripe account. Its accounts are unknown here, which must not read as gone.
+ */
+export const isOfAnotherServer = (
+  metadata: Record<string, string> | null | undefined
+): boolean =>
+  Boolean(metadata?.server) && metadata?.server !== getConfig().host
 
 const getStatus = ({ status }: Subscription): BillingSubscriptionStatus => {
   switch (status) {
@@ -287,6 +297,7 @@ export const syncStripeSubscription = async (
 ): Promise<string | null> => {
   const subscription = await getSubscription(subscriptionId)
   if (!subscription) return null
+  if (isOfAnotherServer(subscription.metadata)) return null
   const accountId =
     subscription.metadata?.accountId ??
     (await database.getAccountIdOfProviderSubscription({
@@ -318,9 +329,7 @@ export const recoverStripeSubscription = async (
     query: `metadata['accountId']:'${accountId.replace(/[^\w-]/g, '')}'`
   })
   const paid = data.find(isLive)
-  if (!paid) return false
-  await syncStripeSubscription(database, paid.id)
-  return true
+  return Boolean(paid && (await syncStripeSubscription(database, paid.id)))
 }
 
 const CheckoutSession = z.object({
