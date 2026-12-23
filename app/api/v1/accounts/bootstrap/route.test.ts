@@ -62,6 +62,7 @@ let mockDatabase: {
   getLists: ReturnType<typeof vi.fn>
   getActorSettings: ReturnType<typeof vi.fn>
   getBlueskyAccount: ReturnType<typeof vi.fn>
+  getBillingSubscription: ReturnType<typeof vi.fn>
 }
 
 vi.mock('@/lib/services/guards/OAuthGuard', async () => ({
@@ -170,7 +171,8 @@ describe('GET /api/v1/accounts/bootstrap', () => {
         postLineLimit: 12,
         readingGroupBoosts: false
       }),
-      getBlueskyAccount: vi.fn().mockResolvedValue(null)
+      getBlueskyAccount: vi.fn().mockResolvedValue(null),
+      getBillingSubscription: vi.fn().mockResolvedValue(null)
     }
   })
 

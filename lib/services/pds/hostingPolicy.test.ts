@@ -1,6 +1,7 @@
 import type { BlueskyPdsConfig } from '@/lib/config/blueskyPds'
 import type { ServedDomainData } from '@/lib/database/domains/servedDomain/types'
 import type { Database } from '@/lib/database/types'
+import type { BillingPlan } from '@/lib/services/billing/plans'
 import { getEnvDomains } from '@/lib/services/domains/envDomains'
 import { resetServedDomainsForTests } from '@/lib/services/domains/servedDomainSnapshot'
 
@@ -70,9 +71,12 @@ const row = (overrides: Partial<ServedDomainData> = {}): ServedDomainData => ({
   ...overrides
 })
 
-const databaseWith = (saved: ServedDomainData | null) =>
+const databaseWith = (saved: ServedDomainData | null, plan?: BillingPlan) =>
   ({
-    getServedDomain: vi.fn(async () => saved)
+    getServedDomain: vi.fn(async () => saved),
+    getBillingSubscription: vi.fn(async () =>
+      plan ? { plan, status: 'active' } : null
+    )
   }) as unknown as Database
 
 const envPins = (domain: string) =>
@@ -180,6 +184,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database: databaseWith(null),
+          accountId: 'account',
           actorUsernameAtDomain: 'alice@other.example',
           domain: 'other.example',
           config: config()
@@ -191,6 +196,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database: databaseWith(row({ blueskyHostingPolicy: 'everyone' })),
+          accountId: 'account',
           actorUsernameAtDomain: 'alice@social.example',
           domain: DOMAIN,
           config: config({ enabled: false })
@@ -204,6 +210,7 @@ describe('Bluesky hosting policy', () => {
           database: databaseWith(
             row({ status: 'off', blueskyHostingPolicy: 'everyone' })
           ),
+          accountId: 'account',
           actorUsernameAtDomain: 'alice@social.example',
           domain: DOMAIN,
           config: config()
@@ -215,12 +222,31 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database: databaseWith(row({ blueskyHostingPolicy: 'everyone' })),
+          accountId: 'account',
           actorUsernameAtDomain: 'anyone@social.example',
           domain: DOMAIN,
           config: config()
         })
       ).toBe(true)
     })
+
+    it.each(['shared', 'domain'] as const)(
+      'refuses an account on the %s plan, whatever the policy',
+      async (plan) => {
+        expect(
+          await isHostingAllowed({
+            database: databaseWith(
+              row({ blueskyHostingPolicy: 'everyone' }),
+              plan
+            ),
+            accountId: 'account',
+            actorUsernameAtDomain: 'anyone@social.example',
+            domain: DOMAIN,
+            config: config()
+          })
+        ).toBe(false)
+      }
+    )
 
     it('allows only the environment lists when the row has no setting', async () => {
       const pdsConfig = config({
@@ -232,6 +258,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database,
+          accountId: 'account',
           email: 'alice@social.example',
           domain: DOMAIN,
           config: pdsConfig
@@ -240,6 +267,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database,
+          accountId: 'account',
           actorUsernameAtDomain: 'bob@social.example',
           domain: DOMAIN,
           config: pdsConfig
@@ -248,6 +276,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database,
+          accountId: 'account',
           actorUsernameAtDomain: 'carol@social.example',
           domain: DOMAIN,
           config: pdsConfig
@@ -259,6 +288,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database: databaseWith(row({ blueskyHostingPolicy: 'nobody' })),
+          accountId: 'account',
           email: 'alice@social.example',
           actorUsernameAtDomain: 'alice@social.example',
           domain: DOMAIN,
@@ -280,6 +310,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database,
+          accountId: 'account',
           actorUsernameAtDomain: 'dave@social.example',
           domain: DOMAIN,
           config: pdsConfig
@@ -288,6 +319,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database,
+          accountId: 'account',
           email: 'carol@social.example',
           domain: DOMAIN,
           config: pdsConfig
@@ -296,6 +328,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database,
+          accountId: 'account',
           actorUsernameAtDomain: 'alice@social.example',
           domain: DOMAIN,
           config: pdsConfig
@@ -310,6 +343,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database,
+          accountId: 'account',
           email: 'alice@social.example',
           actorUsernameAtDomain: 'alice@social.example',
           domain: DOMAIN,
@@ -324,6 +358,7 @@ describe('Bluesky hosting policy', () => {
       expect(
         await isHostingAllowed({
           database: databaseWith(null),
+          accountId: 'account',
           actorUsernameAtDomain: 'bob@social.example',
           domain: DOMAIN,
           config: config({ allowActors: ['bob@social.example'] })

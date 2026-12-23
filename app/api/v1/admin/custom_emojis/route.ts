@@ -83,7 +83,7 @@ export const POST = traceApiRoute(
 
     // The upload cap lives in the resolved `media.maxFileSize` server setting
     // (a database read), so it is checked here rather than in FileSchema.
-    if (await exceedsMaxMediaUploadSize([fileParsed.data.size], database)) {
+    if (await exceedsMaxMediaUploadSize([fileParsed.data], database, null)) {
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,

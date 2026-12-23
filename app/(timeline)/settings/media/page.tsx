@@ -44,7 +44,7 @@ const Page = async ({
   const used = await database.getStorageUsageForAccount({
     accountId: actor.account.id
   })
-  const limit = getQuotaLimit()
+  const limit = await getQuotaLimit(database, actor.account.id)
 
   // Get medias for account with their associated statusId
   const result = await database.getMediasWithStatusForAccount({

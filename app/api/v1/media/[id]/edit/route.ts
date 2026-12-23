@@ -221,7 +221,11 @@ export const POST = traceApiRoute(
       }
       if (
         file.size > EDIT_RENDER_MAX_BYTES ||
-        (await exceedsMaxMediaUploadSize([file.size], database))
+        (await exceedsMaxMediaUploadSize(
+          [file],
+          database,
+          currentActor.account?.id
+        ))
       ) {
         return invalid(req, 'The edited image is too large', 413)
       }

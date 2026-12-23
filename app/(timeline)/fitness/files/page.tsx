@@ -85,8 +85,9 @@ const Page = async ({
   const parsedLimit = parseInt(params.limit || '25', 10)
   const itemsPerPage = [25, 50, 100].includes(parsedLimit) ? parsedLimit : 25
 
-  const [mediaUsed, fitnessUsed, result, unfinished, retriableBatchIds] =
+  const [limit, mediaUsed, fitnessUsed, result, unfinished, retriableBatchIds] =
     await Promise.all([
+      getQuotaLimit(database, actor.account.id),
       database.getStorageUsageForAccount({
         accountId: actor.account.id
       }),
@@ -127,7 +128,6 @@ const Page = async ({
     ]
   })
 
-  const limit = getQuotaLimit()
   const used = mediaUsed + fitnessUsed
 
   return (

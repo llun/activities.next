@@ -19,7 +19,10 @@ const mockCurrentActor = {
   id: 'https://llun.test/users/llun',
   account: { id: 'account-1' }
 }
-const mockDatabase = { getAllServerSettings: mockGetAllServerSettings }
+const mockDatabase = {
+  getAllServerSettings: mockGetAllServerSettings,
+  getBillingSubscription: async () => null
+}
 
 vi.mock('@/lib/services/medias', () => ({
   completePresignedMediaUpload: (...params: unknown[]) =>

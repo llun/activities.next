@@ -31,7 +31,8 @@ vi.mock('@/lib/database', () => ({
     getAllServerSettings: mockGetAllServerSettings,
     getActorSettings: mockGetActorSettings,
     countOpenReports: mockCountOpenReports,
-    getBlueskyAccount: mockGetBlueskyAccount
+    getBlueskyAccount: mockGetBlueskyAccount,
+    getBillingSubscription: async () => null
   }))
 }))
 

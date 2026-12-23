@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { type Updateable, sql } from 'kysely'
 
+import { ProfileLimitReachedError } from '@/lib/database/domains/account/types'
 import type { Accounts } from '@/lib/database/kysely/db'
 import { findActorRowByUsername } from '@/lib/database/kysely/usernameMatch'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
@@ -388,6 +389,33 @@ describe('sessions', () => {
       access: neighbourSessionId,
       refresh: neighbourSessionId
     })
+  })
+})
+
+describe('createActorForAccount with a profile limit', () => {
+  it('lets only one of two requests at once take the last place', async () => {
+    const { accountId, username } = await newAccount('profile-limit')
+    const create = (name: string) =>
+      database.createActorForAccount({
+        accountId,
+        username: `${name}-${username}`,
+        domain: DOMAIN,
+        privateKey: 'private',
+        publicKey: 'public',
+        maxProfiles: 2
+      })
+
+    const results = await Promise.allSettled([create('a'), create('b')])
+
+    expect(results.map(({ status }) => status).sort()).toEqual([
+      'fulfilled',
+      'rejected'
+    ])
+    const refused = results.find((result) => result.status === 'rejected')
+    expect(refused?.reason).toBeInstanceOf(ProfileLimitReachedError)
+    await expect(
+      database.getActorsForAccount({ accountId })
+    ).resolves.toHaveLength(2)
   })
 })
 

@@ -154,7 +154,11 @@ export const saveMediaFile = async ({
   // WebP). Refuse it the way the presigned path does, before the row is
   // written, and reclaim what this attempt stored. The early `file.size` check
   // above stays as the first gate; this one sees the encoded bytes.
-  const maxFileSize = await getMaxMediaUploadSize(database)
+  const maxFileSize = await getMaxMediaUploadSize(
+    database,
+    actor.account?.id,
+    file.type
+  )
   if (storedBytes > maxFileSize) {
     await reclaim(path, thumbnail?.path)
     throw new MediaValidationError(

@@ -26,7 +26,7 @@ import { MediaValidationError } from '@/lib/services/medias/errors'
 import { readMediaExif } from '@/lib/services/medias/exif/readMediaExif'
 import { extractVideoImage } from '@/lib/services/medias/extractVideoImage'
 import { extractVideoMeta } from '@/lib/services/medias/extractVideoMeta'
-import { getQuotaLimit } from '@/lib/services/medias/quota'
+import { getServerQuotaLimit } from '@/lib/services/medias/quota'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { MediaSchema } from './types'
@@ -105,6 +105,7 @@ describe('S3FileStorage saveFile with a video', () => {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
 
@@ -388,6 +389,7 @@ describe('S3FileStorage saveFile with a caller-supplied thumbnail', () => {
   const database = {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
@@ -634,7 +636,7 @@ describe('S3FileStorage saveFile with a caller-supplied thumbnail', () => {
     const thumbnail = await createPngFile(400, 300)
     // Exactly enough room for the original on its own.
     database.getStorageUsageForAccount.mockResolvedValue(
-      getQuotaLimit() - file.size
+      getServerQuotaLimit() - file.size
     )
 
     await expect(
@@ -871,6 +873,7 @@ describe('S3FileStorage image output format', () => {
   const database = {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>
@@ -1206,6 +1209,7 @@ describe('S3FileStorage saveFile image sizing', () => {
   const database = {
     createMedia: vi.fn(),
     getActorFromId: vi.fn(),
+    getBillingSubscription: vi.fn().mockResolvedValue(null),
     getStorageUsageForAccount: vi.fn(),
     getFitnessStorageUsageForAccount: vi.fn()
   } as unknown as jest.Mocked<Database>

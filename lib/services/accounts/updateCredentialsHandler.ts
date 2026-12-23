@@ -317,8 +317,9 @@ export const updateCredentialsHandler = (
             !media.success || !ACCEPTED_IMAGE_TYPES.includes(file.type)
         ) ||
         (await exceedsMaxMediaUploadSize(
-          imageUploads.map(({ file }) => file.size),
-          database
+          imageUploads.map(({ file }) => file),
+          database,
+          currentActor.account?.id
         ))
       const invalidImageResponse = () =>
         apiResponse({

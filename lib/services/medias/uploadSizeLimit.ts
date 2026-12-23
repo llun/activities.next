@@ -1,9 +1,11 @@
 import { Database } from '@/lib/database/types'
+import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 
 /**
- * The instance's per-file upload cap — the `media.maxFileSize` server setting,
- * resolved env -> database -> default.
+ * The per-file upload cap: the instance's `media.maxFileSize` server setting,
+ * resolved env -> database -> default, or the cap `accountId`'s plan puts on
+ * that kind of file when it is lower.
  *
  * This check used to be a synchronous Zod `.refine` on `FileSchema` reading
  * `getConfig().mediaStorage?.maxFileSize ?? MAX_FILE_SIZE`, which got the
@@ -15,23 +17,37 @@ import { getResolvedServerSettings } from '@/lib/services/serverSettings'
  * async handlers that accept an upload.
  */
 export const getMaxMediaUploadSize = async (
-  database?: Database | null
-): Promise<number> =>
-  (await getResolvedServerSettings(database)).media.maxFileSize
+  database: Database | null | undefined,
+  accountId: string | null | undefined,
+  mimeType: string
+): Promise<number> => {
+  const { media } = await getResolvedServerSettings(database)
+  if (!database || !accountId) return media.maxFileSize
+  const { limits } = await getAccountEntitlements(database, accountId)
+  if (!limits) return media.maxFileSize
+  return Math.min(
+    media.maxFileSize,
+    mimeType.startsWith('image/') ? limits.maxImageBytes : limits.maxVideoBytes
+  )
+}
 
 /**
- * True when any of the given uploads exceeds the resolved cap. Sizes are bytes;
- * absent entries (an optional thumbnail, say) are ignored.
+ * True when any of the given uploads exceeds its cap. Absent entries (an
+ * optional thumbnail, say) are ignored. `accountId` is whose plan counts; null
+ * for an upload that belongs to the server (a custom emoji).
  */
 export const exceedsMaxMediaUploadSize = async (
-  sizes: (number | undefined | null)[],
-  database?: Database | null
+  files: (Pick<File, 'size' | 'type'> | undefined | null)[],
+  database: Database | null | undefined,
+  accountId: string | null | undefined
 ): Promise<boolean> => {
-  const present = sizes.filter(
-    (size): size is number => typeof size === 'number'
-  )
-  if (present.length === 0) return false
-
-  const maxFileSize = await getMaxMediaUploadSize(database)
-  return present.some((size) => size > maxFileSize)
+  for (const file of files) {
+    if (!file) continue
+    if (
+      file.size > (await getMaxMediaUploadSize(database, accountId, file.type))
+    ) {
+      return true
+    }
+  }
+  return false
 }

@@ -49,7 +49,11 @@ export const POST = traceApiRoute(
       // database read), so it is checked here rather than in PresigedMediaInput.
       if (
         !parsed.success ||
-        (await exceedsMaxMediaUploadSize([parsed.data.size], database))
+        (await exceedsMaxMediaUploadSize(
+          [{ size: parsed.data.size, type: parsed.data.contentType }],
+          database,
+          currentActor.account?.id
+        ))
       ) {
         return apiResponse({
           req,

@@ -211,6 +211,7 @@ export const createPdsRepo = async (
     Boolean(actor.deletionStatus) ||
     !(await isHostingAllowed({
       database,
+      accountId: actor.account.id,
       email: actor.account.email,
       actorUsernameAtDomain: `${actor.username}@${actorDomain}`,
       domain: normalizedDomain,
