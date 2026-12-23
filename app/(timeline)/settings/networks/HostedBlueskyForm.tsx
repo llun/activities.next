@@ -41,6 +41,7 @@ import type {
 
 import { HostedBlueskyAppPasswords } from './HostedBlueskyAppPasswords'
 import { HostedBlueskySignedInApps } from './HostedBlueskySignedInApps'
+import { HostedBlueskySpacesKey } from './HostedBlueskySpacesKey'
 
 const errorMessage = (error: unknown) =>
   error instanceof Error && error.message
@@ -751,6 +752,18 @@ export const HostedBlueskyForm = ({
                 </div>
               )}
             </FormRow>
+          ) : null}
+          {editable && state.spacesKey ? (
+            <HostedBlueskySpacesKey
+              publishedAt={state.spacesKey.publishedAt}
+              disabled={busy !== null}
+              onPublished={(next) => {
+                applyState(next)
+                setError('')
+                setAppsError('')
+                setStatus('Spaces key published.')
+              }}
+            />
           ) : null}
           {/* Sign out only takes access away, so it stays while limited. */}
           {active && !moved && state.oauth ? (

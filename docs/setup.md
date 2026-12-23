@@ -507,6 +507,14 @@ Settings › Other networks › "Host my Bluesky account here" creates a fresh `
 
 The account's `app.bsky.actor.profile` record is written when it is created and kept in step with the profile: the display name, the bio as plain text with a link back to the fediverse profile, and the avatar and banner as blobs. A profile edit queues the update, which replaces only those fields and keeps the rest of the record a Bluesky app wrote, and opening Settings › Other networks repairs an account whose record is missing. The same sync keeps `app.bsky.actor.contentVisibilityDeclaration/self` (`hideFromAlgorithmicRecommendations: true`) in the repo while the profile has turned off Settings › Privacy › "Suggest my profile in discovery" (`discoverable: false`). Once discovery is on again, the next sync deletes the record only if this server wrote it (the internal `blueskyOptOutDid` actor setting names the repo), so an opt-out the person wrote from a Bluesky app is never removed here; a missing record means the account may be recommended.
 
+#### Publishing an account's Spaces key
+
+An account needs its Spaces key (`atproto_kem`) in its public DID document before other servers and sync services can check its private data. While the domain's `spaces` is `enabled` and `allowDids` lists the account, its card in Settings › Other networks shows a "Spaces key" row; no other account sees the row, and none is ever touched. Review shows the key and the checks and signs nothing: this server's rotation key can still sign, the record still names this server and this signing key, no operation of the last 72 hours was undone or signed by another key, and no other Spaces key is there. Publish asks for the profile's current password and is limited to 5 a day.
+
+Publishing adds one operation to the account's PLC log, kept there for good. It adds `verificationMethods.atproto_kem` and changes nothing else: same handle, server, signing key and rotation keys. If the answer is lost or this server stops halfway, press Review again: it finds the key in the directory and only records it. Later handle and recovery-key changes keep the key, moving the account out replaces it with the new server's, and turning Spaces off leaves it published.
+
+To check it, open `https://plc.directory/<did>/log/audit`: the last entry differs from the one before it only in `atproto_kem`, `prev` and `sig`. `https://plc.directory/<did>` lists the key as `#atproto_kem`.
+
 #### Moving an account out
 
 The owner can move a hosted account to another PDS from the same card. They enter the new server's https address, the handle and email to create there, and a password for the new account (sent once to that server's `createAccount` and never stored or logged), plus an invite code if the server asks for one, and confirm with the profile's current password. The page then copies the repo, the blobs and the preferences in resumable batches, and the switch asks for the profile's current password again before chaining a PLC operation that takes the directory's last operation's rotation keys except this server's, then the new server's recommended keys, takes the new server's signing key, its atproto Spaces key (`atproto_kem`) when it recommends one, and PDS endpoint, and drops this server's rotation key. The new server must identify itself with the `did:web` of the address the owner typed. After the switch the copy left here is switched off, its local handle is cleared, it cannot be turned back on, and it can be deleted; the moved account can be linked again under "Your Bluesky account". Cancelling before the switch removes the stored move and leaves the account here working. Starting a move is limited to 3 a day.
@@ -631,7 +639,7 @@ machine or a cloud dev container only: `yarn test` leaves `test/interop/` out
   serves the XRPC route over HTTP on the address Docker gives the host
   (`host.docker.internal`; on Linux its bridge, which nothing outside the
   machine reaches), and our account's DID document on the local PLC directory
-  names that address and the KEM key the suite publishes there. The other way,
+  names that address and the KEM key our own publish code put there. The other way,
   the suite's mock of `safeRemoteFetch` sends a public address that stands for
   the reference, and others for the suite's own sync service and managing app
   (a `did:plc` on the local PLC directory), to a loopback port: the server has

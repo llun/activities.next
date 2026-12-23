@@ -9,6 +9,8 @@ import {
   getHostedBlueskyAppPasswords,
   getHostedBlueskyMoveOut,
   getHostedBlueskyOAuthApps,
+  publishHostedBlueskySpacesKey,
+  reviewHostedBlueskySpacesKey,
   revokeHostedBlueskyAppPassword,
   sendHostedBlueskyMoveOutRepo,
   signOutHostedBlueskyOAuthApp,
@@ -101,6 +103,56 @@ describe('hosted Bluesky move', () => {
     )
     await expect(sendHostedBlueskyMoveOutRepo()).rejects.toThrow(
       'Enter a valid email address.'
+    )
+  })
+})
+
+describe('hosted Bluesky Spaces key', () => {
+  const PATH = '/api/v1/bluesky/hosted/spaces-key'
+
+  beforeEach(() => {
+    fetchMock.resetMocks()
+    fetchMock.doMock()
+  })
+  afterEach(() => {
+    fetchMock.dontMock()
+  })
+
+  it('reviews, then publishes what was reviewed with the password', async () => {
+    fetchMock.mockResponseOnce(JSON.stringify({ prev: 'bafyprev' }))
+    await expect(reviewHostedBlueskySpacesKey()).resolves.toEqual({
+      prev: 'bafyprev'
+    })
+    expect(fetchMock).toHaveBeenLastCalledWith(PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ step: 'review' })
+    })
+
+    fetchMock.mockResponseOnce(JSON.stringify({ available: true }))
+    await expect(
+      publishHostedBlueskySpacesKey({
+        reviewedPrev: 'bafyprev',
+        currentPassword: 'hunter2'
+      })
+    ).resolves.toEqual({ available: true })
+    expect(fetchMock).toHaveBeenLastCalledWith(PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        step: 'publish',
+        reviewedPrev: 'bafyprev',
+        currentPassword: 'hunter2'
+      })
+    })
+  })
+
+  it('surfaces the server’s refusal', async () => {
+    fetchMock.mockResponseOnce(JSON.stringify({ error: 'Review again.' }), {
+      status: 409
+    })
+    await expect(reviewHostedBlueskySpacesKey()).rejects.toThrow(
+      'Review again.'
     )
   })
 })

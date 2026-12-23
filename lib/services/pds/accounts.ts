@@ -7,7 +7,8 @@ import {
   type BlueskyPdsConfig,
   type BlueskyPdsDomainConfig,
   getPdsConfig,
-  getPdsRotationKeyHex
+  getPdsRotationKeyHex,
+  isPdsSpacesAllowedOnDomain
 } from '@/lib/config/blueskyPds'
 import type {
   PdsPendingAccount,
@@ -354,10 +355,48 @@ const assertNoUnswitchedMove = async (
 }
 
 /**
+ * The actor's hosted repo while its identity may still be changed here: not
+ * deleted, not moved away and no move under way. A PLC update checks it before
+ * waiting for `withPlcUpdateLock` and again inside.
+ */
+export const requireUpdatableRepo = async (
+  database: Database,
+  actor: Actor
+): Promise<PdsRepo> => {
+  const repo = await requireHostedRepo(database, actor)
+  if (repo.status === 'deleted') throw new PdsHostedAccountNotFoundError()
+  const movedTo = getMovedToHost(repo)
+  if (movedTo) throw new PdsAccountMovedError(movedTo)
+  await assertNoMoveInProgress(database, repo.did)
+  return repo
+}
+
+// The Spaces key's publish, the longest update: the directory's three reads
+// together, the submit and two reads back together, each step up to twice its
+// timeout, plus the local work.
+export const PLC_UPDATE_LOCK_MS = 6 * PLC_DIRECTORY_TIMEOUT_MS + 30_000
+
+/**
+ * One PLC update of the actor's account at a time, from reading the
+ * directory's last operation to storing the new one: the lock creating,
+ * deleting and moving the account hold too. The per-DID repo lock is taken
+ * inside it.
+ */
+export const withPlcUpdateLock = <T>(
+  database: Database,
+  actor: Actor,
+  update: () => Promise<T>
+): Promise<T> =>
+  withPdsRepoLock(database, `actor:${actor.id}`, update, {
+    ttlMs: PLC_UPDATE_LOCK_MS
+  })
+
+/**
  * Builds a server-signed update chained on the directory's last operation,
  * not the stored one: a submit whose local write failed, or an operation the
  * owner signed with their recovery key, would otherwise fork the chain. The
- * update copies the fetched operation's fields, so only `changes` differ.
+ * update copies the fetched operation's fields, so only `changes` differ, and
+ * a published Spaces key is never dropped or changed (`buildUpdateOperation`).
  */
 export const createChainedUpdate = async (
   did: string,
@@ -595,6 +634,16 @@ export const getHostedBlueskyAccountState = async ({
     liveRepo && !movedTo
       ? await isPdsOAuthEnabled(database, liveRepo.domain)
       : false
+  const spacesKey =
+    liveRepo &&
+    !movedTo &&
+    isPdsSpacesAllowedOnDomain(liveRepo.domain, liveRepo.did)
+      ? {
+          publishedAt:
+            (await database.getPdsRepoKemKey({ did: liveRepo.did }))
+              ?.kemPublishedAt ?? null
+        }
+      : null
   let moveOut: HostedBlueskyMoveOutSummary | null = null
   if (liveRepo) {
     const stored = await readStoredBlueskySession(database, liveRepo.did)
@@ -622,7 +671,8 @@ export const getHostedBlueskyAccountState = async ({
       movedTo,
       moveOut,
       clientSignIn,
-      oauth
+      oauth,
+      spacesKey
     }
   }
 
@@ -642,7 +692,8 @@ export const getHostedBlueskyAccountState = async ({
     movedTo,
     moveOut,
     clientSignIn,
-    oauth
+    oauth,
+    spacesKey
   }
 }
 
@@ -1050,12 +1101,8 @@ export const changeHostedBlueskyHandle = async ({
   actor: Actor
   handle: string
 }): Promise<HostedBlueskyAccountState> => {
-  const repo = await requireHostedRepo(database, actor)
-  if (repo.status === 'deleted') throw new PdsHostedAccountNotFoundError()
-  const movedTo = getMovedToHost(repo)
-  if (movedTo) throw new PdsAccountMovedError(movedTo)
+  const repo = await requireUpdatableRepo(database, actor)
   if (repo.status !== 'active') throw new PdsHostedAccountInactiveError()
-  await assertNoMoveInProgress(database, repo.did)
   const context = await requireRepoDomainContext(database, actor, repo)
 
   const normalizedHandle = normalizeHandleInput(handle)
@@ -1122,35 +1169,38 @@ export const changeHostedBlueskyHandle = async ({
   }
 
   const rotationKeypair = await requireRotationKeypair()
-  await consumeHostedBlueskyRateLimit(database, actor.id, 'handle')
-  const operation = await createChainedUpdate(repo.did, rotationKeypair, {
-    alsoKnownAs: [`at://${normalizedHandle}`]
-  })
-
-  await submitPlcOperation(repo.did, operation)
-
-  await writeLiveRepo(database, repo.did, async (current) => {
-    const currentMovedTo = getMovedToHost(current)
-    if (currentMovedTo) throw new PdsAccountMovedError(currentMovedTo)
-    const changed = await database
-      .updatePdsRepoIdentity({
-        did: repo.did,
-        handle: normalizedHandle,
-        plcOperation: JSON.stringify(operation)
-      })
-      .catch((error: unknown) => {
-        throw isHandleTakenError(error) ? new PdsHandleTakenError() : error
-      })
-    if (!changed) return false
-    await database.appendPdsEvent({
-      did: repo.did,
-      type: 'identity',
-      payload: formatPdsIdentityEvent({
-        did: repo.did,
-        handle: normalizedHandle
-      })
+  await withPlcUpdateLock(database, actor, async () => {
+    await requireUpdatableRepo(database, actor)
+    await consumeHostedBlueskyRateLimit(database, actor.id, 'handle')
+    const operation = await createChainedUpdate(repo.did, rotationKeypair, {
+      alsoKnownAs: [`at://${normalizedHandle}`]
     })
-    return true
+
+    await submitPlcOperation(repo.did, operation)
+
+    await writeLiveRepo(database, repo.did, async (current) => {
+      const currentMovedTo = getMovedToHost(current)
+      if (currentMovedTo) throw new PdsAccountMovedError(currentMovedTo)
+      const changed = await database
+        .updatePdsRepoIdentity({
+          did: repo.did,
+          handle: normalizedHandle,
+          plcOperation: JSON.stringify(operation)
+        })
+        .catch((error: unknown) => {
+          throw isHandleTakenError(error) ? new PdsHandleTakenError() : error
+        })
+      if (!changed) return false
+      await database.appendPdsEvent({
+        did: repo.did,
+        type: 'identity',
+        payload: formatPdsIdentityEvent({
+          did: repo.did,
+          handle: normalizedHandle
+        })
+      })
+      return true
+    })
   })
 
   return getHostedBlueskyAccountState({ database, actor })
@@ -1171,11 +1221,7 @@ export const setHostedBlueskyRecoveryKey = async ({
   actor: Actor
   recoveryKeyDid: string | null
 }): Promise<HostedBlueskyAccountState> => {
-  const repo = await requireHostedRepo(database, actor)
-  if (repo.status === 'deleted') throw new PdsHostedAccountNotFoundError()
-  const movedTo = getMovedToHost(repo)
-  if (movedTo) throw new PdsAccountMovedError(movedTo)
-  await assertNoMoveInProgress(database, repo.did)
+  const repo = await requireUpdatableRepo(database, actor)
   await requireRepoDomainContext(database, actor, repo)
 
   if (recoveryKeyDid !== null) {
@@ -1193,20 +1239,23 @@ export const setHostedBlueskyRecoveryKey = async ({
       ? [recoveryKeyDid, serverKeyDid]
       : [serverKeyDid]
 
-  await consumeHostedBlueskyRateLimit(database, actor.id, 'recovery')
-  const operation = await createChainedUpdate(repo.did, rotationKeypair, {
-    rotationKeys
-  })
+  await withPlcUpdateLock(database, actor, async () => {
+    await requireUpdatableRepo(database, actor)
+    await consumeHostedBlueskyRateLimit(database, actor.id, 'recovery')
+    const operation = await createChainedUpdate(repo.did, rotationKeypair, {
+      rotationKeys
+    })
 
-  await submitPlcOperation(repo.did, operation)
+    await submitPlcOperation(repo.did, operation)
 
-  await writeLiveRepo(database, repo.did, async (current) => {
-    const currentMovedTo = getMovedToHost(current)
-    if (currentMovedTo) throw new PdsAccountMovedError(currentMovedTo)
-    return database.updatePdsRepoIdentity({
-      did: repo.did,
-      recoveryKeyDid,
-      plcOperation: JSON.stringify(operation)
+    await writeLiveRepo(database, repo.did, async (current) => {
+      const currentMovedTo = getMovedToHost(current)
+      if (currentMovedTo) throw new PdsAccountMovedError(currentMovedTo)
+      return database.updatePdsRepoIdentity({
+        did: repo.did,
+        recoveryKeyDid,
+        plcOperation: JSON.stringify(operation)
+      })
     })
   })
 

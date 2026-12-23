@@ -1,8 +1,9 @@
-import { Secp256k1Keypair } from '@atproto/crypto'
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
 
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
 import {
+  PLC_DIRECTORY_MAX_AUDIT_BYTES,
   PLC_DIRECTORY_MAX_BODY_BYTES,
   PLC_DIRECTORY_TIMEOUT_MS,
   PlcDirectoryError,
@@ -11,6 +12,7 @@ import {
   createUpdateOperation,
   didForGenesisOperation,
   getLastPlcOperation,
+  getPlcAuditLog,
   getPlcData,
   signPlcOperation,
   submitPlcOperation,
@@ -155,6 +157,51 @@ describe('PLC operations', () => {
     const updateCid = await cidForOperation(update)
     expect(updateCid).not.toBe(genesisCid)
   })
+
+  it('never drops or changes a published atproto_kem unless told to replace it', async () => {
+    const rotationKeypair = await loadKeypair(FIXED_PRIVATE_KEY)
+    const kem = (await P256Keypair.create()).did()
+    const other = (await P256Keypair.create()).did()
+    const atproto = 'did:key:zQ3shSigningKey'
+    const { operation } = await createGenesisOperation({
+      rotationKeys: [rotationKeypair.did()],
+      signingKeyDid: atproto,
+      handle: 'alice.example.com',
+      pdsEndpoint: 'https://pds.example.com',
+      rotationKeypair
+    })
+    const previous = {
+      ...operation,
+      verificationMethods: { atproto, atproto_kem: kem }
+    }
+    const update = (
+      changes: Parameters<typeof createUpdateOperation>[0]['changes'],
+      replaceKemKey?: boolean
+    ) =>
+      createUpdateOperation({
+        previous,
+        previousCid: 'bafyreiprevious',
+        changes,
+        replaceKemKey,
+        rotationKeypair
+      })
+
+    for (const verificationMethods of [
+      { atproto },
+      { atproto, atproto_kem: other }
+    ] as Record<string, string>[]) {
+      await expect(update({ verificationMethods })).rejects.toMatchObject({
+        code: 'SpacesKeyKept'
+      })
+      expect(
+        (await update({ verificationMethods }, true)).verificationMethods
+      ).toEqual(verificationMethods)
+    }
+    expect((await update({ alsoKnownAs: [] })).verificationMethods).toEqual({
+      atproto,
+      atproto_kem: kem
+    })
+  })
 })
 
 describe('PLC directory client', () => {
@@ -200,6 +247,23 @@ describe('PLC directory client', () => {
       timeoutInMilliseconds: PLC_DIRECTORY_TIMEOUT_MS,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(operation)
+    })
+  })
+
+  it('sends If-Match as a quoted CID', async () => {
+    const operation = await signedOperation()
+    vi.mocked(safeRemoteFetch).mockResolvedValueOnce(
+      okResponse(`${DIRECTORY}/${DID}`)
+    )
+
+    await submitPlcOperation(DID, operation, {
+      directory: DIRECTORY,
+      ifMatch: 'bafyreiprevious'
+    })
+
+    expect(vi.mocked(safeRemoteFetch).mock.calls[0][0].headers).toEqual({
+      'content-type': 'application/json',
+      'if-match': '"bafyreiprevious"'
     })
   })
 
@@ -311,5 +375,58 @@ describe('PLC directory client', () => {
     await expect(
       getLastPlcOperation(DID, { directory: DIRECTORY })
     ).rejects.toBeInstanceOf(PlcDirectoryError)
+  })
+
+  describe('audit log', () => {
+    const entry = async (overrides: object = {}) => ({
+      did: DID,
+      cid: 'bafyreientry',
+      nullified: false,
+      createdAt: '2026-01-02T03:04:05.000Z',
+      operation: await signedOperation(),
+      ...overrides
+    })
+    const answer = (body: unknown) =>
+      vi
+        .mocked(safeRemoteFetch)
+        .mockResolvedValueOnce(
+          okResponse(`${DIRECTORY}/${DID}/log/audit`, JSON.stringify(body))
+        )
+
+    it('reads every entry, nullified ones and other operation types included', async () => {
+      const entries = [
+        await entry(),
+        await entry({ nullified: true, operation: { type: 'plc_tombstone' } })
+      ]
+      answer(entries)
+
+      await expect(
+        getPlcAuditLog(DID, { directory: DIRECTORY })
+      ).resolves.toEqual(entries)
+      expect(safeRemoteFetch).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          url: `${DIRECTORY}/${DID}/log/audit`,
+          method: 'GET',
+          maxBodyBytes: PLC_DIRECTORY_MAX_AUDIT_BYTES
+        })
+      )
+    })
+
+    it.each<[string, (valid: object) => unknown]>([
+      ['no list', (valid) => ({ entries: [valid] })],
+      [
+        'an entry of another DID',
+        (valid) => [{ ...valid, did: 'did:plc:zyxwvutsrqponmlkjihgfedc' }]
+      ],
+      ['no nullified flag', (valid) => [{ ...valid, nullified: undefined }]],
+      ['no CID', (valid) => [{ ...valid, cid: 1 }]],
+      ['no date', (valid) => [{ ...valid, createdAt: null }]],
+      ['no operation', (valid) => [valid, { ...valid, operation: 'x' }]]
+    ])('refuses %s', async (_name, build) => {
+      answer(build(await entry()))
+      await expect(
+        getPlcAuditLog(DID, { directory: DIRECTORY })
+      ).rejects.toBeInstanceOf(PlcDirectoryError)
+    })
   })
 })

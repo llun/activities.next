@@ -100,7 +100,8 @@ describe('/settings/networks', () => {
       movedTo: null,
       moveOut: null,
       clientSignIn: false,
-      oauth: false
+      oauth: false,
+      spacesKey: null
     })
   })
 
@@ -230,7 +231,8 @@ describe('/settings/networks', () => {
       movedTo: null,
       moveOut: null,
       clientSignIn: false,
-      oauth: false
+      oauth: false,
+      spacesKey: null
     })
     render(await Page())
     expect(
@@ -263,7 +265,8 @@ describe('/settings/networks', () => {
       movedTo: null,
       moveOut: null,
       clientSignIn: false,
-      oauth: false
+      oauth: false,
+      spacesKey: null
     })
 
     const { unmount } = render(await Page())
@@ -303,7 +306,8 @@ describe('/settings/networks', () => {
       movedTo: null,
       moveOut: null,
       clientSignIn: false,
-      oauth: false
+      oauth: false,
+      spacesKey: null
     })
     render(await Page())
     expect(
@@ -340,7 +344,8 @@ describe('/settings/networks', () => {
     vi.mocked(getHostedBlueskyAccountState).mockResolvedValue({
       ...hosted,
       clientSignIn: false,
-      oauth: false
+      oauth: false,
+      spacesKey: null
     })
     const { unmount } = render(await Page())
     expect(listHostedAppPasswords).toHaveBeenCalledWith({ database, actor })
@@ -353,7 +358,8 @@ describe('/settings/networks', () => {
     vi.mocked(getHostedBlueskyAccountState).mockResolvedValue({
       ...hosted,
       clientSignIn: true,
-      oauth: false
+      oauth: false,
+      spacesKey: null
     })
     render(await Page())
     expect(

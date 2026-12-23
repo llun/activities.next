@@ -1976,8 +1976,13 @@ describe('hosted Bluesky accounts', () => {
     try {
       getPdsRepo.mockResolvedValueOnce(stale)
       await deactivateHostedBlueskyAccount({ database, actor })
+      vi.mocked(safeRemoteFetch).mockClear()
       getPdsRepo.mockResolvedValueOnce(stale)
-      await changeHostedBlueskyHandle({ database, actor, handle })
+      // Read again under the lock, before any PLC operation.
+      await expect(
+        changeHostedBlueskyHandle({ database, actor, handle })
+      ).rejects.toMatchObject({ code: 'HostedAccountNotFound' })
+      expect(safeRemoteFetch).not.toHaveBeenCalled()
     } finally {
       getPdsRepo.mockRestore()
     }

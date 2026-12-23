@@ -9,6 +9,8 @@ import {
   safeRemoteFetch
 } from '@/lib/utils/safeRemoteFetch'
 
+import { PdsSpacesKeyKeptError } from './errors'
+
 /**
  * The `did:plc` method's operation format and a small directory client
  * (https://web.plc.directory/spec/v0.1/did-plc).
@@ -20,6 +22,8 @@ import {
 
 export const PLC_DIRECTORY_TIMEOUT_MS = 15_000
 export const PLC_DIRECTORY_MAX_BODY_BYTES = 64 * 1024
+// Every operation the DID ever had, about 1 KB each.
+export const PLC_DIRECTORY_MAX_AUDIT_BYTES = 2 * 1024 * 1024
 
 export type PlcService = {
   type: string
@@ -50,6 +54,15 @@ export type PlcData = {
   verificationMethods: Record<string, string>
   alsoKnownAs: string[]
   services: Record<string, PlcService>
+}
+
+/** One entry of `/log/audit`, oldest first; nullified ones are kept there. */
+export type PlcAuditEntry = {
+  cid: string
+  nullified: boolean
+  createdAt: string
+  /** A tombstone or a legacy operation is left as the directory sent it. */
+  operation: unknown
 }
 
 export type PlcClientOptions = {
@@ -214,29 +227,50 @@ export type PlcOperationChanges = Partial<
   >
 >
 
+/** The verification method that holds an account's atproto Spaces key. */
+export const PLC_KEM_METHOD = 'atproto_kem'
+
 /**
- * Copies the previous operation, applies `changes`, points `prev` at
- * `previousCid`, and signs the result with the rotation keypair.
+ * Copies the previous operation, applies `changes` and points `prev` at
+ * `previousCid`. Refuses to drop or change a published atproto Spaces key,
+ * which other servers check this account's data with, unless
+ * `replaceKemKey`: only a move to another server, which brings its own.
  */
-export const createUpdateOperation = async ({
+export const buildUpdateOperation = ({
   previous,
   previousCid,
   changes,
-  rotationKeypair
+  replaceKemKey = false
 }: {
   previous: PlcSignedOperation
   previousCid: string
   changes: PlcOperationChanges
+  replaceKemKey?: boolean
+}): PlcUnsignedOperation => {
+  const operation = {
+    ...toUnsignedOperation(previous),
+    ...changes,
+    prev: previousCid
+  }
+  const published = previous.verificationMethods[PLC_KEM_METHOD]
+  if (
+    published !== undefined &&
+    operation.verificationMethods[PLC_KEM_METHOD] !== published &&
+    !replaceKemKey
+  ) {
+    throw new PdsSpacesKeyKeptError()
+  }
+  return operation
+}
+
+/** `buildUpdateOperation`, signed with the rotation keypair. */
+export const createUpdateOperation = async ({
+  rotationKeypair,
+  ...params
+}: Parameters<typeof buildUpdateOperation>[0] & {
   rotationKeypair: Secp256k1Keypair
 }): Promise<PlcSignedOperation> =>
-  signPlcOperation(
-    {
-      ...toUnsignedOperation(previous),
-      ...changes,
-      prev: previousCid
-    },
-    rotationKeypair
-  )
+  signPlcOperation(buildUpdateOperation(params), rotationKeypair)
 
 /**
  * Verifies the operation's `sig` against any of `didKeys` (the rotation keys
@@ -290,7 +324,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string')
 
-const isPlcSignedOperation = (value: unknown): value is PlcSignedOperation => {
+export const isPlcSignedOperation = (
+  value: unknown
+): value is PlcSignedOperation => {
   if (!isRecord(value)) return false
   if (value.type !== 'plc_operation') return false
   if (!isStringArray(value.rotationKeys)) return false
@@ -348,11 +384,15 @@ const request = async ({
   url,
   method,
   body,
+  headers = {},
+  maxBodyBytes = PLC_DIRECTORY_MAX_BODY_BYTES,
   options
 }: {
   url: string
   method: 'GET' | 'POST'
   body?: string
+  headers?: Record<string, string>
+  maxBodyBytes?: number
   options: PlcClientOptions
 }): Promise<{ statusCode: number; body: string }> => {
   const fetch = options.fetch ?? safeRemoteFetch
@@ -361,12 +401,12 @@ const request = async ({
       url,
       method,
       maxRedirects: 0,
-      maxBodyBytes: PLC_DIRECTORY_MAX_BODY_BYTES,
+      maxBodyBytes,
       reuseConnections: true,
       timeoutInMilliseconds: options.timeoutMs ?? PLC_DIRECTORY_TIMEOUT_MS,
       ...(options.signal ? { signal: options.signal } : {}),
       ...(body !== undefined
-        ? { headers: { 'content-type': 'application/json' }, body }
+        ? { headers: { 'content-type': 'application/json', ...headers }, body }
         : {})
     })
     return { statusCode: response.statusCode, body: response.body }
@@ -390,11 +430,15 @@ const parseJson = (body: string, what: string): unknown => {
   }
 }
 
-/** POSTs a signed operation to `${directory}/${did}`. */
+/**
+ * POSTs a signed operation to `${directory}/${did}`. With `ifMatch`, the CID
+ * of the operation this one follows, the directory answers 412 when another
+ * has landed since (did:plc v0.3.1).
+ */
 export const submitPlcOperation = async (
   did: string,
   operation: PlcSignedOperation,
-  options: PlcClientOptions = {}
+  { ifMatch, ...options }: PlcClientOptions & { ifMatch?: string } = {}
 ): Promise<void> => {
   const directory = resolveDirectory(options.directory ?? getPlcDirectoryUrl())
   assertPlcDid(did)
@@ -402,6 +446,9 @@ export const submitPlcOperation = async (
     url: `${directory}/${did}`,
     method: 'POST',
     body: JSON.stringify(operation),
+    ...(ifMatch !== undefined
+      ? { headers: { 'if-match': `"${ifMatch}"` } }
+      : {}),
     options
   })
   assertOk(response, `operation for ${did}`)
@@ -447,6 +494,41 @@ export const getPlcData = async (
   if (!isPlcData(parsed)) {
     throw new PlcDirectoryError(
       `PLC directory returned invalid data for ${did}`,
+      0
+    )
+  }
+  return parsed
+}
+
+const isPlcAuditEntry = (value: unknown, did: string): value is PlcAuditEntry =>
+  isRecord(value) &&
+  value.did === did &&
+  typeof value.cid === 'string' &&
+  typeof value.nullified === 'boolean' &&
+  typeof value.createdAt === 'string' &&
+  isRecord(value.operation)
+
+/** GETs `${directory}/${did}/log/audit`, every operation, nullified included. */
+export const getPlcAuditLog = async (
+  did: string,
+  options: PlcClientOptions = {}
+): Promise<PlcAuditEntry[]> => {
+  const directory = resolveDirectory(options.directory ?? getPlcDirectoryUrl())
+  assertPlcDid(did)
+  const response = await request({
+    url: `${directory}/${did}/log/audit`,
+    method: 'GET',
+    maxBodyBytes: PLC_DIRECTORY_MAX_AUDIT_BYTES,
+    options
+  })
+  assertOk(response, `audit log for ${did}`)
+  const parsed = parseJson(response.body, `audit log for ${did}`)
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every((entry) => isPlcAuditEntry(entry, did))
+  ) {
+    throw new PlcDirectoryError(
+      `PLC directory returned an invalid audit log for ${did}`,
       0
     )
   }

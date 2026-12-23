@@ -88,6 +88,13 @@ export type UpdatePdsRepoIdentityParams = {
   plcOperation?: string | null
 }
 
+export type PublishPdsRepoKemKeyParams = {
+  did: string
+  kemKeyDid: string
+  plcOperation: string
+  event: Omit<AppendPdsEventParams, 'did'>
+}
+
 export type PdsRepoContentCounts = {
   blocks: number
   records: number
@@ -805,6 +812,12 @@ export interface PdsDatabase {
     kemKey: string
     kemKeyDid: string
   }): Promise<boolean>
+  /**
+   * Records that the DID document lists the stored KEM key, with the PLC
+   * operation that says so, and sequences `event` in the same transaction.
+   * False, and nothing written, when the repo is deleted or holds another key.
+   */
+  publishPdsRepoKemKey(params: PublishPdsRepoKemKeyParams): Promise<boolean>
   listPdsRepos(
     params?: ListPdsReposParams
   ): Promise<{ repos: PdsRepo[]; cursor?: string }>

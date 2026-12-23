@@ -276,6 +276,31 @@ export class PdsIdentityMovedError extends PdsError {
   }
 }
 
+/** `spaces.allowDids` does not list the account, or its domain has no Spaces. */
+export class PdsSpacesKeyNotAllowedError extends PdsError {
+  constructor() {
+    super('Spaces are not on for this account.', 'SpacesNotAllowed', 403)
+  }
+}
+
+/** The DID's record is not what the Spaces key's publish was reviewed for. */
+export class PdsSpacesKeyConflictError extends PdsError {
+  constructor(message: string) {
+    super(message, 'SpacesKeyConflict', 409)
+  }
+}
+
+/** An update would drop or replace the published Spaces key. */
+export class PdsSpacesKeyKeptError extends PdsError {
+  constructor() {
+    super(
+      'This change would remove the account’s Spaces key, so it was not made.',
+      'SpacesKeyKept',
+      409
+    )
+  }
+}
+
 /** A move to another Bluesky PDS is already in progress for this account. */
 export class PdsMoveOutInProgressError extends PdsError {
   constructor() {

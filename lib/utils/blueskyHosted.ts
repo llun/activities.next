@@ -53,6 +53,32 @@ export interface HostedBlueskyAccountState {
   // Whether Bluesky sign-in (atproto OAuth) is on for the repo's domain, so
   // the card lists signed-in apps.
   oauth: boolean
+  // The account's atproto Spaces key: when it was published in its public
+  // identity record, null while it was not. Null for an account that may not
+  // use Spaces, whose card has no row for it.
+  spacesKey: { publishedAt: number | null } | null
+}
+
+// `POST /api/v1/bluesky/hosted/spaces-key`, step `review`: what publishing the
+// key would add, and whether each check on the identity record passed. Public
+// data only.
+export interface HostedBlueskySpacesKeyReview {
+  // The key's did:key.
+  key: string
+  // The record's last operation; publishing sends it back.
+  prev: string
+  // The record lists the key already: publishing only notes it here.
+  alreadyPublished: boolean
+  checks: {
+    // This server's rotation key may change the record.
+    canSign: boolean
+    // The record names this server and the account's signing key here.
+    hostedHere: boolean
+    // Nobody else changed the record in the last 72 hours.
+    unchanged: boolean
+    // The record lists no other Spaces key.
+    noOtherKey: boolean
+  }
 }
 
 // One app password as Settings › Other networks lists it; the password itself

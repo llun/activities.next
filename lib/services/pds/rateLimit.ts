@@ -153,14 +153,17 @@ export const checkPdsSyncRateLimit = async (
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-// Each one submits a PLC operation for the actor's DID, so the directory sees
-// every one of them: a day's budget per actor.
+// Each one but `consent` and `spacesKeyReview`, which only reads, submits a PLC
+// operation for the actor's DID, so the directory sees every one of them: a
+// day's budget per actor, or per DID for the Spaces key.
 export const HOSTED_BLUESKY_RATE_LIMITS = {
   create: 3,
   handle: 10,
   recovery: 10,
   move: 3,
-  consent: 30
+  consent: 30,
+  spacesKey: 5,
+  spacesKeyReview: 50
 } as const
 
 export type HostedBlueskyRateLimitAction =
@@ -173,11 +176,11 @@ export type HostedBlueskyRateLimitAction =
  */
 export const consumeHostedBlueskyRateLimit = async (
   database: Database,
-  actorId: string,
+  actorIdOrDid: string,
   action: HostedBlueskyRateLimitAction
 ): Promise<void> => {
   const result = await database.consumeRateLimit({
-    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-hosted-${action}:${digestClientKey(actorId)}`,
+    key: `${APP_RATE_LIMIT_KEY_PREFIX}pds-hosted-${action}:${digestClientKey(actorIdOrDid)}`,
     keyPrefix: APP_RATE_LIMIT_KEY_PREFIX,
     limit: HOSTED_BLUESKY_RATE_LIMITS[action],
     windowMs: DAY_MS
