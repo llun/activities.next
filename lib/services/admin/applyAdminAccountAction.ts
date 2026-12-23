@@ -36,6 +36,9 @@ const RESTRICTING_ACTIONS: ReadonlySet<ModerationActionType> = new Set([
 export const OWN_ACCOUNT_MODERATION_ERROR =
   'You cannot moderate your own account'
 
+export const AWAITING_PAYMENT_ERROR =
+  'This account is waiting for its payment, which approves it'
+
 /**
  * Whether the target is the moderator's own account or one of its profiles:
  * an admin who suspended, disabled or deleted it would lock themselves out.
@@ -93,6 +96,16 @@ export const applyAdminAccountAction = async ({
       ok: false,
       status: 422,
       error: 'Account is not currently suspended'
+    }
+  }
+
+  // It would be let in without paying, and never be removed as unpaid either.
+  if (action === 'approve') {
+    const subscription = await database.getBillingSubscription({
+      accountId: account!.id
+    })
+    if (subscription?.status === 'pending') {
+      return { ok: false, status: 422, error: AWAITING_PAYMENT_ERROR }
     }
   }
 

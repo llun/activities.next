@@ -235,7 +235,41 @@ const checkRateLimitOrFailClosed = async (
   }
 }
 
-const signInEmailRateLimitHook = createAuthMiddleware(async (ctx) => {
+// What a session that may only pay (`isAccountApprovalPending`) still reaches
+// here: reading itself, signing out and signing in, to this or another account.
+// The authorize and consent endpoints refuse it themselves
+// (`resolveConsentReferenceId`), after better-auth has read their session.
+const UNPAID_ACCOUNT_PATHS = [
+  /^\/get-session$/,
+  /^\/sign-out$/,
+  /^\/sign-in\//,
+  /^\/two-factor\/(send-otp|verify-(backup-code|otp|totp))$/,
+  /^\/passkey\/(generate-authenticate-options|verify-authentication)$/,
+  /^\/oauth2\/(authorize|consent)$/
+]
+
+// Every endpoint better-auth serves takes a session as it is, so an account
+// that has not paid for its plan would change its settings or register an app.
+const refuseUnpaidAccount = async (
+  ctx: Parameters<typeof getSessionFromCtx>[0] & { path?: string }
+) => {
+  if (UNPAID_ACCOUNT_PATHS.some((path) => path.test(ctx.path ?? ''))) return
+  // Null without a query when the request has no session cookie. The endpoint
+  // reuses what this read.
+  const session = await getSessionFromCtx(ctx)
+  if (!session) return
+  const account = await getDatabase()?.getAccountFromId({
+    id: session.user.id
+  })
+  if (account && isAccountApprovalPending(account)) {
+    throw new APIError('FORBIDDEN', {
+      message: 'This account is not active yet'
+    })
+  }
+}
+
+const beforeAuthEndpointHook = createAuthMiddleware(async (ctx) => {
+  await refuseUnpaidAccount(ctx)
   if (PASSWORD_CHALLENGE_PATHS.has(ctx.path)) {
     // The user id is the account id (`account.fields.userId: 'accountId'`), the
     // key the app's own password routes use.
@@ -346,7 +380,7 @@ const buildAuth = (baseURL: string, serviceName: string) => {
       }
     },
     hooks: {
-      before: signInEmailRateLimitHook
+      before: beforeAuthEndpointHook
     },
     // Better-auth 1.7.4 added experimental OpenTelemetry instrumentation for
     // endpoints, hooks, and database operations, enabled by default. Disable it

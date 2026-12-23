@@ -265,7 +265,7 @@ export const getAccountWithActors = async (
 ): Promise<GetAccountWithActorsResult | null> => {
   const account = await db
     .selectFrom('accounts')
-    .select(ACCOUNT_COLUMNS)
+    .select([...ACCOUNT_COLUMNS, 'approvedAt'])
     .where('id', '=', accountId)
     .limit(1)
     .executeTakeFirst()

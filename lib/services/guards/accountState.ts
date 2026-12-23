@@ -77,7 +77,8 @@ export const isActorConfirmationPending = (actor: Actor): boolean => {
  * only to pay; every other surface treats it as signed out
  * (`getAccountFromSession`) or refuses its token (`OAuthGuard`).
  *
- * Every row a query maps carries the column, as a time or null.
+ * Only for an account read whole: every query that signs somebody in does, and
+ * maps the column to a time or null. Without the column it reads as null.
  */
 export const isAccountApprovalPending = (account: {
   approvedAt?: number | null

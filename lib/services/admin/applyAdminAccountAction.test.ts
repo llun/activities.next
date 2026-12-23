@@ -27,7 +27,7 @@ afterAll(async () => {
 
 const MODERATOR_ACTOR_ID = `https://${TEST_DOMAIN}/users/moderator`
 
-const newAccount = async (label: string) => {
+const newAccount = async (label: string, plan?: 'shared') => {
   const username = `${label}-${crypto.randomUUID().slice(0, 8)}`
   const email = `${username}@${TEST_DOMAIN}`
   const accountId = await database.createAccount({
@@ -36,7 +36,8 @@ const newAccount = async (label: string) => {
     passwordHash: TEST_PASSWORD_HASH,
     domain: TEST_DOMAIN,
     privateKey: 'private',
-    publicKey: 'public'
+    publicKey: 'public',
+    plan
   })
   return {
     accountId,
@@ -184,6 +185,30 @@ describe('applyAdminAccountAction', () => {
       .where('id', '=', own.actorId)
       .executeTakeFirstOrThrow()
     expect(actor).toEqual({ suspendedAt: null, silencedAt: null })
+  })
+
+  it('does not approve an account that still has to pay', async () => {
+    const unpaid = await newAccount('unpaid', 'shared')
+    const approve = async () =>
+      applyAdminAccountAction({
+        database,
+        record: await recordFor(unpaid.actorId),
+        action: 'approve',
+        moderator: { accountId: null, actorId: MODERATOR_ACTOR_ID }
+      })
+    await expect(approve()).resolves.toMatchObject({ ok: false, status: 422 })
+    await expect(
+      database.getAccountFromId({ id: unpaid.accountId })
+    ).resolves.toMatchObject({ approvedAt: null })
+
+    // A plan the admin grants needs no payment.
+    await database.saveBillingSubscription({
+      accountId: unpaid.accountId,
+      plan: 'shared',
+      status: 'active',
+      provider: 'manual'
+    })
+    await expect(approve()).resolves.toEqual({ ok: true })
   })
 
   it('lets the moderator undo a restriction on their own account', async () => {

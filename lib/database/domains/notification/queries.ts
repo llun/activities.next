@@ -632,7 +632,8 @@ export const getAdminNotificationActorIds = async (
     .where('accounts.role', '=', 'admin')
     .where('accounts.disabledAt', 'is', null)
     // Same rule as isActiveAdminAccount: an admin still waiting to confirm
-    // their email may not read report rows, so it gets none.
+    // their email or to pay may not read report rows, so it gets none.
+    .where('accounts.approvedAt', 'is not', null)
     .where((eb) =>
       eb.or([
         eb('accounts.verificationCode', 'is', null),

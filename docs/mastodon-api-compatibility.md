@@ -710,9 +710,10 @@ a string>`, which returns an empty page, so that poller never detects new
   "suspend freezes login" needs both `suspend` and `disable`, or `suspend` on
   every actor the account owns — sign-in is refused when every actor is
   suspended, because the session would be minted only for every guarded route
-  to refuse it. Registration
-  approval is wired but empty today (`pending` lists return `[]` until an
-  approval-required mode exists).
+  to refuse it. An account
+  that signed up on a domain that sells a plan is `pending` until its first
+  payment approves it, so `approve` answers 422 for it (`reject` works); no
+  other account is ever pending.
 
 - **Admin endpoints accept only admin scopes from a bearer token.** A bearer
   token calling any `/api/v1/admin/*` or `/api/v2/admin/*` route
