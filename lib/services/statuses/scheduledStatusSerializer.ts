@@ -83,7 +83,7 @@ export const buildScheduledParams = (
 // Resolves the stored media ids to Mastodon MediaAttachment entities using the
 // same lookup + serializer the /api/v1/media routes use. Media that can no
 // longer be found (deleted before the scheduled status fires) is skipped.
-const hydrateMediaAttachments = async (
+export const hydrateMediaAttachments = async (
   database: Database,
   actorId: string,
   mediaIds: string[],

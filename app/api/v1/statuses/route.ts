@@ -6,6 +6,10 @@ import {
   resolveExistingIdempotentStatus
 } from '@/lib/actions/createNote'
 import { createPollFromUserInput } from '@/lib/actions/createPoll'
+import type {
+  HeldPost,
+  PostDraft
+} from '@/lib/database/domains/contentCheck/types'
 import {
   IdempotencyConflictError,
   IdempotencyDeletedError,
@@ -30,6 +34,15 @@ import {
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import { BLUESKY_REPLY_REFUSED_MESSAGE } from '@/lib/services/bluesky/replyWrite'
+import {
+  decideChange,
+  recheckIfNeeded
+} from '@/lib/services/contentChecks/existingPosts'
+import {
+  decideNewPost,
+  describeHeldPost,
+  getDraftContent
+} from '@/lib/services/contentChecks/newPosts'
 import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import {
   OAuthGuardAnyScope,
@@ -85,6 +98,7 @@ import {
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE } from '@/lib/utils/blueskyText'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
+import type { MastodonVisibility } from '@/lib/utils/getVisibility'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import { getClientStatusId } from '@/lib/utils/publicId'
@@ -715,6 +729,28 @@ export const POST = traceApiRoute(
               responseStatusCode: 422
             })
           }
+          // It is on Bluesky at once, so it is refused where a post here is kept
+          // back.
+          const check = await decideChange(
+            database,
+            currentActor,
+            note.visibility ?? 'public',
+            async () =>
+              getDraftContent(database, currentActor, {
+                text: note.status,
+                summary: note.spoiler_text,
+                mediaIds: note.media_ids,
+                poll: note.poll
+              })
+          )
+          if (!check.allowed) {
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: { error: check.error },
+              responseStatusCode: check.status
+            })
+          }
           let blueskyReplySaved = false
           try {
             const replyResult = await replyToBlueskyPost(
@@ -727,7 +763,7 @@ export const POST = traceApiRoute(
                 mediaIds: note.media_ids,
                 poll: note.poll,
                 spoilerText: note.spoiler_text,
-                sensitive,
+                sensitive: sensitive || check.sensitive,
                 language: note.language,
                 idempotency
               }
@@ -745,6 +781,7 @@ export const POST = traceApiRoute(
               statusId: replyResult.statusId,
               currentActorId: currentActor.id
             })
+            await recheckIfNeeded(database, check, blueskyStatus)
             if (!blueskyStatus) {
               // Under the inline NoQueue the write runs in the request, so Bluesky
               // may already have refused it and the reply be gone: say why,
@@ -842,6 +879,7 @@ export const POST = traceApiRoute(
         // form) to the parent status's stored URI and authorize readability
         // before proceeding. Return 404 when target is not found or not readable.
         let replyStatusId: string | undefined
+        let replyVisibility: MastodonVisibility | null = null
         if (note.in_reply_to_id) {
           const resolvedReplyId = await resolveStatusIdParam(
             database,
@@ -879,6 +917,7 @@ export const POST = traceApiRoute(
             })
           }
           replyStatusId = targetStatus.id
+          replyVisibility = getVisibilityFromReplyStatus(targetStatus)
         }
         if (!note.in_reply_to_id && quotedBlueskyStatus) {
           return postToBluesky({ quotedStatusId: quotedBlueskyStatus.id })
@@ -896,8 +935,52 @@ export const POST = traceApiRoute(
           })
         }
 
+        // An account on a plan may have its posts checked before they are made.
+        const decide = (
+          draft: Pick<
+            PostDraft,
+            'mediaIds' | 'quotedStatusId' | 'quoteApprovalPolicy'
+          >
+        ) =>
+          decideNewPost({
+            database,
+            actor: currentActor,
+            visibility: note.visibility ?? replyVisibility ?? 'public',
+            draft: {
+              ...draft,
+              text: note.status,
+              summary: note.spoiler_text ?? null,
+              visibility: note.visibility,
+              replyStatusId,
+              fitnessFileId: note.fitness_file_id,
+              poll: note.poll
+                ? {
+                    options: note.poll.options,
+                    expiresIn: note.poll.expires_in,
+                    multiple: note.poll.multiple,
+                    hideTotals: note.poll.hide_totals
+                  }
+                : null,
+              sensitive,
+              language: note.language ?? null,
+              applicationId: clientId ?? null,
+              createdAt,
+              blueskyCrosspost: note.bluesky_crosspost,
+              idempotency
+            }
+          })
+        const heldResponse = (post: HeldPost) =>
+          apiResponse({
+            req,
+            allowedMethods: CORS_HEADERS,
+            data: { error: describeHeldPost(post) },
+            responseStatusCode: 422
+          })
+
         let status
         if (note.poll) {
+          const decision = await decide({ mediaIds: [] })
+          if (decision.action === 'hold') return heldResponse(decision.post)
           status = await createPollFromUserInput({
             text: note.status,
             summary: note.spoiler_text,
@@ -908,7 +991,7 @@ export const POST = traceApiRoute(
             pollType: note.poll.multiple ? 'anyOf' : 'oneOf',
             hideTotals: note.poll.hide_totals,
             visibility: note.visibility,
-            sensitive,
+            sensitive: decision.sensitive,
             language: note.language ?? null,
             application,
             createdAt,
@@ -964,6 +1047,13 @@ export const POST = traceApiRoute(
           }
           const { quotedStatusId, quoteApprovalPolicy } = quoteResolution
 
+          const decision = await decide({
+            mediaIds: attachments.map(({ id }) => id),
+            quotedStatusId,
+            quoteApprovalPolicy
+          })
+          if (decision.action === 'hold') return heldResponse(decision.post)
+
           status = await createNoteFromUserInput({
             currentActor,
             text: note.status,
@@ -974,7 +1064,7 @@ export const POST = traceApiRoute(
             visibility: note.visibility,
             attachments,
             fitnessFileId: note.fitness_file_id,
-            sensitive,
+            sensitive: decision.sensitive,
             language: note.language ?? null,
             application,
             createdAt,
@@ -982,6 +1072,7 @@ export const POST = traceApiRoute(
             blueskyCrosspost: note.bluesky_crosspost,
             database
           })
+          await recheckIfNeeded(database, decision, status)
         }
         if (!status)
           return apiResponse({

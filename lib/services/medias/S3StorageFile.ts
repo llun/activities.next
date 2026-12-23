@@ -8,6 +8,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import crypto from 'crypto'
 import { format } from 'date-fns/format'
+import { createReadStream } from 'fs'
 import fs from 'fs/promises'
 import { IncomingMessage } from 'http'
 import { Readable } from 'stream'
@@ -18,6 +19,10 @@ import { getConfig } from '@/lib/config'
 import { MediaStorageS3Config } from '@/lib/config/mediaStorage'
 import { Database } from '@/lib/database/types'
 import { generateAltText } from '@/lib/services/altText/openai'
+import {
+  checkAnnouncedUpload,
+  checkUploads
+} from '@/lib/services/contentChecks/checkUploads'
 import { publishPlaceLookup } from '@/lib/services/gallery/lookups/publishLookups'
 import {
   buildUploadMediaDetails,
@@ -278,6 +283,7 @@ export class S3FileStorage implements MediaStorage {
         `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
       )
     }
+    await checkAnnouncedUpload(this._database, actor, presignedMedia.checksum)
 
     const { bucket } = this._config
     // The client supplies this one directly (there is no multipart part to read
@@ -467,6 +473,7 @@ export class S3FileStorage implements MediaStorage {
           tempFilePath,
           expectedContentType
         )
+        await this._checkPresignedUpload(actor, tempFilePath)
 
         // Read the details from the client's bytes BEFORE the metadata is
         // stripped from them, and before any size or analysis gate: the
@@ -599,6 +606,20 @@ export class S3FileStorage implements MediaStorage {
         key,
         err: toLoggableError(error)
       })
+    }
+  }
+
+  // A file on the list of known illegal files is a bad upload like any other:
+  // the object and its row go. When the list cannot be asked the upload stays
+  // pending, and completing it again tries again.
+  private async _checkPresignedUpload(actor: Actor, tempFilePath: string) {
+    try {
+      await checkUploads(this._database, actor, [
+        () => createReadStream(tempFilePath)
+      ])
+    } catch (error) {
+      if (!(error instanceof MediaValidationError)) throw error
+      throw new PresignedUploadValidationError(error.message)
     }
   }
 
@@ -935,6 +956,7 @@ export class S3FileStorage implements MediaStorage {
       actor,
       media,
       withGalleryDetails: options?.withGalleryDetails,
+      skipUploadCheck: options?.skipUploadCheck,
       driver: {
         saveVideoFile: (file, options) =>
           this._uploadVideoToS3(currentTime, file, options),
@@ -970,6 +992,8 @@ export class S3FileStorage implements MediaStorage {
         `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
       )
     }
+
+    await checkUploads(this._database, actor, [file])
 
     // Use the stored image's actual size/dimensions (outputInfo), not the input
     // image's metadata.

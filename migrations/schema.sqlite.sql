@@ -421,3 +421,8 @@ CREATE UNIQUE INDEX "billing_subscriptions_provider_subscription_unique" on "bil
 CREATE INDEX "billing_subscriptions_lapsed_at_idx" on "billing_subscriptions" ("lapsedAt");
 CREATE TABLE IF NOT EXISTS "billing_events" ("provider" varchar(32) not null, "eventId" varchar(255) not null, "type" varchar(128) not null, "status" varchar(16) not null, "accountId" varchar(255), "error" text, "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null, constraint "billing_events_pkey" primary key ("provider", "eventId"));
 CREATE INDEX "billing_events_account_id_created_at_idx" on "billing_events" ("accountId", "createdAt");
+CREATE TABLE IF NOT EXISTS "media_checks" ("path" varchar(255) primary key, "mediaId" integer references "medias" ("id") on delete cascade, "verdict" varchar(16) not null, "reasons" text not null, "createdAt" datetime default CURRENT_TIMESTAMP not null);
+CREATE INDEX "media_checks_media_id" on "media_checks" ("mediaId");
+CREATE TABLE IF NOT EXISTS "held_posts" ("id" varchar(255) primary key, "actorId" varchar(255) not null references "actors" ("id") on delete cascade, "params" text not null, "state" varchar(16) not null, "reasons" text not null, "idempotencyKey" varchar(255), "statusId" varchar(255), "appealText" text, "appealedAt" datetime, "decidedAt" datetime, "decidedByActorId" varchar(255), "createdAt" datetime default CURRENT_TIMESTAMP not null, "updatedAt" datetime default CURRENT_TIMESTAMP not null, constraint "held_posts_actor_idempotency_key_unique" unique ("actorId", "idempotencyKey"));
+CREATE INDEX "held_posts_actor_created_id" on "held_posts" ("actorId", "createdAt", "id");
+CREATE INDEX "held_posts_state_created_id" on "held_posts" ("state", "createdAt", "id");

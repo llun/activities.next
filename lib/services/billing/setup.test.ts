@@ -41,6 +41,12 @@ describe('getPaidSignUpSetup', () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET', 'whsec_1')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', 'price_m')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR', 'price_y')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_TEXT_API_KEY', 'text')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_IMAGE_ENDPOINT', 'https://image.test')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_IMAGE_API_KEY', 'image')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_IMAGE_MODEL', 'vision')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_HASH_ENDPOINT', 'https://hash.test')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_HASH_API_KEY', 'hash')
   })
 
   afterEach(() => {
@@ -61,7 +67,13 @@ describe('getPaidSignUpSetup', () => {
     ['secret-key', 'ACTIVITIES_BILLING_STRIPE_SECRET_KEY'],
     ['webhook-secret', 'ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET'],
     ['prices', 'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH'],
-    ['prices', 'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR']
+    ['prices', 'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR'],
+    ['text-check', 'ACTIVITIES_CONTENT_CHECK_TEXT_API_KEY'],
+    ['image-check', 'ACTIVITIES_CONTENT_CHECK_IMAGE_ENDPOINT'],
+    ['image-check', 'ACTIVITIES_CONTENT_CHECK_IMAGE_API_KEY'],
+    ['image-check', 'ACTIVITIES_CONTENT_CHECK_IMAGE_MODEL'],
+    ['file-check', 'ACTIVITIES_CONTENT_CHECK_HASH_ENDPOINT'],
+    ['file-check', 'ACTIVITIES_CONTENT_CHECK_HASH_API_KEY']
   ])('misses %s without %s', async (key, variable) => {
     vi.stubEnv(variable, '')
     expect(await missing(completeRow)).toContain(key)
@@ -87,6 +99,16 @@ describe('getPaidSignUpSetup', () => {
       trustedHosts: ['pay.example']
     })
     expect(await missing(row)).not.toContain('domain-check')
+  })
+
+  it('asks a domain plan for the file check alone', async () => {
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_TEXT_API_KEY', '')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_IMAGE_API_KEY', '')
+    vi.stubEnv('ACTIVITIES_CONTENT_CHECK_HASH_API_KEY', '')
+    const keys = await missing({ ...completeRow, signupPlan: 'domain' })
+    expect(keys).toContain('file-check')
+    expect(keys).not.toContain('text-check')
+    expect(keys).not.toContain('image-check')
   })
 
   it('misses email when the server sends none', async () => {

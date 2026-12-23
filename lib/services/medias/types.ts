@@ -328,6 +328,9 @@ export interface SaveFileOptions {
   // Build gallery details (EXIF, gear, place, inGallery). Only the user media
   // upload path sets this.
   withGalleryDetails?: boolean
+  // For a picture the server drew itself (a route map): it is not looked up in
+  // the list of known illegal files.
+  skipUploadCheck?: boolean
 }
 
 export interface MediaStorage {

@@ -7,6 +7,7 @@ import {
   actionLimitResponse,
   checkMediaUploadLimit
 } from '@/lib/services/billing/checkActionLimits'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot'
 import { publishPlaceLookup } from '@/lib/services/gallery/lookups/publishLookups'
 import { getGallerySettingsOrDefaults } from '@/lib/services/gallery/uploadMediaDetails'
@@ -26,7 +27,12 @@ import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedA
 import { Actor } from '@/lib/types/domain/actor'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
-import { ERROR_422, ERROR_500, apiResponse } from '@/lib/utils/response'
+import {
+  ERROR_422,
+  ERROR_500,
+  ERROR_503,
+  apiResponse
+} from '@/lib/utils/response'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 // Re-reads the upload's owner details into `response`, best effort: a failed
@@ -235,6 +241,20 @@ export const handleSyncMediaUpload = async (
         allowedMethods: corsHeaders,
         data: ERROR_422,
         responseStatusCode: 422
+      })
+    }
+    // Not stored: the file could not be looked up. Trying again can work.
+    if (e instanceof ContentCheckUnavailableError) {
+      logger.error({
+        message: 'An upload could not be checked and was refused',
+        actorId: currentActor.id,
+        err: e
+      })
+      return apiResponse({
+        req,
+        allowedMethods: corsHeaders,
+        data: ERROR_503,
+        responseStatusCode: 503
       })
     }
     const nodeErr = e as NodeJS.ErrnoException

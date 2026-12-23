@@ -1,5 +1,6 @@
 import { getConfig } from '@/lib/config'
 import { getBillingConfig } from '@/lib/config/billing'
+import { getContentChecksConfig } from '@/lib/config/contentChecks'
 import type { Database } from '@/lib/database/types'
 import { getEnvDomainKind } from '@/lib/services/domains/envDomains'
 
@@ -12,6 +13,9 @@ export type PaidSignUpRequirement =
   | 'webhook-secret'
   | 'prices'
   | 'checkout'
+  | 'file-check'
+  | 'text-check'
+  | 'image-check'
   | 'email'
   | 'domain-check'
   | 'terms-of-service'
@@ -37,6 +41,7 @@ export const getPaidSignUpSetup = async (
 ): Promise<PaidSignUpSetup> => {
   const row = await database.getServedDomainWithPolicies({ domain })
   const billing = getBillingConfig()
+  const checks = getContentChecksConfig()
   const prices = row?.signupPlan ? billing.prices[row.signupPlan] : null
 
   const requirements: PaidSignUpSetup['requirements'] = [
@@ -45,6 +50,14 @@ export const getPaidSignUpSetup = async (
     { key: 'prices', done: Boolean(prices?.month && prices.year) },
     // Nothing takes a payment yet, so no configuration can open paid sign-ups.
     { key: 'checkout', done: false },
+    // Every file is looked up; what is posted on a shared domain is read too.
+    { key: 'file-check', done: Boolean(checks.hash) },
+    ...(row?.signupPlan === 'shared'
+      ? ([
+          { key: 'text-check', done: Boolean(checks.text) },
+          { key: 'image-check', done: Boolean(checks.image) }
+        ] as const)
+      : []),
     { key: 'email', done: Boolean(getConfig().email) },
     // Admin checks only the domains it added: a concrete ACTIVITIES_TRUSTED_HOSTS
     // entry is wired up by whoever runs the server.

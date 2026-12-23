@@ -177,7 +177,9 @@ export const parseImportProgress = (
       ...(Array.isArray(record.profileImageSkips) &&
       record.profileImageSkips.every(
         (reason) =>
-          reason === 'media_quota_exceeded' || reason === 'media_invalid'
+          reason === 'media_quota_exceeded' ||
+          reason === 'media_invalid' ||
+          reason === 'content_refused'
       )
         ? {
             profileImageSkips:

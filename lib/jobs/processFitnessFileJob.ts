@@ -755,10 +755,15 @@ const processFitnessFileJobUnlocked = createJobHandle(
           const rideAltText = buildRideRouteMapAltText(activityData)
           const description = aiDescription ?? rideAltText ?? undefined
 
-          const storedMap = await saveMedia(database, actor, {
-            file: mapImageFile,
-            ...(description ? { description } : {})
-          })
+          const storedMap = await saveMedia(
+            database,
+            actor,
+            {
+              file: mapImageFile,
+              ...(description ? { description } : {})
+            },
+            { skipUploadCheck: true }
+          )
 
           if (!storedMap) {
             throw new Error('Failed to store generated route map image')

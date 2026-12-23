@@ -19,6 +19,7 @@ import {
 } from '@/lib/jobs/names'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { enqueueBlueskyCrosspostForStatus } from '@/lib/services/bluesky/crosspost'
+import { isImportAllowed } from '@/lib/services/contentChecks/isImportAllowed'
 import { resolveActorEmailBrand } from '@/lib/services/email/sender'
 import { buildActivityImportEmail } from '@/lib/services/email/templates/activityImport'
 import { saveFitnessFile } from '@/lib/services/fitness-files'
@@ -52,6 +53,10 @@ import { EditableStatus, Status, StatusType } from '@/lib/types/domain/status'
 import { Visibility } from '@/lib/types/mastodon/visibility'
 import { getManufacturerKeyFromDeviceName } from '@/lib/utils/fitnessDeviceBrands'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
+import {
+  type MastodonVisibility,
+  getStatusVisibility
+} from '@/lib/utils/getVisibility'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -123,6 +128,25 @@ const getStravaFallbackPostId = ({
   return getHashFromString(`${actorId}:strava-note:${stravaActivityId}`)
 }
 
+// The summary with what the athlete wrote, or without it when that may not be
+// published.
+const getPublishableSummary = async (
+  database: Database,
+  actor: Actor,
+  activity: StravaActivity,
+  getVisibility: () => MastodonVisibility
+): Promise<string> =>
+  (await isImportAllowed(database, actor, getVisibility, {
+    texts: [activity.name, activity.description],
+    mediaIds: []
+  }))
+    ? buildStravaActivitySummary(activity)
+    : buildStravaActivitySummary({
+        ...activity,
+        name: '',
+        description: undefined
+      })
+
 const getOrCreateStravaFallbackNote = async ({
   database,
   actor,
@@ -155,7 +179,12 @@ const getOrCreateStravaFallbackNote = async ({
     return { status: existingStatus, created: false }
   }
 
-  const text = buildStravaActivitySummary(activity)
+  const text = await getPublishableSummary(
+    database,
+    actor,
+    activity,
+    () => visibility
+  )
   const to = statusRecipientsTo(actor, [], null, visibility)
   const cc = statusRecipientsCC(actor, [], null, visibility)
 
@@ -698,7 +727,9 @@ export const importStravaActivityJob = createJobHandle(
       ) {
         await database.updateNote({
           statusId: status.id,
-          text: buildStravaActivitySummary(activity),
+          text: await getPublishableSummary(database, actor, activity, () =>
+            getStatusVisibility(status)
+          ),
           summary: null
         })
       }

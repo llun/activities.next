@@ -13,6 +13,9 @@ import {
   type MediaEditState
 } from '@/lib/database/domains/mediaEdit/types'
 import { Database } from '@/lib/database/types'
+import { checkReplacementPicture } from '@/lib/services/contentChecks/checkPicture'
+import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import { createWindowCounter } from '@/lib/services/gallery/lookups/rateLimit'
 import { deleteMediaFile, getMediaStorage } from '@/lib/services/medias'
 import { MAX_IMAGE_INPUT_PIXELS } from '@/lib/services/medias/constants'
@@ -37,6 +40,7 @@ import {
   getOwnedMediaPosts,
   refreshPostsForEditedMedia
 } from '@/lib/services/medias/edit/refreshPostsForEditedMedia'
+import { MediaValidationError } from '@/lib/services/medias/errors'
 import { getOwnerMediaAttachment } from '@/lib/services/medias/mediaDetails'
 import { checkQuotaAvailable } from '@/lib/services/medias/quota'
 import { readStoredImage } from '@/lib/services/medias/readStoredMedia'
@@ -76,6 +80,8 @@ export const ERROR_RECORD_NOT_FOUND = 'Record not found'
 export const ERROR_TOO_MANY_EDITS = 'Too many edits. Try again later.'
 export const ERROR_SIZE_MISMATCH = 'Edited image size does not match the recipe'
 export const ERROR_NO_STORAGE = 'Not enough storage left for the edited photo'
+export const ERROR_NOT_CHECKED =
+  'Photos cannot be checked right now. Try again in a few minutes'
 export const ERROR_NOTHING_TO_REVERT = 'Nothing to revert'
 export const ERROR_APPLY_TO_POSTS_REQUIRED =
   'Choose whether to update the posts that use this photo'
@@ -123,10 +129,14 @@ export type MediaEditErrorBody = {
 
 export type MediaEditResult<T> =
   | { ok: true; body: T }
-  | { ok: false; status: 404 | 409 | 413 | 422 | 429; body: MediaEditErrorBody }
+  | {
+      ok: false
+      status: 404 | 409 | 413 | 422 | 429 | 503
+      body: MediaEditErrorBody
+    }
 
 const fail = (
-  status: 404 | 409 | 413 | 422 | 429,
+  status: 404 | 409 | 413 | 422 | 429 | 503,
   error: string
 ): { ok: false; status: typeof status; body: MediaEditErrorBody } => ({
   ok: false,
@@ -771,6 +781,24 @@ export const saveMediaEdit = async ({
   const quota = await checkQuotaAvailable(database, actor, uploadBytes)
   if (!quota.available) return fail(413, ERROR_NO_STORAGE)
 
+  // The client renders the edit, so it can be any picture at all.
+  try {
+    await checkUploads(database, actor, [
+      file.buffer,
+      ...maskParts.map(({ buffer }) => buffer)
+    ])
+  } catch (error) {
+    if (error instanceof MediaValidationError) return fail(422, error.message)
+    if (error instanceof ContentCheckUnavailableError) {
+      return fail(503, ERROR_NOT_CHECKED)
+    }
+    throw error
+  }
+  const refusal = await checkReplacementPicture(database, actor, media.id, {
+    read: async () => ({ buffer: file.buffer, mimeType: 'image/jpeg' })
+  })
+  if (refusal) return fail(refusal.status, refusal.error)
+
   const storage = getMediaStorage(database)
   if (!storage) throw new Error('Media storage is not configured')
   const storedPaths: string[] = []
@@ -840,7 +868,7 @@ export interface RevertMediaEditInput {
   database: Database
   accountId: string
   /** The actor the person is acting as. */
-  actorId: string
+  actor: Actor
   mediaId: string
   host: string
   baseVersion: number
@@ -852,7 +880,7 @@ export interface RevertMediaEditInput {
 export const revertMediaEdit = async ({
   database,
   accountId,
-  actorId: _actorId,
+  actor,
   mediaId,
   host,
   baseVersion,
@@ -877,6 +905,14 @@ export const revertMediaEdit = async ({
   if (usage.statusCount > 0 && !applyToPosts) {
     return fail(422, ERROR_APPLY_TO_POSTS_REQUIRED)
   }
+
+  // Only the edited photo was looked at while it was the one shown.
+  const refusal = await checkReplacementPicture(database, actor, media.id, {
+    path: state.original.path,
+    mimeType: 'image/*',
+    mediaId: media.id
+  })
+  if (refusal) return fail(refusal.status, refusal.error)
 
   const result = await database.revertMediaEdit({
     mediaId: media.id,

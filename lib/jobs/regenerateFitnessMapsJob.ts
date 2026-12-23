@@ -246,16 +246,21 @@ export const regenerateFitnessMapsJob = createJobHandle(
             const rideAltText = buildRideRouteMapAltText(activityData)
             const description = aiDescription ?? rideAltText ?? undefined
 
-            const storedMap = await saveMedia(database, actor, {
-              file: new File(
-                [mapImageBytes],
-                `${fitnessFileId}-route-map.png`,
-                {
-                  type: 'image/png'
-                }
-              ),
-              ...(description ? { description } : {})
-            })
+            const storedMap = await saveMedia(
+              database,
+              actor,
+              {
+                file: new File(
+                  [mapImageBytes],
+                  `${fitnessFileId}-route-map.png`,
+                  {
+                    type: 'image/png'
+                  }
+                ),
+                ...(description ? { description } : {})
+              },
+              { skipUploadCheck: true }
+            )
 
             if (!storedMap) {
               throw new Error('Failed to store generated route map image')

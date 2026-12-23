@@ -20,6 +20,8 @@ import {
   actionLimitResponse,
   checkMediaUploadLimit
 } from '@/lib/services/billing/checkActionLimits'
+import { checkProfilePicture } from '@/lib/services/contentChecks/checkPicture'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import {
   OAuthGuardAnyScope,
   corsErrorResponse
@@ -40,7 +42,7 @@ import { Scope } from '@/lib/types/database/operations'
 import { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
-import { apiResponse } from '@/lib/utils/response'
+import { ERROR_503, apiResponse } from '@/lib/utils/response'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export const UPDATE_CREDENTIALS_CORS_HEADERS = [
@@ -347,7 +349,18 @@ export const updateCredentialsHandler = (
         // `saveMedia` as an unhandled 500 — after the avatar was already
         // stored, if it was the header that failed.
         for (const { file } of imageUploads) {
-          await readValidThumbnail(file)
+          const buffer = await readValidThumbnail(file)
+          const refusal = await checkProfilePicture(database, currentActor, {
+            read: async () => ({ buffer, mimeType: file.type })
+          })
+          if (refusal) {
+            return apiResponse({
+              req,
+              allowedMethods: corsHeaders,
+              data: { error: refusal.error },
+              responseStatusCode: refusal.status
+            })
+          }
         }
         for (const { assign, media } of imageUploads) {
           if (!media.success) continue
@@ -367,6 +380,14 @@ export const updateCredentialsHandler = (
         )
         if (error instanceof MediaValidationError) {
           return invalidImageResponse()
+        }
+        if (error instanceof ContentCheckUnavailableError) {
+          return apiResponse({
+            req,
+            allowedMethods: corsHeaders,
+            data: ERROR_503,
+            responseStatusCode: 503
+          })
         }
         logger.error({
           message: 'Failed to save profile image',

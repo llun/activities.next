@@ -1,5 +1,9 @@
 export class AltTextProviderError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    // The HTTP status the backend answered with, when it did.
+    readonly status?: number
+  ) {
     super(message)
     this.name = 'AltTextProviderError'
   }

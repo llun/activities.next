@@ -24,6 +24,7 @@ import { blueskyOwnershipQueries } from '@/lib/database/domains/blueskyAccount/o
 import { blueskyAccountQueries } from '@/lib/database/domains/blueskyAccount/queries'
 import { bookmarkQueries } from '@/lib/database/domains/bookmark/queries'
 import { bulkImportQueries } from '@/lib/database/domains/bulkImport/queries'
+import { contentCheckQueries } from '@/lib/database/domains/contentCheck/queries'
 import { createConversationQueries } from '@/lib/database/domains/conversation/queries'
 import { customEmojiQueries } from '@/lib/database/domains/customEmoji/queries'
 import { deadLetterJobQueries } from '@/lib/database/domains/deadLetterJob/queries'
@@ -141,6 +142,7 @@ export const getSQLDatabase = (
     ...bindDb(kysely, adminQueries),
     ...bindDb(kysely, announcementQueries),
     ...bindDb(kysely, billingQueries),
+    ...bindDb(kysely, contentCheckQueries),
     ...bindDb(kysely, fitnessBestEffortQueries),
     ...bindDb(kysely, fitnessTrainingLoadQueries),
     ...bindDb(kysely, fitnessFileQueries),

@@ -1166,7 +1166,9 @@ describe('regenerateFitnessMapsJob', () => {
           expect.objectContaining({ id: actor.id }),
           expect.objectContaining({
             description: 'A scenic 10km mountain loop.'
-          })
+          }),
+          // The server drew it, so it is not looked up.
+          { skipUploadCheck: true }
         )
 
         const attachments = await database.getAttachments({ statusId })

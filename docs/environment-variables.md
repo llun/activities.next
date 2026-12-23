@@ -315,7 +315,7 @@ Optional. Automatically generates accessibility descriptions (alt text) for uplo
 
 ## Paid Plans
 
-Optional, off by default. Sells a plan to people who sign up on a served domain, charged through [Stripe](https://stripe.com). There are two plans: `shared`, a profile on a domain you run, and `domain`, a profile on the member's own domain. Nothing about paid plans is shown to visitors, and sign-ups on a domain that sells one stay closed, until everything the domain needs is set up: these values, email, a passed domain check (not for an `ACTIVITIES_TRUSTED_HOSTS` entry, which Admin does not check), and the domain's own terms of service, privacy policy and contact email. Taking payments is not built yet, so no configuration opens paid sign-ups for now.
+Optional, off by default. Sells a plan to people who sign up on a served domain, charged through [Stripe](https://stripe.com). There are two plans: `shared`, a profile on a domain you run, and `domain`, a profile on the member's own domain. Nothing about paid plans is shown to visitors, and sign-ups on a domain that sells one stay closed, until everything the domain needs is set up: these values, the [content checks](#content-checks), email, a passed domain check (not for an `ACTIVITIES_TRUSTED_HOSTS` entry, which Admin does not check), and the domain's own terms of service, privacy policy and contact email. Taking payments is not built yet, so no configuration opens paid sign-ups for now.
 
 The amounts and the currency live in Stripe only: create one recurring price per plan and billing interval there and put its id (`price_…`) here.
 
@@ -327,6 +327,27 @@ The amounts and the currency live in Stripe only: create one recurring price per
 | `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR`  | Price id of the `shared` plan, billed yearly.                       |
 | `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH` | Price id of the `domain` plan, billed monthly.                      |
 | `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR`  | Price id of the `domain` plan, billed yearly.                       |
+
+## Content Checks
+
+Optional, for [paid plans](#paid-plans) only: an account without a plan is never checked. A domain that sells a plan stays closed until the checks its plan needs are set up: the file check for both plans, the text and image checks for `shared`.
+
+- **Text** (`shared`): body, content warning, alt texts and poll choices of public and unlisted posts, sent to [Mistral's moderation API](https://docs.mistral.ai/capabilities/guardrailing/) or a service with the same request and answer.
+- **Images** (`shared`): the images of those posts (a frame of their videos), avatars and headers, sent to an OpenAI-compatible vision chat-completions endpoint.
+- **Files** (both plans): the MD5, SHA-1 and SHA-256 of every picture and video, looked up in a list of known illegal files. Only the hashes leave the server. The endpoint is a `POST` that takes `{"hashes": [{"md5": "…", "sha1": "…", "sha256": "…"}]}` and answers `{"matches": [false]}`, one entry per file in the same order. An entry has the SHA-1 alone when the file is about to go to the object storage directly; put a small adapter in front of a service that speaks otherwise. Uploads by accounts on a plan are refused with a 503 while it does not answer.
+
+What a check finds decides what happens to a post: nothing (it goes out), something sensitive (it goes out marked as sensitive), or something a moderator has to look at (it is kept back, and the moderators get a report).
+
+| Variable                                  | Description                                                             |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| `ACTIVITIES_CONTENT_CHECK_TEXT_API_KEY`   | API key of the text check. Required for `shared`.                       |
+| `ACTIVITIES_CONTENT_CHECK_TEXT_ENDPOINT`  | Moderation endpoint. Default: `https://api.mistral.ai/v1/moderations`.  |
+| `ACTIVITIES_CONTENT_CHECK_TEXT_MODEL`     | Moderation model. Default: `mistral-moderation-latest`.                 |
+| `ACTIVITIES_CONTENT_CHECK_IMAGE_ENDPOINT` | Chat-completions endpoint URL supporting vision. Required for `shared`. |
+| `ACTIVITIES_CONTENT_CHECK_IMAGE_API_KEY`  | API key for that endpoint. Required for `shared`.                       |
+| `ACTIVITIES_CONTENT_CHECK_IMAGE_MODEL`    | Vision model. Required for `shared`.                                    |
+| `ACTIVITIES_CONTENT_CHECK_HASH_ENDPOINT`  | Endpoint of the file check. Required for both plans.                    |
+| `ACTIVITIES_CONTENT_CHECK_HASH_API_KEY`   | Bearer token for that endpoint. Required for both plans.                |
 
 ## Gallery Lookups
 

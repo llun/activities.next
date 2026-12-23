@@ -457,6 +457,19 @@ const EXPECTED: Array<{
     module: '@/app/api/oauth/userinfo/route',
     scopes: ['openid', 'profile', 'read']
   },
+  // posts kept back by a content check (owner only)
+  {
+    module: '@/app/api/v1/held_posts/route',
+    scopes: ['read', 'read:statuses']
+  },
+  {
+    module: '@/app/api/v1/held_posts/[id]/route',
+    scopes: ['write', 'write:statuses']
+  },
+  {
+    module: '@/app/api/v1/held_posts/[id]/appeal/route',
+    scopes: ['write', 'write:statuses']
+  },
   // follow_requests authorize/reject
   {
     module: '@/app/api/v1/follow_requests/[id]/authorize/route',

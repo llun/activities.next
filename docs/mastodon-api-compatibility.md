@@ -1905,7 +1905,8 @@ sharing. The code is in `lib/services/bluesky/`:
   identifiers, status order, catalog stage/index, total/completed/skipped item
   counts and, after start, the selected options; when the profile option
   skipped the avatar or header, it also carries `profileImageSkips`
-  (`media_quota_exceeded` or `media_invalid`), and when entries of
+  (`media_quota_exceeded`, `media_invalid` or `content_refused`), and when
+  entries of
   `bookmark_folders.json` could not be restored, `bookmarkFolderSkips` counts
   them by reason (`bookmark_folder_too_large`, `bookmark_folder_invalid`,
   `bookmark_folder_name_invalid`, `bookmark_folder_limit`,

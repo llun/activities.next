@@ -983,6 +983,22 @@ export interface GallerySettings {
   updatedAt: Timestamp
 }
 
+export interface HeldPosts {
+  actorId: string
+  appealText: Nullable<string>
+  appealedAt: Nullable<Timestamp>
+  createdAt: WithDefault<Timestamp>
+  decidedAt: Nullable<Timestamp>
+  decidedByActorId: Nullable<string>
+  id: string
+  idempotencyKey: Nullable<string>
+  params: string
+  reasons: string
+  state: string
+  statusId: Nullable<string>
+  updatedAt: WithDefault<Timestamp>
+}
+
 export interface IdempotencyKeys {
   actorId: string
   contentHash: Nullable<string>
@@ -1065,6 +1081,14 @@ export interface Markers {
   timeline: string
   updatedAt: WithDefault<Timestamp>
   version: WithDefault<number>
+}
+
+export interface MediaChecks {
+  createdAt: WithDefault<Timestamp>
+  mediaId: Nullable<number>
+  path: string
+  reasons: string
+  verdict: string
 }
 
 export interface MediaEditFiles {
@@ -1973,6 +1997,7 @@ export interface DB {
   gallery_gears: GalleryGears
   gallery_lookup_cache: GalleryLookupCache
   gallery_settings: GallerySettings
+  held_posts: HeldPosts
   idempotency_keys: IdempotencyKeys
   instance_rules: InstanceRules
   jwks: Jwks
@@ -1981,6 +2006,7 @@ export interface DB {
   list_accounts: ListAccounts
   lists: Lists
   markers: Markers
+  media_checks: MediaChecks
   media_edit_files: MediaEditFiles
   medias: Medias
   moderation_actions: ModerationActions

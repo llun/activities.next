@@ -1,4 +1,5 @@
 import { Database } from '@/lib/database/types'
+import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
 import { buildUploadMediaDetails } from '@/lib/services/gallery/uploadMediaDetails'
 import { MediaValidationError } from '@/lib/services/medias/errors'
 import { sanitizeStoredFileName } from '@/lib/services/medias/fileName'
@@ -67,6 +68,7 @@ export interface SaveMediaFileParams {
   // a user's own media upload. Avatars, headers, emoji and fitness maps skip
   // them, so they never join the gallery or create gear.
   withGalleryDetails?: boolean
+  skipUploadCheck?: boolean
 }
 
 export const reclaimStoredMedia = async (
@@ -87,7 +89,8 @@ export const saveMediaFile = async ({
   actor,
   media,
   driver,
-  withGalleryDetails = false
+  withGalleryDetails = false,
+  skipUploadCheck = false
 }: SaveMediaFileParams): Promise<MediaStorageSaveFileOutput | null> => {
   const { file } = media
   if (!file.type.startsWith('image') && !file.type.startsWith('video')) {
@@ -111,6 +114,10 @@ export const saveMediaFile = async ({
     throw new MediaValidationError(
       `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
     )
+  }
+
+  if (!skipUploadCheck) {
+    await checkUploads(database, actor, [file, media.thumbnail])
   }
 
   const {

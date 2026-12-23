@@ -3,9 +3,13 @@ import sharp from 'sharp'
 
 import { getPhotoEditorConfig } from '@/lib/config'
 import { getTestDatabaseWithInstance } from '@/lib/database/testUtils'
+import { checkReplacementPicture } from '@/lib/services/contentChecks/checkPicture'
+import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import { deleteMediaFile, getMediaStorage } from '@/lib/services/medias'
 import { Mask, NEUTRAL_RECIPE, Recipe } from '@/lib/services/medias/edit/recipe'
 import { refreshPostsForEditedMedia } from '@/lib/services/medias/edit/refreshPostsForEditedMedia'
+import { MediaValidationError } from '@/lib/services/medias/errors'
 import { checkQuotaAvailable } from '@/lib/services/medias/quota'
 import { readStoredImage } from '@/lib/services/medias/readStoredMedia'
 import { seedDatabase } from '@/lib/stub/database'
@@ -33,6 +37,13 @@ vi.mock('next/headers', () => ({
 }))
 
 vi.mock('better-auth/oauth2', () => ({ verifyBearerToken: vi.fn() }))
+
+vi.mock('@/lib/services/contentChecks/checkUploads', () => ({
+  checkUploads: vi.fn()
+}))
+vi.mock('@/lib/services/contentChecks/checkPicture', () => ({
+  checkReplacementPicture: vi.fn().mockResolvedValue(null)
+}))
 
 vi.mock('@/lib/config', () => ({
   getBaseURL: vi.fn().mockReturnValue('https://llun.test'),
@@ -445,6 +456,32 @@ describe('/api/v1/media/[id]/edit', () => {
   })
 
   describe('POST', () => {
+    it.each([
+      [new MediaValidationError('This file cannot be uploaded'), 422],
+      [new ContentCheckUnavailableError('The list does not answer'), 503]
+    ])('stores no render the file check refuses: %s', async (error, status) => {
+      vi.mocked(checkUploads).mockRejectedValueOnce(error)
+      const id = await createMediaFor(ACTOR1_ID)
+      expect((await save(id)).status).toBe(status)
+      expect(saveEditedImage).not.toHaveBeenCalled()
+    })
+
+    it('stores no render the picture check refuses', async () => {
+      const id = await createMediaFor(ACTOR1_ID)
+      await postWithMedia(id)
+      vi.mocked(checkReplacementPicture).mockResolvedValueOnce({
+        error: 'Mark the posts first',
+        status: 422
+      })
+
+      const refused = await save(id, { apply_to_posts: 'update' })
+      expect(refused.status).toBe(422)
+      expect(await refused.json()).toMatchObject({
+        error: 'Mark the posts first'
+      })
+      expect(saveEditedImage).not.toHaveBeenCalled()
+    })
+
     it('answers 401 without a session', async () => {
       mockGetServerSession.mockResolvedValue(null)
       const id = await createMediaFor(ACTOR1_ID)

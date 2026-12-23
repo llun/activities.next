@@ -11,6 +11,8 @@ import { Readable } from 'stream'
 
 import { MediaStorageType } from '@/lib/config/mediaStorage'
 import { RESOLVE_MEDIA_PLACE_JOB_NAME } from '@/lib/jobs/names'
+import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import {
   PresignedUploadValidationError,
   S3FileStorage
@@ -22,6 +24,7 @@ import {
   readUploadBody
 } from '@/lib/services/medias/S3StorageFile.helpers'
 import { createBrowserResizedJpeg } from '@/lib/services/medias/browserResizedJpeg.fixture'
+import { MediaValidationError } from '@/lib/services/medias/errors'
 import { readMediaExif } from '@/lib/services/medias/exif/readMediaExif'
 import { extractVideoImage } from '@/lib/services/medias/extractVideoImage'
 import { extractVideoMetaFromFile } from '@/lib/services/medias/extractVideoMeta'
@@ -47,6 +50,10 @@ vi.mock('@aws-sdk/client-s3', () => {
     PutObjectCommand: makeCommand('PutObjectCommand')
   }
 })
+
+vi.mock('@/lib/services/contentChecks/checkUploads', () => ({
+  checkUploads: vi.fn()
+}))
 
 vi.mock('@aws-sdk/s3-request-presigner', () => ({
   getSignedUrl: vi.fn().mockResolvedValue('https://storage.example/upload')
@@ -539,6 +546,33 @@ describe('S3FileStorage presigned upload completion', () => {
 
       expect(result).toMatchObject({ id: 'media-1' })
       expect(deletedKeys).toEqual([])
+      expect(database.deleteMedia).not.toHaveBeenCalled()
+    })
+
+    it('refuses and removes a known illegal file', async () => {
+      vi.mocked(checkUploads).mockRejectedValueOnce(
+        new MediaValidationError('This file cannot be uploaded')
+      )
+
+      await expect(
+        completeUpload(await jpegWithExif(), 'image/jpeg', 'photo.jpg')
+      ).rejects.toThrow(PresignedUploadValidationError)
+
+      expect(database.markMediaUploadVerified).not.toHaveBeenCalled()
+      expect(database.deleteMedia).toHaveBeenCalledWith({ mediaId: 'media-1' })
+    })
+
+    it('keeps an upload it could not look up for another try', async () => {
+      vi.mocked(checkUploads).mockRejectedValueOnce(
+        new ContentCheckUnavailableError('The list does not answer')
+      )
+
+      await expect(
+        completeUpload(await jpegWithExif(), 'image/jpeg', 'photo.jpg')
+      ).rejects.toThrow(ContentCheckUnavailableError)
+
+      expect(deletedKeys).toEqual([])
+      expect(database.markMediaUploadVerified).not.toHaveBeenCalled()
       expect(database.deleteMedia).not.toHaveBeenCalled()
     })
 
