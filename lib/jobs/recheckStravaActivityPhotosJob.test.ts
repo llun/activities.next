@@ -163,11 +163,13 @@ describe('recheckStravaActivityPhotosJob', () => {
       domain: 'llun.test',
       account: { id: 'account-1' }
     } as never)
-    database.getBillingSubscription.mockResolvedValueOnce({
-      plan: 'shared',
-      status: 'canceled',
-      lapsedAt: Date.now() - 20 * 24 * 60 * 60 * 1000
-    } as never)
+    Object.assign(database, {
+      getBillingSubscription: vi.fn().mockResolvedValue({
+        plan: 'shared',
+        status: 'canceled',
+        lapsedAt: Date.now() - 20 * 24 * 60 * 60 * 1000
+      })
+    })
 
     await runRecheck()
 
