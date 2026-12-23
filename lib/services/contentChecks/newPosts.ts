@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import type {
   HeldPost,
   PostDraft
@@ -17,6 +19,8 @@ import {
   checkContent,
   getCheckedAuthor
 } from './checkContent'
+import { emailHeldPostAuthor } from './emailHeldPostAuthor'
+import { heldPostReference } from './heldPostReports'
 import { reportContent } from './reportContent'
 
 // Seconds between the tries at checking a post its first check could not be
@@ -75,14 +79,14 @@ export const queueHeldPost = (
     ...(delaySeconds ? { delaySeconds } : {})
   })
 
-export const reportHeldPost = (
-  database: Database,
-  { id, actorId, reasons }: HeldPost
-) =>
-  reportContent(database, {
-    actorId,
-    comment: `A post is kept back until a moderator decides. Reason: ${reasons.join(', ')}. Held post: ${id}`
+/** A post is up to a moderator now: tells the moderators, and its author. */
+export const reportHeldPost = async (database: Database, post: HeldPost) => {
+  await reportContent(database, {
+    actorId: post.actorId,
+    comment: `A post is kept back until a moderator decides. Reason: ${post.reasons.join(', ')}. ${heldPostReference(post.id)}`
   })
+  await emailHeldPostAuthor(database, post)
+}
 
 export type NewPostDecision =
   // `checked`: `recheckIfNeeded` has to follow once the post is made.
@@ -161,7 +165,9 @@ export const decideNewPost = async ({
 
   // Without a queue that can wait there is no later try.
   const waits = !result.complete && !getQueue().dropsDelayedJobs
+  const id = randomUUID()
   let post = await database.createHeldPost({
+    id,
     actorId: actor.id,
     draft,
     state: waits ? 'waiting' : 'held',
@@ -171,6 +177,8 @@ export const decideNewPost = async ({
         ? []
         : [...result.reasons, NOT_CHECKED_REASON]
   })
+  // Two requests with one key at once: the first one sees to the post.
+  if (post.id !== id) return { action: 'hold', post }
   if (post.state === 'waiting') {
     try {
       await queueHeldPost(post, { delaySeconds: HELD_POST_RETRY_DELAYS[0] })

@@ -38,6 +38,11 @@ const connection = vi.hoisted(() => ({
 const route = vi.hoisted(() => ({ pathname: '/drafts' as string | null }))
 
 vi.mock('next/navigation', () => ({ usePathname: () => route.pathname }))
+vi.mock('@/lib/components/drafts/HeldPostNote', () => ({
+  HeldPostNote: ({ held }: { held: { state: string } }) => (
+    <p>note: {held.state}</p>
+  )
+}))
 vi.mock('@/lib/client/connection', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client/connection')>()),
   getConnectionSnapshot: () => ({
@@ -233,6 +238,17 @@ describe('DraftsProvider send queue', () => {
     expect(vi.mocked(resumeQueue).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(drainQueue).mock.invocationCallOrder[0]
     )
+  })
+
+  it('says so when a check kept back a queued post', async () => {
+    vi.mocked(drainQueue).mockResolvedValue({
+      ...ZERO,
+      attempted: 1,
+      held: 'held'
+    })
+    renderProvider()
+    await settle()
+    expect(screen.getByText('note: held')).toBeInTheDocument()
   })
 
   it('drains again on restore, on becoming visible and on requestDrain, but resumes only on mount', async () => {

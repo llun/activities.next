@@ -599,6 +599,25 @@ describe('drainQueue', () => {
     expect(deps.announce).toHaveBeenCalledWith('early')
   })
 
+  it('lets go of a post that a check kept back, and does not count it as sent', async () => {
+    await store(draft('kept'))
+    const createNote = vi.fn<CreateNote>().mockRejectedValue(
+      new ApiRequestError('Saved', 422, undefined, {
+        held_post: { id: 'held-1', state: 'held' }
+      })
+    )
+    const deps = makeDeps({ createNote })
+
+    await expect(drain(deps)).resolves.toMatchObject({
+      attempted: 1,
+      sent: 0,
+      failed: 0,
+      held: 'held'
+    })
+    expect(await getDraft('kept')).toBeUndefined()
+    expect(deps.deleteUnpostedMedia).not.toHaveBeenCalled()
+  })
+
   it('reports idle when nothing was claimable', async () => {
     const onProgress = vi.fn()
     await drain(makeDeps(), { onProgress })

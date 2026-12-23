@@ -1,3 +1,5 @@
+import type { HeldPost } from '@/lib/types/mastodon/heldPost'
+
 // API errors use Mastodon's `{ error: 'message' }` shape (AGENTS.md -> API
 // Response Guidelines). Surface that message so an admin-configured limit
 // ("Text character limit of 100 exceeded") reaches the user instead of a
@@ -56,6 +58,18 @@ export class ApiRequestError extends Error {
 export const isPostKeptByServer = (error: unknown): error is ApiRequestError =>
   error instanceof ApiRequestError &&
   (error.status === 503 || error.status === 409)
+
+/**
+ * The post a check kept back, from the answer to a create that made it a held
+ * post instead: the server has it and its media, and it is on the Drafts page.
+ */
+export const getHeldPost = (
+  error: unknown
+): Pick<HeldPost, 'id' | 'state'> | null => {
+  if (!(error instanceof ApiRequestError) || error.status !== 422) return null
+  const post = error.details?.held_post as Partial<HeldPost> | undefined
+  return post?.id && post.state ? { id: post.id, state: post.state } : null
+}
 
 // Shown beside a locked draft, after the saved-post message.
 export const DRAFT_LOCKED_NOTICE = 'Editing is locked until it is sent.'

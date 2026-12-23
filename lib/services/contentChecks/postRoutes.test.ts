@@ -44,10 +44,14 @@ vi.mock('@/lib/database', async () => ({ getDatabase: () => mockDatabase }))
 const queue = vi.hoisted(() => ({ publish: vi.fn(), dropsDelayedJobs: false }))
 vi.mock('@/lib/services/queue', async () => ({ getQueue: () => queue }))
 
+const mockSendMail = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/services/email', () => ({ sendMail: mockSendMail }))
+
 vi.mock('@/lib/config', async () => ({
   getBaseURL: () => 'https://llun.test',
   getConfig: () => ({
     host: 'llun.test',
+    email: { type: 'smtp', serviceFromAddress: 'noreply@llun.test' },
     allowEmails: [],
     secretPhase: 'test-secret'
   })
@@ -109,6 +113,7 @@ describe('content checks of posts', () => {
     checkServices.reset()
     stubCheckServices()
     queue.publish.mockReset()
+    mockSendMail.mockReset()
     queue.dropsDelayedJobs = false
     await db.deleteFrom('held_posts').execute()
     await db.deleteFrom('reports').execute()
@@ -125,6 +130,7 @@ describe('content checks of posts', () => {
     await destroy()
   })
 
+  const emails = () => mockSendMail.mock.calls.map(([mail]) => mail.subject)
   const send = async (body: object, headers: Record<string, string> = {}) => {
     const response = await create(
       new NextRequest('https://llun.test/api/v1/statuses', {
@@ -228,6 +234,10 @@ describe('content checks of posts', () => {
     expect(queue.publish).not.toHaveBeenCalled()
     const [post] = await heldPosts()
     expect(post).toMatchObject({ state: 'held', draft: { text: 'Threat' } })
+    expect(body.held_post).toEqual({ id: post.id, state: 'held' })
+    expect(emails()).toEqual([
+      'A moderator has to look at your post on llun.test'
+    ])
     await expect(reports()).resolves.toEqual([
       { targetActorId: actor.id, comment: expect.stringContaining(post.id) }
     ])
@@ -253,6 +263,7 @@ describe('content checks of posts', () => {
     await process(released!)
     await expect(countStatuses()).resolves.toBe(before + 1)
     expect(jobs(RECHECK_POST_JOB_NAME)).toEqual([])
+    expect(emails().slice(1)).toEqual(['Your post on llun.test is out'])
   })
 
   it('does not publish a released post of an account that is read-only by then', async () => {
@@ -276,6 +287,9 @@ describe('content checks of posts', () => {
     await process(released!)
     await expect(countStatuses()).resolves.toBe(before)
     await expect(heldPosts()).resolves.toMatchObject([{ state: 'failed' }])
+    expect(emails().slice(1)).toEqual([
+      'Your post on llun.test could not be published'
+    ])
   })
 
   it('answers a repeated request the same, and does not check it again', async () => {
@@ -298,6 +312,22 @@ describe('content checks of posts', () => {
       status: 200,
       body: { id: published.body.id }
     })
+  })
+
+  it('reports a post once when two requests with one key arrive together', async () => {
+    checkServices.text = 'hold'
+    const headers = { 'Idempotency-Key': 'together' }
+    const first = await send({ status: 'Bad' }, headers)
+    // The other request looked before the first one had stored the post.
+    vi.spyOn(database, 'getHeldPostByIdempotencyKey').mockResolvedValueOnce(
+      null
+    )
+    const second = await send({ status: 'Bad' }, headers)
+
+    expect(first.status).toBe(422)
+    expect(second.body).toEqual(first.body)
+    await expect(database.getAdminReports({})).resolves.toHaveLength(1)
+    expect(emails()).toHaveLength(1)
   })
 
   it('tries again for ten minutes when a check is down, then asks a moderator', async () => {
@@ -355,6 +385,18 @@ describe('content checks of posts', () => {
       { state: 'held', reasons: ['violence'] }
     ])
     await expect(reports()).resolves.toHaveLength(1)
+    expect(emails()).toEqual([
+      'A moderator has to look at your post on llun.test'
+    ])
+  })
+
+  it('has nothing to say about a post that only waited for its check', async () => {
+    checkServices.text = 'down'
+    await send({ status: 'Hello' })
+    checkServices.text = 'ok'
+    await process((await heldPosts())[0])
+    await expect(heldPosts()).resolves.toMatchObject([{ state: 'published' }])
+    expect(emails()).toEqual([])
   })
 
   it('publishes a trusted post unchecked in the end, and checks it later', async () => {

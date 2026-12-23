@@ -13,6 +13,7 @@ import type { getGallerySettings } from '@/lib/client/gallery'
 import {
   ApiRequestError,
   classifyFailedPost,
+  getHeldPost,
   isPostKeptByServer
 } from '@/lib/client/http'
 import type { deleteUnpostedMedia, uploadAttachment } from '@/lib/client/media'
@@ -26,6 +27,7 @@ import {
   getOriginalStatus,
   isBlueskyStatus
 } from '@/lib/types/domain/statusHelpers'
+import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 import {
   BLUESKY_REPLY_POSTED_NOT_STORED_MESSAGE,
   BLUESKY_REPLY_QUEUE_DISABLED_REASON
@@ -90,6 +92,8 @@ export interface SendQueueDeps {
 /** How one send attempt ended; `drainQueue` turns it into a queue write. */
 export type Outcome =
   | { kind: 'sent' }
+  /** A check kept the post back: the server has it, as it has a sent one. */
+  | { kind: 'held'; state: HeldPost['state'] }
   /** Nothing was sent (pre-flight or upload failed): try again later. */
   | { kind: 'waiting'; nextAttemptAt: number; uploadRefused?: true }
   /** A POST may have landed: only the same key is sent again. */
@@ -108,6 +112,8 @@ export interface DrainResult {
   /** Items this drain claimed. */
   attempted: number
   sent: number
+  /** The last post of this drain that a check kept back. */
+  held?: HeldPost['state']
   needsReview: number
   failed: number
   paused: number
@@ -643,6 +649,10 @@ const sendOne = async (
     }
     return { draft, outcome: { kind: 'sent' } }
   } catch (error) {
+    const heldPost = posting ? getHeldPost(error) : null
+    if (heldPost) {
+      return { draft, outcome: { kind: 'held', state: heldPost.state } }
+    }
     if (!signal.aborted) deps.reportRequestFailure(error)
     return {
       draft,
@@ -687,10 +697,10 @@ const lockIfKept = (
       }
     : record
 
-/** The queue write for an outcome other than `sent`. Every outcome clears `claim`. */
+/** The queue write for an outcome that leaves the draft. Every outcome clears `claim`. */
 const applyOutcome = (
   record: DraftRecord,
-  outcome: Exclude<Outcome, { kind: 'sent' }>
+  outcome: Exclude<Outcome, { kind: 'sent' | 'held' }>
 ): DraftRecord => {
   if (!record.queue) throw new Error('The draft is no longer queued')
   const base = withoutClaim(record.queue)
@@ -848,13 +858,14 @@ export const drainQueue = async ({
     if (!settled) continue
     const { draft, outcome } = settled
 
-    if (outcome.kind === 'sent') {
+    if (outcome.kind === 'sent' || outcome.kind === 'held') {
       // Contained: a failed delete leaves the item to a later drain, which
       // replays the same key, gets the original status back and deletes it.
       await deps
         .deleteDraftIfRevision(draft.id, draft.revision)
         .catch(() => undefined)
-      result.sent += 1
+      if (outcome.kind === 'sent') result.sent += 1
+      else result.held = outcome.state
       deps.announce(draft.id)
       continue
     }

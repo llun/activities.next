@@ -2,6 +2,8 @@ import { NextRequest } from 'next/server'
 
 import type { Database } from '@/lib/database/types'
 import { getMediaFiles } from '@/lib/services/contentChecks/checkMedia'
+import { emailHeldPostAuthor } from '@/lib/services/contentChecks/emailHeldPostAuthor'
+import { resolveHeldPostReports } from '@/lib/services/contentChecks/heldPostReports'
 import { queueHeldPost } from '@/lib/services/contentChecks/newPosts'
 import { serializeHeldPost } from '@/lib/services/contentChecks/serializeHeldPosts'
 import type { AdminModerator } from '@/lib/services/guards/AdminApiGuard'
@@ -102,6 +104,13 @@ export const decideHeldPost = async ({
     action: 'none',
     text: `Held post ${id}: ${decision}`
   })
+  await resolveHeldPostReports(database, {
+    id,
+    actorId: post.actorId,
+    moderatorActorId: moderator.actorId
+  })
+  // The author of a released one hears of it once it went out.
+  if (decision === 'upheld') await emailHeldPostAuthor(database, post)
   return apiResponse({
     req,
     allowedMethods,

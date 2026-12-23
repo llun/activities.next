@@ -76,6 +76,8 @@ export type SaveMediaCheckParams = MediaCheck & { mediaId: string | null }
 export type GetMediaChecksParams = { paths: string[] }
 
 export type CreateHeldPostParams = {
+  // Tells the caller whether its call stored the post, or an earlier one did.
+  id?: string
   actorId: string
   draft: PostDraft
   state: 'waiting' | 'held'

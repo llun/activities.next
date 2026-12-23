@@ -18,6 +18,7 @@ import { buildEmailChangeNoticeEmail } from './emailChangeNotice'
 import { buildFollowEmail } from './follow'
 import { buildFollowRequestEmail } from './followRequest'
 import { buildGearServiceDueEmail } from './gearServiceDue'
+import { buildHeldPostEmail } from './heldPost'
 import { buildLikeEmail } from './like'
 import { buildMentionEmail } from './mention'
 import { buildPlanLapsedEmail } from './planLapsed'
@@ -349,7 +350,19 @@ const cases: Case[] = [
       deleteAt: 1_710_000_000_000
     }),
     buttons: 1,
-    footer: 'account'
+    footer: 'account' as const
+  })),
+  ...(['held', 'upheld', 'published', 'failed'] as const).map((state) => ({
+    description: `held post: ${state}`,
+    email: buildHeldPostEmail({
+      recipientEmail: XSS,
+      state,
+      reasons: [XSS],
+      text: `${XSS}\n${XSS}`,
+      statusPath: '/@test/1'
+    }),
+    buttons: 1,
+    footer: 'account' as const
   }))
 ]
 

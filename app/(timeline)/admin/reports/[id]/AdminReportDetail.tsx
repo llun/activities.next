@@ -18,6 +18,7 @@ import {
   unassignAdminReport,
   updateAdminReport
 } from '@/lib/client'
+import { releaseHeldPost, upholdHeldPost } from '@/lib/client/heldPosts'
 import { DetailList } from '@/lib/components/admin/DetailList'
 import { FormattedTime } from '@/lib/components/formatted-time'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -30,7 +31,10 @@ import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import { Select } from '@/lib/components/ui/select'
 import type { AdminReport } from '@/lib/types/mastodon/admin/report'
+import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
+
+import { HeldPostDecision } from './HeldPostDecision'
 
 const CATEGORIES: ReportCategory[] = ['spam', 'legal', 'violation', 'other']
 
@@ -93,9 +97,18 @@ interface Props {
    * (`/admin/accounts/<id>`); absent for a remote profile.
    */
   targetAccountHref?: string
+  /** The kept-back post the report is about. */
+  heldPost?: HeldPost | null
+  /** The report is about a kept-back post that its author deleted. */
+  isHeldPostGone?: boolean
 }
 
-export const AdminReportDetail = ({ reportId, targetAccountHref }: Props) => {
+export const AdminReportDetail = ({
+  reportId,
+  targetAccountHref,
+  heldPost = null,
+  isHeldPostGone = false
+}: Props) => {
   const router = useRouter()
   const [report, setReport] = useState<AdminReport | null>(null)
   const [loading, setLoading] = useState(true)
@@ -215,6 +228,25 @@ export const AdminReportDetail = ({ reportId, targetAccountHref }: Props) => {
               </FramedListItem>
             ))}
           </FramedList>
+        </Section>
+      ) : null}
+
+      {heldPost ? (
+        <Section title="Post kept back">
+          <Frame className="space-y-3 p-4">
+            <HeldPostDecision
+              post={heldPost}
+              busy={busy}
+              onRelease={() => run(() => releaseHeldPost(heldPost.id), true)}
+              onUphold={() => run(() => upholdHeldPost(heldPost.id), true)}
+            />
+          </Frame>
+        </Section>
+      ) : isHeldPostGone ? (
+        <Section title="Post kept back">
+          <Frame className="text-muted-foreground p-4 text-sm">
+            The author deleted this post. It was never published.
+          </Frame>
         </Section>
       ) : null}
 

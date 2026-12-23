@@ -10,6 +10,7 @@ import type {
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { PROCESS_HELD_POST_JOB_NAME } from '@/lib/jobs/names'
+import { getAuthorHeldPosts } from '@/lib/services/contentChecks/serializeHeldPosts'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { seedActor2 } from '@/lib/stub/seed/actor2'
@@ -35,10 +36,14 @@ vi.mock('@/lib/utils/getAdminFromSession', () => ({
 const queue = vi.hoisted(() => ({ publish: vi.fn(), dropsDelayedJobs: false }))
 vi.mock('@/lib/services/queue', async () => ({ getQueue: () => queue }))
 
+const mockSendMail = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/services/email', () => ({ sendMail: mockSendMail }))
+
 vi.mock('@/lib/config', async () => ({
   getBaseURL: () => 'https://llun.test',
   getConfig: () => ({
     host: 'llun.test',
+    email: { type: 'smtp', serviceFromAddress: 'noreply@llun.test' },
     allowEmails: [],
     secretPhase: 'test-secret'
   })
@@ -85,6 +90,7 @@ describe('held posts API', () => {
       defaultActorId: moderator.id
     })
     queue.publish.mockReset()
+    mockSendMail.mockReset()
     await db.deleteFrom('held_posts').execute()
     await db.deleteFrom('reports').execute()
   })
@@ -268,6 +274,97 @@ describe('held posts API', () => {
     expect(
       await database.getLatestSanctionAt({ accountId: author.account!.id })
     ).toBeNull()
+  })
+
+  it('emails the author of a post that stays back, and not yet of a released one', async () => {
+    await call(release, { id: await hold() })
+    expect(mockSendMail).not.toHaveBeenCalled()
+
+    await call(uphold, { id: await hold('held', 'My words') })
+    expect(mockSendMail).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        to: [author.account!.email],
+        content: expect.objectContaining({
+          text: expect.stringContaining('My words')
+        })
+      })
+    )
+
+    // The decision stands when the email cannot be sent.
+    mockSendMail.mockRejectedValue(new Error('mail down'))
+    expect((await call(uphold, { id: await hold() })).status).toBe(200)
+  })
+
+  it('closes the reports about a post once it is decided, and no others', async () => {
+    const [id, other] = [await hold(), await hold()]
+    await call(appeal, { id, body: { text: 'One' } })
+    await call(appeal, { id: other, body: { text: 'Two' } })
+    // A member's own report, even one that ends the same way.
+    await database.createReport({
+      actorId: moderator.id,
+      targetActorId: author.id,
+      comment: `Held post: ${id}`
+    })
+
+    session.email = seedActor2.email
+    await call(uphold, { id })
+
+    const closed = await database.getAdminReports({ resolved: true })
+    expect(closed).toMatchObject([
+      {
+        comment: expect.stringContaining('One'),
+        actionTakenByActorId: moderator.id
+      }
+    ])
+    await expect(
+      database.getAdminReports({ resolved: false })
+    ).resolves.toHaveLength(2)
+  })
+
+  it('says what the author can still do with a post, as the endpoints decide it', async () => {
+    const upheld = await hold('upheld')
+    const waiting = await hold('waiting')
+    const appealed = await hold('upheld')
+    await call(appeal, { id: appealed, body: { text: 'Please' } })
+    const held = await hold()
+
+    const { body } = await call(list)
+    expect(
+      Object.fromEntries(
+        body.map((post: Record<string, unknown>) => [
+          post.id,
+          [post.can_appeal, post.can_delete]
+        ])
+      )
+    ).toEqual({
+      [upheld]: [true, false],
+      [waiting]: [false, true],
+      [appealed]: [false, false],
+      [held]: [true, true]
+    })
+    expect((await call(remove, { id: appealed })).status).toBe(404)
+  })
+
+  it('leaves out what is over on the Drafts page', async () => {
+    const id = await hold()
+    const old = await hold('upheld')
+    const published = await hold()
+    await database.updateHeldPost({
+      id: published,
+      from: ['held'],
+      state: 'published'
+    })
+    const day = 24 * 60 * 60 * 1000
+    const idsAt = async (now: number) =>
+      (await getAuthorHeldPosts(database, author, now))
+        .map((post) => post.id)
+        .sort()
+
+    await expect(idsAt(Date.now())).resolves.toEqual([old, id].sort())
+    await expect(idsAt(Date.now() + 31 * day)).resolves.toEqual([id])
+    await expect(
+      getAuthorHeldPosts(database, moderator, Date.now())
+    ).resolves.toEqual([])
   })
 
   it('knows no post that is not there', async () => {

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getAuthorHeldPosts } from '@/lib/services/contentChecks/serializeHeldPosts'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
@@ -15,7 +16,8 @@ export const metadata: Metadata = {
 }
 
 // The drafts themselves live in this browser's IndexedDB, so the server only
-// resolves who is looking and hands the client what the composers need.
+// resolves who is looking and hands the client what the composers need, and the
+// posts a check kept back, which are the server's.
 const Page = async () => {
   const { host, mediaStorage } = getConfig()
   const database = getDatabase()
@@ -29,12 +31,14 @@ const Page = async () => {
     return redirect('/auth/signin')
   }
 
+  const currentTime = Date.now()
   return (
     <DraftsPage
       host={host}
       profile={getActorProfile(actor)}
-      currentTime={Date.now()}
+      currentTime={currentTime}
       isMediaUploadEnabled={Boolean(mediaStorage)}
+      heldPosts={await getAuthorHeldPosts(database, actor, currentTime)}
     />
   )
 }

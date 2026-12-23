@@ -28,6 +28,8 @@ interface Props {
   profile: ActorProfile
   currentTime: number
   isMediaUploadEnabled?: boolean
+  /** Shows nothing instead of "No drafts": the page has other posts. */
+  hideEmpty?: boolean
 }
 
 type ListState =
@@ -40,7 +42,8 @@ export const DraftsList: FC<Props> = ({
   host,
   profile,
   currentTime,
-  isMediaUploadEnabled
+  isMediaUploadEnabled,
+  hideEmpty = false
 }) => {
   const actorId = profile.id
   const [state, setState] = useState<ListState>({ status: 'loading' })
@@ -150,6 +153,7 @@ export const DraftsList: FC<Props> = ({
     ?.pausedBy
 
   if (drafts.length === 0) {
+    if (hideEmpty) return null
     return (
       <EmptyState icon={FileText} titleAs="h2" title="No drafts">
         Posts you save or can&apos;t send yet appear here.

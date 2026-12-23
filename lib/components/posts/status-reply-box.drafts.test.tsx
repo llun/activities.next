@@ -54,6 +54,13 @@ vi.mock('@/lib/client/blueskyAccount', () => ({
   getBlueskyAccount: vi.fn().mockResolvedValue(null)
 }))
 
+// Tested on its own; it needs the app router.
+vi.mock('@/lib/components/drafts/HeldPostNote', () => ({
+  HeldPostNote: ({ held }: { held: { state: string } }) => (
+    <p>note: {held.state}</p>
+  )
+}))
+
 vi.mock('@/lib/utils/resizeImage')
 
 const createNoteMock = vi.mocked(createNote)
@@ -209,6 +216,24 @@ describe('StatusReplyBox on-device drafts', () => {
     setDraftsIndexedDBFactory(null)
     resetDraftsDbForTesting()
     vi.unstubAllGlobals()
+  })
+
+  it('lets go of a reply that a check kept back, and says so', async () => {
+    const { onCancel } = renderBox()
+    type('Something a check objects to')
+    await waitForSaved()
+    createNoteMock.mockRejectedValueOnce(
+      new ApiRequestError('Saved', 422, undefined, {
+        held_post: { id: 'held-1', state: 'waiting' }
+      })
+    )
+
+    post()
+
+    expect(await screen.findByText('note: waiting')).toBeInTheDocument()
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(textarea().value).toBe('')
+    await waitFor(async () => expect(await stored()).toEqual([]))
   })
 
   it('saves nothing for the mention pre-fill alone', async () => {

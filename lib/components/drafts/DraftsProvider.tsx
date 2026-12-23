@@ -34,6 +34,7 @@ import type {
   SendQueueProgress
 } from '@/lib/client/drafts/types'
 import { NotSavedToDraftsNote } from '@/lib/components/drafts/NotSavedToDraftsNote'
+import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 
 // The IndexedDB code and the Saved note load after mount, so neither is part
 // of any page's first-load JavaScript.
@@ -115,6 +116,14 @@ const wakeTimeOf = (queue: DraftQueueState): number | null => {
 /** A queued item as one pass saw it: any later write makes it a new one. */
 const itemKey = (draft: DraftRecord): string => `${draft.id}@${draft.revision}`
 
+const HeldPostNote = dynamic(
+  () =>
+    import('@/lib/components/drafts/HeldPostNote').then(
+      (module) => module.HeldPostNote
+    ),
+  { ssr: false }
+)
+
 const SavedToDraftsNote = dynamic(
   () =>
     import('@/lib/components/drafts/SavedToDraftsNote').then(
@@ -145,6 +154,8 @@ export interface DraftsContextValue {
   requestDrain: () => void
   /** A closed composer's draft could not be kept: the note offers its text. */
   notifyNotSavedToDrafts: (text: string) => void
+  /** A post that was sent was kept back by a check: the note says so. */
+  notifyHeldPost: (state: HeldPost['state']) => void
 }
 
 const DraftsContext = createContext<DraftsContextValue | null>(null)
@@ -203,7 +214,14 @@ export function DraftsProvider({
   } | null>(null)
   // The text of a closed composer whose draft could not be kept.
   const [unsavedText, setUnsavedText] = useState<string | null>(null)
+  // A new object each time, so a second kept-back post shows the note again.
+  const [held, setHeld] = useState<{ state: HeldPost['state'] } | null>(null)
   const dismissNote = useCallback(() => setSaved(null), [])
+  const dismissHeld = useCallback(() => setHeld(null), [])
+  const notifyHeldPost = useCallback(
+    (state: HeldPost['state']) => setHeld({ state }),
+    []
+  )
   const dismissUnsaved = useCallback(() => setUnsavedText(null), [])
   // The unsaved note holds text kept nowhere else: only Dismiss clears it, a
   // second failure adds its text, and a Saved note waits until it is gone.
@@ -297,6 +315,7 @@ export function DraftsProvider({
     setProgress(IDLE_PROGRESS)
     setDrainFailed(false)
     setSaved(null)
+    setHeld(null)
     setUnsavedText(null)
     // A sign-out whose deletion failed is finished first: it bumps the epoch
     // and removes this account's drafts, so the epoch is read only afterwards.
@@ -453,6 +472,7 @@ export function DraftsProvider({
             }
           })
           attempted = result.attempted
+          if (result.held && !stale()) notifyHeldPost(result.held)
         })
         // A lock miss is no stall: another tab is draining, and an item it
         // listed too late is still due here, so it is tried again soon.
@@ -494,7 +514,7 @@ export function DraftsProvider({
         }
       }
     })()
-  }, [accountId, actorId, canDrain, scheduleWake])
+  }, [accountId, actorId, canDrain, notifyHeldPost, scheduleWake])
 
   useEffect(() => {
     drainRef.current = drain
@@ -632,7 +652,8 @@ export function DraftsProvider({
             signingOut,
             notifySavedToDrafts,
             requestDrain,
-            notifyNotSavedToDrafts
+            notifyNotSavedToDrafts,
+            notifyHeldPost
           }
         : null,
     [
@@ -643,7 +664,8 @@ export function DraftsProvider({
       signingOut,
       notifySavedToDrafts,
       requestDrain,
-      notifyNotSavedToDrafts
+      notifyNotSavedToDrafts,
+      notifyHeldPost
     ]
   )
 
@@ -678,7 +700,10 @@ export function DraftsProvider({
       <SendQueueContext.Provider value={queueStatus}>
         {children}
       </SendQueueContext.Provider>
-      {value && saved && unsavedText === null ? (
+      {value && held && unsavedText === null ? (
+        <HeldPostNote held={held} onDismiss={dismissHeld} />
+      ) : null}
+      {value && saved && !held && unsavedText === null ? (
         <SavedToDraftsNote
           draftId={saved.id}
           revision={saved.revision}

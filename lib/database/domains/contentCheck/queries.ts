@@ -82,6 +82,8 @@ export const releaseMedia = async (
     .execute()
 }
 
+const OPEN_HELD_POST_STATES: HeldPostState[] = ['waiting', 'held', 'released']
+
 const toHeldPost = (row: Selectable<HeldPosts>): HeldPost => ({
   id: row.id,
   actorId: row.actorId,
@@ -124,9 +126,8 @@ export const getHeldPostByIdempotencyKey = async (
 
 export const createHeldPost = async (
   db: Db,
-  { actorId, draft, state, reasons }: CreateHeldPostParams
+  { id = randomUUID(), actorId, draft, state, reasons }: CreateHeldPostParams
 ): Promise<HeldPost> => {
-  const id = randomUUID()
   const now = new Date()
   const key = draft.idempotency?.key ?? null
   await db
@@ -175,6 +176,27 @@ export const getHeldPosts = async (
     .limit(limit)
     .execute()
   return rows.map(toHeldPost)
+}
+
+/**
+ * Whether a post that may still go out carries the file. A refused one does not
+ * count: its author may free the space, even if a moderator could still change
+ * their mind.
+ */
+export const isMediaInOpenHeldPost = async (
+  db: Db,
+  { mediaId, accountId }: { mediaId: number; accountId: string }
+): Promise<boolean> => {
+  const rows = await db
+    .selectFrom('held_posts')
+    .innerJoin('actors', 'actors.id', 'held_posts.actorId')
+    .select('held_posts.params')
+    .where('actors.accountId', '=', accountId)
+    .where('held_posts.state', 'in', OPEN_HELD_POST_STATES)
+    .execute()
+  return rows.some(({ params }) =>
+    PostDraft.parse(JSON.parse(params)).mediaIds.includes(String(mediaId))
+  )
 }
 
 export const updateHeldPost = async (
