@@ -501,12 +501,8 @@ describe('sweepLapsedPlans', () => {
     })
 
     it('leaves the rest for the next sweep when Stripe hardly answers', async () => {
-      const accounts = [
-        await warnedLapse(),
-        await warnedLapse(),
-        await signUpUnpaid(),
-        await signUpUnpaid()
-      ]
+      const lapsed = [await warnedLapse(), await warnedLapse()]
+      const unpaid = await signUpUnpaid()
       const clock = vi.spyOn(performance, 'now')
       let time = 0
       clock.mockImplementation(() => time)
@@ -515,12 +511,14 @@ describe('sweepLapsedPlans', () => {
       })
       await sweepLapsedPlans(database, Date.now() + 4 * DAY_MS)
       clock.mockRestore()
-      const asked = fake.calls.map(({ params }) => params.get('query') ?? '')
-      // One of the lapsed accounts and one of the sign-ups.
-      expect(asked).toHaveLength(2)
-      expect(
-        accounts.map((id) => asked.some((query) => query.includes(id)))
-      ).toEqual(expect.arrayContaining([true, false]))
+      expect(fake.calls).toHaveLength(1)
+      const statuses = await Promise.all(
+        lapsed.map(async (id) => (await getProfile(id)).deletionStatus ?? null)
+      )
+      expect(statuses.sort()).toEqual([null, 'scheduled'])
+      await expect(
+        database.getAccountFromId({ id: unpaid })
+      ).resolves.toBeTruthy()
     })
 
     it('deletes nobody Stripe has a payment of', async () => {

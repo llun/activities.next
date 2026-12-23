@@ -28,7 +28,8 @@ import {
 /** How long a sign-up that was never paid for keeps its username. */
 export const UNPAID_SIGN_UP_MS = 2 * DAY_MS
 
-// Each is a few requests to Stripe, and the sweep shares its time.
+// Each is a few requests to Stripe, and the sweep shares its time with the other
+// steps of the maintenance job, which a queue may cut off after 30 seconds.
 const MAX_CHARGES_PER_SWEEP = 20
 const MAX_ASKING_MS = 10_000
 
@@ -192,13 +193,13 @@ const attempt = async (accountId: string, step: () => Promise<unknown>) => {
 }
 
 // For steps that ask Stripe: one that hardly answers must not keep the rest of
-// the sweep waiting. The next sweep goes on where this one stopped, as what was
+// the maintenance waiting. The next sweep goes on with the others, as what was
 // dealt with is no longer due.
 const askForEach = async <Item extends { accountId: string }>(
   items: Item[],
+  stopAt: number,
   step: (item: Item) => Promise<unknown>
 ) => {
-  const stopAt = performance.now() + MAX_ASKING_MS
   for (const item of items) {
     if (performance.now() > stopAt) return
     await attempt(item.accountId, () => step(item))
@@ -242,7 +243,11 @@ const noteUnknown = async (
 
 // The plans Stripe charges for: a renewal or an end this server was never told
 // about, and the ones nobody can use any more.
-const askAboutCharges = async (database: Database, now: number) => {
+const askAboutCharges = async (
+  database: Database,
+  now: number,
+  stopAt: number
+) => {
   const limit = MAX_CHARGES_PER_SWEEP
   const [overdue, unused] = await Promise.all([
     database.getOverdueSubscriptions({ before: now - DAY_MS, limit }),
@@ -256,14 +261,14 @@ const askAboutCharges = async (database: Database, now: number) => {
     })
     return
   }
-  await askForEach(unused, async (row) => {
+  await askForEach(unused, stopAt, async (row) => {
     const { accountId, providerSubscriptionId } = row
     const id = providerSubscriptionId!
     if (await endStripeSubscription(database, accountId, id)) return
     // Nobody is left to keep the plan for.
     await noteUnknown(database, row, () => 'canceled')
   })
-  await askForEach(overdue, async (row) => {
+  await askForEach(overdue, stopAt, async (row) => {
     if (await syncStripeSubscription(database, row.providerSubscriptionId!)) {
       return
     }
@@ -283,7 +288,8 @@ export const sweepLapsedPlans = async (
   database: Database,
   now: number = Date.now()
 ): Promise<void> => {
-  await askAboutCharges(database, now)
+  const stopAt = performance.now() + MAX_ASKING_MS
+  await askAboutCharges(database, now, stopAt)
 
   // shortcut: every lapsed account on each pass, and no more than one email
   // or step for each; page through them if they ever number in the thousands.
@@ -297,7 +303,7 @@ export const sweepLapsedPlans = async (
     if (isUp(row) || !getLapseStep(row, now)) continue
     await attempt(row.accountId, () => takeStep(row))
   }
-  await askForEach(lapsed.filter(isUp), async (row) => {
+  await askForEach(lapsed.filter(isUp), stopAt, async (row) => {
     if (await recoverStripeSubscription(database, row.accountId)) return
     await takeStep(row)
   })
@@ -307,6 +313,7 @@ export const sweepLapsedPlans = async (
   })
   await askForEach(
     unpaid.map((accountId) => ({ accountId })),
+    stopAt,
     async ({ accountId }) => {
       if (await recoverStripeSubscription(database, accountId)) return
       await withBillingLock(database, accountId, () =>

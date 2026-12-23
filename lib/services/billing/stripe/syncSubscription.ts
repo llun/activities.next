@@ -303,6 +303,16 @@ const apply = async (
     await refundAndCancel(database, accountId, subscription, 'second plan')
     return
   }
+  const profiles = live ? await database.getActorsForAccount({ accountId }) : []
+  if (
+    live &&
+    !holdsPlan(row) &&
+    profiles.every(({ deletionStatus }) => deletionStatus === 'deleting')
+  ) {
+    // Paid on a page opened before the sweep began to delete the account.
+    await refundAndCancel(database, accountId, subscription, 'being deleted')
+    return
+  }
 
   if (!live) {
     // An end, or a start that failed, counts for the plan it was the payment
@@ -328,6 +338,15 @@ const apply = async (
     status === 'canceled' && paidPeriods === 0 && row?.status === 'pending'
   const [item] = subscription.items.data
 
+  if (live && row?.lapseNotice === 'delete_final') {
+    // Paid at the last moment: call off what the sweep scheduled. Before the
+    // plan is saved, which forgets that there was a warning.
+    for (const profile of profiles) {
+      if (profile.deletionStatus === 'scheduled') {
+        await database.cancelActorDeletion({ actorId: profile.id })
+      }
+    }
+  }
   if (live) await database.approveAccount({ accountId })
   await database.saveBillingSubscription({
     accountId,
@@ -347,15 +366,6 @@ const apply = async (
       ? { lapsedAt: subscription.ended_at * SECOND_MS }
       : {})
   })
-
-  if (live && row?.lapseNotice === 'delete_final') {
-    // Paid at the last moment: call off what the sweep scheduled.
-    for (const profile of await database.getActorsForAccount({ accountId })) {
-      if (profile.deletionStatus === 'scheduled') {
-        await database.cancelActorDeletion({ actorId: profile.id })
-      }
-    }
-  }
 }
 
 /**
@@ -411,10 +421,12 @@ export const recoverStripeSubscription = async (
     query: `metadata['accountId']:'${accountId.replace(/[^\w-]/g, '')}'`,
     limit: 100
   })
+  // All of them: of two, one is paid back.
+  let isFound = false
   for (const subscription of data.filter(isLive)) {
-    if (await syncStripeSubscription(database, subscription.id)) return true
+    if (await syncStripeSubscription(database, subscription.id)) isFound = true
   }
-  return false
+  return isFound
 }
 
 const CheckoutSession = z.object({
@@ -448,15 +460,15 @@ export const refreshStripeSubscription = async (
   const session = checkoutId ? await getCheckout(checkoutId) : null
   if (session?.client_reference_id === accountId && session.subscription) {
     await syncStripeSubscription(database, session.subscription)
-    return
+  } else {
+    const row = await database.getBillingSubscription({ accountId })
+    if (row?.provider === 'stripe' && row.providerSubscriptionId) {
+      await syncStripeSubscription(database, row.providerSubscriptionId)
+    }
   }
   const row = await database.getBillingSubscription({ accountId })
-  if (!row) return
-  if (row.provider === 'stripe' && row.providerSubscriptionId) {
-    await syncStripeSubscription(database, row.providerSubscriptionId)
-  }
-  if (holdsPlan(await database.getBillingSubscription({ accountId }))) return
-  // Paid, but the word of it never came, and the subscription in the row is
-  // the one from before.
+  if (!row || holdsPlan(row)) return
+  // Paid, but the word of it never came, and what was asked about is the
+  // subscription from before.
   await recoverStripeSubscription(database, accountId)
 }

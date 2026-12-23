@@ -584,6 +584,58 @@ describe('Stripe subscriptions', () => {
       })
     })
 
+    it('tries again to call off a deletion when that failed', async () => {
+      const accountId = await signUp()
+      const [profile] = await database.getActorsForAccount({ accountId })
+      await database.scheduleActorDeletion({
+        actorId: profile.id,
+        scheduledAt: new Date()
+      })
+      const subscription = await database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
+        status: 'canceled',
+        provider: 'stripe',
+        lapsedAt: Date.now() - 100 * DAY_MS
+      })
+      await database.saveLapseNotice({
+        subscription,
+        lapseNotice: 'delete_final'
+      })
+      const { id } = fake.subscribe(soldTo(accountId))
+      const flaky = {
+        ...database,
+        cancelActorDeletion: vi.fn().mockRejectedValue(new Error('down'))
+      }
+      await expect(syncStripeSubscription(flaky, id)).rejects.toThrow('down')
+      await syncStripeSubscription(database, id)
+      const [after] = await database.getActorsForAccount({ accountId })
+      expect(after.deletionStatus).toBeFalsy()
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'active'
+      })
+    })
+
+    it('pays back what comes in once the account is being deleted', async () => {
+      const accountId = await signUp()
+      const [profile] = await database.getActorsForAccount({ accountId })
+      await database.saveBillingSubscription({
+        accountId,
+        plan: 'shared',
+        status: 'canceled',
+        provider: 'stripe',
+        lapsedAt: Date.now() - 100 * DAY_MS
+      })
+      await database.startActorDeletion({ actorId: profile.id })
+      const subscription = fake.subscribe(soldTo(accountId))
+      await syncStripeSubscription(database, subscription.id)
+      expect(fake.refunds).toHaveLength(1)
+      expect(subscription.status).toBe('canceled')
+      await expect(getRow(accountId)).resolves.toMatchObject({
+        status: 'canceled'
+      })
+    })
+
     it('saves what is true last when two events come at once', async () => {
       const accountId = await signUp()
       const subscription = fake.subscribe(soldTo(accountId))
@@ -640,6 +692,22 @@ describe('Stripe subscriptions', () => {
       })
     })
 
+    it('pays one of two payments nobody told about back', async () => {
+      const accountId = await signUp()
+      const both = [
+        fake.subscribe(soldTo(accountId)),
+        fake.subscribe(soldTo(accountId))
+      ]
+      await expect(
+        recoverStripeSubscription(database, accountId)
+      ).resolves.toBe(true)
+      expect(both.map(({ status }) => status).sort()).toEqual([
+        'active',
+        'canceled'
+      ])
+      expect(fake.refunds).toHaveLength(1)
+    })
+
     it('says so when Stripe does not answer', async () => {
       fake.failOn('subscriptions/search', 503)
       await expect(recoverStripeSubscription(database, 'any')).rejects.toThrow()
@@ -691,14 +759,21 @@ describe('Stripe subscriptions', () => {
       })
     })
 
-    it('finds what a member paid to come back, when nobody told', async () => {
+    it.each([
+      ['without a checkout', undefined],
+      ['with the checkout from before', 'cs_old']
+    ])('finds a newer payment nobody told about, %s', async (_, checkoutId) => {
       const accountId = await signUp()
       const old = fake.subscribe(soldTo(accountId))
       await syncStripeSubscription(database, old.id)
       fake.end(old)
       await syncStripeSubscription(database, old.id)
+      fake.checkouts.set('cs_old', {
+        client_reference_id: accountId,
+        subscription: old.id
+      })
       const next = fake.subscribe(soldTo(accountId))
-      await refreshStripeSubscription(database, accountId)
+      await refreshStripeSubscription(database, accountId, checkoutId)
       await expect(getRow(accountId)).resolves.toMatchObject({
         status: 'active',
         providerSubscriptionId: next.id
