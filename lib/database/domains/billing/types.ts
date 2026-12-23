@@ -73,6 +73,31 @@ export type SaveLapseNoticeParams = {
 
 export type GetUnpaidSignUpsParams = { createdBefore: number }
 
+export type GetOverdueSubscriptionsParams = {
+  // Neither renewed nor changed since then.
+  before: number
+  limit: number
+}
+
+// - 'received': being worked on, or the work was cut off;
+// - 'done': applied, or nothing to apply;
+// - 'failed': `error` says why; the provider sends it again.
+export type BillingEventStatus = 'received' | 'done' | 'failed'
+
+export type SaveBillingEventParams = {
+  provider: BillingSubscriptionProvider
+  eventId: string
+  type: string
+  status: BillingEventStatus
+  accountId?: string | null
+  error?: string | null
+}
+
+export type GetBillingEventParams = Pick<
+  SaveBillingEventParams,
+  'provider' | 'eventId'
+>
+
 export interface BillingDatabase {
   getBillingSubscription(
     params: GetBillingSubscriptionParams
@@ -91,6 +116,25 @@ export interface BillingDatabase {
   getLapsedBillingSubscriptions(): Promise<BillingSubscription[]>
   /** False when somebody else changed the row in between. */
   saveLapseNotice(params: SaveLapseNoticeParams): Promise<boolean>
+  /** The account a provider's subscription belongs to; null when none does. */
+  getAccountIdOfProviderSubscription(params: {
+    provider: BillingSubscriptionProvider
+    providerSubscriptionId: string
+  }): Promise<string | null>
+  /** Charged plans whose paid time ended without word from the provider. */
+  getOverdueSubscriptions(
+    params: GetOverdueSubscriptionsParams
+  ): Promise<BillingSubscription[]>
+  /** Charged plans of accounts whose last profile is gone. */
+  getSubscriptionsWithoutProfiles(params: {
+    limit: number
+  }): Promise<BillingSubscription[]>
+  /** What became of a provider event; null when it never arrived. */
+  getBillingEventStatus(
+    params: GetBillingEventParams
+  ): Promise<BillingEventStatus | null>
+  /** Writes down a provider event, or what became of one received before. */
+  saveBillingEvent(params: SaveBillingEventParams): Promise<void>
   /** Accounts that signed up for a plan and never paid for it. */
   getUnpaidSignUps(params: GetUnpaidSignUpsParams): Promise<string[]>
 }

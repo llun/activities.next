@@ -156,6 +156,27 @@ describe('recheckStravaActivityPhotosJob', () => {
     ).toHaveLength(0)
   })
 
+  it('adds nothing once the account is read-only', async () => {
+    database.getActorFromId.mockResolvedValue({
+      id: 'actor-1',
+      username: 'testuser',
+      domain: 'llun.test',
+      account: { id: 'account-1' }
+    } as never)
+    Object.assign(database, {
+      getBillingSubscription: vi.fn().mockResolvedValue({
+        plan: 'shared',
+        status: 'canceled',
+        lapsedAt: Date.now() - 20 * 24 * 60 * 60 * 1000
+      })
+    })
+
+    await runRecheck()
+
+    expect(mockGetStravaActivityPhotos).not.toHaveBeenCalled()
+    expect(database.createAttachment).not.toHaveBeenCalled()
+  })
+
   it('skips photos Strava gives no id', async () => {
     mockGetStravaActivityPhotos.mockResolvedValueOnce([
       { id: undefined, url: 'https://images.example.com/anonymous.jpg' }

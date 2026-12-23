@@ -1,18 +1,23 @@
 import type { Selectable } from 'kysely'
 
 import type {
+  BillingEventStatus,
   BillingSubscription,
   BillingSubscriptionProvider,
   BillingSubscriptionStatus,
+  GetBillingEventParams,
   GetBillingSubscriptionParams,
+  GetOverdueSubscriptionsParams,
   GetUnpaidSignUpsParams,
   LapseNotice,
+  SaveBillingEventParams,
   SaveBillingSubscriptionParams,
   SaveLapseNoticeParams
 } from '@/lib/database/domains/billing/types'
 import type { Db } from '@/lib/database/kysely'
 import type { BillingSubscriptions } from '@/lib/database/kysely/db'
 import { timestampValue } from '@/lib/database/kysely/dialect'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import type { BillingInterval, BillingPlan } from '@/lib/services/billing/plans'
 
 const toBillingSubscription = (
@@ -149,10 +154,114 @@ export const getUnpaidSignUps = async (
   return rows.map((row) => row.accountId)
 }
 
+export const getAccountIdOfProviderSubscription = async (
+  db: Db,
+  {
+    provider,
+    providerSubscriptionId
+  }: {
+    provider: BillingSubscriptionProvider
+    providerSubscriptionId: string
+  }
+): Promise<string | null> => {
+  const row = await db
+    .selectFrom('billing_subscriptions')
+    .select('accountId')
+    .where('provider', '=', provider)
+    .where('providerSubscriptionId', '=', providerSubscriptionId)
+    .executeTakeFirst()
+  return row?.accountId ?? null
+}
+
+// Plans the provider charges for, as far as this server knows.
+const chargedSubscriptions = (db: Db) =>
+  db
+    .selectFrom('billing_subscriptions')
+    .selectAll()
+    .where('provider', '!=', 'manual')
+    .where('providerSubscriptionId', 'is not', null)
+    .where('status', 'in', ['active', 'past_due'])
+
+export const getOverdueSubscriptions = async (
+  db: Db,
+  { before, limit }: GetOverdueSubscriptionsParams
+): Promise<BillingSubscription[]> => {
+  const rows = await chargedSubscriptions(db)
+    .where('currentPeriodEnd', '<', timestampValue(before))
+    .where('updatedAt', '<', timestampValue(before))
+    .orderBy('updatedAt')
+    .limit(limit)
+    .execute()
+  return rows.map(toBillingSubscription)
+}
+
+export const getSubscriptionsWithoutProfiles = async (
+  db: Db,
+  { limit }: { limit: number }
+): Promise<BillingSubscription[]> => {
+  const rows = await chargedSubscriptions(db)
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom('actors')
+            .select('actors.id')
+            .whereRef(
+              'actors.accountId',
+              '=',
+              'billing_subscriptions.accountId'
+            )
+            .where(isLocalActor)
+        )
+      )
+    )
+    .orderBy('updatedAt')
+    .limit(limit)
+    .execute()
+  return rows.map(toBillingSubscription)
+}
+
+export const getBillingEventStatus = async (
+  db: Db,
+  { provider, eventId }: GetBillingEventParams
+): Promise<BillingEventStatus | null> => {
+  const row = await db
+    .selectFrom('billing_events')
+    .select('status')
+    .where('provider', '=', provider)
+    .where('eventId', '=', eventId)
+    .executeTakeFirst()
+  return (row?.status as BillingEventStatus | undefined) ?? null
+}
+
+export const saveBillingEvent = async (
+  db: Db,
+  {
+    provider,
+    eventId,
+    type,
+    status,
+    accountId = null,
+    error = null
+  }: SaveBillingEventParams
+): Promise<void> => {
+  const updatedAt = new Date()
+  const values = { status, accountId, error, updatedAt }
+  await db
+    .insertInto('billing_events')
+    .values({ provider, eventId, type, ...values, createdAt: updatedAt })
+    .onConflict((oc) => oc.columns(['provider', 'eventId']).doUpdateSet(values))
+    .execute()
+}
+
 export const billingQueries = {
   getBillingSubscription,
   saveBillingSubscription,
   getLapsedBillingSubscriptions,
   saveLapseNotice,
-  getUnpaidSignUps
+  getUnpaidSignUps,
+  getAccountIdOfProviderSubscription,
+  getOverdueSubscriptions,
+  getSubscriptionsWithoutProfiles,
+  getBillingEventStatus,
+  saveBillingEvent
 }
