@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 
 import { Database } from '@/lib/database/types'
+import { checkReplacementPicture } from '@/lib/services/contentChecks/checkPicture'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import {
   publishPlaceLookup,
   publishSubjectLookup
@@ -18,6 +20,7 @@ import {
   MEDIA_DETAILS_REQUEST_KEYS,
   MediaDetailsRequest
 } from '@/lib/services/medias/mediaDetailsRequest'
+import { readValidThumbnail } from '@/lib/services/medias/thumbnailInput'
 import { FileSchema, MediaSchema } from '@/lib/services/medias/types'
 import { exceedsMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
 import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
@@ -33,6 +36,7 @@ import {
   ERROR_401,
   ERROR_404,
   ERROR_422,
+  ERROR_503,
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
@@ -450,13 +454,35 @@ const updateMediaHandler: AuthenticatedApiHandle<Params> = async (
         responseStatusCode: 404
       })
     }
+    const thumbnailFile = rawThumbnail as File
     try {
+      const refusal = await checkReplacementPicture(database, currentActor, {
+        mediaId: id,
+        read: () => readValidThumbnail(thumbnailFile),
+        mimeType: thumbnailFile.type
+      })
+      if (refusal) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: { error: refusal.error },
+          responseStatusCode: refusal.status
+        })
+      }
       thumbnail = await saveMediaThumbnail(
         database,
         currentActor,
-        rawThumbnail as File
+        thumbnailFile
       )
     } catch (error) {
+      if (error instanceof ContentCheckUnavailableError) {
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: ERROR_503,
+          responseStatusCode: 503
+        })
+      }
       // Quota exceeded / invalid media are client errors (422); anything else is
       // an unexpected storage failure (500).
       if (error instanceof MediaValidationError) {

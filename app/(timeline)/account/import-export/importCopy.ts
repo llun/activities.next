@@ -53,6 +53,7 @@ export const IMPORT_REASON_LABELS: Record<string, string> = {
   fitness_too_large: 'the fitness file was too large',
   media_invalid: 'the photo or video could not be read',
   media_quota_exceeded: 'the storage limit was reached',
+  content_refused: 'it goes against the content rules of this server',
   gear_invalid: 'the gear entry could not be read',
   album_invalid: 'the album could not be read',
   album_limit: 'the account already has the maximum number of albums',

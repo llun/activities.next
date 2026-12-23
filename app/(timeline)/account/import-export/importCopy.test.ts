@@ -50,6 +50,7 @@ const DOCUMENTED_REASONS = [
   'fitness_too_large',
   'media_invalid',
   'media_quota_exceeded',
+  'content_refused',
   'gear_invalid',
   'album_invalid',
   'album_limit',

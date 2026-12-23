@@ -69,6 +69,9 @@ describe('admin domain route resource wiring', () => {
     await import('@/app/api/v1/admin/reports/[id]/unassign/route')
     await import('@/app/api/v1/admin/reports/[id]/resolve/route')
     await import('@/app/api/v1/admin/reports/[id]/reopen/route')
+    await import('@/app/api/v1/admin/held_posts/route')
+    await import('@/app/api/v1/admin/held_posts/[id]/release/route')
+    await import('@/app/api/v1/admin/held_posts/[id]/uphold/route')
 
     expect(adminGuardCalls.length).toBeGreaterThan(0)
     expect(adminGuardCalls.map((call) => call.resource)).toEqual(

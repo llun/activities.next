@@ -163,11 +163,14 @@ describe('next config runtime isolation', () => {
     ['blank', '  '],
     ['missing', undefined]
   ])(
-    'does not consume the billing values when they are %s',
+    'does not consume the billing and content check values when they are %s',
     async (_, value) => {
       vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', value)
       vi.stubEnv('ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET', value)
       vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', value)
+      vi.stubEnv('ACTIVITIES_CONTENT_CHECK_TEXT_API_KEY', value)
+      vi.stubEnv('ACTIVITIES_CONTENT_CHECK_IMAGE_ENDPOINT', value)
+      vi.stubEnv('ACTIVITIES_CONTENT_CHECK_HASH_ENDPOINT', value)
       try {
         const { default: loadedNextConfig } = await loadNextConfig()
         expect(loadedNextConfig.env).toEqual({

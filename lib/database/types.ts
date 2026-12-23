@@ -7,6 +7,7 @@ import { BillingDatabase } from '@/lib/database/domains/billing/types'
 import { BlueskyDatabase } from '@/lib/database/domains/bluesky/types'
 import { BlueskyAccountDatabase } from '@/lib/database/domains/blueskyAccount/types'
 import { BulkImportDatabase } from '@/lib/database/domains/bulkImport/types'
+import { ContentCheckDatabase } from '@/lib/database/domains/contentCheck/types'
 import { DeliveryInboxesDatabase } from '@/lib/database/domains/deliveryInboxes/types'
 import { FitnessBestEffortDatabase } from '@/lib/database/domains/fitnessBestEffort/types'
 import { FitnessFileDatabase } from '@/lib/database/domains/fitnessFile/types'
@@ -120,6 +121,7 @@ export type Database = AccountDatabase &
   ActorMigrationDatabase &
   ActorHandleDatabase &
   BillingDatabase &
+  ContentCheckDatabase &
   BlockDatabase &
   MuteDatabase &
   EndorsementDatabase &

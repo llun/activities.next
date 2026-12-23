@@ -28,6 +28,12 @@ import {
   deleteOwnBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import {
+  decideChange,
+  getStatusContent,
+  recheckSavedPost
+} from '@/lib/services/contentChecks/existingPosts'
+import { getDraftContent } from '@/lib/services/contentChecks/newPosts'
+import {
   annotateMastodonStatusesWithFilters,
   getActiveFilters
 } from '@/lib/services/filters/applyFilters'
@@ -337,6 +343,54 @@ export const PUT = traceApiRoute(
               : null
           }))
 
+        // The whole post as the change makes it, and not only what changes: a
+        // post marked sensitive by an earlier check stays so.
+        const decideEdit = (
+          status: StatusNote | StatusPoll,
+          newMediaIds?: string[]
+        ) =>
+          decideChange(
+            database,
+            currentActor,
+            visibility ?? getStatusVisibility(status),
+            async () => {
+              const before = getStatusContent(status)
+              const { texts, mediaIds } = await getDraftContent(
+                database,
+                currentActor,
+                {
+                  text: changes.status ?? status.text,
+                  summary:
+                    changes.spoiler_text === undefined
+                      ? status.summary
+                      : changes.spoiler_text,
+                  poll: changes.poll ?? null,
+                  mediaIds: newMediaIds ?? before.mediaIds
+                }
+              )
+              return {
+                texts: [
+                  ...texts,
+                  ...(mediaAttributes ?? []).map(
+                    ({ description }) => description
+                  ),
+                  ...status.attachments.map(({ name }) => name),
+                  ...(status.type === StatusType.enum.Poll && !changes.poll
+                    ? status.choices.map(({ title }) => title)
+                    : [])
+                ],
+                mediaIds
+              }
+            }
+          )
+        const refuseEdit = (error: string, status: 422 | 503) =>
+          apiResponse({
+            req,
+            allowedMethods: CORS_HEADERS,
+            data: { error },
+            responseStatusCode: status
+          })
+
         const existingStatus = await database.getStatus({ statusId })
         if (existingStatus && isBlueskyStatus(existingStatus)) {
           const refused = (error = BLUESKY_EDIT_REFUSED_MESSAGE) =>
@@ -362,6 +416,25 @@ export const PUT = traceApiRoute(
             if (planLimit) {
               return actionLimitResponse(req, CORS_HEADERS, planLimit)
             }
+          }
+          const decision =
+            existingStatus.type === StatusType.enum.Announce ||
+            existingStatus.actorId !== currentActor.id
+              ? null
+              : await decideEdit(existingStatus, mediaIds)
+          if (decision && !decision.allowed) {
+            return refuseEdit(decision.error, decision.status)
+          }
+          // An edit there cannot mark the post as sensitive.
+          if (
+            decision?.sensitive &&
+            existingStatus.type !== StatusType.enum.Announce &&
+            !existingStatus.sensitive
+          ) {
+            return refuseEdit(
+              'This would have to be marked as sensitive, which an edit on Bluesky cannot do.',
+              422
+            )
           }
           let edited
           try {
@@ -412,6 +485,12 @@ export const PUT = traceApiRoute(
               responseStatusCode: 500
             })
           }
+          if (decision?.recheck) {
+            await recheckSavedPost(database, {
+              actorId: currentActor.id,
+              statusId
+            })
+          }
           // The post as the edit makes it: stored once Bluesky shows it.
           const mastodonEdited = await getMastodonStatus(
             database,
@@ -460,12 +539,16 @@ export const PUT = traceApiRoute(
               responseStatusCode: 422
             })
           }
+          const decision = await decideEdit(existingStatus)
+          if (!decision.allowed) {
+            return refuseEdit(decision.error, decision.status)
+          }
           const updatedPoll = await updatePollFromUserInput({
             statusId,
             currentActor,
             text: changes.status,
             summary: changes.spoiler_text,
-            sensitive: changes.sensitive,
+            sensitive: decision.sensitive || changes.sensitive,
             language: changes.language,
             ...(changes.poll
               ? {
@@ -486,6 +569,12 @@ export const PUT = traceApiRoute(
               allowedMethods: CORS_HEADERS,
               data: ERROR_403,
               responseStatusCode: 403
+            })
+          }
+          if (decision.recheck) {
+            await recheckSavedPost(database, {
+              actorId: currentActor.id,
+              statusId
             })
           }
           // Re-read with the viewer so the owner's cross-post state is
@@ -598,6 +687,18 @@ export const PUT = traceApiRoute(
             })
           }
         }
+
+        const decision = await decideEdit(
+          existingStatus,
+          resolvedMediaIds?.map(String)
+        )
+        if (!decision.allowed) {
+          return refuseEdit(decision.error, decision.status)
+        }
+        // Showing the post to more people can take marking it as sensitive.
+        const updatesContent =
+          shouldUpdateContent ||
+          (decision.sensitive && !existingStatus.sensitive)
 
         // Apply per-attachment metadata edits (Mastodon media_attributes[])
         // before resolving attachments so the refreshed description/focus flow
@@ -793,7 +894,7 @@ export const PUT = traceApiRoute(
             statusId,
             currentActor,
             visibility,
-            publish: !shouldUpdateContent,
+            publish: !updatesContent,
             status: existingStatus,
             database
           })
@@ -806,7 +907,7 @@ export const PUT = traceApiRoute(
             })
         }
 
-        if (shouldUpdateContent) {
+        if (updatesContent) {
           const statusBeforeEdit =
             updatedNote?.type === StatusType.enum.Note
               ? updatedNote
@@ -817,7 +918,7 @@ export const PUT = traceApiRoute(
             text: changes.status,
             summary: changes.spoiler_text,
             attachments,
-            sensitive: changes.sensitive,
+            sensitive: decision.sensitive || changes.sensitive,
             language: changes.language,
             publish: true,
             // A focal point set on a photo kept on an earlier file becomes
@@ -877,6 +978,13 @@ export const PUT = traceApiRoute(
             allowedMethods: CORS_HEADERS,
             data: ERROR_500,
             responseStatusCode: 500
+          })
+        }
+
+        if (decision.recheck) {
+          await recheckSavedPost(database, {
+            actorId: currentActor.id,
+            statusId
           })
         }
 

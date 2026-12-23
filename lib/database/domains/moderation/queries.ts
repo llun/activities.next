@@ -404,17 +404,30 @@ export const getLatestSanctionAt = async (
   db: Db,
   { accountId }: { accountId: string }
 ): Promise<number | null> => {
-  const row = await db
-    .selectFrom('moderation_actions')
-    .select('createdAt')
-    .where('targetActorId', 'in', (eb) =>
-      eb.selectFrom('actors').select('id').where('accountId', '=', accountId)
-    )
-    .where('action', 'in', SANCTIONS)
-    .orderBy('createdAt', 'desc')
-    .limit(1)
-    .executeTakeFirst()
-  return row?.createdAt ?? null
+  const [action, upheld] = await Promise.all([
+    db
+      .selectFrom('moderation_actions')
+      .select('createdAt')
+      .where('targetActorId', 'in', (eb) =>
+        eb.selectFrom('actors').select('id').where('accountId', '=', accountId)
+      )
+      .where('action', 'in', SANCTIONS)
+      .orderBy('createdAt', 'desc')
+      .limit(1)
+      .executeTakeFirst(),
+    // A post a moderator decided to keep back.
+    db
+      .selectFrom('held_posts')
+      .select('decidedAt')
+      .where('actorId', 'in', (eb) =>
+        eb.selectFrom('actors').select('id').where('accountId', '=', accountId)
+      )
+      .where('state', '=', 'upheld')
+      .orderBy('decidedAt', 'desc')
+      .limit(1)
+      .executeTakeFirst()
+  ])
+  return Math.max(action?.createdAt ?? 0, upheld?.decidedAt ?? 0) || null
 }
 
 export const deleteAllAccountSessions = async (

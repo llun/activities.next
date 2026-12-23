@@ -986,6 +986,22 @@ CREATE TABLE public.gallery_settings (
     "photoEnhance" boolean DEFAULT true NOT NULL
 );
 
+CREATE TABLE public.held_posts (
+    id character varying(255) NOT NULL,
+    "actorId" character varying(255) NOT NULL,
+    params text NOT NULL,
+    state character varying(16) NOT NULL,
+    reasons text NOT NULL,
+    "idempotencyKey" character varying(255),
+    "statusId" character varying(255),
+    "appealText" text,
+    "appealedAt" timestamp with time zone,
+    "decidedAt" timestamp with time zone,
+    "decidedByActorId" character varying(255),
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE public.idempotency_keys (
     "actorId" character varying(255) NOT NULL,
     key character varying(255) NOT NULL,
@@ -1078,6 +1094,13 @@ CREATE TABLE public.markers (
     "lastReadId" text NOT NULL,
     version integer DEFAULT 1 NOT NULL,
     "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.media_checks (
+    "mediaId" integer NOT NULL,
+    verdict character varying(16) NOT NULL,
+    reasons text NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 CREATE TABLE public.media_edit_files (
@@ -2327,6 +2350,12 @@ ALTER TABLE ONLY public.gallery_lookup_cache
 ALTER TABLE ONLY public.gallery_settings
     ADD CONSTRAINT gallery_settings_pkey PRIMARY KEY ("actorId");
 
+ALTER TABLE ONLY public.held_posts
+    ADD CONSTRAINT held_posts_actor_idempotency_key_unique UNIQUE ("actorId", "idempotencyKey");
+
+ALTER TABLE ONLY public.held_posts
+    ADD CONSTRAINT held_posts_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.idempotency_keys
     ADD CONSTRAINT idempotency_keys_pkey PRIMARY KEY ("actorId", key);
 
@@ -2362,6 +2391,9 @@ ALTER TABLE ONLY public.markers
 
 ALTER TABLE ONLY public.markers
     ADD CONSTRAINT markers_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.media_checks
+    ADD CONSTRAINT media_checks_pkey PRIMARY KEY ("mediaId");
 
 ALTER TABLE ONLY public.media_edit_files
     ADD CONSTRAINT media_edit_files_media_slot_unique UNIQUE ("mediaId", slot);
@@ -2846,6 +2878,10 @@ CREATE INDEX gallery_gears_actor_id_idx ON public.gallery_gears USING btree ("ac
 
 CREATE INDEX gallery_lookup_cache_expires_at_idx ON public.gallery_lookup_cache USING btree ("expiresAt");
 
+CREATE INDEX held_posts_actor_created_id ON public.held_posts USING btree ("actorId", "createdAt", id);
+
+CREATE INDEX held_posts_state_created_id ON public.held_posts USING btree (state, "createdAt", id);
+
 CREATE INDEX idempotency_keys_created ON public.idempotency_keys USING btree ("createdAt");
 
 CREATE INDEX idempotency_keys_status ON public.idempotency_keys USING btree ("statusId");
@@ -3157,6 +3193,12 @@ ALTER TABLE ONLY public.gallery_gears
 
 ALTER TABLE ONLY public.gallery_settings
     ADD CONSTRAINT gallery_settings_actorid_foreign FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.held_posts
+    ADD CONSTRAINT "held_posts_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public.actors(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.media_checks
+    ADD CONSTRAINT "media_checks_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES public.medias(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.media_edit_files
     ADD CONSTRAINT media_edit_files_mediaid_foreign FOREIGN KEY ("mediaId") REFERENCES public.medias(id) ON DELETE CASCADE;

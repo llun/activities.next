@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 
 import { Database } from '@/lib/database/types'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import {
   PresignedUploadValidationError,
   getPresignedUrl
@@ -139,6 +140,19 @@ describe('PATCH /api/v1/medias/presigned', () => {
       mockCurrentActor,
       'media-1'
     )
+  })
+
+  it('returns 503 for an upload that could not be looked up', async () => {
+    mockCompletePresignedMediaUpload.mockRejectedValueOnce(
+      new ContentCheckUnavailableError('The list does not answer')
+    )
+
+    const response = await PATCH(
+      createRequest(JSON.stringify({ mediaId: 'media-1' })),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(response.status).toBe(503)
   })
 
   it('returns 422 for presigned upload verification failures', async () => {

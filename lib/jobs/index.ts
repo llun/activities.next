@@ -1,6 +1,7 @@
 import { JobHandle } from '@/lib/services/queue/type'
 
 import { bulkImportJob } from './bulkImportJob'
+import { checkMediaJob } from './checkMediaJob'
 import { createAnnounceJob } from './createAnnounceJob'
 import { createNoteJob } from './createNoteJob'
 import { createPollJob } from './createPollJob'
@@ -36,6 +37,7 @@ import { moveFollowerJob } from './moveFollowerJob'
 import { moveRelationshipsJob } from './moveRelationshipsJob'
 import {
   BULK_IMPORT_JOB_NAME,
+  CHECK_MEDIA_JOB_NAME,
   CREATE_ANNOUNCE_JOB_NAME,
   CREATE_NOTE_JOB_NAME,
   CREATE_POLL_JOB_NAME,
@@ -75,8 +77,10 @@ import {
   POST_BLUESKY_REPLY_JOB_NAME,
   PROCESS_FITNESS_FILE_JOB_NAME,
   PROCESS_FORWARDED_ACTIVITY_JOB_NAME,
+  PROCESS_HELD_POST_JOB_NAME,
   PUBLISH_SCHEDULED_STATUS_JOB_NAME,
   RECEIVE_FLAG_JOB_NAME,
+  RECHECK_POST_JOB_NAME,
   RECHECK_STRAVA_ACTIVITY_PHOTOS_JOB_NAME,
   REGENERATE_FITNESS_MAPS_JOB_NAME,
   RELAY_ANNOUNCE_JOB_NAME,
@@ -117,8 +121,10 @@ import { notifySpaceRepoUpdateJob } from './notifySpaceRepoUpdateJob'
 import { postBlueskyReplyJob } from './postBlueskyReplyJob'
 import { processFitnessFileJob } from './processFitnessFileJob'
 import { processForwardedActivityJob } from './processForwardedActivityJob'
+import { processHeldPostJob } from './processHeldPostJob'
 import { publishScheduledStatusJob } from './publishScheduledStatusJob'
 import { receiveFlagJob } from './receiveFlagJob'
+import { recheckPostJob } from './recheckPostJob'
 import { recheckStravaActivityPhotosJob } from './recheckStravaActivityPhotosJob'
 import { regenerateFitnessMapsJob } from './regenerateFitnessMapsJob'
 import { renameStatusUrlsJob } from './renameStatusUrlsJob'
@@ -296,6 +302,15 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [FOLLOW_TIMELINE_BACKFILL_JOB_NAME]() {
     return followTimelineBackfillJob
+  },
+  get [CHECK_MEDIA_JOB_NAME]() {
+    return checkMediaJob
+  },
+  get [PROCESS_HELD_POST_JOB_NAME]() {
+    return processHeldPostJob
+  },
+  get [RECHECK_POST_JOB_NAME]() {
+    return recheckPostJob
   },
   get [PUBLISH_SCHEDULED_STATUS_JOB_NAME]() {
     return publishScheduledStatusJob

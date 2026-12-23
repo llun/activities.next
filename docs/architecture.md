@@ -917,6 +917,7 @@ usable; `media_missing` a media file absent from the archive;
 `media_too_large` and `fitness_too_large` content over its size limit;
 `media_invalid` media bytes that fail validation or decoding;
 `media_quota_exceeded` media that would exceed the owner's storage quota;
+`content_refused` a post the content checks of the account's plan object to;
 `gear_invalid` a gallery or fitness gear record that fails validation;
 `album_invalid` an album record that fails validation; `album_limit` an album
 over the per-actor album limit; `fitness_invalid` a fitness file whose record
@@ -1039,7 +1040,8 @@ fields, avatar and header images. A profile image the importer itself refuses �
 the sniffed type is not a stored png or jpeg, or the bytes fail the media
 schema or the decode check — is skipped with `media_invalid`, as is one the
 media path refuses because the bytes fail its validation; an image the
-account's storage quota refuses is skipped with `media_quota_exceeded`. The
+account's storage quota refuses is skipped with `media_quota_exceeded`, and one
+the content checks object to with `content_refused`. The
 rest of the profile still applies. The profile phase keeps no item rows, so
 these skip reasons are recorded in the import's progress — the import API
 shows them on the run — and logged rather than recorded on the catalog. If
@@ -1511,6 +1513,7 @@ Other tables: sessions, notifications, medias, deleted_attachment_media,
               status_detected_languages, recipients, counters, poll_choices,
               server_settings, domains (Admin › Served domains),
               billing_subscriptions, billing_events,
+              media_checks, held_posts,
               oauthClient, oauthAccessToken, oauthRefreshToken,
               oauthConsent (better-auth OAuth provider)
 ```

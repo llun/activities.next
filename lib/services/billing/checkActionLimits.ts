@@ -27,12 +27,12 @@ import {
 } from '@/lib/utils/text/convertMarkdownText'
 import { sanitizeText } from '@/lib/utils/text/sanitizeText'
 
+import { getAccountTrust } from './accountTrust'
 import {
   type ActionLimits,
   type LimitWindow,
   getPlanActionLimits
 } from './actionLimits'
-import { NEW_ACCOUNT_POSTS, getTrustLevel } from './trustLevel'
 
 // Enforces the action limits of an account's plan, at the API routes a person
 // acts through. Imports (following lists, account archives, Strava, fitness
@@ -62,32 +62,14 @@ const getLimitContext = async (
   now: number
 ): Promise<LimitContext | null> => {
   const { account } = actor
-  if (!account) return null
-  const subscription = await database.getBillingSubscription({
-    accountId: account.id
-  })
-  if (!subscription) return null
-
-  const [postCount, sanctionedAt] = await Promise.all([
-    database.countActorPosts({ actorId: actor.id, limit: NEW_ACCOUNT_POSTS }),
-    database.getLatestSanctionAt({ accountId: account.id })
-  ])
-  const trustLevel = getTrustLevel(
-    {
-      accountCreatedAt: account.createdAt,
-      emailVerified: account.emailVerified,
-      postCount,
-      paidPeriods: subscription.paidPeriods,
-      sanctionedAt
-    },
-    now
-  )
+  const trust = await getAccountTrust(database, actor, now)
+  if (!account || !trust) return null
   return {
     database,
     actor,
     accountId: account.id,
     accountCreatedAt: account.createdAt,
-    limits: getPlanActionLimits(subscription.plan, trustLevel),
+    limits: getPlanActionLimits(trust.plan, trust.trustLevel),
     now
   }
 }

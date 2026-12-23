@@ -4,6 +4,8 @@ import {
   actionLimitResponse,
   checkMediaUploadLimit
 } from '@/lib/services/billing/checkActionLimits'
+import { queueMediaCheck } from '@/lib/services/contentChecks/queueMediaCheck'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import {
   PresignedUploadValidationError,
@@ -15,10 +17,12 @@ import { PresigedMediaInput } from '@/lib/services/medias/types'
 import { exceedsMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
 import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
 import { HttpMethod } from '@/lib/utils/http-headers'
+import { logger } from '@/lib/utils/logger'
 import {
   ERROR_404,
   ERROR_422,
   ERROR_500,
+  ERROR_503,
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
@@ -142,6 +146,10 @@ export const PATCH = traceApiRoute(
         })
       }
 
+      await queueMediaCheck(database, {
+        accountId: currentActor.account?.id,
+        mediaId: media.id
+      })
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
@@ -154,6 +162,20 @@ export const PATCH = traceApiRoute(
           allowedMethods: CORS_HEADERS,
           data: ERROR_422,
           responseStatusCode: 422
+        })
+      }
+      // The upload stays pending: completing it again can work.
+      if (error instanceof ContentCheckUnavailableError) {
+        logger.error({
+          message: 'An upload could not be checked and stays pending',
+          actorId: currentActor.id,
+          err: error
+        })
+        return apiResponse({
+          req,
+          allowedMethods: CORS_HEADERS,
+          data: ERROR_503,
+          responseStatusCode: 503
         })
       }
 

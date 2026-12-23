@@ -1,4 +1,8 @@
 import { Database } from '@/lib/database/types'
+import {
+  getStoredStatusVisibility,
+  isImportAllowed
+} from '@/lib/services/contentChecks/isImportAllowed'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { MAX_IMPORTED_ACTIVITY_ATTACHMENTS } from '@/lib/services/medias/constants'
 import { getStoredMediaExtension } from '@/lib/services/medias/fileName'
@@ -162,6 +166,17 @@ export const attachStravaPhotosToStatus = async ({
         description: activity.name?.trim() || 'Strava activity photo'
       })
       if (!storedMedia) {
+        continue
+      }
+      const allowed = await isImportAllowed(
+        database,
+        actor,
+        () => getStoredStatusVisibility(database, statusId),
+        { texts: [], mediaIds: [storedMedia.id] }
+      )
+      if (!allowed) {
+        // Seen, so that a re-check does not save it again.
+        if (photo.id) seenPhotoIds.add(photo.id)
         continue
       }
 

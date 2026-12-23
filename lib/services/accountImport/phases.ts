@@ -56,6 +56,9 @@ import {
 import { normalizeProfileFieldRows } from '@/lib/services/accounts/profileFields'
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
 import { hasFederatedProfileChange } from '@/lib/services/actors/hasFederatedProfileChange'
+import { checkProfilePicture } from '@/lib/services/contentChecks/checkPicture'
+import { checkImport } from '@/lib/services/contentChecks/isImportAllowed'
+import { ContentCheckUnavailableError } from '@/lib/services/contentChecks/verdict'
 import { isLocalFederationDomain } from '@/lib/services/federation/domainPolicy'
 import { saveFitnessFile } from '@/lib/services/fitness-files'
 import {
@@ -1243,8 +1246,48 @@ const importStatusItem = async (
     mediaByArchivePath,
     targetBySourceId
   )
+  const check = await checkImport(
+    context.database,
+    actor,
+    () => input.visibility,
+    {
+      texts: [
+        input.text,
+        input.summary,
+        ...(input.poll?.choices.map(({ title }) => title) ?? []),
+        ...input.attachments.map(({ name }) => name),
+        // Earlier versions are shown in the post's history.
+        ...input.edits.flatMap(
+          ({ text, summary, pollOptions, attachments }) => [
+            text,
+            summary,
+            ...(pollOptions ?? []),
+            ...(attachments?.map(({ name }) => name) ?? [])
+          ]
+        )
+      ],
+      mediaIds: input.attachments.flatMap(({ mediaId }) => mediaId ?? [])
+    }
+  )
+  // A failed item, which a later import of the archive tries again.
+  if (!check) {
+    throw new ContentCheckUnavailableError('A post could not be checked')
+  }
+  if (check.verdict === 'hold') {
+    await terminalItemState(
+      context,
+      progress,
+      item,
+      'skipped',
+      'content_refused'
+    )
+    return true
+  }
   await context.renew()
-  const status = await createImportedStatus(context.database, actor, input)
+  const status = await createImportedStatus(context.database, actor, {
+    ...input,
+    sensitive: input.sensitive || check.verdict === 'sensitive'
+  })
   await terminalItemState(context, progress, item, 'done', undefined, status.id)
   targetBySourceId.set(item.sourceId, status.id)
   return true
@@ -2206,7 +2249,8 @@ const profileImageEntryName = (
  * the media phase writes to an item row; the profile phase has no item
  * rows, so its skips are recorded on the import's progress instead.
  */
-export type ProfileImageSkipReason = 'media_quota_exceeded' | 'media_invalid'
+export type ProfileImageSkipReason =
+  'media_quota_exceeded' | 'media_invalid' | 'content_refused'
 
 /** One profile image's outcome: saved, refused with a reason, or absent. */
 type ProfileImageResult =
@@ -2266,14 +2310,23 @@ const importProfileImage = async (
   )
   const parsed = MediaSchema.safeParse({ file })
   if (!parsed.success) return { state: 'skipped', reason: 'media_invalid' }
+  let buffer: Buffer
   try {
-    await readValidThumbnail(file)
+    buffer = await readValidThumbnail(file)
   } catch {
     return { state: 'skipped', reason: 'media_invalid' }
   }
   await context.renew()
   let saved: Awaited<ReturnType<typeof saveMedia>>
   try {
+    const refusal = await checkProfilePicture(context.database, actor, {
+      read: async () => buffer,
+      mimeType: mediaType
+    })
+    if (refusal?.status === 503) {
+      throw new ContentCheckUnavailableError(refusal.error)
+    }
+    if (refusal) return { state: 'skipped', reason: 'content_refused' }
     saved = await saveMedia(context.database, actor, parsed.data)
   } catch (error) {
     // The media path's own verdict on the image — the account is over its

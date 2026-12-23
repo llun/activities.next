@@ -6,6 +6,7 @@ import { Readable } from 'stream'
 
 import { MediaStorageFileConfig } from '@/lib/config/mediaStorage'
 import { Database } from '@/lib/database/types'
+import { checkUploads } from '@/lib/services/contentChecks/checkUploads'
 import {
   ImageAnalysisResult,
   analyzeImageBuffer
@@ -157,6 +158,7 @@ export class LocalFileStorage implements MediaStorage {
       actor,
       media,
       withGalleryDetails: options?.withGalleryDetails,
+      skipUploadCheck: options?.skipUploadCheck,
       driver: {
         saveVideoFile: (file, options) => this._saveVideoFile(file, options),
         saveImageFile: (file, options) => this._saveImageFile(file, options),
@@ -188,6 +190,8 @@ export class LocalFileStorage implements MediaStorage {
         `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
       )
     }
+
+    await checkUploads(this._database, actor, [file])
 
     // Use the stored image's actual size/dimensions (outputInfo), not the input
     // image's metadata.

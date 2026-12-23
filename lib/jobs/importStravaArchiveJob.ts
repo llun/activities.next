@@ -12,6 +12,10 @@ import { DEFAULT_FITNESS_MAX_FILE_SIZE } from '@/lib/config/fitnessStorage'
 import { Database } from '@/lib/database/types'
 import { IMPORT_FITNESS_FILES_JOB_NAME } from '@/lib/jobs/names'
 import {
+  getStoredStatusVisibility,
+  isImportAllowed
+} from '@/lib/services/contentChecks/isImportAllowed'
+import {
   deleteFitnessFile,
   getEffectiveFitnessStorageConfig,
   saveFitnessFile
@@ -388,6 +392,16 @@ const attachActivityMediaToStatus = async ({
         description: activity.activityName || 'Strava archive media'
       })
       if (!storedMedia) {
+        continue
+      }
+      if (
+        !(await isImportAllowed(
+          database,
+          actor,
+          () => getStoredStatusVisibility(database, statusId),
+          { texts: [], mediaIds: [storedMedia.id] }
+        ))
+      ) {
         continue
       }
 

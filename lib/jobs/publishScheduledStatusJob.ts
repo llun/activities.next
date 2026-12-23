@@ -1,15 +1,15 @@
 import { z } from 'zod'
 
-import { createNoteFromUserInput } from '@/lib/actions/createNote'
-import { createPollFromUserInput } from '@/lib/actions/createPoll'
+import type { PostDraft } from '@/lib/database/domains/contentCheck/types'
 import {
   IdempotencyConflictError,
   IdempotencyDeletedError
 } from '@/lib/database/domains/idempotency/types'
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
+import { decideNewPost } from '@/lib/services/contentChecks/newPosts'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getQueue } from '@/lib/services/queue'
-import { getAttachmentsFromMediaIds } from '@/lib/services/statuses/mediaIds'
+import { publishPostDraft } from '@/lib/services/statuses/publishPostDraft'
 import { scheduledDelaySeconds } from '@/lib/services/statuses/scheduledStatusSerializer'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -108,15 +108,6 @@ export const publishScheduledStatusJob = createJobHandle(
       contentHash: getHashFromString(JSON.stringify(params))
     }
 
-    // Re-resolve the OAuth client stored at schedule time so the published
-    // status keeps the same "posted via …" application attribution.
-    const client = params.application_id
-      ? await database.getClientFromId({ clientId: params.application_id })
-      : null
-    const application = client?.name
-      ? { name: client.name, website: client.website ?? null }
-      : undefined
-
     // The stored params carry whatever id form the client originally posted
     // (raw URI, publicId, or legacy colon/apurl_ form) — resolve it to the
     // parent status's stored URI now, at publish time, the same way the POST
@@ -127,61 +118,48 @@ export const publishScheduledStatusJob = createJobHandle(
       ? await resolveStatusIdParam(database, params.in_reply_to_id)
       : undefined
 
+    const draft: PostDraft = {
+      text: params.text,
+      summary: params.spoiler_text,
+      visibility: params.visibility,
+      replyStatusId,
+      mediaIds: params.media_ids ?? [],
+      poll: params.poll && {
+        options: params.poll.options,
+        expiresIn: params.poll.expires_in,
+        multiple: params.poll.multiple,
+        hideTotals: params.poll.hide_totals
+      },
+      sensitive: params.sensitive ?? false,
+      language: params.language,
+      applicationId: params.application_id,
+      blueskyCrosspost: params.bluesky_crosspost ?? undefined,
+      idempotency
+    }
+
     let status
     try {
-      if (params.poll) {
-        status = await createPollFromUserInput({
-          text: params.text,
-          summary: params.spoiler_text ?? undefined,
-          replyStatusId,
-          currentActor: actor,
-          choices: params.poll.options,
-          endAt: Date.now() + params.poll.expires_in * 1000,
-          pollType: params.poll.multiple ? 'anyOf' : 'oneOf',
-          hideTotals: params.poll.hide_totals,
-          visibility: params.visibility,
-          sensitive: params.sensitive ?? false,
-          language: params.language ?? null,
-          application,
-          idempotency,
-          blueskyCrosspost: params.bluesky_crosspost ?? undefined,
-          database
+      // Checked now and not when it was scheduled, so that it is checked as it
+      // goes out. One that is kept back is a held post from here on.
+      const decision = await decideNewPost({
+        database,
+        actor,
+        draft,
+        visibility: params.visibility
+      })
+      if (decision.action === 'hold') {
+        await database.deleteScheduledStatus({
+          id: row.id,
+          actorId: row.actorId
         })
-      } else {
-        const mediaIds = params.media_ids ?? []
-        const attachments = await getAttachmentsFromMediaIds(
-          database,
-          actor,
-          mediaIds
-        )
-        // Media that no longer resolves (deleted before the status fired) aborts
-        // the publish but still clears the row so it is not retried forever.
-        if (!attachments) {
-          logger.warn(
-            { scheduledStatusId: row.id, actorId: row.actorId },
-            'publishScheduledStatusJob: media unresolved, dropping scheduled status'
-          )
-          await database.deleteScheduledStatus({
-            id: row.id,
-            actorId: row.actorId
-          })
-          return
-        }
-        status = await createNoteFromUserInput({
-          currentActor: actor,
-          text: params.text,
-          summary: params.spoiler_text ?? undefined,
-          replyNoteId: replyStatusId,
-          visibility: params.visibility,
-          attachments,
-          sensitive: params.sensitive ?? false,
-          language: params.language ?? null,
-          application,
-          idempotency,
-          blueskyCrosspost: params.bluesky_crosspost ?? undefined,
-          database
-        })
+        return
       }
+      status = await publishPostDraft({
+        database,
+        actor,
+        draft: { ...draft, sensitive: decision.sensitive },
+        idempotency
+      })
     } catch (error) {
       // The key already belongs to a deleted status or to different content:
       // this scheduled post can never publish, so drop it instead of retrying.
@@ -216,9 +194,9 @@ export const publishScheduledStatusJob = createJobHandle(
         'publishScheduledStatusJob: published scheduled status'
       )
     } else {
-      // createNote/createPoll returns null for an unpublishable status (e.g. a
-      // direct-visibility post with no resolvable mentions). Drop the row like
-      // the other terminal cases, but warn so it is not lost silently.
+      // An unpublishable status (media deleted before it fired, a direct post
+      // with no resolvable mentions). Drop the row like the other terminal
+      // cases, but warn so it is not lost silently.
       logger.warn(
         { scheduledStatusId: row.id, actorId: row.actorId },
         'publishScheduledStatusJob: status creation returned null, dropping scheduled status'
