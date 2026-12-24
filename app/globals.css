@@ -505,8 +505,9 @@ html:has([data-gallery-wide]) {
 }
 
 /* The app's motion: short, opacity plus a few px of travel, never a scale (it
-   blurs the square 1 px borders), and closing never slower than opening. The names
-   steer clear of Tailwind's own --ease-in and --ease-out. */
+   blurs the square 1 px borders; the liked heart, `.like-swell`, has none),
+   and closing never slower than opening. The names steer clear of Tailwind's
+   own --ease-in and --ease-out. */
 :root {
   --motion-fast: 100ms;
   --motion-base: 150ms;
@@ -930,6 +931,17 @@ html:has([data-gallery-wide]) {
   @media (prefers-reduced-motion: reduce) {
     .pending-progress::after {
       animation: none;
+    }
+  }
+
+  /* The heart swells once when a member presses it to like a post. */
+  .like-swell {
+    animation: like-swell var(--motion-base) var(--ease-enter);
+  }
+
+  @keyframes like-swell {
+    50% {
+      transform: scale(1.18);
     }
   }
 

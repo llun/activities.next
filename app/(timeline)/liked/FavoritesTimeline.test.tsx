@@ -12,6 +12,7 @@ import {
 } from '@testing-library/react'
 
 import { getFavourites, likeStatus, undoLikeStatus } from '@/lib/client'
+import { createDeferred } from '@/lib/testing/deferred'
 import {
   StatusAnnounce,
   StatusNote,
@@ -210,6 +211,34 @@ describe('FavoritesTimeline', () => {
     )
     expect(await screen.findByText('Favourited post')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unlike/ })).toBeInTheDocument()
+  })
+
+  it('keeps a post that was liked again before its unlike was answered', async () => {
+    const unlike = createDeferred<boolean>()
+    const like = createDeferred<boolean>()
+    ;(undoLikeStatus as jest.Mock).mockReturnValueOnce(unlike.promise)
+    ;(likeStatus as jest.Mock).mockReturnValueOnce(like.promise)
+    render(
+      <FavoritesTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[favouritedStatus]}
+        initialNextMaxFavouriteId={null}
+      />
+    )
+
+    const heart = screen.getByRole('button', { name: 'Unlike, 1 like' })
+    fireEvent.click(heart)
+    fireEvent.click(heart)
+    await act(async () => unlike.resolve(true))
+    await waitFor(() => expect(likeStatus).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('Removed from liked posts.')).toBeNull()
+    await act(async () => like.resolve(true))
+
+    expect(heart).toBeInTheDocument()
+    expect(heart).toHaveAccessibleName('Unlike, 1 like')
+    expect(screen.queryByText('Removed from liked posts.')).toBeNull()
   })
 
   it('keeps the Undo row and says so when liking again fails', async () => {

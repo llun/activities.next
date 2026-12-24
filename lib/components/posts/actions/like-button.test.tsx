@@ -3,6 +3,8 @@
  */
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { onTestFinished } from 'vitest'
 
 import { likeStatus, undoLikeStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
@@ -81,7 +83,8 @@ const status: StatusNote = {
 
 describe('LikeButton', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    // Not clearAllMocks, which keeps the `Once` answers a test left unused.
+    vi.resetAllMocks()
   })
 
   it('hides the count, never the button, when the Reading switch is off', () => {
@@ -113,25 +116,279 @@ describe('LikeButton', () => {
     ).toHaveTextContent('3')
   })
 
-  it('disables while liking to avoid duplicate requests', async () => {
-    const deferred = createDeferred<boolean>()
-    ;(likeStatus as jest.Mock).mockReturnValue(deferred.promise)
+  describe('at once', () => {
+    const heart = () => screen.getByRole('button')
+    const settle = (
+      deferred: { resolve: (value: boolean) => void },
+      ok = true
+    ) =>
+      act(async () => {
+        deferred.resolve(ok)
+        await new Promise((resolve) => setTimeout(resolve))
+      })
+    const holdRequests = () => {
+      const like = createDeferred<boolean>()
+      const unlike = createDeferred<boolean>()
+      ;(likeStatus as jest.Mock).mockReturnValueOnce(like.promise)
+      ;(undoLikeStatus as jest.Mock).mockReturnValueOnce(unlike.promise)
+      return { like, unlike }
+    }
+    const requests = () => [
+      (likeStatus as jest.Mock).mock.calls.length,
+      (undoLikeStatus as jest.Mock).mock.calls.length
+    ]
+    const listen = () => {
+      const announced = vi.fn()
+      onTestFinished(onLikeChanged(({ isLiked }) => announced(isLiked)))
+      return announced
+    }
 
-    render(<LikeButton currentActor={currentActor} status={status} />)
+    it('shows the like on the press and tells the page only once it is saved', async () => {
+      const { like } = holdRequests()
+      const announced = listen()
+      const changed = vi.fn()
+      render(
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, totalLikes: 2 }}
+          onLikeChanged={changed}
+        />
+      )
 
-    const button = screen.getByRole('button', { name: 'Like' })
-    fireEvent.click(button)
+      fireEvent.click(heart())
+      expect(heart()).toHaveAccessibleName('Unlike, 3 likes')
+      expect(heart()).toHaveTextContent('3')
+      expect(heart()).toBeEnabled()
+      expect(heart()).not.toHaveAttribute('aria-disabled')
+      expect(changed).not.toHaveBeenCalled()
+      expect(announced).not.toHaveBeenCalled()
 
-    expect(button).toBeDisabled()
-    fireEvent.click(button)
-    expect(likeStatus).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      deferred.resolve(true)
-      await deferred.promise
+      await settle(like)
+      expect(heart()).toHaveAccessibleName('Unlike, 3 likes')
+      expect(changed.mock.calls.map(([, isLiked]) => isLiked)).toEqual([true])
+      expect(announced.mock.calls).toEqual([[true]])
     })
 
-    expect(screen.getByRole('button', { name: 'Unlike, 1 like' })).toBeEnabled()
+    it('sends one more request after a press that changed the answer', async () => {
+      const { like, unlike } = holdRequests()
+      const announced = listen()
+      const changed = vi.fn()
+      render(
+        <LikeButton
+          currentActor={currentActor}
+          status={status}
+          onLikeChanged={changed}
+        />
+      )
+
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      expect(heart()).toHaveAccessibleName('Like')
+      expect(requests()).toEqual([1, 0])
+
+      await settle(like)
+      expect(heart()).toHaveAccessibleName('Like')
+      expect(requests()).toEqual([1, 1])
+
+      await settle(unlike)
+      expect(heart()).toHaveAccessibleName('Like')
+      expect(requests()).toEqual([1, 1])
+      // Back where it began: nothing for the page to follow.
+      expect(changed).not.toHaveBeenCalled()
+      expect(announced).not.toHaveBeenCalled()
+    })
+
+    it('sends nothing more when the presses come back to the same answer', async () => {
+      const { like } = holdRequests()
+      render(<LikeButton currentActor={currentActor} status={status} />)
+
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      await settle(like)
+      expect(heart()).toHaveAccessibleName('Unlike, 1 like')
+      expect(requests()).toEqual([1, 0])
+    })
+
+    it('goes back to what the server last confirmed when a request fails', async () => {
+      const { like, unlike } = holdRequests()
+      const announced = listen()
+      render(<LikeButton currentActor={currentActor} status={status} />)
+
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      await settle(like)
+      await settle(unlike, false)
+      expect(heart()).toHaveAccessibleName('Unlike, 1 like')
+      expect(screen.getByTestId('like-error')).toHaveTextContent(
+        'Failed to unlike post. Please try again.'
+      )
+      expect(announced.mock.calls).toEqual([[true]])
+
+      // The next press starts afresh.
+      ;(undoLikeStatus as jest.Mock).mockResolvedValueOnce(true)
+      fireEvent.click(heart())
+      expect(screen.queryByTestId('like-error')).not.toBeInTheDocument()
+      await act(async () => {})
+      expect(heart()).toHaveAccessibleName('Like')
+    })
+
+    it('keeps the message when the page follows the like that was saved', async () => {
+      const { like, unlike } = holdRequests()
+      const Page = () => {
+        const [shown, setShown] = useState(status)
+        return (
+          <LikeButton
+            currentActor={currentActor}
+            status={shown}
+            onLikeChanged={(_, isActorLiked) =>
+              setShown({ ...shown, isActorLiked, totalLikes: 1 })
+            }
+          />
+        )
+      }
+      render(<Page />)
+
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      await settle(like)
+      await settle(unlike, false)
+      expect(heart()).toHaveAccessibleName('Unlike, 1 like')
+      expect(screen.getByTestId('like-error')).toBeInTheDocument()
+    })
+
+    it('keeps a saved like when an older count comes in and the unlike fails', async () => {
+      const { like, unlike } = holdRequests()
+      const { rerender } = render(
+        <LikeButton currentActor={currentActor} status={status} />
+      )
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      await settle(like)
+      rerender(
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, totalLikes: 6 }}
+        />
+      )
+      await settle(unlike, false)
+      expect(heart()).toHaveAccessibleName('Unlike, 7 likes')
+    })
+
+    it('is ready for the next press the moment it has settled', async () => {
+      const { like } = holdRequests()
+      ;(likeStatus as jest.Mock).mockResolvedValueOnce(true)
+      render(<LikeButton currentActor={currentActor} status={status} />)
+      fireEvent.click(heart())
+
+      // Inside act React holds back every render but a flushed one, as a
+      // browser may until after a press that was already waiting.
+      await act(async () => {
+        like.resolve(false)
+        await new Promise((resolve) => setTimeout(resolve))
+        expect(heart()).toHaveAccessibleName('Like')
+        heart().click()
+      })
+      expect(requests()).toEqual([2, 0])
+      expect(heart()).toHaveAccessibleName('Unlike, 1 like')
+    })
+
+    it('sends nothing more after a failure, whatever was pressed meanwhile', async () => {
+      const { like } = holdRequests()
+      render(<LikeButton currentActor={currentActor} status={status} />)
+
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      await settle(like, false)
+      expect(heart()).toHaveAccessibleName('Like')
+      expect(requests()).toEqual([1, 0])
+    })
+
+    it('keeps the press over new props for the same post', async () => {
+      const { like } = holdRequests()
+      const { rerender } = render(
+        <LikeButton currentActor={currentActor} status={status} />
+      )
+      fireEvent.click(heart())
+      rerender(
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, totalLikes: 7 }}
+        />
+      )
+      expect(heart()).toHaveAccessibleName('Unlike, 8 likes')
+
+      // The server's own count now has the like in it.
+      rerender(
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, isActorLiked: true, totalLikes: 8 }}
+        />
+      )
+      expect(heart()).toHaveAccessibleName('Unlike, 8 likes')
+      await settle(like)
+      expect(heart()).toHaveAccessibleName('Unlike, 8 likes')
+    })
+
+    it('leaves another post alone when the button moved on to it', async () => {
+      const { like } = holdRequests()
+      const { rerender } = render(
+        <LikeButton currentActor={currentActor} status={status} />
+      )
+      fireEvent.click(heart())
+      rerender(
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, id: `${status.id}-next` }}
+        />
+      )
+      expect(heart()).toHaveAccessibleName('Like')
+      await settle(like, false)
+      expect(heart()).toHaveAccessibleName('Like')
+      expect(screen.queryByTestId('like-error')).not.toBeInTheDocument()
+    })
+
+    it('still sends the last press after the button is gone', async () => {
+      const { like } = holdRequests()
+      const { unmount } = render(
+        <LikeButton currentActor={currentActor} status={status} />
+      )
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      unmount()
+      await settle(like)
+      expect(requests()).toEqual([1, 1])
+    })
+
+    it('swells the heart only for a press that likes', async () => {
+      const { like, unlike } = holdRequests()
+      const { container, rerender } = render(
+        <LikeButton currentActor={currentActor} status={status} />
+      )
+      const swelling = () => container.querySelector('.like-swell')
+      expect(swelling()).toBeNull()
+
+      fireEvent.click(heart())
+      expect(swelling()).not.toBeNull()
+      // React's name for it here: jsdom has no AnimationEvent.
+      fireEvent(swelling()!, new Event('webkitAnimationEnd', { bubbles: true }))
+      expect(swelling()).toBeNull()
+
+      await settle(like)
+      fireEvent.click(heart())
+      expect(swelling()).toBeNull()
+
+      await settle(unlike)
+      rerender(
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, isActorLiked: true, totalLikes: 4 }}
+        />
+      )
+      expect(heart()).toHaveAccessibleName('Unlike, 4 likes')
+      expect(swelling()).toBeNull()
+    })
   })
 
   it('shows an error and keeps state when liking fails', async () => {
@@ -251,6 +508,14 @@ describe('LikeButton', () => {
         status={{ ...status, isActorLiked: false, totalLikes: 2 }}
       />
     )
+    const changed = vi.fn()
+    rerender(
+      <LikeButton
+        currentActor={currentActor}
+        status={{ ...status, isActorLiked: false, totalLikes: 2 }}
+        onLikeChanged={changed}
+      />
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Like, 2 likes' }))
     rerender(
       <LikeButton
@@ -263,6 +528,7 @@ describe('LikeButton', () => {
       await second.promise
     })
     expect(announced).toHaveBeenCalledTimes(1)
+    expect(changed).not.toHaveBeenCalled()
     unsubscribe()
   })
 
