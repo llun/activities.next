@@ -1,0 +1,27 @@
+app/globals.pageSettle.test.tsx
+  s_63d7cadf1d5573::t_8ee24e993462a6 103,130-140
+  s_63d7cadf1d5573::t_c10bcea0519afa 141-142
+lib/components/connection/ConnectionStatus.tsx
+  s_63d7cadf1d5573::t_8ee24e993462a6 266-267
+  s_63d7cadf1d5573::t_92ccb21088a5bd 268-269
+docs/architecture.md
+  s_63d7cadf1d5573::t_8ee24e993462a6 1936
+app/globals.css
+  s_63d7cadf1d5573::t_8ee24e993462a6 798,808-809
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d667fb9f570e9b3848ebf17f96ce88ee5917cfab",
+  "prompts": {},
+  "sessions": {
+    "s_63d7cadf1d5573": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6312a04b-bd48-44ce-947f-722837afa2a7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
