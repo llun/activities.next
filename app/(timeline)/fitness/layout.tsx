@@ -53,12 +53,14 @@ const Layout: FC<Props> = ({ children }) => {
         description="Your training activity and settings."
       />
       <PageHeaderSectionProvider>
-        <div className="w-full pt-4 max-md:pt-0">
+        <div data-page-slot="" className="w-full pt-4 max-md:pt-0">
           {/* Dropdown sub-navigation on every breakpoint (desktop included) so
               the content always gets the full width — no vertical rail. */}
           <SectionNavDropdown label="Fitness" groups={groups} />
 
-          <div className="min-w-0">{children}</div>
+          <div data-page-slot="whole" className="min-w-0">
+            {children}
+          </div>
         </div>
       </PageHeaderSectionProvider>
     </>

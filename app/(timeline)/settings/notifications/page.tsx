@@ -137,28 +137,32 @@ const Page = async ({ searchParams }: PageProps) => {
   const pushNotifications = settings?.pushNotifications || {}
 
   return (
-    <NotificationSettings
-      key={selectedActor.id}
-      actorId={selectedActor.id}
-      accountEmail={actor.account.email}
-      // NotificationSettings is a Client Component, so its props are
-      // serialized to the browser. Pass only what the actor selector renders:
-      // the stored Actor carries its signing privateKey and its Account
-      // (password hash, verification codes).
-      actors={actors.map((item) => ({
-        id: item.id,
-        username: item.username,
-        domain: item.domain,
-        name: item.name
-      }))}
-      emailNotifications={emailNotifications}
-      pushNotifications={pushNotifications}
-      notificationTypes={
-        actor.account.role === 'admin'
-          ? [...notificationTypes, ...adminNotificationTypes]
-          : notificationTypes
-      }
-    />
+    // The page's root stays outside the key, so another choice does not settle
+    // the page in again (see `[data-page-slot]` in globals.css).
+    <div>
+      <NotificationSettings
+        key={selectedActor.id}
+        actorId={selectedActor.id}
+        accountEmail={actor.account.email}
+        // NotificationSettings is a Client Component, so its props are
+        // serialized to the browser. Pass only what the actor selector renders:
+        // the stored Actor carries its signing privateKey and its Account
+        // (password hash, verification codes).
+        actors={actors.map((item) => ({
+          id: item.id,
+          username: item.username,
+          domain: item.domain,
+          name: item.name
+        }))}
+        emailNotifications={emailNotifications}
+        pushNotifications={pushNotifications}
+        notificationTypes={
+          actor.account.role === 'admin'
+            ? [...notificationTypes, ...adminNotificationTypes]
+            : notificationTypes
+        }
+      />
+    </div>
   )
 }
 

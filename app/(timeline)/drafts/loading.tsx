@@ -5,7 +5,7 @@ import { SectionSkeleton } from '@/lib/components/surface/SectionSkeleton'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 
 export const DraftsLoading: FC = () => (
-  <div className="space-y-6">
+  <div aria-busy="true" className="space-y-6">
     <PageHeader
       title={<SkeletonBar className="h-7 w-24" />}
       description={<SkeletonBar className="h-4 w-40 max-w-full" />}

@@ -181,6 +181,7 @@ export const SectionLayout: FC<SectionLayoutProps> = ({
       />
       <PageHeaderSectionProvider>
         <div
+          data-page-slot="whole"
           className={cn(
             'w-full',
             isIndex || !indexUrl ? 'pt-6 max-md:pt-0' : 'pt-4 max-md:pt-3'

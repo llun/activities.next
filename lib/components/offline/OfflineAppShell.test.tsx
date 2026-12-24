@@ -591,9 +591,12 @@ describe('OfflineAppShell', () => {
     expect(provider).toHaveAttribute('data-actor-id', 'actor-1')
     expect(provider).toContainElement(screen.getByTestId('desktop-sidebar'))
     expect(provider).toContainElement(timeline)
-    expect(screen.getByTestId('connection-bar').nextElementSibling).toBe(
-      timeline
-    )
+    expect(
+      screen.getByTestId('connection-bar').nextElementSibling?.children
+    ).toHaveLength(1)
+    expect(
+      screen.getByTestId('connection-bar').nextElementSibling?.firstChild
+    ).toBe(timeline)
     expect(screen.getAllByTestId('connection-announcer')).toHaveLength(1)
   })
 

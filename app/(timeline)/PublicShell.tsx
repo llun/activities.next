@@ -45,6 +45,7 @@ export const PublicShell: FC<PublicShellProps> = ({
           From `md` up it is the narrow reading column, or the content width
           on an activity page (`PUBLIC_COLUMN_WIDTH_CLASS`). */}
       <div
+        data-page-slot="whole"
         className={cn(
           'mx-auto flex w-full flex-1 flex-col px-4 py-6',
           PUBLIC_COLUMN_WIDTH_CLASS

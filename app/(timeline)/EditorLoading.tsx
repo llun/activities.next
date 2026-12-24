@@ -17,7 +17,7 @@ interface Props {
  * sections as heading bars over frames of form rows.
  */
 export const EditorLoading: FC<Props> = ({ label, sections }) => (
-  <div className="space-y-6">
+  <div aria-busy="true" className="space-y-6">
     <PageHeader
       title={<SkeletonBar className="h-7 w-40" />}
       description={<SkeletonBar className="h-4 w-72 max-w-full" />}

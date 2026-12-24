@@ -1686,7 +1686,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     (!fetchError || Boolean(emptyState))
 
   return (
-    <div className="space-y-6">
+    <>
       <TimelineScrollToTopButton
         store={unseenAbove}
         polledCount={newerPostsCount + stagedCount}
@@ -1865,6 +1865,6 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
           }}
         />
       ) : null}
-    </div>
+    </>
   )
 }

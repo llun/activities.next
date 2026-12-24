@@ -25,7 +25,7 @@ export const RoutePlannerSkeleton: FC<{ label: string; saved?: boolean }> = ({
   label,
   saved = false
 }) => (
-  <div className="space-y-6">
+  <div aria-busy="true" className="space-y-6">
     <BackLink href="/fitness/routes" accessibleName="Back to routes" />
     <ScreenSkeleton
       label={label}

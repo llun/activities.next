@@ -62,6 +62,7 @@ export function MobileCompactHeader({
     <>
       <div
         data-mobile-compact-header=""
+        data-page-chrome=""
         className={cn(
           MOBILE_COMPACT_HEADER_CLASS,
           className,

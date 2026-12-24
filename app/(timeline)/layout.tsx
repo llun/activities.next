@@ -272,7 +272,10 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                           'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                         )}
                       >
-                        <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
+                        <div
+                          data-page-slot=""
+                          className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6"
+                        >
                           <ConnectionStatusBar />
                           {children}
                         </div>

@@ -168,6 +168,7 @@ export const MobileNavigationTrigger = forwardRef<
         type="button"
         aria-label="Open navigation"
         data-floating-nav-trigger={isFloating ? '' : undefined}
+        data-page-chrome={isFloating ? '' : undefined}
         data-scroll-hidden={isHidden ? '' : undefined}
         className={cn(
           VARIANT_CLASS[variant],

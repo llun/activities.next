@@ -13,9 +13,9 @@ import { StatStrip } from '@/lib/components/surface/StatStrip'
 // frame of map, totals band and elevation chart. `ScreenSkeleton`'s header,
 // but with the actions on their own row below `sm`, as `RouteDetailView`'s.
 const Loading: FC = () => (
-  <div className="space-y-6">
+  <div aria-busy="true" className="space-y-6">
     <BackLink href="/fitness/routes" accessibleName="Back to routes" />
-    <div aria-busy="true" className="space-y-6">
+    <div className="space-y-6">
       <span role="status" className="sr-only">
         Loading route
       </span>

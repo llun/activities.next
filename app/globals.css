@@ -552,6 +552,13 @@ html:has([data-gallery-wide]) {
   initial-value: 0;
 }
 
+/* The clock of a page settling in, see `[data-page-slot]` below. */
+@property --page-settle {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -778,6 +785,52 @@ html:has([data-gallery-wide]) {
         rgb(25 53 67 / 0.6),
         transparent 55%
       );
+  }
+}
+
+@layer base {
+  /* A page settles in as it arrives: its content starts at 35% and is full
+     after `--motion-page`. A slot is an element a layout puts a page in, so
+     its child is the page's root, new on each arrival (Back too) and kept
+     through filters, tabs and refreshes. The root carries the one clock and
+     the content reads it, so an alert, a panel or a post that comes later
+     finds it finished and is simply there. Chrome (the sticky header, the
+     phone bar and its strip, a profile's menu button, the section menu) and
+     skeletons (`aria-busy="true"`, or a page's own `role="status"`) never dim.
+     `:where` keeps any utility stronger. */
+  @media (prefers-reduced-motion: no-preference) {
+    :where([data-page-slot] > *) {
+      animation: page-settle var(--motion-page) ease-out;
+    }
+  }
+
+  /* What dims is what follows a page's own chrome, or the whole page in a slot
+     whose pages have none. Not `:has(> [data-page-chrome])`, which slows down
+     opening a page with a lot on it. */
+  :where(
+    [data-page-slot='whole'] > *,
+    [data-page-slot] > [data-page-chrome] ~ *,
+    [data-page-slot] > * > [data-page-chrome] ~ *
+  ):where(
+    :not(
+      [data-page-slot],
+      [data-page-chrome],
+      [aria-busy='true'],
+      [aria-busy='true'] > *,
+      [role='status']
+    )
+  ) {
+    opacity: var(--page-settle);
+  }
+
+  :where([data-page-slot] > :not([data-page-slot]) > [data-page-chrome] ~ *) {
+    --page-settle: inherit;
+  }
+
+  @keyframes page-settle {
+    from {
+      --page-settle: 0.35;
+    }
   }
 }
 
