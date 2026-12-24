@@ -100,7 +100,7 @@ describe('Page settle', () => {
       /@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(\[data-page-slot\] > \*\) \{\s*animation: page-settle var\(--motion-page\) ease-out;/
     )
     expect(css).toMatch(
-      /@keyframes page-settle \{\s*from \{\s*--page-settle: 0\.35;/
+      /@keyframes page-settle \{\s*from \{\s*--page-settle: 0\.35;\s*\}\s*\}/
     )
     // Inherited, every element of the page would restyle on each frame.
     expect(css).toMatch(
@@ -125,6 +125,19 @@ describe('Page settle', () => {
     expect(
       [...source.matchAll(/data-page-slot="(\w*)"/g)].map(([, slot]) => slot)
     ).toEqual(slots)
+  })
+
+  // A key on the root would settle the page in again on every filter.
+  it.each([
+    ['app/(timeline)/(home)/page.tsx', 'MainPageTimeline'],
+    ['app/(timeline)/gallery/media/page.tsx', 'GalleryAllMediaView'],
+    ['app/(timeline)/settings/notifications/page.tsx', 'NotificationSettings'],
+    ['lib/components/offline/OfflineAppShell.tsx', 'MainPageTimeline']
+  ])('keeps the key of %s below the root', (file, view) => {
+    const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
+    expect(source).toMatch(
+      new RegExp(`<div(?: className="space-y-6")?>\\s*<${view}\\s[^>]*key=`)
+    )
   })
 
   it.each([

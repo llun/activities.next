@@ -795,7 +795,7 @@ html:has([data-gallery-wide]) {
      through filters, tabs and refreshes. The root carries the one clock and
      the content reads it, so an alert, a panel or a post that comes later
      finds it finished and is simply there. Chrome (the sticky header, the
-     phone bar, the section menu, a status strip) and skeletons
+     phone bar and its strip, the section menu) and skeletons
      (`aria-busy="true"`, or a page's own `role="status"`) never dim. `:where`
      keeps any utility stronger. */
   @media (prefers-reduced-motion: no-preference) {
@@ -805,8 +805,8 @@ html:has([data-gallery-wide]) {
   }
 
   /* What dims is what follows a page's own chrome, or the whole page in a slot
-     whose pages have none. Not `:has(> [data-page-chrome])`: it made opening
-     Fitness 8 ms slower. */
+     whose pages have none. Not `:has(> [data-page-chrome])`, which slows down
+     opening a page with a lot on it. */
   :where(
     [data-page-slot='whole'] > *,
     [data-page-slot] > [data-page-chrome] ~ *,

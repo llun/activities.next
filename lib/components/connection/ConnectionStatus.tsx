@@ -263,8 +263,10 @@ const DesktopStripRow = ({ message }: { message: SlotMessage }) => {
  * Desktop fallback, for a page with no sticky `PageHeader` to carry the strip
  * (a profile, a single post): the same strip, full width and pinned to the top
  * of the content column, so it stays while the page scrolls. Hidden while a
- * header hosts the strip. Purely visual: `ConnectionAnnouncer` is the one live
- * region, so this and the strips never announce twice.
+ * header hosts the strip. Not `data-page-chrome`: it comes before the page in
+ * its slot, and what follows chrome there dims (app/globals.css). Purely
+ * visual: `ConnectionAnnouncer` is the one live region, so this and the strips
+ * never announce twice.
  */
 export function ConnectionStatusBar() {
   const message = useSlotMessage()
