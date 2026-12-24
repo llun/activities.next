@@ -1,0 +1,39 @@
+lib/components/posts/actions/like-button.test.tsx
+  s_63d7cadf1d5573::t_0e32ca228fd894 118-122,128-155,157-169,171-181,183-200,202-211,214-305,307-314,317-322,324-332,452-459,472
+  s_63d7cadf1d5573::t_8977fabc3c73c2 6
+  s_63d7cadf1d5573::t_7caf70885cfc8a 123-127,306,323
+  s_63d7cadf1d5573::t_5ce823ff9c2b1f 85-86,315-316
+lib/components/posts/actions/like-button.tsx
+  s_63d7cadf1d5573::t_45217e49280345 126-127,143-144
+  s_63d7cadf1d5573::t_0d842434766e45 33-66,75-76,80-83,88,90-91,95,100-103,106-125,128-142,146-151,190,192,197,202-203,205
+  s_63d7cadf1d5573::t_7146d9c5695a63 145
+app/globals.css
+  s_63d7cadf1d5573::t_0d842434766e45 937-944,946
+  s_63d7cadf1d5573::t_8977fabc3c73c2 508-510
+  s_63d7cadf1d5573::t_06807df07842a6 945,947
+app/(timeline)/liked/FavoritesTimeline.tsx
+  s_63d7cadf1d5573::t_0d842434766e45 81-95,98-101,103,105,107,110-124
+lib/components/posts/post.actions.test.tsx
+  s_63d7cadf1d5573::t_0e32ca228fd894 416,433-434
+docs/architecture.md
+  s_63d7cadf1d5573::t_0d842434766e45 1656,1936
+app/(timeline)/liked/FavoritesTimeline.test.tsx
+  s_63d7cadf1d5573::t_0e32ca228fd894 215-226,228-243
+  s_63d7cadf1d5573::t_8aa538822dc40c 227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c43f01dc3186e9438cdd51e12bd89dcfd93c1631",
+  "prompts": {},
+  "sessions": {
+    "s_63d7cadf1d5573": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6312a04b-bd48-44ce-947f-722837afa2a7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
