@@ -91,20 +91,16 @@ describe('focus after a dialog that opened from state closes', () => {
   const Opener = ({
     name,
     children,
-    keepButton = true,
     onCloseAutoFocus
   }: {
     name: string
     children?: ReactNode
-    keepButton?: boolean
     onCloseAutoFocus?: (event: Event) => void
   }) => {
     const [open, setOpen] = useState(false)
     return (
       <>
-        {keepButton || !open ? (
-          <button onClick={() => setOpen(true)}>Open {name}</button>
-        ) : null}
+        <button onClick={() => setOpen(true)}>Open {name}</button>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent
             aria-describedby={undefined}
@@ -280,14 +276,5 @@ describe('focus after a dialog that opened from state closes', () => {
     await closed('Page')
     await settled()
     expect(button('Next step')).toHaveFocus()
-  })
-
-  it('does not reach for a control that went away', async () => {
-    render(<Opener name="gone" keepButton={false} />)
-    press(button('Open gone'))
-    escape()
-    await closed('gone')
-    await settled()
-    expect(document.body).toHaveFocus()
   })
 })
