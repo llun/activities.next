@@ -1136,7 +1136,13 @@ describe('publishing the Spaces key', () => {
       // Every directory request overlaps those of an update that did not wait.
       let active = 0
       let submitting = 0
+      let publishHoldsLock!: () => void
+      const publishing = new Promise<void>((resolve) => {
+        publishHoldsLock = resolve
+      })
       answerWith = async (method, _path, accept) => {
+        // The publish asks the directory nothing before it has the lock.
+        publishHoldsLock()
         active += 1
         if (method === 'POST') submitting = Math.max(submitting, active)
         await new Promise((resolve) => setTimeout(resolve, 5))
@@ -1146,8 +1152,12 @@ describe('publishing the Spaces key', () => {
       }
 
       const handle = `${actor.username}.${PDS_HOSTNAME}`
+      const published = publish(actor, prev)
+      // The publish goes first: after another update it must be refused, since
+      // the account is no longer as it was reviewed.
+      await Promise.race([publishing, published])
       const results = await Promise.allSettled([
-        publish(actor, prev),
+        published,
         changeHostedBlueskyHandle({ database, actor, handle }),
         setHostedBlueskyRecoveryKey({ database, actor, recoveryKeyDid })
       ])
