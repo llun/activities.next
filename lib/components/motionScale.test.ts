@@ -86,12 +86,14 @@ describe('Motion scale', () => {
       fast: token('motion-fast'),
       base: token('motion-base'),
       slow: token('motion-slow'),
+      page: token('motion-page'),
       enter: token('ease-enter'),
       exit: token('ease-exit')
     }).toEqual({
       fast: '100ms',
       base: '150ms',
       slow: '200ms',
+      page: '120ms',
       enter: 'cubic-bezier(0.2, 0, 0, 1)',
       exit: 'cubic-bezier(0.4, 0, 1, 1)'
     })

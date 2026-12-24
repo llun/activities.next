@@ -59,13 +59,19 @@ describe('/settings/notifications', () => {
     } as unknown as ReturnType<typeof getDatabase>)
   })
 
+  // The page's root is a plain wrapper around NotificationSettings.
+  const settingsElement = async () => {
+    const page = (await Page({
+      searchParams: Promise.resolve({})
+    })) as ReactElement<{ children: ReactElement }>
+    return page.props.children
+  }
+
   // NotificationSettings is a Client Component: its props are serialized into
   // the RSC payload the browser downloads, so the stored actors' signing keys
   // and account secrets must never be among them.
   it('passes only actor display fields to the client settings component', async () => {
-    const element = (await Page({
-      searchParams: Promise.resolve({})
-    })) as ReactElement
+    const element = await settingsElement()
     const props = element.props as { actors: unknown }
 
     const serialized = JSON.stringify(props)
@@ -98,9 +104,7 @@ describe('/settings/notifications', () => {
       ...storedActor('llun'),
       account: { ...account, role }
     } as unknown as Awaited<ReturnType<typeof getActorFromSession>>)
-    const element = (await Page({
-      searchParams: Promise.resolve({})
-    })) as ReactElement
+    const element = await settingsElement()
     return (
       element.props as {
         notificationTypes: { key: string; label: string; description: string }[]

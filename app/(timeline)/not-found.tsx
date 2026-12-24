@@ -24,11 +24,13 @@ export default async function NotFound() {
 
   if (actor) {
     return (
-      <ErrorPage
-        code="404"
-        fillViewport={false}
-        actions={<BackToHomeButton />}
-      />
+      <div data-page-slot="whole">
+        <ErrorPage
+          code="404"
+          fillViewport={false}
+          actions={<BackToHomeButton />}
+        />
+      </div>
     )
   }
   return (

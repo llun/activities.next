@@ -72,16 +72,20 @@ const Page = async ({ searchParams }: PageProps) => {
   })
 
   return (
-    <GalleryAllMediaView
-      // A different filter in the URL is a different page of results.
-      key={`${category ?? 'all'}:${show}`}
-      actorId={actor.id}
-      initialCategory={(category ?? null) as MediaSubjectCategory | null}
-      initialShow={show}
-      initialQuery={query ?? null}
-      initialPage={page}
-      isMediaUploadEnabled={Boolean(getConfig().mediaStorage)}
-    />
+    // The page's root stays outside the key, so another choice does not settle
+    // the page in again (see `[data-page-slot]` in globals.css).
+    <div>
+      <GalleryAllMediaView
+        // A different filter in the URL is a different page of results.
+        key={`${category ?? 'all'}:${show}`}
+        actorId={actor.id}
+        initialCategory={(category ?? null) as MediaSubjectCategory | null}
+        initialShow={show}
+        initialQuery={query ?? null}
+        initialPage={page}
+        isMediaUploadEnabled={Boolean(getConfig().mediaStorage)}
+      />
+    </div>
   )
 }
 

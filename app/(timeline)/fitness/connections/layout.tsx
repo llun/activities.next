@@ -22,13 +22,15 @@ const groups: SectionNavGroup[] = [
 
 const ConnectionsLayout: FC<Props> = ({ children }) => {
   return (
-    <div className="space-y-6">
+    <div data-page-slot="whole" className="space-y-6">
       <PageHeader
         title="Connections"
         description="Connect third-party fitness platforms to sync activities."
       />
       <SectionNavDropdown label="Connections" groups={groups} />
-      <div className="min-w-0">{children}</div>
+      <div data-page-slot="whole" className="min-w-0">
+        {children}
+      </div>
     </div>
   )
 }

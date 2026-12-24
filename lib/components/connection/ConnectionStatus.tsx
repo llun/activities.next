@@ -335,6 +335,7 @@ export function ConnectionStatusStrip({ className }: { className?: string }) {
     <div
       ref={trackStripHeight}
       data-connection-strip=""
+      data-page-chrome=""
       className={cn(
         'sticky top-[calc(56px+env(safe-area-inset-top,0px))] z-30 md:hidden',
         'flex min-h-[52px] items-center gap-3 border-b px-4',

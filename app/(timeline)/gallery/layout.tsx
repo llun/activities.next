@@ -54,10 +54,16 @@ const Layout: FC<Props> = ({ children }) => {
         description="Your photos and videos, by subject, place and gear."
       />
       <PageHeaderSectionProvider>
-        <div className="w-full pt-4 max-md:pt-0" data-gallery-wide>
+        <div
+          data-page-slot=""
+          className="w-full pt-4 max-md:pt-0"
+          data-gallery-wide
+        >
           <SectionNavDropdown label="Gallery" groups={groups} />
 
-          <div className="min-w-0">{children}</div>
+          <div data-page-slot="whole" className="min-w-0">
+            {children}
+          </div>
         </div>
       </PageHeaderSectionProvider>
     </>

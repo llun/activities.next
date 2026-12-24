@@ -210,26 +210,30 @@ const Page = async ({ searchParams }: PageProps = {}) => {
           initialNextMaxStatusId={nextMaxStatusId}
         />
       )}
-      <MainPageTimeline
-        // A new filter is a new feed: remount instead of merging into the old.
-        key={`${actor.id}:${network ?? 'all'}`}
-        network={network}
-        hasNetworkMenu={Boolean(blueskyAccount)}
-        host={host}
-        currentTime={Date.now()}
-        statuses={preparedStatuses}
-        timelineContext={cleanJson(timelineContext)}
-        initialNextMaxStatusId={nextMaxStatusId}
-        profile={getActorProfile(actor)}
-        isMediaUploadEnabled={Boolean(mediaStorage)}
-        initialMedia={initialMedia}
-        composerNotice={
-          plan && plan.lapsedAt !== null ? (
-            <PlanLapsedNotice access={plan.access} lapsedAt={plan.lapsedAt} />
-          ) : null
-        }
-        postLineLimit={settings?.postLineLimit}
-      />
+      {/* The page's root stays outside the key, so a new filter does not
+          settle the page in again (see `[data-page-slot]` in globals.css). */}
+      <div className="space-y-6">
+        <MainPageTimeline
+          // A new filter is a new feed: remount instead of merging into the old.
+          key={`${actor.id}:${network ?? 'all'}`}
+          network={network}
+          hasNetworkMenu={Boolean(blueskyAccount)}
+          host={host}
+          currentTime={Date.now()}
+          statuses={preparedStatuses}
+          timelineContext={cleanJson(timelineContext)}
+          initialNextMaxStatusId={nextMaxStatusId}
+          profile={getActorProfile(actor)}
+          isMediaUploadEnabled={Boolean(mediaStorage)}
+          initialMedia={initialMedia}
+          composerNotice={
+            plan && plan.lapsedAt !== null ? (
+              <PlanLapsedNotice access={plan.access} lapsedAt={plan.lapsedAt} />
+            ) : null
+          }
+          postLineLimit={settings?.postLineLimit}
+        />
+      </div>
     </>
   )
 }

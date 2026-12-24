@@ -607,88 +607,95 @@ export function OfflineAppShell({ logoSrc }: Props = {}) {
                             'md:pl-[72px] md:[--sidebar-w:72px] xl:pl-[280px] xl:[--sidebar-w:280px]'
                           )}
                         >
-                          <div className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6">
+                          <div
+                            data-page-slot=""
+                            className="mx-auto flex w-full max-w-content flex-1 flex-col px-4 pb-6"
+                          >
                             <ConnectionStatusBar />
                             {view === 'timeline' && (
-                              <MainPageTimeline
-                                // A new filter is a new feed, as on the server Home.
-                                key={`${bootstrap.actorId}:${network ?? 'all'}`}
-                                network={network}
-                                emptyState={
-                                  network && connection.state !== 'online' ? (
-                                    <EmptyState
-                                      icon={CloudOff}
-                                      titleAs="h2"
-                                      title={`${NETWORK_LABELS[network]} posts not kept offline`}
-                                      action={
-                                        <Button
-                                          asChild
-                                          variant="outline"
-                                          size="sm"
-                                        >
-                                          <Link href="/">
-                                            Show all networks
-                                          </Link>
-                                        </Button>
-                                      }
-                                    >
-                                      Your {NETWORK_LABELS[network]} feed
-                                      isn&apos;t kept on this device yet.
-                                      Connect to the internet to load it.
-                                    </EmptyState>
-                                  ) : undefined
-                                }
-                                host={bootstrap.host}
-                                currentTime={
-                                  bootstrap.currentTime || bootstrap.savedAt
-                                }
-                                statuses={timeline?.statuses || []}
-                                timelineContext={{
-                                  ancestorsById: timeline?.ancestorsById || {}
-                                }}
-                                initialNextMaxStatusId={
-                                  timeline?.nextMaxStatusId ?? null
-                                }
-                                profile={bootstrap.profile}
-                                isMediaUploadEnabled={
-                                  bootstrap.isMediaUploadEnabled
-                                }
-                                initialFiles={shareSeed?.media}
-                                initialFitnessFile={shareSeed?.fitnessFile}
-                                initialText={shareSeed?.text}
-                                composerNotice={
-                                  <>
-                                    {bootstrap.planLapsed ? (
-                                      <PlanLapsedNotice
-                                        access={bootstrap.planLapsed.access}
-                                        lapsedAt={bootstrap.planLapsed.lapsedAt}
-                                      />
-                                    ) : null}
-                                    {sessionConfirmed ? (
-                                      <ShareTargetIntake
-                                        isMediaUploadEnabled={
-                                          bootstrap.isMediaUploadEnabled
+                              <div className="space-y-6">
+                                <MainPageTimeline
+                                  // A new filter is a new feed, as on the server Home.
+                                  key={`${bootstrap.actorId}:${network ?? 'all'}`}
+                                  network={network}
+                                  emptyState={
+                                    network && connection.state !== 'online' ? (
+                                      <EmptyState
+                                        icon={CloudOff}
+                                        titleAs="h2"
+                                        title={`${NETWORK_LABELS[network]} posts not kept offline`}
+                                        action={
+                                          <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                          >
+                                            <Link href="/">
+                                              Show all networks
+                                            </Link>
+                                          </Button>
                                         }
-                                        onSeed={setShareSeed}
-                                      />
-                                    ) : null}
-                                  </>
-                                }
-                                initialSegments={timeline?.segments}
-                                initialScrollAnchor={timeline?.scrollAnchor}
-                                initialLastRefreshedAt={
-                                  timeline?.lastRefreshedAt
-                                }
-                                refreshOnMount={true}
-                                readingGroupBoosts={
-                                  bootstrap.readingGroupBoosts
-                                }
-                                postLineLimit={bootstrap.postLineLimit}
-                                // The worker serves this shell for `/`, so it must
-                                // draw what the server Home draws.
-                                hasNetworkMenu={bootstrap.hasBlueskyAccount}
-                                onUnauthorized={handleUnauthorized}
-                              />
+                                      >
+                                        Your {NETWORK_LABELS[network]} feed
+                                        isn&apos;t kept on this device yet.
+                                        Connect to the internet to load it.
+                                      </EmptyState>
+                                    ) : undefined
+                                  }
+                                  host={bootstrap.host}
+                                  currentTime={
+                                    bootstrap.currentTime || bootstrap.savedAt
+                                  }
+                                  statuses={timeline?.statuses || []}
+                                  timelineContext={{
+                                    ancestorsById: timeline?.ancestorsById || {}
+                                  }}
+                                  initialNextMaxStatusId={
+                                    timeline?.nextMaxStatusId ?? null
+                                  }
+                                  profile={bootstrap.profile}
+                                  isMediaUploadEnabled={
+                                    bootstrap.isMediaUploadEnabled
+                                  }
+                                  initialFiles={shareSeed?.media}
+                                  initialFitnessFile={shareSeed?.fitnessFile}
+                                  initialText={shareSeed?.text}
+                                  composerNotice={
+                                    <>
+                                      {bootstrap.planLapsed ? (
+                                        <PlanLapsedNotice
+                                          access={bootstrap.planLapsed.access}
+                                          lapsedAt={
+                                            bootstrap.planLapsed.lapsedAt
+                                          }
+                                        />
+                                      ) : null}
+                                      {sessionConfirmed ? (
+                                        <ShareTargetIntake
+                                          isMediaUploadEnabled={
+                                            bootstrap.isMediaUploadEnabled
+                                          }
+                                          onSeed={setShareSeed}
+                                        />
+                                      ) : null}
+                                    </>
+                                  }
+                                  initialSegments={timeline?.segments}
+                                  initialScrollAnchor={timeline?.scrollAnchor}
+                                  initialLastRefreshedAt={
+                                    timeline?.lastRefreshedAt
+                                  }
+                                  refreshOnMount={true}
+                                  readingGroupBoosts={
+                                    bootstrap.readingGroupBoosts
+                                  }
+                                  postLineLimit={bootstrap.postLineLimit}
+                                  // The worker serves this shell for `/`, so it must
+                                  // draw what the server Home draws.
+                                  hasNetworkMenu={bootstrap.hasBlueskyAccount}
+                                  onUnauthorized={handleUnauthorized}
+                                />
+                              </div>
                             )}
                             {view === 'drafts' && (
                               <DraftsPage

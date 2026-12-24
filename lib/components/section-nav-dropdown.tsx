@@ -364,7 +364,7 @@ export const SectionNavDropdown: FC<SectionNavDropdownProps> = ({
 
   if (!indexUrl) {
     return (
-      <nav aria-label={label} className="mb-4 max-md:mb-5">
+      <nav aria-label={label} data-page-chrome="" className="mb-4 max-md:mb-5">
         {menu}
       </nav>
     )
@@ -377,7 +377,7 @@ export const SectionNavDropdown: FC<SectionNavDropdownProps> = ({
   // plus a visually hidden suffix, not an `aria-label` that might not contain
   // the visible text (WCAG 2.5.3).
   return (
-    <nav aria-label={label} className="mb-4 max-md:mb-5">
+    <nav aria-label={label} data-page-chrome="" className="mb-4 max-md:mb-5">
       <div className="flex min-w-0 items-center gap-2">
         <Link
           href={indexUrl}

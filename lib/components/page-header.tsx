@@ -263,6 +263,7 @@ export const PageHeader = ({
         />
       ) : null}
       <div
+        data-page-chrome=""
         className={cn(
           hasMobileBar
             ? 'md:sticky md:top-0 md:z-20 md:border-b md:bg-surface-chrome md:backdrop-blur'

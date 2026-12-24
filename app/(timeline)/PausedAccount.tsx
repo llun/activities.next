@@ -44,6 +44,7 @@ export const PausedAccount: FC<PausedCardProps & { children: ReactNode }> = ({
   if (!OPEN_PATHS.includes(pathname)) return <PausedCard {...card} />
   return (
     <main
+      data-page-slot=""
       id={MAIN_CONTENT_ID}
       className="mx-auto min-h-dvh w-full max-w-content px-4 pb-6 outline-none"
     >

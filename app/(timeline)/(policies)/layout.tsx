@@ -42,6 +42,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
     const hasCompactHeader = !plan || !isPausedAccess(plan.access)
     return (
       <div
+        data-page-slot="whole"
         className={cn(
           'md:pt-8 max-md:[&>article]:mt-6',
           hasCompactHeader && 'max-md:[&>article>h1]:hidden'
