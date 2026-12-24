@@ -376,6 +376,11 @@ describe('PostMenu saved post folder submenu', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^More actions/ })
+      ).toHaveFocus()
+    )
     const reopened = await openFolderSubmenu()
     expect(
       within(reopened).getByRole('menuitemradio', { name: 'Read later' })
