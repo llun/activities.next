@@ -120,6 +120,9 @@ export const Toast: FC<ToastProps> = ({
       aria-live={role === 'status' ? 'polite' : undefined}
       className={cn(
         'pointer-events-auto flex max-w-full items-center gap-3 rounded-lg border border-overlay-border bg-popover px-3.5 py-2.5 text-sm text-popover-foreground shadow-lg sm:max-w-lg',
+        // Plays once, when the card mounts: a new message keeps the element.
+        !inline &&
+          'animate-in fade-in-0 slide-in-from-bottom-2 animation-duration-(--motion-base) ease-(--ease-enter)',
         tone === 'dark' && 'dark',
         className
       )}

@@ -79,7 +79,7 @@ export const NewPostDialog: FC<NewPostDialogProps> = ({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           data-new-post-dialog=""
-          className="flex flex-col gap-0 p-0 sm:max-w-[640px] max-md:inset-0 max-md:h-dvh max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:border-0 max-md:pt-[env(safe-area-inset-top,0px)] max-md:pb-[env(safe-area-inset-bottom,0px)] max-md:data-[state=open]:zoom-in-100 max-md:data-[state=closed]:zoom-out-100 md:top-[12vh] md:max-h-[76vh] md:translate-y-0"
+          className="flex flex-col gap-0 p-0 sm:max-w-[640px] max-md:inset-0 max-md:h-dvh max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:border-0 max-md:pt-[env(safe-area-inset-top,0px)] max-md:pb-[env(safe-area-inset-bottom,0px)] max-md:data-[state=open]:slide-in-from-bottom-4 max-md:data-[state=open]:animation-duration-(--motion-slow) md:top-[12vh] md:max-h-[76vh] md:translate-y-0"
           showCloseButton={false}
           onOpenAutoFocus={(event) => {
             const field = node?.querySelector('textarea')

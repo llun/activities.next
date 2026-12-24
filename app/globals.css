@@ -504,6 +504,19 @@ html:has([data-gallery-wide]) {
   --heat-out-of-range: #4a4c52;
 }
 
+/* The app's motion: short, opacity plus a few px of travel, never a scale (it
+   blurs the square 1 px borders), and closing never slower than opening. The names
+   steer clear of Tailwind's own --ease-in and --ease-out. */
+:root {
+  --motion-fast: 100ms;
+  --motion-base: 150ms;
+  --motion-slow: 200ms;
+  /* A page's content settling in. */
+  --motion-page: 120ms;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
 /* The approved calendar timings (decisions.md, "Motion & scroll"). Only
    opacity and colour ever move; reduced motion drops smooth scrolling and the
    sheet's rise but keeps these brief fades. lib/components/fitness/calendar
@@ -516,8 +529,6 @@ html:has([data-gallery-wide]) {
   --fitness-t-dim: 150ms;
   /* Inline day details fade in. */
   --fitness-t-detail: 150ms;
-  /* Mobile day sheet: opacity plus a 16px rise, ease-out. */
-  --fitness-t-sheet: 200ms;
   /* Selected ring, and the annual scroller's edge fades. */
   --fitness-t-select: 100ms;
   --fitness-t-edge: 100ms;
