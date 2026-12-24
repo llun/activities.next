@@ -936,7 +936,7 @@ html:has([data-gallery-wide]) {
 
   /* The heart swells once when a member presses it to like a post. */
   .like-swell {
-    animation: like-swell var(--motion-base) ease-out;
+    animation: like-swell var(--motion-base) var(--ease-enter);
   }
 
   @keyframes like-swell {

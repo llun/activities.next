@@ -12,6 +12,7 @@ import {
 } from '@testing-library/react'
 
 import { getFavourites, likeStatus, undoLikeStatus } from '@/lib/client'
+import { createDeferred } from '@/lib/testing/deferred'
 import {
   StatusAnnounce,
   StatusNote,
@@ -213,13 +214,10 @@ describe('FavoritesTimeline', () => {
   })
 
   it('keeps a post that was liked again before its unlike was answered', async () => {
-    let answerUnlike = (_: boolean) => {}
-    ;(undoLikeStatus as jest.Mock).mockReturnValueOnce(
-      new Promise((resolve) => {
-        answerUnlike = resolve
-      })
-    )
-    ;(likeStatus as jest.Mock).mockResolvedValueOnce(true)
+    const unlike = createDeferred<boolean>()
+    const like = createDeferred<boolean>()
+    ;(undoLikeStatus as jest.Mock).mockReturnValueOnce(unlike.promise)
+    ;(likeStatus as jest.Mock).mockReturnValueOnce(like.promise)
     render(
       <FavoritesTimeline
         host="activities.local"
@@ -231,21 +229,16 @@ describe('FavoritesTimeline', () => {
     )
 
     const heart = screen.getByRole('button', { name: 'Unlike, 1 like' })
-    heart.focus()
     fireEvent.click(heart)
-    fireEvent.click(screen.getByRole('button', { name: 'Like' }))
-    await act(async () => answerUnlike(true))
-
-    expect(likeStatus).toHaveBeenCalledTimes(1)
+    fireEvent.click(heart)
+    await act(async () => unlike.resolve(true))
+    await waitFor(() => expect(likeStatus).toHaveBeenCalledTimes(1))
     expect(screen.queryByText('Removed from liked posts.')).toBeNull()
-    expect(
-      screen.getByRole('button', { name: 'Unlike, 1 like' })
-    ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Unlike, 1 like' })
-      ).toHaveFocus()
-    )
+    await act(async () => like.resolve(true))
+
+    expect(heart).toBeInTheDocument()
+    expect(heart).toHaveAccessibleName('Unlike, 1 like')
+    expect(screen.queryByText('Removed from liked posts.')).toBeNull()
   })
 
   it('keeps the Undo row and says so when liking again fails', async () => {

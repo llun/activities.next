@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { onTestFinished } from 'vitest'
 
 import { likeStatus, undoLikeStatus } from '@/lib/client'
@@ -192,11 +193,9 @@ describe('LikeButton', () => {
       await settle(unlike)
       expect(heart()).toHaveAccessibleName('Like')
       expect(requests()).toEqual([1, 1])
-      expect(changed.mock.calls.map(([, isLiked]) => isLiked)).toEqual([
-        true,
-        false
-      ])
-      expect(announced.mock.calls).toEqual([[true], [false]])
+      // Back where it began: nothing for the page to follow.
+      expect(changed).not.toHaveBeenCalled()
+      expect(announced).not.toHaveBeenCalled()
     })
 
     it('sends nothing more when the presses come back to the same answer', async () => {
@@ -232,6 +231,30 @@ describe('LikeButton', () => {
       expect(screen.queryByTestId('like-error')).not.toBeInTheDocument()
       await act(async () => {})
       expect(heart()).toHaveAccessibleName('Like')
+    })
+
+    it('keeps the message when the page follows the like that was saved', async () => {
+      const { like, unlike } = holdRequests()
+      const Page = () => {
+        const [shown, setShown] = useState(status)
+        return (
+          <LikeButton
+            currentActor={currentActor}
+            status={shown}
+            onLikeChanged={(_, isActorLiked) =>
+              setShown({ ...shown, isActorLiked, totalLikes: 1 })
+            }
+          />
+        )
+      }
+      render(<Page />)
+
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      await settle(like)
+      await settle(unlike, false)
+      expect(heart()).toHaveAccessibleName('Unlike, 1 like')
+      expect(screen.getByTestId('like-error')).toBeInTheDocument()
     })
 
     it('sends nothing more after a failure, whatever was pressed meanwhile', async () => {

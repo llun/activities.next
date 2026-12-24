@@ -1,7 +1,7 @@
 'use client'
 
 import { Loader2, Undo2 } from 'lucide-react'
-import { FC, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { FC, useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -25,47 +25,6 @@ interface Props {
    */
   rowStatusId: string
   className?: string
-}
-
-/** Moves focus that went with the row to the restored post's button. */
-const focusRestored = (
-  row: HTMLElement | null,
-  list: HTMLElement | null,
-  {
-    rowStatusId,
-    restoreFocusTo
-  }: Pick<Props, 'rowStatusId' | 'restoreFocusTo'>,
-  framesLeft = 5
-) => {
-  if (!list?.isConnected) return
-  const restored = Array.from(list.children).find(
-    (child) =>
-      child instanceof HTMLElement && child.dataset.statusId === rowStatusId
-  )
-  // Not rendered yet: look again on the next frame, a few times. A post
-  // that left the view (filed elsewhere) never comes back here.
-  if (!restored) {
-    if (framesLeft > 0) {
-      requestAnimationFrame(() =>
-        focusRestored(
-          row,
-          list,
-          { rowStatusId, restoreFocusTo },
-          framesLeft - 1
-        )
-      )
-    }
-    return
-  }
-  // Only take focus that went with the row; never pull it back from
-  // somewhere the person moved to while Undo was running.
-  const active = document.activeElement
-  if (active && active !== document.body && !row?.contains(active)) {
-    return
-  }
-  restored
-    .querySelector<HTMLElement>(`[data-post-action="${restoreFocusTo}"]`)
-    ?.focus()
 }
 
 /**
@@ -95,19 +54,6 @@ export const RemovedPostRow: FC<Props> = ({
     if (!active || active === document.body) undoRef.current?.focus()
   }, [])
 
-  // The post can come back without Undo: liked again by a second press before
-  // its unlike was answered. Focus that landed on Undo goes back to it too.
-  useLayoutEffect(() => {
-    const row = rowRef.current
-    const list = row?.parentElement ?? null
-    return () => {
-      if (!row?.contains(document.activeElement)) return
-      requestAnimationFrame(() =>
-        focusRestored(row, list, { rowStatusId, restoreFocusTo })
-      )
-    }
-  }, [rowStatusId, restoreFocusTo])
-
   const undo = async () => {
     if (pending) return
     setPending(true)
@@ -118,7 +64,32 @@ export const RemovedPostRow: FC<Props> = ({
     const list = row?.parentElement ?? null
     try {
       await onUndo()
-      focusRestored(row, list, { rowStatusId, restoreFocusTo })
+      const focusRestored = (framesLeft: number) => {
+        if (!list?.isConnected) return
+        const restored = Array.from(list.children).find(
+          (child) =>
+            child instanceof HTMLElement &&
+            child.dataset.statusId === rowStatusId
+        )
+        // Not rendered yet: look again on the next frame, a few times. A post
+        // that left the view (filed elsewhere) never comes back here.
+        if (!restored) {
+          if (framesLeft > 0) {
+            requestAnimationFrame(() => focusRestored(framesLeft - 1))
+          }
+          return
+        }
+        // Only take focus that went with the row; never pull it back from
+        // somewhere the person moved to while Undo was running.
+        const active = document.activeElement
+        if (active && active !== document.body && !row?.contains(active)) {
+          return
+        }
+        restored
+          .querySelector<HTMLElement>(`[data-post-action="${restoreFocusTo}"]`)
+          ?.focus()
+      }
+      focusRestored(5)
     } catch {
       setFailed(true)
       setPending(false)

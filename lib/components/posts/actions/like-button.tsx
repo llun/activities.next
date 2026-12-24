@@ -1,5 +1,6 @@
 import { Heart } from 'lucide-react'
 import { FC, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { likeStatus, undoLikeStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
@@ -83,23 +84,29 @@ export const LikeButton: FC<LikeButtonProps> = ({
   const [isSwelling, setIsSwelling] = useState(false)
   const [error, setError] = useDismissingError()
   const offline = useIsOffline()
-  // The liked state as last known, read after a request so a like that was
-  // already in place (another button for the same post got there first) is not
-  // reported again and counted twice.
-  const likedRef = useRef(status.isActorLiked)
   // The running request, which later presses steer instead of starting another.
-  const requestRef = useRef<{ statusId: string; wanted: boolean } | null>(null)
+  // `known` is what the page last knew: a like that was already in place
+  // (another button for the same post got there first) is not reported again
+  // and counted twice.
+  const requestRef = useRef<{
+    statusId: string
+    wanted: boolean
+    known: boolean
+  } | null>(null)
 
   useEffect(() => {
-    likedRef.current = status.isActorLiked
     setConfirmed({
       isActorLiked: status.isActorLiked,
       totalLikes: status.totalLikes
     })
     setError(null)
-    if (requestRef.current && requestRef.current.statusId !== status.id) {
+    const request = requestRef.current
+    if (request?.statusId === status.id) {
+      request.known = status.isActorLiked
+    } else if (request) {
       requestRef.current = null
       setWanted(null)
+      setIsSwelling(false)
     }
   }, [status.id, status.isActorLiked, status.totalLikes, setError])
 
@@ -119,33 +126,40 @@ export const LikeButton: FC<LikeButtonProps> = ({
       return
     }
 
-    const request = { statusId: status.id, wanted: nextWanted }
+    const request = {
+      statusId: status.id,
+      wanted: nextWanted,
+      known: confirmed.isActorLiked
+    }
     requestRef.current = request
     // False once this button shows another post.
     const isCurrent = () => requestRef.current === request
+    let answer: boolean | null = null
+    let failure: string | null = null
     for (;;) {
       const isLiked = request.wanted
-      const failure = await requestLike(status.id, isLiked)
-      if (failure !== null) {
-        if (isCurrent()) setError(failure)
-        break
-      }
+      failure = await requestLike(status.id, isLiked)
+      if (failure !== null) break
 
-      const isChange = !isCurrent() || likedRef.current !== isLiked
-      if (isCurrent()) {
-        likedRef.current = isLiked
-        setConfirmed((previous) => withLike(previous, isLiked))
-      }
-      if (isChange) {
-        onLikeChanged?.(status, isLiked)
-        announceLikeChanged({ statusId: status.id, isLiked })
-      }
+      answer = isLiked
+      if (isCurrent()) setConfirmed((previous) => withLike(previous, isLiked))
       if (request.wanted === isLiked) break
     }
 
+    // The page hears where the presses ended, not each step: Liked posts swaps
+    // the post for an Undo row on an unlike, even one already taken back.
+    if (answer !== null && answer !== request.known) {
+      const isLiked = answer
+      // Rendered before the error below, which new props would clear.
+      flushSync(() => {
+        onLikeChanged?.(status, isLiked)
+        announceLikeChanged({ statusId: status.id, isLiked })
+      })
+    }
     if (isCurrent()) {
       requestRef.current = null
       setWanted(null)
+      setError(failure)
     }
   }
 

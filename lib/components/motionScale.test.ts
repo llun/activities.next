@@ -62,6 +62,19 @@ describe('Motion scale', () => {
     expect(offenders).toEqual([])
   })
 
+  it('swells the liked heart, the one scale, in the agreed time', () => {
+    const css = fs.readFileSync(
+      path.join(process.cwd(), 'app/globals.css'),
+      'utf8'
+    )
+    expect(css).toMatch(
+      /\.like-swell \{\s*animation: like-swell var\(--motion-base\)/
+    )
+    expect(css).toMatch(
+      /@keyframes like-swell \{\s*50% \{\s*transform: scale\(1\.18\);/
+    )
+  })
+
   it('keeps the agreed times and curves', () => {
     const css = fs.readFileSync(
       path.join(process.cwd(), 'app/globals.css'),
