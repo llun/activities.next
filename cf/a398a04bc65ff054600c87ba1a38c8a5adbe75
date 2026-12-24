@@ -1,0 +1,21 @@
+docs/architecture.md
+  s_88b1f8de27ff56::t_bf7c02b213d6d5 1936
+lib/components/motionScale.test.ts
+  s_88b1f8de27ff56::t_a6ea21cbcbd816 12,47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cfa398a04bc65ff054600c87ba1a38c8a5adbe75",
+  "prompts": {},
+  "sessions": {
+    "s_88b1f8de27ff56": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9806557f-7c98-4145-b192-c195db08b81f",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
