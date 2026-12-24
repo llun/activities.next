@@ -9,8 +9,7 @@ const SOURCE_ROOTS = ['app', 'lib']
 const ZOOM_CLASS = /(?<![\w-])-?zoom-(?:in|out)(?!\w)[^\s'"`]*/g
 // The same scale written with the core utility on an overlay's open or closed
 // state. A `scale-*` on hover or press is not an overlay's motion.
-const STATE_SCALE_CLASS =
-  /data-\[state=[a-z-]+\]:(?:[\w-]+:)*-?scale-[^\s'"`]+/g
+const STATE_SCALE_CLASS = /data-\[state=(?:open|closed)\]:-?scale-[^\s'"`]+/g
 
 const collectFiles = (directory: string): string[] =>
   fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -45,7 +44,7 @@ describe('Motion scale', () => {
     ])
     expect(
       scaleClasses(
-        `'cursor-zoom-in hover:cursor-zoom-out group-hover:scale-[1.02]' // zoom-in-95`
+        `'cursor-zoom-in hover:cursor-zoom-out group-hover:scale-[1.02] data-[state=open]:active:scale-95' // zoom-in-95`
       )
     ).toEqual([])
   })
