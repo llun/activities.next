@@ -68,7 +68,7 @@ describe('Motion scale', () => {
       'utf8'
     )
     expect(css).toMatch(
-      /\.like-swell \{\s*animation: like-swell var\(--motion-base\)/
+      /\.like-swell \{\s*animation: like-swell var\(--motion-base\) var\(--ease-enter\);/
     )
     expect(css).toMatch(
       /@keyframes like-swell \{\s*50% \{\s*transform: scale\(1\.18\);/

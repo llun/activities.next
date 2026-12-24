@@ -132,8 +132,6 @@ export const LikeButton: FC<LikeButtonProps> = ({
       known: confirmed.isActorLiked
     }
     requestRef.current = request
-    // False once this button shows another post.
-    const isCurrent = () => requestRef.current === request
     let answer: boolean | null = null
     let failure: string | null = null
     for (;;) {
@@ -142,7 +140,6 @@ export const LikeButton: FC<LikeButtonProps> = ({
       if (failure !== null) break
 
       answer = isLiked
-      if (isCurrent()) setConfirmed((previous) => withLike(previous, isLiked))
       if (request.wanted === isLiked) break
     }
 
@@ -156,11 +153,17 @@ export const LikeButton: FC<LikeButtonProps> = ({
         announceLikeChanged({ statusId: status.id, isLiked })
       })
     }
-    if (isCurrent()) {
-      requestRef.current = null
+    // This button shows another post by now.
+    if (requestRef.current !== request) return
+    requestRef.current = null
+    // Rendered at once: a press right after this starts from what it reads.
+    flushSync(() => {
+      setConfirmed((previous) =>
+        withLike(previous, answer ?? previous.isActorLiked)
+      )
       setWanted(null)
       setError(failure)
-    }
+    })
   }
 
   const { showCounts } = usePlaybackPreferences()

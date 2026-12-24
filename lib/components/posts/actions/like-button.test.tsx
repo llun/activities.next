@@ -257,6 +257,42 @@ describe('LikeButton', () => {
       expect(screen.getByTestId('like-error')).toBeInTheDocument()
     })
 
+    it('keeps a saved like when an older count comes in and the unlike fails', async () => {
+      const { like, unlike } = holdRequests()
+      const { rerender } = render(
+        <LikeButton currentActor={currentActor} status={status} />
+      )
+      fireEvent.click(heart())
+      fireEvent.click(heart())
+      await settle(like)
+      rerender(
+        <LikeButton
+          currentActor={currentActor}
+          status={{ ...status, totalLikes: 6 }}
+        />
+      )
+      await settle(unlike, false)
+      expect(heart()).toHaveAccessibleName('Unlike, 7 likes')
+    })
+
+    it('is ready for the next press the moment it has settled', async () => {
+      const { like } = holdRequests()
+      ;(likeStatus as jest.Mock).mockResolvedValueOnce(true)
+      render(<LikeButton currentActor={currentActor} status={status} />)
+      fireEvent.click(heart())
+
+      // Inside act React holds back every render but a flushed one, as a
+      // browser may until after a press that was already waiting.
+      await act(async () => {
+        like.resolve(false)
+        await new Promise((resolve) => setTimeout(resolve))
+        expect(heart()).toHaveAccessibleName('Like')
+        heart().click()
+      })
+      expect(requests()).toEqual([2, 0])
+      expect(heart()).toHaveAccessibleName('Unlike, 1 like')
+    })
+
     it('sends nothing more after a failure, whatever was pressed meanwhile', async () => {
       const { like } = holdRequests()
       render(<LikeButton currentActor={currentActor} status={status} />)
