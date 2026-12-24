@@ -413,7 +413,7 @@ describe('Post', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Like' }))
 
-    expect(screen.getByRole('button', { name: 'Like' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Unlike, 1 like' })).toBeEnabled()
 
     rerender(
       <Post
@@ -430,8 +430,8 @@ describe('Post', () => {
     )
 
     expect(
-      await screen.findByRole('button', { name: 'Like, 4 likes' })
-    ).toBeDisabled()
+      await screen.findByRole('button', { name: 'Unlike, 5 likes' })
+    ).toBeEnabled()
     expect(likeStatus).toHaveBeenCalledTimes(1)
 
     await act(async () => {

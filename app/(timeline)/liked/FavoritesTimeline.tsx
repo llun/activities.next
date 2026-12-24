@@ -78,49 +78,50 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
     () => new Set()
   )
 
-  const onLikeChanged = useCallback(
-    (status: StatusNote | StatusPoll, isLiked: boolean) => {
-      if (!isLiked) {
-        setUnlikedIds((previous) => new Set(previous).add(status.id))
-        setCurrentStatuses((previousStatuses) =>
-          updateMatchingStatus(previousStatuses, status.id, (target) => ({
-            ...target,
-            isActorLiked: false
-          }))
-        )
-      } else {
-        setCurrentStatuses((previousStatuses) =>
-          updateMatchingStatus(previousStatuses, status.id, (target) => ({
-            ...target,
-            isActorLiked: isLiked,
-            totalLikes: target.totalLikes + 1
-          }))
-        )
-      }
-    },
-    []
-  )
-
-  const undoUnlike = useCallback(async (statusId: string) => {
-    if (!(await likeStatus({ statusId }))) {
-      throw new Error('Could not like the post again')
-    }
-    // Rendered at once, so the restored post is in place when the Undo row
-    // moves focus to its heart.
-    flushSync(() => {
-      setCurrentStatuses((previousStatuses) =>
-        updateMatchingStatus(previousStatuses, statusId, (target) => ({
-          ...target,
-          isActorLiked: true
-        }))
-      )
-      setUnlikedIds((previous) => {
-        const next = new Set(previous)
-        next.delete(statusId)
-        return next
-      })
+  // The count never moved: a post unliked here is not shown.
+  const restoreLiked = useCallback((statusId: string) => {
+    setCurrentStatuses((previousStatuses) =>
+      updateMatchingStatus(previousStatuses, statusId, (target) => ({
+        ...target,
+        isActorLiked: true
+      }))
+    )
+    setUnlikedIds((previous) => {
+      const next = new Set(previous)
+      next.delete(statusId)
+      return next
     })
   }, [])
+
+  const onLikeChanged = useCallback(
+    (status: StatusNote | StatusPoll, isLiked: boolean) => {
+      // Liked again by a second press before the unlike was answered.
+      if (isLiked) {
+        restoreLiked(status.id)
+        return
+      }
+      setUnlikedIds((previous) => new Set(previous).add(status.id))
+      setCurrentStatuses((previousStatuses) =>
+        updateMatchingStatus(previousStatuses, status.id, (target) => ({
+          ...target,
+          isActorLiked: false
+        }))
+      )
+    },
+    [restoreLiked]
+  )
+
+  const undoUnlike = useCallback(
+    async (statusId: string) => {
+      if (!(await likeStatus({ statusId }))) {
+        throw new Error('Could not like the post again')
+      }
+      // Rendered at once, so the restored post is in place when the Undo row
+      // moves focus to its heart.
+      flushSync(() => restoreLiked(statusId))
+    },
+    [restoreLiked]
+  )
 
   const renderReplacement = useCallback(
     (status: Status) => {

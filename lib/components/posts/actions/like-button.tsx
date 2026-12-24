@@ -30,6 +30,40 @@ interface LikeButtonProps {
   size?: 'default' | 'compact'
 }
 
+/** Sends one like or unlike; answers what to tell the member if it fails. */
+const requestLike = async (
+  statusId: string,
+  isLiked: boolean
+): Promise<string | null> => {
+  const failureMessage = isLiked
+    ? 'Failed to like post. Please try again.'
+    : 'Failed to unlike post. Please try again.'
+  try {
+    const success = isLiked
+      ? await likeStatus({ statusId })
+      : await undoLikeStatus({ statusId })
+    return success === false ? failureMessage : null
+  } catch (caught) {
+    return caught instanceof ApiRequestError && caught.message
+      ? caught.message
+      : failureMessage
+  }
+}
+
+interface LikeState {
+  isActorLiked: boolean
+  totalLikes: number
+}
+
+/** The same post liked or not by the member, its count following. */
+const withLike = (state: LikeState, isActorLiked: boolean): LikeState => ({
+  isActorLiked,
+  totalLikes: Math.max(
+    0,
+    state.totalLikes + Number(isActorLiked) - Number(state.isActorLiked)
+  )
+})
+
 export const LikeButton: FC<LikeButtonProps> = ({
   currentActor,
   status,
@@ -38,26 +72,82 @@ export const LikeButton: FC<LikeButtonProps> = ({
   errorAlign = 'start',
   size = 'default'
 }) => {
-  const [{ isActorLiked, totalLikes }, setLikeState] = useState({
+  // What the server last said, in the props or in answer to a press.
+  const [confirmed, setConfirmed] = useState<LikeState>({
     isActorLiked: status.isActorLiked,
     totalLikes: status.totalLikes
   })
-  const [isLoading, setIsLoading] = useState<boolean>(false)
+  // What the member's last press asked for, shown while a request runs, over
+  // whatever new props say meanwhile.
+  const [wanted, setWanted] = useState<boolean | null>(null)
+  const [isSwelling, setIsSwelling] = useState(false)
   const [error, setError] = useDismissingError()
   const offline = useIsOffline()
   // The liked state as last known, read after a request so a like that was
   // already in place (another button for the same post got there first) is not
-  // announced again and counted twice.
+  // reported again and counted twice.
   const likedRef = useRef(status.isActorLiked)
+  // The running request, which later presses steer instead of starting another.
+  const requestRef = useRef<{ statusId: string; wanted: boolean } | null>(null)
 
   useEffect(() => {
     likedRef.current = status.isActorLiked
-    setLikeState({
+    setConfirmed({
       isActorLiked: status.isActorLiked,
       totalLikes: status.totalLikes
     })
     setError(null)
+    if (requestRef.current && requestRef.current.statusId !== status.id) {
+      requestRef.current = null
+      setWanted(null)
+    }
   }, [status.id, status.isActorLiked, status.totalLikes, setError])
+
+  const { isActorLiked, totalLikes } = withLike(
+    confirmed,
+    wanted ?? confirmed.isActorLiked
+  )
+
+  const press = async () => {
+    const running = requestRef.current
+    const nextWanted = !(running?.wanted ?? isActorLiked)
+    setWanted(nextWanted)
+    setIsSwelling(nextWanted)
+    setError(null)
+    if (running) {
+      running.wanted = nextWanted
+      return
+    }
+
+    const request = { statusId: status.id, wanted: nextWanted }
+    requestRef.current = request
+    // False once this button shows another post.
+    const isCurrent = () => requestRef.current === request
+    for (;;) {
+      const isLiked = request.wanted
+      const failure = await requestLike(status.id, isLiked)
+      if (failure !== null) {
+        if (isCurrent()) setError(failure)
+        break
+      }
+
+      const isChange = !isCurrent() || likedRef.current !== isLiked
+      if (isCurrent()) {
+        likedRef.current = isLiked
+        setConfirmed((previous) => withLike(previous, isLiked))
+      }
+      if (isChange) {
+        onLikeChanged?.(status, isLiked)
+        announceLikeChanged({ statusId: status.id, isLiked })
+      }
+      if (request.wanted === isLiked) break
+    }
+
+    if (isCurrent()) {
+      requestRef.current = null
+      setWanted(null)
+    }
+  }
 
   const { showCounts } = usePlaybackPreferences()
   const isOwnPost = status.actorId === currentActor?.id
@@ -81,9 +171,6 @@ export const LikeButton: FC<LikeButtonProps> = ({
     : shownLikes > 0
       ? `${likeVerb}, ${countText}`
       : likeVerb
-  const failureMessage = isActorLiked
-    ? 'Failed to unlike post. Please try again.'
-    : 'Failed to like post. Please try again.'
 
   return (
     <span className="relative inline-flex items-center justify-center">
@@ -92,7 +179,6 @@ export const LikeButton: FC<LikeButtonProps> = ({
           data-post-action="like"
           title={offline ? undefined : likeLabel}
           aria-label={likeLabel}
-          disabled={isLoading}
           aria-disabled={offline || isOwnPost || undefined}
           className={cn(
             ACTION_BUTTON_CLASS,
@@ -101,61 +187,22 @@ export const LikeButton: FC<LikeButtonProps> = ({
               'aria-disabled:cursor-default aria-disabled:opacity-100 hover:bg-transparent',
             isActorLiked ? 'text-like-text' : 'hover:text-like-icon'
           )}
-          onClick={async (e) => {
+          onClick={(e) => {
             e.stopPropagation()
-            if (isOwnPost || isLoading) return
+            if (isOwnPost) return
             if (offline) {
               setError(OFFLINE_MESSAGE)
               return
             }
-
-            setIsLoading(true)
-            setError(null)
-            try {
-              const nextIsActorLiked = !isActorLiked
-              const success = isActorLiked
-                ? await undoLikeStatus({ statusId: status.id })
-                : await likeStatus({ statusId: status.id })
-
-              if (success === false) {
-                setError(failureMessage)
-                return
-              }
-
-              const changed = likedRef.current !== nextIsActorLiked
-              likedRef.current = nextIsActorLiked
-              setLikeState((prev) => {
-                if (prev.isActorLiked === nextIsActorLiked) return prev
-
-                return {
-                  isActorLiked: nextIsActorLiked,
-                  totalLikes: nextIsActorLiked
-                    ? prev.totalLikes + 1
-                    : Math.max(0, prev.totalLikes - 1)
-                }
-              })
-              onLikeChanged?.(status, nextIsActorLiked)
-              if (changed) {
-                announceLikeChanged({
-                  statusId: status.id,
-                  isLiked: nextIsActorLiked
-                })
-              }
-            } catch (caught) {
-              setError(
-                caught instanceof ApiRequestError && caught.message
-                  ? caught.message
-                  : failureMessage
-              )
-            } finally {
-              setIsLoading(false)
-            }
+            void press()
           }}
         >
           <Heart
             className={cn('h-4 w-4', {
-              'fill-current text-like-icon': isActorLiked
+              'fill-current text-like-icon': isActorLiked,
+              'like-swell': isSwelling
             })}
+            onAnimationEnd={() => setIsSwelling(false)}
           />
           {shownLikes > 0 && <span>{shownLikes}</span>}
         </button>

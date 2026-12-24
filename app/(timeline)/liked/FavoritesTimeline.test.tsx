@@ -212,6 +212,35 @@ describe('FavoritesTimeline', () => {
     expect(screen.getByRole('button', { name: /Unlike/ })).toBeInTheDocument()
   })
 
+  it('keeps a post that was liked again before its unlike was answered', async () => {
+    let answerUnlike = (_: boolean) => {}
+    ;(undoLikeStatus as jest.Mock).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerUnlike = resolve
+      })
+    )
+    ;(likeStatus as jest.Mock).mockResolvedValueOnce(true)
+    render(
+      <FavoritesTimeline
+        host="activities.local"
+        currentActor={actor}
+        currentTime={currentTime}
+        statuses={[favouritedStatus]}
+        initialNextMaxFavouriteId={null}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlike, 1 like' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Like' }))
+    await act(async () => answerUnlike(true))
+
+    expect(likeStatus).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Removed from liked posts.')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Unlike, 1 like' })
+    ).toBeInTheDocument()
+  })
+
   it('keeps the Undo row and says so when liking again fails', async () => {
     ;(likeStatus as jest.Mock).mockResolvedValue(false)
     render(
