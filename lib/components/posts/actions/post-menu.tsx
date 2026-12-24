@@ -328,6 +328,8 @@ export const PostMenu: FC<Props> = ({
   const translation = useTranslationContext()
   const [menuOpen, setMenuOpen] = useState(false)
   const deferredSelectRef = useRef<(() => void) | null>(null)
+  const ownButtonRef = useRef<HTMLButtonElement>(null)
+  const menuButtonRef = triggerRef ?? ownButtonRef
   const [dialog, setDialog] = useState<ActiveDialog>(null)
   // Mounted from the first report on, so it can animate closed.
   const [reportMounted, setReportMounted] = useState(false)
@@ -815,7 +817,7 @@ export const PostMenu: FC<Props> = ({
       >
         <DropdownMenuTrigger asChild>
           <button
-            ref={triggerRef}
+            ref={menuButtonRef}
             type="button"
             className={cn(
               'flex size-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground pointer-coarse:size-11',
@@ -836,9 +838,10 @@ export const PostMenu: FC<Props> = ({
             const deferred = deferredSelectRef.current
             if (!deferred) return
             deferredSelectRef.current = null
-            // The action opens its own surface and focuses it; pulling focus
-            // back to the ⋯ trigger here would undo that.
+            // The action opens its own surface and focuses it. Focus the ⋯
+            // button first, so a dialog it opens gives focus back there.
             event.preventDefault()
+            menuButtonRef.current?.focus()
             deferred()
           }}
         >

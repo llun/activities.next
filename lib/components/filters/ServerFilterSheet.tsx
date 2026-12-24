@@ -1,6 +1,5 @@
 'use client'
 
-import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { type FC, useEffect, useRef, useState } from 'react'
 
 import { RadioCard } from '@/lib/components/surface/RadioCard'
@@ -10,6 +9,7 @@ import {
   Dialog,
   DialogOverlay,
   DialogPortal,
+  DialogSurface,
   DialogTitle
 } from '@/lib/components/ui/dialog'
 import { RadioGroup } from '@/lib/components/ui/radio-group'
@@ -60,7 +60,7 @@ export const ServerFilterSheet: FC<ServerFilterSheetProps> = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPortal>
         <DialogOverlay />
-        <DialogPrimitive.Content
+        <DialogSurface
           aria-describedby={undefined}
           className="bg-background dark:bg-card data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-4 motion-reduce:data-[state=open]:slide-in-from-bottom-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-48px)] w-full flex-col rounded-none border-t border-overlay-border animation-duration-(--motion-slow) ease-(--ease-enter) data-[state=closed]:animation-duration-(--motion-fast) data-[state=closed]:ease-(--ease-exit) outline-none sm:hidden"
         >
@@ -172,7 +172,7 @@ export const ServerFilterSheet: FC<ServerFilterSheetProps> = ({
               </fieldset>
             </div>
           </div>
-        </DialogPrimitive.Content>
+        </DialogSurface>
       </DialogPortal>
     </Dialog>
   )

@@ -1,6 +1,5 @@
 'use client'
 
-import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { type FC, useEffect, useRef, useState } from 'react'
 
@@ -9,6 +8,7 @@ import {
   Dialog,
   DialogOverlay,
   DialogPortal,
+  DialogSurface,
   DialogTitle
 } from '@/lib/components/ui/dialog'
 import { Switch } from '@/lib/components/ui/switch'
@@ -140,7 +140,7 @@ export const GalleryMediaFilterSheet: FC<GalleryMediaFilterSheetProps> = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPortal>
         <DialogOverlay />
-        <DialogPrimitive.Content
+        <DialogSurface
           aria-describedby={undefined}
           className="bg-background dark:bg-card data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-4 motion-reduce:data-[state=open]:slide-in-from-bottom-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-48px)] w-full flex-col rounded-none border-t border-overlay-border animation-duration-(--motion-slow) ease-(--ease-enter) data-[state=closed]:animation-duration-(--motion-fast) data-[state=closed]:ease-(--ease-exit) outline-none"
         >
@@ -384,7 +384,7 @@ export const GalleryMediaFilterSheet: FC<GalleryMediaFilterSheetProps> = ({
               ) : null}
             </div>
           </div>
-        </DialogPrimitive.Content>
+        </DialogSurface>
       </DialogPortal>
     </Dialog>
   )

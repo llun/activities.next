@@ -48,6 +48,56 @@ function DialogOverlay({
   )
 }
 
+/**
+ * The control a dialog opening now goes back to: what has focus, or for a
+ * menu's row, which goes away with its menu, the button that opened the menu.
+ */
+const findOpener = () => {
+  let opener = document.activeElement
+  let menu = opener?.closest('[role="menu"]')
+  while (menu) {
+    opener = document.getElementById(menu.getAttribute('aria-labelledby') ?? '')
+    menu = opener?.closest('[role="menu"]')
+  }
+  return opener
+}
+
+/**
+ * `DialogPrimitive.Content` that gives keyboard focus back when it closes.
+ * Radix only returns focus to a `DialogTrigger`, and most dialogs here open
+ * from state, so theirs would drop to the page. A sheet with a look of its own
+ * uses this in place of the primitive. An `onCloseAutoFocus` that calls
+ * `preventDefault()` places focus itself.
+ */
+function DialogSurface({
+  onCloseAutoFocus,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  // The portal mounts this as the dialog opens. Read before the commit: an
+  // `autoFocus` field inside takes focus ahead of every effect here.
+  const [opener] = React.useState(findOpener)
+  return (
+    <DialogPrimitive.Content
+      onCloseAutoFocus={(event) => {
+        onCloseAutoFocus?.(event)
+        if (event.defaultPrevented) return
+        // Not a control that went away meanwhile, and not when the page has
+        // already moved focus somewhere else on purpose.
+        if (
+          !(opener instanceof HTMLElement) ||
+          opener === document.body ||
+          !document.activeElement?.contains(opener)
+        ) {
+          return
+        }
+        event.preventDefault()
+        opener.focus({ preventScroll: true })
+      }}
+      {...props}
+    />
+  )
+}
+
 function DialogContent({
   className,
   children,
@@ -60,7 +110,7 @@ function DialogContent({
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay ref={useRemovalFade()} />
-      <DialogPrimitive.Content
+      <DialogSurface
         ref={useRemovalFade(ref)}
         data-slot="dialog-content"
         className={cn(
@@ -84,7 +134,7 @@ function DialogContent({
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}
-      </DialogPrimitive.Content>
+      </DialogSurface>
     </DialogPortal>
   )
 }
@@ -161,6 +211,7 @@ export {
   DialogHeader,
   DialogOverlay,
   DialogPortal,
+  DialogSurface,
   DialogTitle,
   DialogTrigger
 }
