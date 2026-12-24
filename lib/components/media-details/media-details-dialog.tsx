@@ -39,6 +39,7 @@ import {
   updateMediaDetails,
   updateNote
 } from '@/lib/client'
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { MediaAlbumsControl } from '@/lib/components/gallery/MediaAlbumsControl'
 import { PhotoEditPreview } from '@/lib/components/photo-editor/PhotoEditPreview'
 import type { EditedPosts } from '@/lib/components/photo-editor/PhotoEditorDialog'
@@ -72,6 +73,7 @@ import {
   STALE_PLACE_LOOKUP_MS,
   STALE_SUBJECT_LOOKUP_MS
 } from '@/lib/services/medias/lookupStaleness'
+import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
 import type {
   MediaDetailsEntity,
   MediaStorageSaveFileOutput
@@ -1560,6 +1562,13 @@ export const MediaDetailsDialog: FC<Props> = ({
                     <>
                       <TriangleAlert className="size-6" aria-hidden="true" />
                       <span>Upload failed</span>
+                      {isStorageFullMessage(item.upload.error ?? '') ? (
+                        <span>
+                          <StorageFullText>
+                            {item.upload.error ?? ''}
+                          </StorageFullText>
+                        </span>
+                      ) : null}
                     </>
                   )}
                 </div>

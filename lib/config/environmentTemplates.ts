@@ -77,6 +77,10 @@ export const PAID_SIGN_UP_ENV = {
   email: 'ACTIVITIES_EMAIL_*'
 }
 
+/** Not in that list: a plan can be sold without extra storage. */
+export const EXTRA_STORAGE_PRICES_ENV =
+  'ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR'
+
 const MEDIA_STORAGE_FILESYSTEM_FIELDS: EnvTemplateField[] = [
   {
     name: 'ACTIVITIES_MEDIA_STORAGE_PATH',

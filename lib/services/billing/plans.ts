@@ -28,6 +28,13 @@ export type PlanLimits = {
   maxProfiles: number
 }
 
+/**
+ * Extra storage is sold in steps on top of any plan, billed with it. Its price
+ * in Stripe is for one step.
+ */
+export const EXTRA_STORAGE_STEP_BYTES = 5 * GIGABYTE
+export const MAX_EXTRA_STORAGE_STEPS = 20
+
 export const PLAN_LIMITS: Record<BillingPlan, PlanLimits> = {
   shared: {
     storageBytes: 5 * GIGABYTE,

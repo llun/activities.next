@@ -17,6 +17,11 @@ import {
 import { logger } from '@/lib/utils/logger'
 
 import { StripeError, requestStripe } from './request'
+import {
+  SubscriptionItem,
+  readExtraStorage,
+  splitSubscriptionItems
+} from './subscriptionItems'
 
 const SECOND_MS = 1000
 /** Money back in full for this long after a payment. */
@@ -33,28 +38,20 @@ const Subscription = z.object({
   cancel_at_period_end: z.boolean(),
   cancel_at: z.number().nullish(),
   ended_at: z.number().nullish(),
-  latest_invoice: reference,
   metadata: z.record(z.string(), z.string()).nullish(),
-  items: z.object({
-    data: z
-      .array(
-        z.object({
-          current_period_end: z.number().nullish(),
-          price: z.object({
-            id: z.string(),
-            recurring: z.object({ interval: z.string() }).nullish()
-          })
-        })
-      )
-      .min(1)
-  })
+  items: z.object({ data: z.array(SubscriptionItem).min(1) })
 })
 type Subscription = z.infer<typeof Subscription>
 
 const Invoices = z.object({
-  data: z.array(z.object({ amount_paid: z.number() }))
+  data: z.array(
+    z.object({
+      id: z.string(),
+      amount_paid: z.number(),
+      billing_reason: z.string().nullish()
+    })
+  )
 })
-const Invoice = z.object({ created: z.number() })
 const InvoicePayments = z.object({
   data: z.array(
     z.object({
@@ -122,7 +119,7 @@ const getPlan = ({
   plan: BillingPlan
   interval: BillingInterval | null
 } | null => {
-  const [{ price }] = items.data
+  const { price } = splitSubscriptionItems(items.data, metadata).plan
   const { prices } = getBillingConfig()
   const plan =
     BILLING_PLANS.find((name) =>
@@ -138,14 +135,18 @@ const getPlan = ({
 }
 
 // Counted anew each time, over every subscription the customer had, so an
-// event that arrives twice counts once.
+// event that arrives twice counts once. A change in between (extra storage) is
+// not a period.
 const countPaidPeriods = async (customer: string): Promise<number> => {
   const { data } = await requestStripe('GET', 'invoices', Invoices, {
     customer,
     status: 'paid',
     limit: 100
   })
-  return data.filter((invoice) => invoice.amount_paid > 0).length
+  return data.filter(
+    ({ amount_paid: amount, billing_reason: reason }) =>
+      amount > 0 && reason !== 'subscription_update'
+  ).length
 }
 
 // A payment method that takes days (a bank debit) makes the subscription
@@ -205,7 +206,7 @@ const refund = async (
   }
 }
 
-// Pays back a payment of the last 14 days, then ends the subscription. In that
+// Pays back what was paid in the last 14 days, then ends the subscription. In that
 // order, so a failure in between is tried again while it still reads as live.
 const refundAndCancel = async (
   database: Database,
@@ -214,25 +215,23 @@ const refundAndCancel = async (
   reason: string
 ) => {
   let refunded = 0
-  if (subscription.latest_invoice) {
-    const id = subscription.latest_invoice
-    const invoice = await requestStripe(
+  const { data: invoices } = await requestStripe('GET', 'invoices', Invoices, {
+    subscription: subscription.id,
+    status: 'paid',
+    created: { gte: Math.floor((Date.now() - REFUND_MS) / SECOND_MS) },
+    limit: 100
+  })
+  for (const { id } of invoices) {
+    const { data } = await requestStripe(
       'GET',
-      `invoices/${encodeURIComponent(id)}`,
-      Invoice
+      'invoice_payments',
+      InvoicePayments,
+      { invoice: id, status: 'paid' }
     )
-    if (Date.now() - invoice.created * SECOND_MS < REFUND_MS) {
-      const { data } = await requestStripe(
-        'GET',
-        'invoice_payments',
-        InvoicePayments,
-        { invoice: id, status: 'paid' }
-      )
-      for (const { payment } of data) {
-        if (!payment.payment_intent) continue
-        if (await refund(database, accountId, payment.payment_intent)) {
-          refunded += 1
-        }
+    for (const { payment } of data) {
+      if (!payment.payment_intent) continue
+      if (await refund(database, accountId, payment.payment_intent)) {
+        refunded += 1
       }
     }
   }
@@ -336,7 +335,9 @@ const apply = async (
   // plan that lapsed.
   const neverPaid =
     status === 'canceled' && paidPeriods === 0 && row?.status === 'pending'
-  const [item] = subscription.items.data
+  const { items, metadata } = subscription
+  const { plan: item } = splitSubscriptionItems(items.data, metadata)
+  const extraStorage = readExtraStorage(items.data, metadata)
 
   if (live && row?.lapseNotice === 'delete_final') {
     // Paid at the last moment: call off what the sweep scheduled. Before the
@@ -362,6 +363,8 @@ const apply = async (
     cancelAtPeriodEnd:
       subscription.cancel_at_period_end || Boolean(subscription.cancel_at),
     paidPeriods,
+    extraStorage: extraStorage.now,
+    nextExtraStorage: extraStorage.next,
     ...(subscription.ended_at
       ? { lapsedAt: subscription.ended_at * SECOND_MS }
       : {})

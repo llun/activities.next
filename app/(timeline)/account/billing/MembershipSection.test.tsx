@@ -36,6 +36,7 @@ const renderSection = (
         ...plan
       }}
       price={{ amount: 1200, currency: 'USD' }}
+      nextPayment={null}
       hasPaymentPage
       {...props}
     />
@@ -53,6 +54,14 @@ describe('MembershipSection', () => {
     expect(screen.getByText('Paid')).toBeInTheDocument()
     expect(screen.getByText('Next payment')).toBeInTheDocument()
     expect(screen.getByText('23 Jan 2027')).toBeInTheDocument()
+  })
+
+  it('says what the next payment is, which can be more than the plan', () => {
+    renderSection({}, { nextPayment: { amount: 3600, currency: 'USD' } })
+    expect(screen.getByText('paid.example, $12 a year')).toBeInTheDocument()
+    expect(screen.getByText('Next payment').parentElement).toHaveTextContent(
+      /23 Jan 2027.*\$36/
+    )
   })
 
   it('still says how often it is paid when Stripe does not say how much', () => {

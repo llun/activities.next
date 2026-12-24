@@ -77,7 +77,8 @@ vi.mock('@/lib/services/medias/readStoredMedia', () => ({
 }))
 
 vi.mock('@/lib/services/medias/quota', () => ({
-  checkQuotaAvailable: vi.fn()
+  checkQuotaAvailable: vi.fn(),
+  describeStorageFull: async () => 'This does not fit in your storage.'
 }))
 
 vi.mock('@/lib/services/medias/uploadSizeLimit', () => ({
@@ -552,7 +553,7 @@ describe('/api/v1/media/[id]/edit', () => {
       const response = await save(id)
       expect(response.status).toBe(413)
       expect(await response.json()).toEqual({
-        error: 'Not enough storage left for the edited photo'
+        error: 'This does not fit in your storage.'
       })
       expect(saveEditedImage).not.toHaveBeenCalled()
     })

@@ -21,6 +21,7 @@ import {
   toShareFiles
 } from '@/lib/client/share-target/shareTargetDb'
 import { SHARE_PARAM } from '@/lib/client/share-target/useShareTargetIntake'
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { VisibilitySelector } from '@/lib/components/post-box/visibility-selector'
 import { ActorInfoBanner } from '@/lib/components/settings/ActorInfoBanner'
 import {
@@ -539,7 +540,9 @@ export function FitnessImport({ actorHandle }: FitnessImportProps) {
           )}
 
           {error && (
-            <Alert title="We couldn’t import these files">{error}</Alert>
+            <Alert title="We couldn’t import these files">
+              <StorageFullText>{error}</StorageFullText>
+            </Alert>
           )}
         </div>
       )}

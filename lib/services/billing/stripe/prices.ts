@@ -12,6 +12,11 @@ import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 import { requestStripe } from './request'
+import {
+  SubscriptionItem,
+  readExtraStorage,
+  splitSubscriptionItems
+} from './subscriptionItems'
 
 const PriceAnswer = z.object({
   active: z.boolean(),
@@ -53,18 +58,13 @@ const readPrice = async (
   }
 }
 
-/**
- * What the plan costs, as Stripe has it: the amounts are set there only. Null
- * when the prices are not set up or cannot be read right now. Kept for ten
- * minutes, so a changed amount shows within that time.
- */
-export const getPlanPrices = (
-  plan: BillingPlan
+const getPrices = (
+  what: BillingPlan | 'storage',
+  { month, year }: Record<BillingInterval, string | null>
 ): Promise<PlanPrices | null> => {
-  const { secretKey, prices } = getBillingConfig()
-  const { month, year } = prices[plan]
-  if (!secretKey || !month || !year) return Promise.resolve(null)
-
+  if (!getBillingConfig().secretKey || !month || !year) {
+    return Promise.resolve(null)
+  }
   const key = `${month} ${year}`
   const cached = cache.get(key)
   if (cached && cached.expiresAt > Date.now()) return cached.prices
@@ -79,7 +79,7 @@ export const getPlanPrices = (
       (error: unknown) => {
         logger.error({
           message: 'The prices of a plan could not be read from Stripe',
-          plan,
+          plan: what,
           err: toLoggableError(error)
         })
         entry.expiresAt = Date.now() + FAILURE_CACHE_MS
@@ -91,39 +91,82 @@ export const getPlanPrices = (
   return entry.prices
 }
 
+/**
+ * What the plan costs, as Stripe has it: the amounts are set there only. Null
+ * when the prices are not set up or cannot be read right now. Kept for ten
+ * minutes, so a changed amount shows within that time.
+ */
+export const getPlanPrices = (plan: BillingPlan): Promise<PlanPrices | null> =>
+  getPrices(plan, getBillingConfig().prices[plan])
+
+/** The same for one step of extra storage. */
+export const getStoragePrices = (): Promise<PlanPrices | null> =>
+  getPrices('storage', getBillingConfig().storagePrices)
+
+const MemberPrice = z.object({
+  id: z.string(),
+  unit_amount: z.number().int().nonnegative(),
+  currency: z.string().length(3)
+})
+
 const SubscriptionAnswer = z.object({
+  metadata: z.record(z.string(), z.string()).nullish(),
+  pending_update: z
+    .object({
+      subscription_items: z.array(SubscriptionItem.omit({ id: true })).nullish()
+    })
+    .nullish(),
+  latest_invoice: z.object({ hosted_invoice_url: z.url().nullish() }).nullish(),
   items: z.object({
-    data: z
-      .array(
-        z.object({
-          price: PriceAnswer.pick({ unit_amount: true, currency: true })
-        })
-      )
-      .min(1)
+    data: z.array(SubscriptionItem.extend({ price: MemberPrice })).min(1)
   })
 })
 
+export type MemberCharges = {
+  plan: PlanPrice
+  /** One step of extra storage; null for a member who has none. */
+  storageStep: PlanPrice | null
+  /** More storage that waits for a payment, on Stripe's page if it has one. */
+  pendingStorage: { steps: number; url: string | null } | null
+}
+
+const toPlanPrice = ({
+  unit_amount: amount,
+  currency
+}: z.infer<typeof MemberPrice>): PlanPrice => ({
+  amount,
+  currency: currency.toUpperCase()
+})
+
 /**
- * What a member pays, which stays the price of the day they signed up when the
- * plan costs something else now. Null when Stripe does not say.
+ * What a member pays, which stays the price of the day they bought it when it
+ * costs something else now. Null when Stripe does not say.
  */
-export const getMemberPrice = async (
+export const getMemberCharges = async (
   subscriptionId: string
-): Promise<PlanPrice | null> => {
+): Promise<MemberCharges | null> => {
   try {
-    const { items } = await requestStripe(
+    const answer = await requestStripe(
       'GET',
       `subscriptions/${encodeURIComponent(subscriptionId)}`,
-      SubscriptionAnswer
+      SubscriptionAnswer,
+      { expand: ['latest_invoice'] }
     )
-    const [{ price }] = items.data
+    const { items, metadata, pending_update: pending } = answer
+    const { plan, storage } = splitSubscriptionItems(items.data, metadata)
+    const url = answer.latest_invoice?.hosted_invoice_url ?? null
+    const { now } = readExtraStorage(items.data, metadata)
+    // Stripe does not say whether these are all items or only the changed ones.
+    const waiting = pending?.subscription_items ?? []
+    const steps = readExtraStorage([...waiting, ...items.data], metadata).next
     return {
-      amount: price.unit_amount,
-      currency: price.currency.toUpperCase()
+      plan: toPlanPrice(plan.price),
+      storageStep: storage && toPlanPrice(storage.price),
+      pendingStorage: steps > now ? { steps, url } : null
     }
   } catch (error) {
     logger.error({
-      message: 'The price a member pays could not be read from Stripe',
+      message: 'What a member pays could not be read from Stripe',
       subscriptionId,
       err: toLoggableError(error)
     })

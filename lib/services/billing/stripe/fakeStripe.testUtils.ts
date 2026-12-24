@@ -1,4 +1,8 @@
+import { DAY_MS } from '@/lib/services/billing/access'
+
 import type { StripeParams } from './request'
+
+type Extra = { id: string; price: string; quantity: number }
 
 type Subscription = {
   id: string
@@ -11,6 +15,10 @@ type Subscription = {
   invoice: string | null
   interval: string
   cancelAtPeriodEnd: boolean
+  /** The second thing it can hold: extra storage. */
+  extra: Extra | null
+  /** A change that waits for its invoice to be paid. */
+  pending: { extra: Extra | null; metadata: Record<string, string> } | null
 }
 
 type Invoice = {
@@ -19,6 +27,7 @@ type Invoice = {
   status: string
   created: number
   amountPaid: number
+  reason: string
   paymentIntent: string
 }
 
@@ -27,6 +36,14 @@ type Call = {
   path: string
   params: URLSearchParams
   headers: Record<string, string>
+}
+
+/** What every price of the fake costs. */
+export const UNIT_AMOUNT = 100
+
+const PERIOD_MS: Record<string, number> = {
+  month: 30 * DAY_MS,
+  year: 365 * DAY_MS
 }
 
 const seconds = (time: number) => Math.floor(time / 1000)
@@ -41,6 +58,11 @@ export const createFakeStripe = () => {
   const checkouts = new Map<string, StripeParams>()
   const refunds: string[] = []
   const unrefundable = new Set<string>()
+  // The next charge needs the member, as with a card that asks its bank.
+  let isPaymentHeld = false
+  // The next reads of a subscription answer with what it was before a change.
+  let staleReads = 0
+  let before: { id: string; body: object } | null = null
   const calls: Call[] = []
   let sequence = 0
   let failure: {
@@ -51,7 +73,30 @@ export const createFakeStripe = () => {
   } | null = null
   let beforeAnswer: ((call: Call) => Promise<void> | void) | null = null
 
-  const show = (subscription: Subscription) => ({
+  const showItems = (subscription: Subscription, extra: Extra | null) =>
+    [
+      {
+        id: `si_plan_${subscription.id}`,
+        price: subscription.price,
+        quantity: 1
+      },
+      ...(extra ? [extra] : [])
+    ].map(({ id, price, quantity }) => ({
+      id,
+      quantity,
+      current_period_start: seconds(
+        subscription.periodEnd - PERIOD_MS[subscription.interval]
+      ),
+      current_period_end: seconds(subscription.periodEnd),
+      price: {
+        id: price,
+        unit_amount: UNIT_AMOUNT,
+        currency: 'usd',
+        recurring: { interval: subscription.interval }
+      }
+    }))
+
+  const show = (subscription: Subscription, isExpanded = false) => ({
     id: subscription.id,
     object: 'subscription',
     status: subscription.status,
@@ -59,20 +104,69 @@ export const createFakeStripe = () => {
     cancel_at_period_end: subscription.cancelAtPeriodEnd,
     cancel_at: null,
     ended_at: subscription.endedAt && seconds(subscription.endedAt),
-    latest_invoice: subscription.invoice,
-    metadata: subscription.metadata,
-    items: {
-      data: [
-        {
-          current_period_end: seconds(subscription.periodEnd),
-          price: {
-            id: subscription.price,
-            recurring: { interval: subscription.interval }
+    latest_invoice:
+      isExpanded && subscription.invoice
+        ? {
+            id: subscription.invoice,
+            hosted_invoice_url: `https://pay.example/${subscription.invoice}`
           }
-        }
-      ]
-    }
+        : subscription.invoice,
+    pending_update: subscription.pending && {
+      subscription_items: showItems(subscription, subscription.pending.extra)
+    },
+    metadata: subscription.metadata,
+    items: { data: showItems(subscription, subscription.extra) }
   })
+
+  // One item more, with another number or gone.
+  const getChange = (
+    { extra }: Subscription,
+    params: URLSearchParams,
+    at: string
+  ) => {
+    const id = params.get(`${at}[0][id]`)
+    if (id && id !== extra?.id) throw new Error(`No such item: ${id}`)
+    if (params.get(`${at}[0][deleted]`) === 'true') return null
+    const quantity = Number(params.get(`${at}[0][quantity]`) ?? 1)
+    return extra && id
+      ? { ...extra, quantity }
+      : {
+          id: `si_extra_${++sequence}`,
+          price: params.get(`${at}[0][price]`)!,
+          quantity
+        }
+  }
+  // Half of the price, whatever the day: enough to tell charges apart.
+  const prorate = (from: Extra | null, to: Extra | null) =>
+    (((to?.quantity ?? 0) - (from?.quantity ?? 0)) * UNIT_AMOUNT) / 2
+
+  const change = (subscription: Subscription, params: URLSearchParams) => {
+    const metadata = { ...subscription.metadata }
+    for (const [name, value] of params) {
+      const key = name.match(/^metadata\[(.*)\]$/)?.[1]
+      if (key) metadata[key] = value
+    }
+    const extra = getChange(subscription, params, 'items')
+    const isCharged = params.get('proration_behavior') === 'always_invoice'
+    if (isCharged) {
+      const id = `in_${++sequence}`
+      invoices.set(id, {
+        customer: subscription.customer,
+        subscription: subscription.id,
+        status: isPaymentHeld ? 'open' : 'paid',
+        created: Date.now(),
+        amountPaid: prorate(subscription.extra, extra),
+        reason: 'subscription_update',
+        paymentIntent: `pi_${sequence}`
+      })
+      subscription.invoice = id
+      if (isPaymentHeld) {
+        subscription.pending = { extra, metadata }
+        return
+      }
+    }
+    Object.assign(subscription, { extra, metadata, pending: null })
+  }
   const missing = { status: 404, body: { error: { code: 'resource_missing' } } }
 
   const answer = ({ method, path, params }: Call) => {
@@ -84,7 +178,7 @@ export const createFakeStripe = () => {
         body: {
           data: [...subscriptions.values()]
             .filter(({ metadata }) => metadata.accountId === accountId)
-            .map(show)
+            .map((subscription) => show(subscription))
         }
       }
     }
@@ -96,26 +190,48 @@ export const createFakeStripe = () => {
         subscription.status = 'canceled'
         subscription.endedAt = Date.now()
       }
-      return { status: 200, body: show(subscription) }
+      const isExpanded = params.get('expand[0]') === 'latest_invoice'
+      if (method === 'POST') {
+        // Stripe takes no other change while one waits for its payment.
+        if (subscription.pending) return { status: 400, body: { error: {} } }
+        before = { id, body: show(subscription, isExpanded) }
+        change(subscription, params)
+      }
+      if (method === 'GET' && staleReads > 0 && before?.id === id) {
+        staleReads -= 1
+        return { status: 200, body: before.body }
+      }
+      return { status: 200, body: show(subscription, isExpanded) }
     }
-    if (resource === 'invoices' && id) {
-      const invoice = invoices.get(id)
-      if (!invoice) return missing
-      return { status: 200, body: { created: seconds(invoice.created) } }
+    if (path === 'invoices/create_preview') {
+      const subscription = subscriptions.get(params.get('subscription')!)
+      if (!subscription) return missing
+      const at = 'subscription_details[items]'
+      const amount = prorate(
+        subscription.extra,
+        getChange(subscription, params, at)
+      )
+      return { status: 200, body: { amount_due: amount, currency: 'usd' } }
     }
     if (resource === 'invoices') {
       return {
         status: 200,
         body: {
-          data: [...invoices.values()]
-            .filter((invoice) =>
-              (['customer', 'subscription', 'status'] as const).every(
-                (name) =>
-                  !params.has(name) || invoice[name] === params.get(name)
-              )
+          data: [...invoices]
+            .filter(
+              ([, invoice]) =>
+                (['customer', 'subscription', 'status'] as const).every(
+                  (name) =>
+                    !params.has(name) || invoice[name] === params.get(name)
+                ) &&
+                seconds(invoice.created) >= Number(params.get('created[gte]'))
             )
             .slice(0, Number(params.get('limit') ?? 10))
-            .map(({ amountPaid }) => ({ amount_paid: amountPaid }))
+            .map(([invoiceId, { amountPaid, reason }]) => ({
+              id: invoiceId,
+              amount_paid: amountPaid,
+              billing_reason: reason
+            }))
         }
       }
     }
@@ -228,7 +344,8 @@ export const createFakeStripe = () => {
           subscription: id,
           status: isPaid ? 'paid' : 'open',
           created: paidAt!,
-          amountPaid: 100,
+          amountPaid: UNIT_AMOUNT,
+          reason: 'subscription_create',
           paymentIntent: `pi_${sequence}`
         })
       }
@@ -242,10 +359,25 @@ export const createFakeStripe = () => {
         endedAt: null,
         invoice,
         interval,
-        cancelAtPeriodEnd: false
+        cancelAtPeriodEnd: false,
+        extra: null,
+        pending: null
       }
       subscriptions.set(id, subscription)
       return subscription
+    },
+    /** From now on a charge waits until `payHeld`. */
+    holdPayments: () => {
+      isPaymentHeld = true
+    },
+    /** After the next change, this many reads do not show it yet. */
+    readLate: (times: number) => {
+      staleReads = times
+    },
+    payHeld: (subscription: Subscription) => {
+      const invoice = invoices.get(subscription.invoice!)!
+      invoice.status = 'paid'
+      Object.assign(subscription, { ...subscription.pending, pending: null })
     },
     end: (subscription: Subscription) => {
       subscription.status = 'canceled'
@@ -272,6 +404,9 @@ export const createFakeStripe = () => {
       calls.length = 0
       failure = null
       beforeAnswer = null
+      isPaymentHeld = false
+      staleReads = 0
+      before = null
     }
   }
 }

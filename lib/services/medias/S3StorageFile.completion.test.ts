@@ -633,7 +633,7 @@ describe('S3FileStorage presigned upload completion', () => {
 
       await expect(
         completeUpload(original, 'image/jpeg', 'photo.jpg')
-      ).rejects.toThrow(/quota/i)
+      ).rejects.toThrow('This does not fit in your storage.')
 
       expect(putKeys()).toEqual([])
       expect(database.markMediaUploadVerified).not.toHaveBeenCalled()

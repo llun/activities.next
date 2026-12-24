@@ -22,7 +22,10 @@ import {
 } from '@/lib/services/accountImport/zip/testing/fixtures'
 import { publishActorUpdate } from '@/lib/services/actors/actorUpdate'
 import { saveMedia } from '@/lib/services/medias'
-import { MediaValidationError } from '@/lib/services/medias/errors'
+import {
+  MediaValidationError,
+  StorageFullError
+} from '@/lib/services/medias/errors'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import type { AccountImport } from '@/lib/types/domain/accountImport'
@@ -409,9 +412,7 @@ describe('account import profile and settings phases', () => {
     vi.mocked(saveMedia)
       .mockReset()
       .mockRejectedValue(
-        new MediaValidationError(
-          'Storage quota exceeded. Used: 1 bytes, Limit: 0 bytes'
-        )
+        new StorageFullError('This does not fit in your storage.')
       )
 
     const result = await runProfilePhase(

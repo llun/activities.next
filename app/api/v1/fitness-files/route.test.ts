@@ -208,6 +208,9 @@ describe('POST /api/v1/fitness-files', () => {
     const response = await POST(upload(), context)
 
     expect(response.status).toBe(413)
+    await expect(response.json()).resolves.toEqual({
+      error: 'This does not fit in your storage.'
+    })
   })
 
   it('answers 500 when no storage is configured', async () => {

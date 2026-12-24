@@ -3,6 +3,7 @@ import {
   type ExpectedActorOption,
   expectedActorHeaders,
   throwIfActorMismatch,
+  throwIfStorageFull,
   uploadFileToPresignedUrl
 } from '@/lib/client/media'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
@@ -101,6 +102,7 @@ export const uploadFitnessFile = async (
   })
 
   await throwIfActorMismatch(response)
+  await throwIfStorageFull(response)
   if (!response.ok) {
     const errorDetails = await parseApiError(
       response,
@@ -133,6 +135,7 @@ export const startFitnessImport = async (
     body: formData
   })
 
+  await throwIfStorageFull(response)
   if (!response.ok) {
     const errorDetails = await parseApiError(
       response,
@@ -169,6 +172,7 @@ export const createStravaArchivePresignedUrl = async (
     })
   })
   if (response.status === 404) return null
+  await throwIfStorageFull(response)
   if (!response.ok) {
     const errorDetails = await parseApiError(
       response,
@@ -241,6 +245,7 @@ export const startStravaArchiveImport = async (
     method: 'POST',
     body: formData
   })
+  await throwIfStorageFull(response)
   if (!response.ok) {
     throw new Error('Failed to start Strava archive import')
   }

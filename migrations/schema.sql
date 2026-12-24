@@ -244,7 +244,9 @@ CREATE TABLE public.billing_subscriptions (
     "lapseNotice" character varying(32),
     "eventAt" timestamp with time zone,
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "extraStorage" integer DEFAULT 0 NOT NULL,
+    "nextExtraStorage" integer DEFAULT 0 NOT NULL
 );
 
 CREATE TABLE public.blocks (

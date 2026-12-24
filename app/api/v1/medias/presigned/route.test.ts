@@ -183,6 +183,22 @@ describe('PATCH /api/v1/medias/presigned', () => {
       mockCurrentActor,
       'media-1'
     )
+    await expect(response.json()).resolves.toEqual({
+      error: 'Unprocessable entity'
+    })
+  })
+
+  it('says so when the cleaned image does not fit in the storage', async () => {
+    const error = 'This does not fit in your storage.'
+    mockCompletePresignedMediaUpload.mockRejectedValueOnce(
+      new PresignedUploadValidationError(error)
+    )
+    const response = await PATCH(
+      createRequest(JSON.stringify({ mediaId: 'media-1' })),
+      { params: Promise.resolve({}) }
+    )
+    expect(response.status).toBe(422)
+    await expect(response.json()).resolves.toEqual({ error })
   })
 })
 

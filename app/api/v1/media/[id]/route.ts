@@ -18,7 +18,10 @@ import {
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { AuthenticatedApiHandle } from '@/lib/services/guards/types'
 import { deleteMediaFile, saveMediaThumbnail } from '@/lib/services/medias'
-import { MediaValidationError } from '@/lib/services/medias/errors'
+import {
+  MediaValidationError,
+  StorageFullError
+} from '@/lib/services/medias/errors'
 import { getOwnerMediaAttachment } from '@/lib/services/medias/mediaDetails'
 import {
   MEDIA_DETAILS_REQUEST_KEYS,
@@ -501,7 +504,10 @@ const updateMediaHandler: AuthenticatedApiHandle<Params> = async (
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
-          data: ERROR_422,
+          data:
+            error instanceof StorageFullError
+              ? { error: error.message }
+              : ERROR_422,
           responseStatusCode: 422
         })
       }

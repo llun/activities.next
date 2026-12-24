@@ -45,7 +45,10 @@ import {
 } from '@/lib/services/medias/edit/refreshPostsForEditedMedia'
 import { MediaValidationError } from '@/lib/services/medias/errors'
 import { getOwnerMediaAttachment } from '@/lib/services/medias/mediaDetails'
-import { checkQuotaAvailable } from '@/lib/services/medias/quota'
+import {
+  checkQuotaAvailable,
+  describeStorageFull
+} from '@/lib/services/medias/quota'
 import { readStoredImage } from '@/lib/services/medias/readStoredMedia'
 import { STORED_MASK_MAX_LONG_EDGE } from '@/lib/services/medias/storedImagePipeline'
 import { MediaStorageSaveFileOutput } from '@/lib/services/medias/types'
@@ -82,7 +85,6 @@ const editSaves = createWindowCounter({
 export const ERROR_RECORD_NOT_FOUND = 'Record not found'
 export const ERROR_TOO_MANY_EDITS = 'Too many edits. Try again later.'
 export const ERROR_SIZE_MISMATCH = 'Edited image size does not match the recipe'
-export const ERROR_NO_STORAGE = 'Not enough storage left for the edited photo'
 export const ERROR_NOT_CHECKED =
   'Photos cannot be checked right now. Try again in a few minutes'
 export const ERROR_NOTHING_TO_REVERT = 'Nothing to revert'
@@ -782,7 +784,9 @@ export const saveMediaEdit = async ({
     file.size
   )
   const quota = await checkQuotaAvailable(database, actor, uploadBytes)
-  if (!quota.available) return fail(413, ERROR_NO_STORAGE)
+  if (!quota.available) {
+    return fail(413, await describeStorageFull(database, actor))
+  }
 
   // The client renders the edit, so it can be any picture at all.
   try {

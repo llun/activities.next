@@ -1,10 +1,12 @@
 import { Camera, MapPin, RotateCw, X } from 'lucide-react'
 import { FC, useEffect, useId, useRef } from 'react'
 
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { getSubjectChoices } from '@/lib/components/media-details/subjectChoices'
 import { MediaStripEdges } from '@/lib/components/posts/MediaStripEdges'
 import { useMediaStripScroll } from '@/lib/components/posts/useMediaStripScroll'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
+import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
 import type { MediaDetailsEntity } from '@/lib/services/medias/types'
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import { cn } from '@/lib/utils'
@@ -205,6 +207,11 @@ export const ComposerAttachmentTiles: FC<Props> = ({
       behavior: reducedMotion ? 'auto' : 'smooth'
     })
   }, [attachments, clientKeys, uploadErrors])
+
+  // Said once under the row: it holds for every file that comes after.
+  const storageFull = attachments
+    .map(({ id }) => uploadErrors[id] ?? '')
+    .find(isStorageFullMessage)
 
   useEffect(() => {
     const target = focusAfterRemoveRef.current
@@ -411,6 +418,11 @@ export const ComposerAttachmentTiles: FC<Props> = ({
           />
         ) : null}
       </div>
+      {storageFull ? (
+        <p role="alert" className="mt-2 text-xs text-destructive-text">
+          <StorageFullText>{storageFull}</StorageFullText>
+        </p>
+      ) : null}
       <p className="mt-2 text-xs text-muted-foreground">
         Select an item to review its details.
       </p>

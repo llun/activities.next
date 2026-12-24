@@ -4,6 +4,7 @@ import {
   MAX_HEIGHT,
   MAX_WIDTH
 } from '@/lib/services/medias/constants'
+import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { resizeImage } from '@/lib/utils/resizeImage'
 
@@ -37,7 +38,12 @@ export const uploadProfileImage = async (
     const result = await uploadAttachment(resizedFile)
     if (!result) return { error: 'Failed to upload image. Please try again.' }
     return { url: result.url }
-  } catch {
-    return { error: 'Failed to upload image. Please try again.' }
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error && isStorageFullMessage(error.message)
+          ? error.message
+          : 'Failed to upload image. Please try again.'
+    }
   }
 }

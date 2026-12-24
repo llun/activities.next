@@ -7,7 +7,9 @@ const NOW = Date.UTC(2027, 0, 31)
 
 const databaseWith = (subscription: Partial<BillingSubscription> | null) => ({
   getBillingSubscription: vi.fn(
-    async () => subscription as BillingSubscription | null
+    async () =>
+      subscription &&
+      ({ extraStorage: 0, ...subscription } as BillingSubscription)
   )
 })
 
@@ -47,6 +49,18 @@ describe('getAccountEntitlements', () => {
       plan: 'shared',
       limits: PLAN_LIMITS.shared,
       access: 'read_only'
+    })
+  })
+
+  it('adds the extra storage that was bought to the plan', async () => {
+    const { limits } = await getAccountEntitlements(
+      databaseWith({ plan: 'shared', status: 'active', extraStorage: 3 }),
+      'account',
+      NOW
+    )
+    expect(limits).toEqual({
+      ...PLAN_LIMITS.shared,
+      storageBytes: PLAN_LIMITS.shared.storageBytes + 15 * 1024 ** 3
     })
   })
 })

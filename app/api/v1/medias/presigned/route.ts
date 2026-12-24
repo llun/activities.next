@@ -12,6 +12,8 @@ import {
   getPresignedUrl,
   supportsPresignedUploads
 } from '@/lib/services/medias'
+import { StorageFullError } from '@/lib/services/medias/errors'
+import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
 import { PresigedMediaInput } from '@/lib/services/medias/types'
 import { exceedsMaxMediaUploadSize } from '@/lib/services/medias/uploadSizeLimit'
 import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
@@ -114,7 +116,10 @@ export const POST = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
-        data: ERROR_422,
+        data:
+          error instanceof StorageFullError
+            ? { error: error.message }
+            : ERROR_422,
         responseStatusCode: 422
       })
     }
@@ -168,7 +173,9 @@ export const PATCH = traceApiRoute(
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
-          data: ERROR_422,
+          data: isStorageFullMessage(error.message)
+            ? { error: error.message }
+            : ERROR_422,
           responseStatusCode: 422
         })
       }

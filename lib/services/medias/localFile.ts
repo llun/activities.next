@@ -25,7 +25,7 @@ import {
   getImageOutputFormatDetail
 } from './imageOutputFormat'
 import { getMediaFileUrl } from './mediaFileUrl'
-import { checkQuotaAvailable } from './quota'
+import { requireQuota } from './quota'
 import { saveMediaFile } from './saveMediaFile'
 import { assertStorageFilePath, resolveStorageFilePath } from './storagePath'
 import {
@@ -180,16 +180,7 @@ export class LocalFileStorage implements MediaStorage {
 
     // Enforce the account quota like saveFile, so a thumbnail replacement can't
     // push usage past the limit.
-    const quotaCheck = await checkQuotaAvailable(
-      this._database,
-      actor,
-      file.size
-    )
-    if (!quotaCheck.available) {
-      throw new MediaValidationError(
-        `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
-      )
-    }
+    await requireQuota(this._database, actor, file.size)
 
     await checkUploads(this._database, actor, [file])
 
@@ -220,16 +211,7 @@ export class LocalFileStorage implements MediaStorage {
     // are not metered afterwards: usage is counter-based and those counters are
     // maintained alongside `medias` rows, which a rendition has none of. Keep
     // renditions few and small.
-    const quotaCheck = await checkQuotaAvailable(
-      this._database,
-      actor,
-      file.size
-    )
-    if (!quotaCheck.available) {
-      throw new MediaValidationError(
-        `Storage quota exceeded. Used: ${quotaCheck.used} bytes, Limit: ${quotaCheck.limit} bytes`
-      )
-    }
+    await requireQuota(this._database, actor, file.size)
 
     const { outputInfo, path, contentType } = await this._saveImageFile(file, {
       format

@@ -17,6 +17,7 @@ import {
   FitnessFileSchema
 } from '@/lib/services/fitness-files/types'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
+import { describeStorageFull } from '@/lib/services/medias/quota'
 import { logger } from '@/lib/utils/logger'
 import {
   HTTP_STATUS,
@@ -153,7 +154,7 @@ export const POST = traceApiRoute(
         return errorResponse(
           req,
           HTTP_STATUS.PAYLOAD_TOO_LARGE,
-          "This recording doesn't fit in your storage quota."
+          await describeStorageFull(database, currentActor)
         )
       }
       logger.error({

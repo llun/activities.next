@@ -4,13 +4,13 @@ import { saveFitnessFile } from '@/lib/services/fitness-files'
 import { QuotaExceededError } from '@/lib/services/fitness-files/errors'
 import { FitnessFileSchema } from '@/lib/services/fitness-files/types'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
+import { describeStorageFull } from '@/lib/services/medias/quota'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
   ERROR_400,
-  ERROR_413,
   ERROR_500,
   apiResponse,
   defaultOptions
@@ -117,7 +117,7 @@ export const POST = traceApiRoute(
         return apiResponse({
           req,
           allowedMethods: CORS_HEADERS,
-          data: ERROR_413,
+          data: { error: await describeStorageFull(database, currentActor) },
           responseStatusCode: 413
         })
       }

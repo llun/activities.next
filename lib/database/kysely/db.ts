@@ -261,8 +261,10 @@ export interface BillingSubscriptions {
   createdAt: WithDefault<Timestamp>
   currentPeriodEnd: Nullable<Timestamp>
   eventAt: Nullable<Timestamp>
+  extraStorage: WithDefault<number>
   lapseNotice: Nullable<string>
   lapsedAt: Nullable<Timestamp>
+  nextExtraStorage: WithDefault<number>
   paidPeriods: WithDefault<number>
   plan: string
   provider: string

@@ -13,7 +13,10 @@ import { Section } from '@/lib/components/surface/Section'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 import type { AccountPlan } from '@/lib/services/billing/accountPlan'
-import { describePlanPrice } from '@/lib/services/billing/planPrice'
+import {
+  describePlanPrice,
+  formatPlanPrice
+} from '@/lib/services/billing/planPrice'
 import type { PlanPrice } from '@/lib/services/billing/plans'
 
 interface Props {
@@ -31,6 +34,8 @@ interface Props {
   >
   /** What they pay; null when Stripe does not say. */
   price: PlanPrice | null
+  /** What the next payment is, with extra storage; null when not known. */
+  nextPayment: PlanPrice | null
   /** Whether Stripe has a page of this member's payments. */
   hasPaymentPage: boolean
 }
@@ -54,6 +59,7 @@ export const MembershipSection: FC<Props> = ({
   serverName,
   plan,
   price,
+  nextPayment,
   hasPaymentPage
 }) => {
   const checkout = useBillingRedirect(() =>
@@ -141,6 +147,9 @@ export const MembershipSection: FC<Props> = ({
           ) : plan.currentPeriodEnd !== null && !hasEnded && !isRetrying ? (
             <Row label={plan.cancelAtPeriodEnd ? 'Ends on' : 'Next payment'}>
               <FormattedTime value={plan.currentPeriodEnd} />
+              {nextPayment && !plan.cancelAtPeriodEnd
+                ? `, ${formatPlanPrice(nextPayment)}`
+                : null}
             </Row>
           ) : null}
           {hasPaymentPage && !isGranted ? (

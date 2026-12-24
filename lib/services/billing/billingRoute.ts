@@ -16,6 +16,7 @@ import {
 } from '@/lib/utils/response'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
+import type { ExtraStorageRefusal } from './stripe/extraStorage'
 import { StripeError } from './stripe/request'
 
 const METHODS = [HttpMethod.enum.POST]
@@ -26,6 +27,29 @@ export const refuseBilling = (
   status: StatusCode,
   error: string
 ): BillingAnswer => ({ data: { error }, status })
+
+const STORAGE_REFUSALS: Record<ExtraStorageRefusal, [StatusCode, string]> = {
+  'not-paid': [
+    HTTP_STATUS.CONFLICT,
+    'Extra storage can only be changed while your plan is paid and goes on.'
+  ],
+  'not-sold': [
+    HTTP_STATUS.SERVICE_UNAVAILABLE,
+    'Extra storage cannot be bought right now.'
+  ],
+  outdated: [
+    HTTP_STATUS.CONFLICT,
+    'Your storage changed since this price was shown. Reload the page and choose again.'
+  ],
+  waiting: [
+    HTTP_STATUS.CONFLICT,
+    'A payment for your storage is still open. Pay it, or wait a day until it is called off.'
+  ]
+}
+
+export const refuseExtraStorage = (
+  reason: ExtraStorageRefusal
+): BillingAnswer => refuseBilling(...STORAGE_REFUSALS[reason])
 
 /**
  * A route the member manages the own plan through: signed in on the web, and
@@ -39,7 +63,13 @@ export const billingRoute = (
     req: NextRequest,
     context: { database: Database; currentActor: Actor; accountId: string }
   ) => Promise<BillingAnswer>,
-  options: { allowModerationBlocked?: boolean } = {}
+  {
+    checkRateLimit = checkBillingRateLimit,
+    ...options
+  }: {
+    allowModerationBlocked?: boolean
+    checkRateLimit?: typeof checkBillingRateLimit
+  } = {}
 ) =>
   AuthenticatedGuard(
     async (req, { database, currentActor }) => {
@@ -59,7 +89,7 @@ export const billingRoute = (
       if (!accountId || !getBillingConfig().secretKey) {
         return answer(refuseBilling(HTTP_STATUS.NOT_FOUND, 'Not Found'))
       }
-      const rateLimit = await checkBillingRateLimit(req, accountId)
+      const rateLimit = await checkRateLimit(req, accountId)
       if (!rateLimit.allowed) {
         return apiRateLimitedResponse(req, rateLimit.retryAfterSeconds, METHODS)
       }

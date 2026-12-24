@@ -119,6 +119,27 @@ describe('client media module', () => {
     })
   })
 
+  it.each([413, 422])(
+    'passes on that an upload does not fit in the storage (%i)',
+    async (status) => {
+      const error = 'This does not fit in your storage.'
+      vi.mocked(getMediaWidthAndHeight).mockResolvedValue({
+        width: 1,
+        height: 1
+      })
+      fetchMock.mockResponse(JSON.stringify({ error }), { status })
+      const media = new File(['media'], 'photo.png', { type: 'image/png' })
+      await expect(uploadMedia({ media })).rejects.toMatchObject({
+        message: error,
+        status
+      })
+      await expect(createUploadPresignedUrl({ media })).rejects.toMatchObject({
+        message: error,
+        status
+      })
+    }
+  )
+
   describe('createUploadPresignedUrl', () => {
     it('creates presigned URL on 200', async () => {
       fetchMock.mockResponseOnce(JSON.stringify(presignedResponse), {
@@ -267,6 +288,18 @@ describe('client media module', () => {
   })
 
   describe('uploadAttachment', () => {
+    it('asks only once when the file does not fit in the storage', async () => {
+      const error = 'This does not fit in your storage.'
+      fetchMock
+        .mockResponseOnce(JSON.stringify(presignedResponse), { status: 200 })
+        .mockResponseOnce('', { status: 200 })
+        .mockResponseOnce(JSON.stringify({ error }), { status: 422 })
+      await expect(
+        uploadAttachment(new File(['x'], 'photo.png', { type: 'image/png' }))
+      ).rejects.toThrow(error)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    })
+
     it('retries presigned upload completion after the file PUT succeeds', async () => {
       fetchMock
         .mockResponseOnce(JSON.stringify(presignedResponse), { status: 200 })

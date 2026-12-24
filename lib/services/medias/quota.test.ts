@@ -3,12 +3,21 @@ import {
   databaseBeforeAll,
   getTestDatabaseTable
 } from '@/lib/database/testUtils'
-import { PLAN_LIMITS } from '@/lib/services/billing/plans'
+import {
+  MAX_EXTRA_STORAGE_STEPS,
+  PLAN_LIMITS
+} from '@/lib/services/billing/plans'
 import { seedDatabase } from '@/lib/stub/database'
 import { DatabaseSeed } from '@/lib/stub/scenarios/database'
 
 import { DEFAULT_QUOTA_PER_ACCOUNT } from './constants'
-import { checkQuotaAvailable, getServerQuotaLimit } from './quota'
+import { StorageFullError } from './errors'
+import {
+  checkQuotaAvailable,
+  describeStorageFull,
+  getServerQuotaLimit,
+  requireQuota
+} from './quota'
 
 vi.mock('@/lib/config')
 
@@ -128,6 +137,48 @@ describe('Quota Service', () => {
 
         expect(result.available).toBe(true)
         expect(result.limit).toBe(PLAN_LIMITS.shared.storageBytes)
+      })
+
+      it('tells only who can buy more storage where to get it', async () => {
+        mockGetConfig.mockReturnValue({
+          mediaStorage: { quotaPerAccount: 0 }
+        } as unknown as ReturnType<typeof getConfig>)
+        const actor = actors.empty
+        const full = 'This does not fit in your storage.'
+        const more = `${full} You can get more under Plan & payment.`
+        await expect(requireQuota(database, actor, 1)).rejects.toThrow(
+          new StorageFullError(full)
+        )
+
+        const { account } = (await database.getActorFromId({ id: actor.id }))!
+        await database.saveBillingSubscription({
+          accountId: account!.id,
+          plan: 'shared',
+          status: 'active',
+          provider: 'stripe',
+          providerSubscriptionId: `sub_${account!.id}`
+        })
+        // Nobody can buy it while it has no price.
+        await expect(describeStorageFull(database, actor)).resolves.toBe(full)
+        vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'pm')
+        vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'py')
+        await expect(describeStorageFull(database, actor)).resolves.toBe(more)
+        await expect(
+          requireQuota(database, actor, PLAN_LIMITS.shared.storageBytes + 1)
+        ).rejects.toThrow(new StorageFullError(more))
+        await expect(requireQuota(database, actor, 1)).resolves.toBeUndefined()
+        // Nor can who has all there is to buy.
+        await database.saveBillingSubscription({
+          accountId: account!.id,
+          plan: 'shared',
+          status: 'active',
+          provider: 'stripe',
+          providerSubscriptionId: `sub_${account!.id}`,
+          extraStorage: MAX_EXTRA_STORAGE_STEPS,
+          nextExtraStorage: MAX_EXTRA_STORAGE_STEPS
+        })
+        await expect(describeStorageFull(database, actor)).resolves.toBe(full)
+        vi.unstubAllEnvs()
       })
 
       it('counts both original and thumbnail bytes', async () => {

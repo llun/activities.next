@@ -12,7 +12,10 @@ import { getServedHostConfig } from '@/lib/services/domains/servedDomainSnapshot
 import { publishPlaceLookup } from '@/lib/services/gallery/lookups/publishLookups'
 import { getGallerySettingsOrDefaults } from '@/lib/services/gallery/uploadMediaDetails'
 import { saveMedia } from '@/lib/services/medias'
-import { MediaValidationError } from '@/lib/services/medias/errors'
+import {
+  MediaValidationError,
+  StorageFullError
+} from '@/lib/services/medias/errors'
 import { getStoredMediaExtension } from '@/lib/services/medias/fileName'
 import { buildOwnerMediaDetails } from '@/lib/services/medias/mediaDetails'
 import { getMediaPathFromFileUrl } from '@/lib/services/medias/mediaFileUrl'
@@ -239,7 +242,7 @@ export const handleSyncMediaUpload = async (
       return apiResponse({
         req,
         allowedMethods: corsHeaders,
-        data: ERROR_422,
+        data: e instanceof StorageFullError ? { error: e.message } : ERROR_422,
         responseStatusCode: 422
       })
     }

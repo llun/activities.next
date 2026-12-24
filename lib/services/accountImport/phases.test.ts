@@ -23,7 +23,10 @@ import {
 } from '@/lib/services/accountImport/zip/testing/fixtures'
 import { isLocalFederationDomain } from '@/lib/services/federation/domainPolicy'
 import { saveMedia } from '@/lib/services/medias'
-import { MediaValidationError } from '@/lib/services/medias/errors'
+import {
+  MediaValidationError,
+  StorageFullError
+} from '@/lib/services/medias/errors'
 import { uploadImageFixture } from '@/lib/services/medias/uploadImage.fixture'
 import { TEST_DOMAIN } from '@/lib/stub/const'
 import { seedDatabase } from '@/lib/stub/database'
@@ -1041,9 +1044,7 @@ describe('account import phases', () => {
   it('skips a media item when the account is over its storage quota', async () => {
     const { context } = await workingMediaPhaseContext('import-media-quota')
     vi.mocked(saveMedia).mockRejectedValue(
-      new MediaValidationError(
-        'Storage quota exceeded. Used: 10 bytes, Limit: 5 bytes'
-      )
+      new StorageFullError('This does not fit in your storage.')
     )
 
     const result = await runMastodonMediaPhase(

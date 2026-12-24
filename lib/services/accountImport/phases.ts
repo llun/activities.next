@@ -76,7 +76,10 @@ import {
   ACCEPTED_FILE_TYPES,
   ACCEPTED_IMAGE_TYPES
 } from '@/lib/services/medias/constants'
-import { MediaValidationError } from '@/lib/services/medias/errors'
+import {
+  MediaValidationError,
+  StorageFullError
+} from '@/lib/services/medias/errors'
 import { sanitizeStoredFileName } from '@/lib/services/medias/fileName'
 import { readValidThumbnail } from '@/lib/services/medias/thumbnailInput'
 import { MediaSchema } from '@/lib/services/medias/types'
@@ -1110,17 +1113,14 @@ const handleMediaItemError = async (
       progress,
       item,
       'skipped',
-      isQuotaExceededError(error) ? 'media_quota_exceeded' : 'media_invalid'
+      error instanceof StorageFullError
+        ? 'media_quota_exceeded'
+        : 'media_invalid'
     )
     return
   }
   await handleItemError(context, progress, item, error)
 }
-
-// The quota verdict is the fixed prefix saveMedia's quota check raises with;
-// the numbers after it never reach a row.
-const isQuotaExceededError = (error: Error) =>
-  error.message.startsWith('Storage quota exceeded')
 
 const checkCancelled = async (context: AccountImportPhaseContext) => {
   const current = await context.database.getAccountImport({
@@ -2355,9 +2355,10 @@ const importProfileImage = async (
     if (error instanceof MediaValidationError) {
       return {
         state: 'skipped',
-        reason: isQuotaExceededError(error)
-          ? 'media_quota_exceeded'
-          : 'media_invalid'
+        reason:
+          error instanceof StorageFullError
+            ? 'media_quota_exceeded'
+            : 'media_invalid'
       }
     }
     throw error

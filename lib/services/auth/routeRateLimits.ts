@@ -52,6 +52,8 @@ export const PASSWORD_CHANGE_LIMIT = 10
 export const SIGN_UP_LIMIT = 25
 export const BILLING_ACCOUNT_LIMIT = 20
 export const BILLING_IP_LIMIT = 40
+export const BILLING_QUOTE_ACCOUNT_LIMIT = 60
+export const BILLING_QUOTE_IP_LIMIT = 120
 
 const digest = (value: string) =>
   createHash('sha256').update(value).digest('hex')
@@ -215,6 +217,27 @@ export const checkBillingRateLimit = async (
 
 export const checkSignUpRateLimit = async (req: NextRequest) =>
   consumeByIp('sign-up-ip', SIGN_UP_LIMIT, FIVE_MINUTES_MS, req)
+
+// Only asks Stripe what something would cost. Counted apart, so that who looks
+// at every size can still buy one.
+export const checkBillingQuoteRateLimit = async (
+  req: NextRequest,
+  accountId: string
+): Promise<WindowCounterResult> => {
+  const byAccount = await consumeValue(
+    'billing-quote-account',
+    accountId,
+    BILLING_QUOTE_ACCOUNT_LIMIT,
+    ONE_HOUR_MS
+  )
+  if (!byAccount.allowed) return byAccount
+  return consumeByIp(
+    'billing-quote-ip',
+    BILLING_QUOTE_IP_LIMIT,
+    ONE_HOUR_MS,
+    req
+  )
+}
 
 export const resetRouteRateLimitsForTests = async () => {
   const database = getDatabase()

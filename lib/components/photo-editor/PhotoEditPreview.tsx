@@ -11,6 +11,7 @@ import {
   getMediaEdit,
   revertMediaEdit
 } from '@/lib/client/mediaEdit'
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
@@ -217,7 +218,12 @@ export const PhotoEditPreview: FC<Props> = ({ item, children, onEdited }) => {
           title={`Saved. ${skipped} ${skipped === 1 ? "post couldn't" : "posts couldn't"} be updated.`}
         />
       ) : null}
-      {revertError ? <Alert className="mt-2" title={revertError} /> : null}
+      {revertError ? (
+        <Alert
+          className="mt-2"
+          title={<StorageFullText>{revertError}</StorageFullText>}
+        />
+      ) : null}
 
       {open ? (
         <PhotoEditorDialog

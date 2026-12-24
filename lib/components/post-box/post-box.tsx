@@ -49,6 +49,7 @@ import {
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
 import { getMediaAttachmentCap } from '@/lib/client/share-target/classify'
 import { stageShareFiles } from '@/lib/client/share-target/shareTargetDb'
+import { StorageFullText } from '@/lib/components/billing/StorageFullText'
 import {
   loadLinkedBlueskyAccount,
   useLinkedBlueskyAccount
@@ -3163,7 +3164,7 @@ export const PostBox: FC<Props> = ({
         ) : null}
         {warningMsg ? (
           <div role="alert" className="mt-3 text-xs text-destructive-text">
-            {warningMsg}
+            <StorageFullText>{warningMsg}</StorageFullText>
           </div>
         ) : null}
         {lockedMessage ? (

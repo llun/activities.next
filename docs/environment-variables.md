@@ -319,27 +319,31 @@ Optional, off by default. Sells a plan to people who sign up on a served domain,
 
 The amounts and the currency live in Stripe only: create one recurring price per plan and billing interval there and put its id (`price_…`) here. Both have to be active: a domain takes no sign-ups while Stripe does not answer for them (looked at again after a minute, and every ten minutes while all is well). A price you replace keeps counting for the members who already pay it.
 
+Members can buy more storage on their Plan & payment page, in steps of 5 GB and up to 100 GB, once both storage prices are set: one per month and one per year, for one step, in the plan's currency. It is charged at once for the rest of the period and then together with the plan. Without them nothing about extra storage is shown, and a domain can sell its plan all the same.
+
 By default Stripe sells as the merchant of record ([Managed Payments](https://docs.stripe.com/payments/managed-payments)): it works out, collects and pays the sales tax and answers questions about payments. The Stripe account has to be accepted for it, and the product needs a tax code it covers; set the prices to include tax if the amount shown has to be what members pay. Without it, or while Stripe has not accepted the account for it (every checkout fails then), set `ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS` to `false`: you are the seller, and the tax is yours to handle.
 
 What Stripe needs besides the prices:
 
 - **A webhook endpoint** with API version `2025-03-31.basil` or later, at `https://<ACTIVITIES_HOST>/api/v1/webhooks/stripe` for the events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`. An event only says which subscription to look at: what the member has is always read from Stripe, so a late, repeated or missed one does no harm. Choose the version when you add the endpoint: an older one leaves out which subscription an invoice is for.
-- **The customer portal**, saved once in its settings, with cancelling at the end of the period and changing the payment method switched on. Leave switching plans and pausing off: a paused plan counts as one that is not paid.
+- **The customer portal**, saved once in its settings, with cancelling at the end of the period and changing the payment method switched on. Leave switching plans, changing quantities and pausing off: a paused plan counts as one that is not paid, and extra storage is changed on Plan & payment.
 - **Payment methods** that take days to confirm, such as bank debits, switched off if you can choose them. A plan starts when the money is there, so a member who pays that way waits for it.
 - **Failed renewals** set to cancel the subscription when all retries have failed; the account's 90 days start then.
-- With a restricted key instead of the secret one: write access to Checkout Sessions, Customer portal, Subscriptions and Refunds, and read access to Invoices, Prices and Customers. Try a payment, a cancellation and a refund in Stripe's test mode before using it.
+- With a restricted key instead of the secret one: write access to Checkout Sessions, Customer portal, Subscriptions, Refunds and Invoices (to ask what extra storage would cost), and read access to Prices and Customers. Try a payment, a cancellation and a refund in Stripe's test mode before using it.
 
 One Stripe account can serve more than one server and sell other things: a server acts only on subscriptions its own checkout marked with its `ACTIVITIES_HOST`, and keeps the ones it knows when that host changes. Taking the keys away stops the server from noticing renewals and cancellations; it deletes no account over a plan until they are back. Looking for a missed payment uses Stripe's search, which is not offered to businesses in India. Never put live keys on a test copy of a server's database, though, as it would act on the same subscriptions.
 
-| Variable                                       | Description                                                                             |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `ACTIVITIES_BILLING_STRIPE_SECRET_KEY`         | Stripe secret (or restricted) API key.                                                  |
-| `ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET`     | Signing secret (`whsec_…`) of the webhook endpoint added in Stripe.                     |
-| `ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS`   | `false` to sell yourself instead of through Stripe's Managed Payments. Default: `true`. |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH` | Price id of the `shared` plan, billed monthly.                                          |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR`  | Price id of the `shared` plan, billed yearly.                                           |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH` | Price id of the `domain` plan, billed monthly.                                          |
-| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR`  | Price id of the `domain` plan, billed yearly.                                           |
+| Variable                                        | Description                                                                             |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `ACTIVITIES_BILLING_STRIPE_SECRET_KEY`          | Stripe secret (or restricted) API key.                                                  |
+| `ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET`      | Signing secret (`whsec_…`) of the webhook endpoint added in Stripe.                     |
+| `ACTIVITIES_BILLING_STRIPE_MANAGED_PAYMENTS`    | `false` to sell yourself instead of through Stripe's Managed Payments. Default: `true`. |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH`  | Price id of the `shared` plan, billed monthly.                                          |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR`   | Price id of the `shared` plan, billed yearly.                                           |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_MONTH`  | Price id of the `domain` plan, billed monthly.                                          |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR`   | Price id of the `domain` plan, billed yearly.                                           |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH` | Optional. Price id of 5 GB of extra storage, billed monthly.                            |
+| `ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR`  | Optional. The same, billed yearly.                                                      |
 
 ## Content Checks
 
