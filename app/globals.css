@@ -795,9 +795,9 @@ html:has([data-gallery-wide]) {
      through filters, tabs and refreshes. The root carries the one clock and
      the content reads it, so an alert, a panel or a post that comes later
      finds it finished and is simply there. Chrome (the sticky header, the
-     phone bar and its strip, the section menu) and skeletons
-     (`aria-busy="true"`, or a page's own `role="status"`) never dim. `:where`
-     keeps any utility stronger. */
+     phone bar and its strip, a profile's menu button, the section menu) and
+     skeletons (`aria-busy="true"`, or a page's own `role="status"`) never dim.
+     `:where` keeps any utility stronger. */
   @media (prefers-reduced-motion: no-preference) {
     :where([data-page-slot] > *) {
       animation: page-settle var(--motion-page) ease-out;
