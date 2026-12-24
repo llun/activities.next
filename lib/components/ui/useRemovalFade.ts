@@ -22,12 +22,14 @@ const fadeOutAfterRemoval = (node: HTMLElement) => {
   queueMicrotask(() => {
     // Still there: the ref was only attached again.
     if (node.isConnected || !parent.isConnected) return
-    // Leaving the page stops a playing video or sound; coming back undoes that.
+    // A browser stops a video or sound that left the page, but only a moment
+    // later, and by then it is back.
     for (const media of node.querySelectorAll<HTMLMediaElement>(
       'video, audio'
     )) {
       media.pause()
     }
+    // Set while the node is out of the page, so that no transition starts.
     node.inert = true
     // Code that asks whether a dialog is open must not find this one.
     node.removeAttribute('role')
