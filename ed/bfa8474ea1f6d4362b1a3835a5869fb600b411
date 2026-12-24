@@ -1,0 +1,35 @@
+lib/components/posts/removed-post-row.tsx
+  s_63d7cadf1d5573::t_942ea34e2d240b 4,67-92
+lib/components/posts/actions/like-button.test.tsx
+  s_63d7cadf1d5573::t_26a9b551314693 6,196-198,236-257
+  s_63d7cadf1d5573::t_7d2ca90eb0d474 258-259
+app/(timeline)/liked/FavoritesTimeline.test.tsx
+  s_63d7cadf1d5573::t_26a9b551314693 15,217-220,233-237,239-240
+docs/architecture.md
+  s_63d7cadf1d5573::t_26a9b551314693 1656
+app/globals.css
+  s_63d7cadf1d5573::t_942ea34e2d240b 939
+lib/components/motionScale.test.ts
+  s_63d7cadf1d5573::t_26a9b551314693 65-77
+app/(timeline)/liked/FavoritesTimeline.tsx
+  s_63d7cadf1d5573::t_942ea34e2d240b 83-98,100-110,112,114,117-123
+lib/components/posts/actions/like-button.tsx
+  s_63d7cadf1d5573::t_942ea34e2d240b 3,88-95,109,129-133,137-138,141-142,144-145,149-158,162
+  s_63d7cadf1d5573::t_26a9b551314693 103-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "edbfa8474ea1f6d4362b1a3835a5869fb600b411",
+  "prompts": {},
+  "sessions": {
+    "s_63d7cadf1d5573": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6312a04b-bd48-44ce-947f-722837afa2a7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
