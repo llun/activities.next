@@ -39,7 +39,7 @@ describe('HeaderNetworkMenu when its chunk fails to load', () => {
     const bubble = (await screen.findByText("Couldn't load")).closest(
       '[data-slot="alert"]'
     )
-    // Out of flow, so a 36px action row or the 56px bar keeps its height.
+    // Out of flow, so the action row or the 56px bar keeps its height.
     expect(bubble).toHaveClass('absolute', 'right-0', 'top-full')
     expect(bubble?.parentElement).toHaveClass('relative', 'self-center')
   })
