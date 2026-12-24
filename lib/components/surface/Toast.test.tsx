@@ -115,6 +115,26 @@ describe('Toast', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
+  it('plays its entrance on mount only, and not inline', () => {
+    const toast = (key: number, inline = false) => (
+      <Toast inline={inline} resetKey={key} onDismiss={vi.fn()} role="status">
+        <span>Message {key}</span>
+      </Toast>
+    )
+    const { rerender, unmount } = render(toast(1))
+    const card = screen.getByRole('status')
+    expect(card).toHaveClass('animate-in', 'slide-in-from-bottom-2')
+
+    // The same element carries the next message, so the animation can't replay.
+    rerender(toast(2))
+    expect(screen.getByRole('status')).toBe(card)
+    expect(card).toHaveTextContent('Message 2')
+    unmount()
+
+    render(toast(3, true))
+    expect(screen.getByRole('status')).not.toHaveClass('animate-in')
+  })
+
   it('a new message keeps a mouse hover, but not the hover a tap leaves stuck', () => {
     const onDismiss = vi.fn()
     const toast = (key: number) => (

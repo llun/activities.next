@@ -93,7 +93,9 @@ export function DayDetailsSheet({
       style={{
         maxHeight: cssLength(expanded ? expandedMaxHeight : collapsedMaxHeight)
       }}
-      className="bg-background dark:bg-card animate-in fade-in-0 slide-in-from-bottom-4 motion-reduce:slide-in-from-bottom-0 fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-y-auto overscroll-contain rounded-none border-t border-overlay-border pb-[env(safe-area-inset-bottom,0px)] duration-200 ease-out"
+      // `duration-200 ease-out` times the expand (its max-height); the entrance
+      // has the motion tokens.
+      className="bg-background dark:bg-card animate-in fade-in-0 slide-in-from-bottom-4 animation-duration-(--motion-slow) [animation-timing-function:var(--ease-enter)] motion-reduce:slide-in-from-bottom-0 fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-y-auto overscroll-contain rounded-none border-t border-overlay-border pb-[env(safe-area-inset-bottom,0px)] duration-200 ease-out"
     >
       <header className="bg-background dark:bg-card sticky top-0 z-10 shrink-0 rounded-none px-4 pt-2">
         <div

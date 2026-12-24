@@ -67,7 +67,7 @@ describe('Popover', () => {
     expect(screen.getByText('Always open')).toHaveClass('w-auto')
   })
 
-  it('keeps the fade but drops the zoom and slide under reduced motion', () => {
+  it('keeps the fade but drops the slide under reduced motion', () => {
     render(
       <Popover open>
         <PopoverTrigger>Open</PopoverTrigger>
@@ -83,8 +83,6 @@ describe('Popover', () => {
     )
     // Every movement the popover animates has a reduced-motion override.
     expect(content).toHaveClass(
-      'motion-reduce:data-[state=open]:zoom-in-100',
-      'motion-reduce:data-[state=closed]:zoom-out-100',
       'motion-reduce:data-[side=bottom]:slide-in-from-top-0',
       'motion-reduce:data-[side=left]:slide-in-from-right-0',
       'motion-reduce:data-[side=right]:slide-in-from-left-0',

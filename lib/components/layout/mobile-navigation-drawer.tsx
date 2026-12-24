@@ -80,7 +80,9 @@ export function MobileNavigationDrawer({
 
   return (
     <DialogPortal>
-      <DialogOverlay />
+      {/* The scrim keeps the panel's times. `!` because the overlay's own
+          closing time sorts later in the stylesheet. */}
+      <DialogOverlay className="animation-duration-(--motion-slow) data-[state=closed]:animation-duration-(--motion-base)!" />
       <DialogPrimitive.Content
         onCloseAutoFocus={(event) => {
           // If viewport was resized to tablet/desktop (>= 768px) or a navigation occurred,
@@ -104,7 +106,8 @@ export function MobileNavigationDrawer({
         // `safe-area-pb`. A dvh height can end above iOS 26's floating
         // address bar and leave a band of page under it.
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex flex-col bg-background outline-none duration-200',
+          'fixed inset-y-0 left-0 z-50 flex flex-col bg-background outline-none',
+          'animation-duration-(--motion-slow) ease-(--ease-enter) data-[state=closed]:animation-duration-(--motion-base) data-[state=closed]:ease-(--ease-exit)',
           'w-[min(320px,calc(100vw-48px))] safe-area-pt safe-area-pb safe-area-pl',
           'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left'
         )}
