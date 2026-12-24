@@ -152,6 +152,12 @@ describe('held posts API', () => {
 
   it('lists the posts of their author, page by page', async () => {
     const first = await hold('held', 'One')
+    // Posts held in the same millisecond list in the order of their random ids.
+    await db
+      .updateTable('held_posts')
+      .set({ createdAt: new Date(Date.now() - 1000) })
+      .where('id', '=', first)
+      .execute()
     const second = await hold('waiting', 'Two')
 
     const page = await call(list, { query: '?limit=1' })
