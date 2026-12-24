@@ -1,0 +1,25 @@
+lib/components/ui/dialog.tsx
+  s_63d7cadf1d5573::t_3e51ebecb46fd1 62
+lib/components/ui/useRemovalFade.test.tsx
+  s_63d7cadf1d5573::t_bd6ac45544630d 6,15-16,19,27-28,36-38,41,142-145,147-220
+docs/architecture.md
+  s_63d7cadf1d5573::t_bd6ac45544630d 1936
+lib/components/ui/useRemovalFade.ts
+  s_63d7cadf1d5573::t_3e51ebecb46fd1 10-11,25-30,35-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dcea17df51ed8defbf40a4c8bb26f0dcdbd5b573",
+  "prompts": {},
+  "sessions": {
+    "s_63d7cadf1d5573": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6312a04b-bd48-44ce-947f-722837afa2a7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
