@@ -125,7 +125,7 @@ describe('NetworkMenu', () => {
         inActionRow
       />
     )
-    expect(trigger().className).toMatch(/\bh-9\b/)
-    expect(trigger().className).not.toMatch(/\bh-10\b/)
+    expect(trigger()).toHaveClass('h-(--control-h)')
+    expect(trigger().className).not.toMatch(/\bh-(?:9|10)\b/)
   })
 })

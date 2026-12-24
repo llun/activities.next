@@ -218,7 +218,7 @@ describe('SectionNavSelect', () => {
       }
     )
 
-    it('matches a header action row: 36px, and a padded icon pair when compact', () => {
+    it('matches a header action row: the shared control height, and a padded icon pair when compact', () => {
       render(
         <SectionNavSelect
           label="Gear sections"
@@ -230,9 +230,11 @@ describe('SectionNavSelect', () => {
         />
       )
 
-      expect(trigger().className).toMatch(/\bh-9\b/)
+      // 36px, 40px under a coarse pointer, as Refresh beside it: a fixed
+      // height would leave the two uneven on touch.
+      expect(trigger()).toHaveClass('h-(--control-h)')
       expect(trigger().className).toMatch(/max-sm:w-14/)
-      expect(trigger().className).not.toMatch(/\bh-10\b|max-sm:size-11/)
+      expect(trigger().className).not.toMatch(/\bh-(?:9|10)\b|max-sm:size-11/)
       // A chrome control like Refresh beside it: the hairline border in dark.
       expect(trigger()).toHaveClass('dark:border-border')
     })

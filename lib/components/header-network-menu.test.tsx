@@ -21,10 +21,16 @@ describe('HeaderNetworkMenu', () => {
       />
     )
 
-    // 176 by 36 from `sm` up and 56 wide below it: the trigger's own box, so
-    // the header keeps its height and nothing moves when the menu arrives.
+    // The control height, 176 wide from `sm` up and 56 below it: the trigger's
+    // own box, so the header keeps its height and nothing moves when the menu
+    // arrives.
     const placeholder = container.querySelector('.skeleton')
-    expect(placeholder).toHaveClass('h-9', 'w-44', 'max-sm:w-14', 'shrink-0')
+    expect(placeholder).toHaveClass(
+      'h-(--control-h)',
+      'w-44',
+      'max-sm:w-14',
+      'shrink-0'
+    )
     expect(placeholder).toHaveAttribute('aria-hidden', 'true')
   })
 
@@ -44,8 +50,10 @@ describe('HeaderNetworkMenu', () => {
       await screen.findByRole('navigation', { name: 'Show posts from' })
     ).getByRole('button')
     expect(trigger).toHaveAccessibleName('Bluesky')
-    // Refresh beside it is 36px; the compact form is the padded icon pair.
-    expect(trigger.className).toMatch(/\bh-9\b/)
+    // Refresh beside it is 36px, 40px on touch; the compact form is the padded
+    // icon pair.
+    expect(trigger).toHaveClass('h-(--control-h)')
+    expect(trigger.className).not.toMatch(/\bh-9\b/)
     expect(trigger.className).toMatch(/max-sm:w-14/)
     expect(trigger.className).not.toMatch(/max-sm:size-11/)
   })

@@ -40,8 +40,9 @@ interface SectionNavSelectProps<Id extends string> {
   compact?: boolean
   /**
    * The trigger sits in a page header's action row beside its icon buttons
-   * (Refresh): 36px tall like them and, when compact, a padded icon pair
-   * rather than the tab track's 44px square.
+   * (Refresh): the shared control height like them (36px, 40px under a coarse
+   * pointer) and, when compact, a padded icon pair rather than the tab
+   * track's 44px square.
    */
   inActionRow?: boolean
   /** The menu edge that lines up with the trigger; `end` at a row's end. */
@@ -90,14 +91,14 @@ export const SectionNavSelect = <Id extends string>({
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          {/* The design's trigger is h-10 (40px) at every width (44px square below `sm` when compact); the shared Button default is 36px on fine pointers and 40px under a coarse one. In a header's action row it is the icon buttons' 36px instead. */}
+          {/* The design's trigger is h-10 (40px) at every width (44px square below `sm` when compact); the shared Button default is 36px on fine pointers and 40px under a coarse one. In a header's action row it keeps that default, the height of the icon buttons beside it. */}
           <Button
             variant="outline"
             className={cn(
               'w-full justify-between',
               // Beside Refresh the trigger is a chrome control like it: the
               // hairline border in dark, not the outline variant's input border.
-              inActionRow ? 'h-9 dark:border-border' : 'h-10',
+              inActionRow ? 'dark:border-border' : 'h-10',
               compact && 'max-sm:justify-center max-sm:gap-0.5 max-sm:px-0',
               // 44px square, the height of the tab track it sits beside; in
               // an action row, the icon pair at the icon buttons' height.
