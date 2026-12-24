@@ -81,7 +81,8 @@ export function MobileNavigationDrawer({
   return (
     <DialogPortal>
       {/* The scrim keeps the panel's times. `!` because the overlay's own
-          closing time sorts later in the stylesheet. */}
+          closing time sorts later in the stylesheet; reduced motion still
+          wins, as its important rule is in the earlier base layer. */}
       <DialogOverlay className="animation-duration-(--motion-slow) data-[state=closed]:animation-duration-(--motion-base)!" />
       <DialogPrimitive.Content
         onCloseAutoFocus={(event) => {

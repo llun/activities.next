@@ -505,7 +505,7 @@ html:has([data-gallery-wide]) {
 }
 
 /* The app's motion: short, opacity plus a few px of travel, never a scale (it
-   blurs the square 1 px borders), and closing faster than opening. The names
+   blurs the square 1 px borders), and closing never slower than opening. The names
    steer clear of Tailwind's own --ease-in and --ease-out. */
 :root {
   --motion-fast: 100ms;
@@ -529,8 +529,6 @@ html:has([data-gallery-wide]) {
   --fitness-t-dim: 150ms;
   /* Inline day details fade in. */
   --fitness-t-detail: 150ms;
-  /* Mobile day sheet: opacity plus a 16px rise, ease-out. */
-  --fitness-t-sheet: 200ms;
   /* Selected ring, and the annual scroller's edge fades. */
   --fitness-t-select: 100ms;
   --fitness-t-edge: 100ms;

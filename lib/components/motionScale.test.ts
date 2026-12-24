@@ -7,6 +7,10 @@ import path from 'path'
 // that is copied in, so this fails on one. `cursor-zoom-in` is a pointer shape.
 const SOURCE_ROOTS = ['app', 'lib']
 const ZOOM_CLASS = /(?<![\w-])-?zoom-(?:in|out)(?!\w)[^\s'"`]*/g
+// The same scale written with the core utility on an overlay's open or closed
+// state. A `scale-*` on hover or press is not an overlay's motion.
+const STATE_SCALE_CLASS =
+  /data-\[state=[a-z-]+\]:(?:[\w-]+:)*-?scale-[^\s'"`]+/g
 
 const collectFiles = (directory: string): string[] =>
   fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -17,34 +21,67 @@ const collectFiles = (directory: string): string[] =>
     return [entryPath]
   })
 
-const zoomClasses = (source: string) =>
+const stripComments = (source: string) =>
   source
     .replace(/(^|[\s{])\/\*[\s\S]*?\*\//g, '$1')
     .replace(/(^|\s)\/\/.*$/gm, '$1')
-    .match(ZOOM_CLASS) ?? []
+
+const scaleClasses = (source: string) => [
+  ...(stripComments(source).match(ZOOM_CLASS) ?? []),
+  ...(stripComments(source).match(STATE_SCALE_CLASS) ?? [])
+]
 
 describe('Motion scale', () => {
-  it('finds a zoom class behind any variant and leaves the cursor alone', () => {
+  it('finds a scale behind any variant and leaves cursors and hovers alone', () => {
     expect(
-      zoomClasses(
-        `'data-[state=open]:zoom-in-95 zoom-out -zoom-in-50 max-md:zoom-in-[.98]'`
+      scaleClasses(
+        `'data-[state=open]:zoom-in-95 zoom-out -zoom-in-50 max-md:data-[state=closed]:scale-95'`
       )
-    ).toEqual(['zoom-in-95', 'zoom-out', '-zoom-in-50', 'zoom-in-[.98]'])
+    ).toEqual([
+      'zoom-in-95',
+      'zoom-out',
+      '-zoom-in-50',
+      'data-[state=closed]:scale-95'
+    ])
     expect(
-      zoomClasses(`'cursor-zoom-in hover:cursor-zoom-out' // zoom-in-95`)
+      scaleClasses(
+        `'cursor-zoom-in hover:cursor-zoom-out group-hover:scale-[1.02]' // zoom-in-95`
+      )
     ).toEqual([])
   })
 
-  it('animates nothing with a zoom', () => {
+  it('opens and closes nothing with a scale', () => {
     const files = SOURCE_ROOTS.flatMap((root) =>
       collectFiles(path.join(process.cwd(), root))
     )
     expect(files.length).toBeGreaterThan(100)
     const offenders = files.flatMap((file) =>
-      zoomClasses(fs.readFileSync(file, 'utf8')).map(
+      scaleClasses(fs.readFileSync(file, 'utf8')).map(
         (token) => `${path.relative(process.cwd(), file)} ${token}`
       )
     )
     expect(offenders).toEqual([])
+  })
+
+  it('keeps the agreed times and curves', () => {
+    const css = fs.readFileSync(
+      path.join(process.cwd(), 'app/globals.css'),
+      'utf8'
+    )
+    const token = (name: string) =>
+      new RegExp(`--${name}:\\s*([^;]+);`).exec(css)?.[1]
+    expect({
+      fast: token('motion-fast'),
+      base: token('motion-base'),
+      slow: token('motion-slow'),
+      enter: token('ease-enter'),
+      exit: token('ease-exit')
+    }).toEqual({
+      fast: '100ms',
+      base: '150ms',
+      slow: '200ms',
+      enter: 'cubic-bezier(0.2, 0, 0, 1)',
+      exit: 'cubic-bezier(0.4, 0, 1, 1)'
+    })
   })
 })
