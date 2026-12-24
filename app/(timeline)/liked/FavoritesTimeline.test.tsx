@@ -230,7 +230,9 @@ describe('FavoritesTimeline', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unlike, 1 like' }))
+    const heart = screen.getByRole('button', { name: 'Unlike, 1 like' })
+    heart.focus()
+    fireEvent.click(heart)
     fireEvent.click(screen.getByRole('button', { name: 'Like' }))
     await act(async () => answerUnlike(true))
 
@@ -239,6 +241,11 @@ describe('FavoritesTimeline', () => {
     expect(
       screen.getByRole('button', { name: 'Unlike, 1 like' })
     ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Unlike, 1 like' })
+      ).toHaveFocus()
+    )
   })
 
   it('keeps the Undo row and says so when liking again fails', async () => {
