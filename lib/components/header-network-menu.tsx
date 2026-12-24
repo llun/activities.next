@@ -19,7 +19,7 @@ const NetworkMenu = dynamic(
     loading: () => (
       <span
         aria-hidden="true"
-        className="skeleton block h-9 w-44 shrink-0 rounded-md max-sm:w-14"
+        className="skeleton block h-(--control-h) w-44 shrink-0 rounded-md max-sm:w-14"
       />
     )
   }
