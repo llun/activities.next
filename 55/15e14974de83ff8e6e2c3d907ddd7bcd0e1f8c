@@ -1,0 +1,21 @@
+docs/architecture.md
+  s_63d7cadf1d5573::t_6c77fe6254348a 1936
+lib/components/ui/useRemovalFade.ts
+  s_63d7cadf1d5573::t_f02333d9739057 25-26,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5515e14974de83ff8e6e2c3d907ddd7bcd0e1f8c",
+  "prompts": {},
+  "sessions": {
+    "s_63d7cadf1d5573": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6312a04b-bd48-44ce-947f-722837afa2a7",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
