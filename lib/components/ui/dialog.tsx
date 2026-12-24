@@ -5,6 +5,7 @@ import { XIcon } from 'lucide-react'
 import * as React from 'react'
 
 import { FOCUS_RING_CLASS } from '@/lib/components/ui/focusRing'
+import { useRemovalFade } from '@/lib/components/ui/useRemovalFade'
 import { cn } from '@/lib/utils'
 
 function Dialog({
@@ -33,10 +34,12 @@ function DialogClose({
 
 function DialogOverlay({
   className,
+  ref,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
+      ref={useRemovalFade(ref)}
       data-slot="dialog-overlay"
       className={cn(
         'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 animation-duration-(--motion-base) ease-(--ease-enter) data-[state=closed]:animation-duration-(--motion-fast) data-[state=closed]:ease-(--ease-exit) fixed inset-0 z-50 bg-black/50',
@@ -51,6 +54,7 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  ref,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -59,6 +63,7 @@ function DialogContent({
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={useRemovalFade(ref)}
         data-slot="dialog-content"
         className={cn(
           'bg-background dark:bg-card data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-1 animation-duration-(--motion-base) ease-(--ease-enter) data-[state=closed]:animation-duration-(--motion-fast) data-[state=closed]:ease-(--ease-exit) fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-none border border-overlay-border p-6 outline-none sm:max-w-[440px]',

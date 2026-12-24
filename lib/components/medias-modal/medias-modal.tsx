@@ -29,6 +29,7 @@ import {
 } from '@/lib/components/medias-modal/media-details-panel'
 import { Media } from '@/lib/components/posts/media'
 import { Button } from '@/lib/components/ui/button'
+import { useRemovalFade } from '@/lib/components/ui/useRemovalFade'
 import type { MediaPublicDetails } from '@/lib/services/gallery/galleryEntities'
 import type { ActorEmojiTag } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
@@ -137,6 +138,7 @@ export const MediasModal: FC<Props> = ({
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const fadingRootRef = useRemovalFade(rootRef)
   // True while focus sits inside the overlay, so it can be put back when the
   // element holding it is removed.
   const focusInOverlay = useRef(false)
@@ -498,11 +500,12 @@ export const MediasModal: FC<Props> = ({
 
   return createPortal(
     <div
-      ref={rootRef}
+      ref={fadingRootRef}
+      data-state="open"
       role="dialog"
       aria-modal="true"
       aria-label="Media viewer"
-      className="fixed inset-0 z-50 flex flex-col bg-black safe-area-p"
+      className="data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 animation-duration-(--motion-base) ease-(--ease-enter) data-[state=closed]:animation-duration-(--motion-fast) data-[state=closed]:ease-(--ease-exit) fixed inset-0 z-50 flex flex-col bg-black safe-area-p"
       onPointerDownCapture={() => {
         // A press that starts while the albums menu is open never closes the
         // viewer: outside the menu it only closes the menu, and inside it
