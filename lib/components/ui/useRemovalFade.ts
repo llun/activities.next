@@ -7,6 +7,8 @@ const fadeOutAfterRemoval = (node: HTMLElement) => {
     // Closed through Radix's `open` prop: its closing animation has played.
     node.dataset.state !== 'open' ||
     typeof node.getAnimations !== 'function' ||
+    // Animations stand still in a hidden tab, so the node would wait there.
+    document.hidden ||
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
   ) {
     return
@@ -20,10 +22,18 @@ const fadeOutAfterRemoval = (node: HTMLElement) => {
   queueMicrotask(() => {
     // Still there: the ref was only attached again.
     if (node.isConnected || !parent.isConnected) return
+    // Leaving the page stops a playing video or sound; coming back undoes that.
+    for (const media of node.querySelectorAll<HTMLMediaElement>(
+      'video, audio'
+    )) {
+      media.pause()
+    }
     node.inert = true
     // Code that asks whether a dialog is open must not find this one.
     node.removeAttribute('role')
     node.dataset.state = 'closed'
+    // Stay faded if the page is too busy to remove it on time.
+    node.style.animationFillMode = 'forwards'
     parent.appendChild(node)
     for (const [element, left, top] of scrolled) {
       element.scrollLeft = left

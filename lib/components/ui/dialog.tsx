@@ -34,12 +34,10 @@ function DialogClose({
 
 function DialogOverlay({
   className,
-  ref,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
-      ref={useRemovalFade(ref)}
       data-slot="dialog-overlay"
       className={cn(
         'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 animation-duration-(--motion-base) ease-(--ease-enter) data-[state=closed]:animation-duration-(--motion-fast) data-[state=closed]:ease-(--ease-exit) fixed inset-0 z-50 bg-black/50',
@@ -61,7 +59,7 @@ function DialogContent({
 }) {
   return (
     <DialogPortal data-slot="dialog-portal">
-      <DialogOverlay />
+      <DialogOverlay ref={useRemovalFade()} />
       <DialogPrimitive.Content
         ref={useRemovalFade(ref)}
         data-slot="dialog-content"
