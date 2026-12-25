@@ -1,0 +1,23 @@
+lib/services/medias/edit/editable.ts
+  s_7afa1c263a492e::t_0d33737b166b26 4-5
+lib/services/medias/imageOutputFormat.ts
+  s_7afa1c263a492e::t_29c7d9507e728f 1,66-71,75
+docs/maintenance.md
+  s_7afa1c263a492e::t_05a177c026c477 1321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "315181ba3be03fcc43d5fc7bbafc250f94d42464",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
