@@ -1,0 +1,19 @@
+docs/maintenance.md
+  s_1f11e8ffcb0e14::t_ba7b29ca17607f 1389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "24efa6b94f40892b0065f64ade1a8f26ba297753",
+  "prompts": {},
+  "sessions": {
+    "s_1f11e8ffcb0e14": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "460d5482-06d5-40f1-a241-a2878f0cab4b",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
