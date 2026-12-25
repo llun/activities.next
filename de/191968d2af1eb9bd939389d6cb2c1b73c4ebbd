@@ -1,0 +1,41 @@
+lib/actions/acceptFollowRequest.test.ts
+  s_7afa1c263a492e::t_7dd7b2420daaee 171
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 168-170,172-198
+app/api/inbox/relationship.route.test.ts
+  s_7afa1c263a492e::t_7dd7b2420daaee 251-261,263-264,266-272
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 250,262,265,273-288
+app/api/inbox/fediverseInterop.test.ts
+  s_7afa1c263a492e::t_ae4d28e03aae49 20-23,123,127
+lib/actions/acceptFollowRequest.ts
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 40-47
+lib/actions/acceptRelayRequest.ts
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 5-9
+app/api/inbox/handleRelationshipActivity.ts
+  s_7afa1c263a492e::t_7dd7b2420daaee 18-19,34
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 90-91,103-107
+app/api/users/[username]/inbox/route.test.ts
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 613-636
+app/api/inbox/signedDelivery.test.ts
+  s_7afa1c263a492e::t_ae4d28e03aae49 9-11,80,85
+  s_7afa1c263a492e::t_369fbd901b5224 8
+app/api/inbox/route.ts
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 295
+docs/mastodon-api-compatibility.md
+  s_7afa1c263a492e::t_f0b7ee371e7d6c 1298-1300
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de191968d2af1eb9bd939389d6cb2c1b73c4ebbd",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
