@@ -25,9 +25,23 @@ describe('keepServedDomainsFresh', () => {
     vi.useRealTimers()
   })
 
-  it('has loaded the snapshot when it resolves', async () => {
-    await keepServedDomainsFresh(createDatabase())
+  // pds-server.js listens once this resolves, so it must wait for the load.
+  it('resolves only once the snapshot has loaded', async () => {
+    let finishLoad = (_rows: never[]): void => {}
+    const load = new Promise<never[]>((resolve) => {
+      finishLoad = resolve
+    })
+    const database = {
+      getActiveServedDomains: vi.fn().mockReturnValue(load)
+    } as unknown as Database
+    const resolved = vi.fn()
 
+    const pending = keepServedDomainsFresh(database).then(resolved)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(resolved).not.toHaveBeenCalled()
+
+    finishLoad([])
+    await pending
     expect(isServedDomainSnapshotFresh()).toBe(true)
   })
 
