@@ -2,6 +2,8 @@ import { NextRequest } from 'next/server'
 import sharp from 'sharp'
 
 import { getDatabase } from '@/lib/database'
+import type { Database } from '@/lib/database/types'
+import { LookupRateLimitedError } from '@/lib/services/gallery/lookups/rateLimit'
 import {
   MAX_AVIF_INPUT_PIXELS,
   MAX_IMAGE_INPUT_PIXELS
@@ -30,7 +32,11 @@ import { StreamByteLimitError } from '@/lib/utils/streamLimit'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
-import { checkPreviewImageRateLimit } from './rateLimit'
+import {
+  checkPreviewImageClientLimit,
+  checkPreviewImageGlobalLimit,
+  runPreviewImageEncode
+} from './rateLimit'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,18 +77,107 @@ interface Params {
 const isOversizedPixelError = (error: unknown): boolean =>
   error instanceof Error && /pixel limit/i.test(error.message)
 
+// The JPEG, or the error response to answer instead.
+const encodePreviewImage = async (
+  database: Database,
+  mediaPath: string,
+  logContext: { statusId: string; attachmentId: string }
+): Promise<Buffer | Response> => {
+  const { maxInputBytes, maxInputPixels } = activeLimits
+  let stored
+  try {
+    stored = await readStoredImage(database, mediaPath, maxInputBytes)
+  } catch (error) {
+    if (error instanceof StreamByteLimitError) {
+      return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+    }
+    logger.error({
+      message: 'Failed to read stored image for status link preview',
+      ...logContext,
+      err: toLoggableError(error)
+    })
+    return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
+  }
+  if (!stored) {
+    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+  }
+
+  let metadata
+  try {
+    metadata = await sharp(stored.buffer, {
+      limitInputPixels: maxInputPixels
+    }).metadata()
+  } catch (error) {
+    if (isOversizedPixelError(error)) {
+      return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+    }
+    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+  }
+
+  const format = metadata.format ?? ''
+  if (
+    !ACCEPTED_SHARP_FORMATS.has(format) ||
+    (format === 'heif' && metadata.compression !== 'av1')
+  ) {
+    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+  }
+
+  const width = metadata.width ?? 0
+  const height = metadata.pageHeight ?? metadata.height ?? 0
+  const pixelLimit =
+    format === 'heif'
+      ? Math.min(maxInputPixels, MAX_AVIF_INPUT_PIXELS)
+      : maxInputPixels
+  if (width <= 0 || height <= 0) {
+    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+  }
+  if (width * height > pixelLimit) {
+    return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+  }
+
+  try {
+    return await sharp(stored.buffer, {
+      limitInputPixels: pixelLimit
+    })
+      .rotate()
+      .resize(PREVIEW_IMAGE_MAX_EDGE, PREVIEW_IMAGE_MAX_EDGE, {
+        fit: 'inside',
+        withoutEnlargement: true
+      })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: PREVIEW_IMAGE_JPEG_QUALITY, progressive: false })
+      .toBuffer()
+  } catch (error) {
+    if (isOversizedPixelError(error)) {
+      return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+    }
+    logger.error({
+      message: 'Failed to encode JPEG preview image',
+      ...logContext,
+      err: toLoggableError(error)
+    })
+    return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
+  }
+}
+
+const BUSY_RETRY_AFTER_SECONDS = 10
+
+const rateLimitedResponse = (req: NextRequest, retryAfterSeconds: number) => {
+  const response = apiRateLimitedResponse(
+    req,
+    retryAfterSeconds,
+    ALLOWED_METHODS
+  )
+  response.headers.set('Cache-Control', 'no-store')
+  return response
+}
+
 export const GET = traceApiRoute(
   'getStatusPreviewImage',
   async (req: NextRequest, context: { params: Promise<Params> }) => {
-    const rateLimit = checkPreviewImageRateLimit(req)
-    if (!rateLimit.allowed) {
-      const response = apiRateLimitedResponse(
-        req,
-        rateLimit.retryAfterSeconds,
-        ALLOWED_METHODS
-      )
-      response.headers.set('Cache-Control', 'no-store')
-      return response
+    const clientLimit = checkPreviewImageClientLimit(req)
+    if (clientLimit && !clientLimit.allowed) {
+      return rateLimitedResponse(req, clientLimit.retryAfterSeconds)
     }
 
     const { id, attachmentId } = await context.params
@@ -128,84 +223,26 @@ export const GET = traceApiRoute(
       return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
     }
 
-    const { maxInputBytes, maxInputPixels } = activeLimits
-    let stored
+    const globalLimit = checkPreviewImageGlobalLimit()
+    if (!globalLimit.allowed) {
+      return rateLimitedResponse(req, globalLimit.retryAfterSeconds)
+    }
+
+    let outputBuffer
     try {
-      stored = await readStoredImage(database, mediaPath, maxInputBytes)
-    } catch (error) {
-      if (error instanceof StreamByteLimitError) {
-        return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
-      }
-      logger.error({
-        message: 'Failed to read stored image for status link preview',
-        statusId: preview.actualStatus.id,
-        attachmentId,
-        err: toLoggableError(error)
-      })
-      return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
-    }
-    if (!stored) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
-    }
-
-    let metadata
-    try {
-      metadata = await sharp(stored.buffer, {
-        limitInputPixels: maxInputPixels
-      }).metadata()
-    } catch (error) {
-      if (isOversizedPixelError(error)) {
-        return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
-      }
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
-    }
-
-    const format = metadata.format ?? ''
-    if (
-      !ACCEPTED_SHARP_FORMATS.has(format) ||
-      (format === 'heif' && metadata.compression !== 'av1')
-    ) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
-    }
-
-    const width = metadata.width ?? 0
-    const height = metadata.pageHeight ?? metadata.height ?? 0
-    const pixelLimit =
-      format === 'heif'
-        ? Math.min(maxInputPixels, MAX_AVIF_INPUT_PIXELS)
-        : maxInputPixels
-    if (width <= 0 || height <= 0) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
-    }
-    if (width * height > pixelLimit) {
-      return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
-    }
-
-    let outputBuffer: Buffer
-    try {
-      outputBuffer = await sharp(stored.buffer, {
-        limitInputPixels: pixelLimit
-      })
-        .rotate()
-        .resize(PREVIEW_IMAGE_MAX_EDGE, PREVIEW_IMAGE_MAX_EDGE, {
-          fit: 'inside',
-          withoutEnlargement: true
+      outputBuffer = await runPreviewImageEncode(() =>
+        encodePreviewImage(database, mediaPath, {
+          statusId: preview.actualStatus.id,
+          attachmentId
         })
-        .flatten({ background: '#ffffff' })
-        .jpeg({ quality: PREVIEW_IMAGE_JPEG_QUALITY, progressive: false })
-        .toBuffer()
+      )
     } catch (error) {
-      if (isOversizedPixelError(error)) {
-        return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+      if (error instanceof LookupRateLimitedError) {
+        return rateLimitedResponse(req, BUSY_RETRY_AFTER_SECONDS)
       }
-      logger.error({
-        message: 'Failed to encode JPEG preview image',
-        statusId: preview.actualStatus.id,
-        attachmentId,
-        err: toLoggableError(error)
-      })
-      return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
+      throw error
     }
+    if (outputBuffer instanceof Response) return outputBuffer
 
     const headers = getServedMediaHeaders('image/jpeg')
     headers.set('Cache-Control', PREVIEW_IMAGE_CACHE_CONTROL)

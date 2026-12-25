@@ -14,8 +14,13 @@ import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
 import {
+  PREVIEW_IMAGE_GLOBAL_LIMIT,
+  PREVIEW_IMAGE_MAX_CONCURRENT,
+  PREVIEW_IMAGE_MAX_QUEUE,
   PREVIEW_IMAGE_PER_IP_LIMIT,
-  resetPreviewImageRateLimitsForTests
+  checkPreviewImageGlobalLimit,
+  resetPreviewImageRateLimitsForTests,
+  runPreviewImageEncode
 } from './rateLimit'
 import {
   GET,
@@ -394,5 +399,41 @@ describe('GET /api/v1/statuses/[id]/preview-image/[attachmentId]', () => {
     expect(limited.status).toBe(429)
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0)
     expect(await limited.json()).toEqual({ error: 'Too many requests' })
+  })
+  it('spends the global allowance only on requests that read an image', async () => {
+    const url = await writeStoredImage('global.png', 40, 30)
+    const { note, attachment } = await createPostWithAttachment({ url })
+
+    for (let i = 0; i < PREVIEW_IMAGE_GLOBAL_LIMIT; i += 1) {
+      expect((await callRoute('x', 'y')).status).toBe(404)
+    }
+    expect((await callRoute(note.publicId!, attachment.id)).status).toBe(200)
+
+    while (checkPreviewImageGlobalLimit().allowed);
+    const limited = await callRoute(note.publicId!, attachment.id)
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('answers 429 when too many images are already waiting', async () => {
+    const url = await writeStoredImage('busy.png', 40, 30)
+    const { note, attachment } = await createPostWithAttachment({ url })
+
+    let finish = () => {}
+    const blocked = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const waiting = Array.from(
+      { length: PREVIEW_IMAGE_MAX_CONCURRENT + PREVIEW_IMAGE_MAX_QUEUE },
+      () => runPreviewImageEncode(() => blocked)
+    )
+
+    const busy = await callRoute(note.publicId!, attachment.id)
+    expect(busy.status).toBe(429)
+    expect(Number(busy.headers.get('retry-after'))).toBeGreaterThan(0)
+
+    finish()
+    await Promise.all(waiting)
+    expect((await callRoute(note.publicId!, attachment.id)).status).toBe(200)
   })
 })

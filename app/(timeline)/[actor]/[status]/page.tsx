@@ -192,6 +192,23 @@ const getAuthorCanonicalUrl = (
   return `${getAuthorBaseUrl(actualStatus, baseUrl)}/${getActorMentionPathSegment(actualStatus.actor)}`
 }
 
+// The `fediverse:creator` meta of another server's boost of a post by a profile
+// this server hosts.
+const getBoostedCreatorMetadata = async (
+  database: NonNullable<ReturnType<typeof getDatabase>>,
+  status: Status
+): Promise<Pick<Metadata, 'other'>> => {
+  const actualStatus = getOriginalStatus(status)
+  if (!actualStatus?.isLocalActor) return {}
+  try {
+    const author = await database.getActorFromId({ id: actualStatus.actorId })
+    return getFediverseCreatorMetadata(author)
+  } catch {
+    // Best-effort, like the description: a failed lookup costs only the tag.
+    return {}
+  }
+}
+
 export const generateMetadata = async ({
   params
 }: Props): Promise<Metadata> => {
@@ -368,7 +385,15 @@ export const generateMetadata = async ({
         } else if (!isStatusStrictlyPublic(resolved.status)) {
           canonicalUrl = undefined
           shouldNoIndex = true
+          creatorMetadata = await getBoostedCreatorMetadata(
+            database,
+            resolved.status
+          )
         } else if (actualStatus) {
+          creatorMetadata = await getBoostedCreatorMetadata(
+            database,
+            resolved.status
+          )
           const resolvedCanonical = getCanonicalStatusUrl(
             actualStatus,
             pageUrl,

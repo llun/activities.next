@@ -379,6 +379,26 @@ describe('local profile page link previews (generateMetadata)', () => {
       })
     ).toEqual({ title: `@nobody@${LOCAL_DOMAIN}` })
 
+    // Another server's profile this server knows
+    await database.createActor({
+      actorId: 'https://other.example/users/remote',
+      username: 'remote',
+      domain: 'other.example',
+      name: 'Hidden Name',
+      summary: '<p>Hidden Bio</p>',
+      inboxUrl: 'https://other.example/users/remote/inbox',
+      sharedInboxUrl: 'https://other.example/inbox',
+      followersUrl: 'https://other.example/users/remote/followers',
+      publicKey: 'pub',
+      createdAt: Date.now()
+    })
+    const remote = await generateMetadata({
+      params: Promise.resolve({ actor: '@remote@other.example' })
+    })
+    expect(remote.description).toBeUndefined()
+    expect(remote.openGraph).toBeUndefined()
+    expect(remote.twitter).toBeUndefined()
+
     // Bluesky network view on local profile
     const bskyView = await generateMetadata({
       params: Promise.resolve({
