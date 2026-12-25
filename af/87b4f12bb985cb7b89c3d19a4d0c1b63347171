@@ -1,0 +1,21 @@
+lib/utils/text/convertMarkdownText.test.ts
+  s_7afa1c263a492e::t_c0aa6ab541682e 152-158
+lib/utils/text/convertMarkdownText.ts
+  s_7afa1c263a492e::t_9c10f55d04c6db 27-41,46,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "af87b4f12bb985cb7b89c3d19a4d0c1b63347171",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
