@@ -208,7 +208,13 @@ describe('deleteActorData and the schema', () => {
     const left: string[] = []
     const lostByNeighbour: string[] = []
     for (const column of actorColumns) {
-      if ((await countRows(column, target)) > 0) left.push(key(column))
+      // SET NULL only takes the name off the row; the rest of it stays.
+      if (
+        column.onDelete === 'SET NULL' ||
+        (await countRows(column, target)) > 0
+      ) {
+        left.push(key(column))
+      }
       if ((await countRows(column, neighbour)) === 0) {
         lostByNeighbour.push(key(column))
       }

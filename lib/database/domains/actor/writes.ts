@@ -878,8 +878,8 @@ export const ACTOR_DELETION_LEASE_MS = 15 * 60 * 1000
 // Claims a due deletion for one worker and answers until when it holds it, or
 // null when there is nothing to claim: cancelled, not due yet, or held by
 // another worker. While an actor is `deleting`, `deletionScheduledAt` is the
-// time the next worker may take over; a row without one was left by a release
-// that kept no lease, and is free.
+// time the next worker may take over; a row without one was started by a
+// version that stored no such time, and is free.
 export const startActorDeletion = async (
   db: Db,
   { actorId }: StartActorDeletionParams
