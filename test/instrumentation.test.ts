@@ -199,6 +199,26 @@ describe('register', () => {
     }
   )
 
+  // The runner switch only concerns the database queue, so it must not hide the
+  // warning for the in-process one.
+  it('still warns with the in-process queue when the database queue runner is off', async () => {
+    mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
+    vi.mocked(getMaintenanceConfig).mockReturnValue({
+      schedule: 'external',
+      queueRetentionDays: 15
+    })
+    vi.stubEnv('ACTIVITIES_QUEUE_DATABASE_RUNNER', 'off')
+    try {
+      await register()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    expect(logger.warn).toHaveBeenCalledWith({
+      message: expect.stringContaining('no maintenance sweep will run')
+    })
+  })
+
   // A split pds-server.js turns its runner off and leaves every sweep to the
   // web app, so `external` there is the intended setup, not a mistake.
   it('does not warn about an outside scheduler when the database queue runner is off', async () => {
@@ -222,14 +242,20 @@ describe('register', () => {
     expect(startDatabaseQueueRunner).not.toHaveBeenCalled()
   })
 
-  it('answers streaming WebSocket upgrades, with or without a database', async () => {
-    mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
-    mockGetDatabase.mockReturnValue(null)
+  it.each([
+    { description: 'with a database', current: database },
+    { description: 'without a database', current: null }
+  ])(
+    'answers streaming WebSocket upgrades $description',
+    async ({ current }) => {
+      mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
+      mockGetDatabase.mockReturnValue(current)
 
-    await register()
+      await register()
 
-    expect(rejectMastodonStreamingUpgrades).toHaveBeenCalledTimes(1)
-  })
+      expect(rejectMastodonStreamingUpgrades).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('checks the database for pending migrations without waiting for it', async () => {
     mockGetConfig.mockReturnValue({

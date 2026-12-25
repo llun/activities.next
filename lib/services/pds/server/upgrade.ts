@@ -23,6 +23,7 @@ import {
   getPdsClientRateLimitKey
 } from '@/lib/services/pds/rateLimit'
 import { logger } from '@/lib/utils/logger'
+import { rejectUpgrade } from '@/lib/utils/rejectUpgrade'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export const PDS_FIREHOSE_SUBSCRIBE_PATH =
@@ -112,32 +113,6 @@ const parseCursor = (searchParams: URLSearchParams): ParsedCursor => {
     return { ok: false }
   }
   return { ok: true, cursor: parsed }
-}
-
-export const rejectUpgrade = (
-  socket: Duplex,
-  statusCode: number,
-  reasonPhrase: string,
-  body = `${reasonPhrase}\n`,
-  extraHeaders: string[] = []
-): void => {
-  if (socket.destroyed) return
-  const response = [
-    `HTTP/1.1 ${statusCode} ${reasonPhrase}`,
-    'Content-Type: text/plain; charset=utf-8',
-    `Content-Length: ${Buffer.byteLength(body)}`,
-    'Connection: close',
-    'Cache-Control: no-store',
-    ...extraHeaders,
-    '',
-    body
-  ].join('\r\n')
-  socket.once('error', () => {
-    socket.destroy()
-  })
-  socket.end(response, () => {
-    socket.destroy()
-  })
 }
 
 const defaultGetClientRateLimitKey = (headers: Headers): string | undefined =>

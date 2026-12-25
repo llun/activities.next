@@ -4,29 +4,38 @@ import net from 'node:net'
 import type { AddressInfo } from 'node:net'
 
 import {
-  STREAMING_UPGRADE_REJECTION,
   isMastodonStreamingPath,
   rejectMastodonStreamingUpgrades
 } from './streamingUpgrade'
 
 const INSTALLED = Symbol.for('activities.next.streamingUpgradeRejection')
 
+const openUpgrade = (
+  port: number,
+  path: string,
+  { allowHalfOpen = false }: { allowHalfOpen?: boolean } = {}
+): net.Socket => {
+  const options = { port, host: '127.0.0.1', allowHalfOpen }
+  const socket = net.connect(options, () => {
+    socket.write(
+      [
+        `GET ${path} HTTP/1.1`,
+        'Host: localhost',
+        'Connection: Upgrade',
+        'Upgrade: websocket',
+        'Sec-WebSocket-Version: 13',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        '',
+        ''
+      ].join('\r\n')
+    )
+  })
+  return socket
+}
+
 const sendUpgrade = (port: number, path: string): Promise<string> =>
   new Promise((resolve, reject) => {
-    const socket = net.connect(port, '127.0.0.1', () => {
-      socket.write(
-        [
-          `GET ${path} HTTP/1.1`,
-          'Host: localhost',
-          'Connection: Upgrade',
-          'Upgrade: websocket',
-          'Sec-WebSocket-Version: 13',
-          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
-          '',
-          ''
-        ].join('\r\n')
-      )
-    })
+    const socket = openUpgrade(port, path)
     let received = ''
     socket.setEncoding('utf8')
     socket.on('data', (chunk) => {
@@ -70,8 +79,6 @@ describe('rejectMastodonStreamingUpgrades', () => {
 
   beforeAll(async () => {
     rejectMastodonStreamingUpgrades()
-    // Installed once, however many bundles call it.
-    rejectMastodonStreamingUpgrades()
     server = http.createServer((_request, response) => {
       response.statusCode = 404
       response.end('not found')
@@ -82,13 +89,13 @@ describe('rejectMastodonStreamingUpgrades', () => {
   })
 
   afterAll(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
     const prototype = http.Server.prototype as unknown as Record<
       string | symbol,
       unknown
     >
     delete prototype.emit
     delete prototype[INSTALLED]
+    await new Promise<void>((resolve) => server.close(() => resolve()))
   })
 
   beforeEach(() => {
@@ -101,10 +108,38 @@ describe('rejectMastodonStreamingUpgrades', () => {
       '/api/v1/streaming?stream=public:local'
     )
 
-    expect(response).toBe(STREAMING_UPGRADE_REJECTION)
-    expect(response.startsWith('HTTP/1.1 404 Not Found\r\n')).toBe(true)
-    expect(response).toContain('{"error":"This server has no streaming API"}')
+    const [head, body] = response.split('\r\n\r\n')
+    expect(head.startsWith('HTTP/1.1 404 Not Found\r\n')).toBe(true)
+    expect(head).toContain('Content-Type: application/json; charset=utf-8')
+    expect(body).toBe('{"error":"This server has no streaming API"}')
     expect(onUpgrade).not.toHaveBeenCalled()
+  })
+
+  it('closes the connection even when the client keeps its side open', async () => {
+    const closed = new Promise<void>((resolve) => {
+      server.once('connection', (socket) => socket.once('close', resolve))
+    })
+
+    const client = openUpgrade(port, '/api/v1/streaming', {
+      allowHalfOpen: true
+    })
+    client.resume()
+
+    await closed
+    client.destroy()
+  })
+
+  it('wraps the prototype once, however many copies of the module call it', async () => {
+    const { emit } = http.Server.prototype
+    vi.resetModules()
+    const copy = await import('./streamingUpgrade')
+    expect(copy.rejectMastodonStreamingUpgrades).not.toBe(
+      rejectMastodonStreamingUpgrades
+    )
+
+    copy.rejectMastodonStreamingUpgrades()
+
+    expect(http.Server.prototype.emit).toBe(emit)
   })
 
   it('passes every other upgrade to the server listeners', async () => {

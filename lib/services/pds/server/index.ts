@@ -8,17 +8,12 @@ import { fileURLToPath } from 'node:url'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import type { Database } from '@/lib/database/types'
-import {
-  ensureServedDomainsFresh,
-  isServedDomainSnapshotFresh,
-  refreshServedDomains,
-  startServedDomainRefresher
-} from '@/lib/services/domains/servedDomainSnapshot'
 import { createPdsEventSource } from '@/lib/services/pds/firehose/source'
 import { startPdsCrawlRequests } from '@/lib/services/pds/requestCrawl'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
+import { keepServedDomainsFresh } from './servedDomains'
 import {
   createPdsFirehoseUpgradeHandler,
   handlePdsServerUpgrade
@@ -109,21 +104,14 @@ const main = async (): Promise<void> => {
     return ownDatabase
   }
 
-  // Ensure the served-domain snapshot is fresh before accepting WebSocket
-  // upgrades so PDS host validation does not fail closed during startup.
-  await ensureServedDomainsFresh()
-  if (!isServedDomainSnapshotFresh()) {
-    const db = getFirehoseDatabase()
-    if (db) {
-      startServedDomainRefresher(db)
-      await refreshServedDomains(db)
-    }
-  }
+  const firehoseDatabase = getFirehoseDatabase()
+  // Load the served-domain snapshot before accepting WebSocket upgrades so PDS
+  // host validation does not fail closed during startup.
+  if (firehoseDatabase) await keepServedDomainsFresh(firehoseDatabase)
 
   const handle = app.getRequestHandler()
   // One event source for the firehose and the crawl notifier, so the notifier
   // is subscribed even while no firehose client is connected.
-  const firehoseDatabase = getFirehoseDatabase()
   const pdsEnabled = Object.values(getConfig().blueskyPds ?? {}).some(
     (entry) => entry.enabled
   )

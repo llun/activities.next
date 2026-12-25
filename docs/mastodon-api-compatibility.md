@@ -776,10 +776,9 @@ can be revisited on demand — file an issue if you need one.
   [bookmark folders](#bookmark-folders) instead, which never federate.
 - Streaming API — `/api/v1/streaming` is not implemented and not planned;
   `configuration.urls.streaming` stays empty, so clients poll. A WebSocket
-  upgrade to it gets the same `404` at once (`instrumentation.ts` installs
+  upgrade to it gets a `404` at once (`instrumentation.ts` installs
   `lib/services/mastodon/streamingUpgrade.ts`): Next.js leaves an upgrade it
-  has no route for open, so each attempt otherwise hung until the host's
-  request timeout (a 504 after 60 s on Cloud Run).
+  has no route for open, so it would hang until the host's request timeout.
 
 ## Extensions
 
