@@ -1,0 +1,55 @@
+app/(nosidebar)/oauth/token/route.test.ts
+  s_bade4ee26ceeb3::t_9477b19cea9faf 7,10,12,27-41,54,63-72,77,80,82,219,236,250-251,253-255,260-309,311-320,323,325-327,329-341,967-1365
+docs/architecture.md
+  s_bade4ee26ceeb3::t_e527e1b7eba051 3698
+docs/maintenance.md
+  s_bade4ee26ceeb3::t_e915002189507a 1455,1465
+app/(nosidebar)/oauth/token/route.ts
+  s_bade4ee26ceeb3::t_a5c6c7ea1910a0 20,43,45,54-59,63-67,76-90,93,96-97,99,101-109,111,115-117,119-165,306,452-453,458,524-568,570-574,593,599-640,644,681-688,699,705,715-718
+lib/activities/index.test.ts
+  s_bade4ee26ceeb3::t_0c0a86b27d327d 902-929
+lib/activities/index.ts
+  s_bade4ee26ceeb3::t_4b505f64253043 1073-1076,1132,1247,1250,1254
+lib/database/domains/actor/directory.test.ts
+  s_bade4ee26ceeb3::t_7314cf92bd9a56 1-2,121-324
+lib/database/domains/actor/mastodon.ts
+  s_bade4ee26ceeb3::t_ecc693dfccf583 24,284-286
+lib/database/domains/oauth/oauthRouteQueries.test.ts
+  s_bade4ee26ceeb3::t_ef98bf145f46a0 233-277
+lib/database/domains/oauth/queries.ts
+  s_bade4ee26ceeb3::t_6727babaf19d0d 13,104-119,374
+lib/database/domains/oauth/types.ts
+  s_bade4ee26ceeb3::t_54fbebe89e52db 79-82,130-135
+lib/database/domains/suggestion/queries.ts
+  s_bade4ee26ceeb3::t_e281744ea1b8c2 9,32-39
+lib/database/domains/suggestion/suggestion.test.ts
+  s_bade4ee26ceeb3::t_68fcaf55a5fbbd 1-5,18,25,282-458
+lib/database/kysely/dialect.test.ts
+  s_bade4ee26ceeb3::t_1774fd7b6d2a33 13,189-215
+lib/database/kysely/dialect.ts
+  s_bade4ee26ceeb3::t_a8ad8cc14c807d 141-152
+lib/database/kysely/visibility/discoverable.ts
+  s_bade4ee26ceeb3::t_3b259d991b0e95 1-8
+lib/services/auth/oauthProviderFlow.test.ts
+  s_bade4ee26ceeb3::t_fb9c8433acee48 2,5,654-759
+lib/services/suggestions/getSuggestionAccounts.ts
+  s_bade4ee26ceeb3::t_37b275027d221e 28-31
+lib/types/database/operations.ts
+  s_bade4ee26ceeb3::t_657a71131e7357 815
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a7ea8d2e36b52f3f8f0d5dd3c869e573fd5d3d06",
+  "prompts": {},
+  "sessions": {
+    "s_bade4ee26ceeb3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cd80d7d4-565f-4754-b00e-0ffff4e8abae",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
