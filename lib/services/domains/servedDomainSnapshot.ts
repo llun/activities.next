@@ -14,10 +14,11 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
  * database read per call.
  *
  * How fresh it is:
- * - `startServedDomainRefresher` (instrumentation, the queue worker) loads it
- *   at boot and every `SERVED_DOMAIN_REFRESH_MS` (with `interval: false`, as
- *   instrumentation does when an outside scheduler drives maintenance, only at
- *   boot; reads then reload it on demand).
+ * - `startServedDomainRefresher` (instrumentation, the queue worker, the PDS
+ *   server) loads it at boot and every `SERVED_DOMAIN_REFRESH_MS` (with
+ *   `interval: false`, as instrumentation does when an outside scheduler drives
+ *   maintenance, only at boot; reads then reload it on demand, unless another
+ *   caller in the process runs the timer).
  * - Every admin write refreshes it at once (`refreshServedDomainsAfterWrite`).
  * - `ensureServedDomainsFresh` is awaited on the async request paths where
  *   trust decides something durable (auth, sign-up, local-domain matching),
