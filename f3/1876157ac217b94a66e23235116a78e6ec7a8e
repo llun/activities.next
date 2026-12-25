@@ -1,0 +1,64 @@
+lib/utils/text/convertMarkdownText.test.ts
+  s_7afa1c263a492e::t_3a7cbc1b6b22ee 59,66,72,84,87,98-143,169-219
+  s_7afa1c263a492e::t_df5275436a9419 3-6,144-168
+lib/utils/text/convertMarkdownText.ts
+  s_7afa1c263a492e::t_df5275436a9419 27-30,32-34,36,38-39,41-45,50-52,72,74,76-78,82,84-87
+  s_7afa1c263a492e::t_3ce7d57991dec6 9-11,14-26,88-94,98,155-161,165,169
+lib/utils/text/getHashtags.ts
+  s_7afa1c263a492e::t_3a7cbc1b6b22ee 1-2,12,22
+lib/services/billing/checkActionLimits.ts
+  s_7afa1c263a492e::t_df5275436a9419 294-295
+  s_7afa1c263a492e::t_953a8b0de057a9 263-264,276-280,301
+lib/services/email/templates/statusBody.test.ts
+  s_7afa1c263a492e::t_88d4408173db18 25
+lib/services/email/templates/statusBody.ts
+  s_7afa1c263a492e::t_f2b24ec23c1a20 15-18
+lib/services/rss/statusItem.ts
+  s_7afa1c263a492e::t_ab4bc6ab175f5f 55-57
+lib/utils/getStatusWireContent.test.ts
+  s_184ca441c1acb3::t_253072315322a3 1-104
+lib/utils/text/cleanClassName.test.ts
+  s_7afa1c263a492e::t_4e2fce4aadd6bc 163-171
+lib/utils/text/getHashtags.test.ts
+  s_7afa1c263a492e::t_23bb20ab64d78c 91-96
+lib/utils/text/processStatusText.test.ts
+  s_7afa1c263a492e::t_6c3e8b8f45b544 72-91
+lib/utils/getStatusWireContent.ts
+  s_7afa1c263a492e::t_2365b8335bc4cb 3,6,8-30,43-50
+docs/architecture.md
+  s_7afa1c263a492e::t_69ca1807d9f7e8 2066-2068
+docs/mastodon-api-compatibility.md
+  s_7afa1c263a492e::t_0e651e9770f983 3420
+lib/actions/createPoll.ts
+  s_7afa1c263a492e::t_0dc85257e7fe2e 181
+lib/actions/updateNote.ts
+  s_7afa1c263a492e::t_cfa273413eac70 49,54
+lib/actions/updatePoll.ts
+  s_7afa1c263a492e::t_9e2a7d9e803131 79
+lib/utils/text/storedHtmlToMarkdown.test.ts
+  s_7afa1c263a492e::t_1eb45600647045 324-358,365,526
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f31876157ac217b94a66e23235116a78e6ec7a8e",
+  "prompts": {},
+  "sessions": {
+    "s_184ca441c1acb3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "385db5e3-139c-4622-b55b-2cb996e2bde6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    },
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
