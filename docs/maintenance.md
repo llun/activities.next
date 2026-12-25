@@ -126,7 +126,10 @@ to the QStash queue endpoint does the same.
 
 Create the scheduler job before switching `ACTIVITIES_MAINTENANCE_SCHEDULE`, so
 there is no gap with neither running. With the database queue on an ordinary
-server, keep the default `internal`.
+server, keep the default `internal`; the server warns at start when `external`
+leaves it no queue a scheduler can reach, except in a process whose runner is
+off (`ACTIVITIES_QUEUE_DATABASE_RUNNER=off`, such as a split `pds-server.js`),
+which leaves the sweeps to another process on purpose.
 
 ## Media Storage Cleanup
 

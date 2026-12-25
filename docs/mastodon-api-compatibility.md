@@ -775,7 +775,11 @@ can be revisited on demand — file an issue if you need one.
   scopes are still accepted at sign-in. Saved posts are organised with private
   [bookmark folders](#bookmark-folders) instead, which never federate.
 - Streaming API — `/api/v1/streaming` is not implemented and not planned;
-  `configuration.urls.streaming` stays empty, so clients poll.
+  `configuration.urls.streaming` stays empty, so clients poll. A WebSocket
+  upgrade to it gets the same `404` at once (`instrumentation.ts` installs
+  `lib/services/mastodon/streamingUpgrade.ts`): Next.js leaves an upgrade it
+  has no route for open, so each attempt otherwise hung until the host's
+  request timeout (a 504 after 60 s on Cloud Run).
 
 ## Extensions
 

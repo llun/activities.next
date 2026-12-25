@@ -5,6 +5,7 @@ import { warnAboutPendingMigrations } from '@/lib/database/migrate/startupCheck'
 import { startActorDeletionSweep } from '@/lib/services/actors/actorDeletion'
 import { startBlueskySyncSweep } from '@/lib/services/bluesky/syncSweep'
 import { startServedDomainRefresher } from '@/lib/services/domains/servedDomainSnapshot'
+import { rejectMastodonStreamingUpgrades } from '@/lib/services/mastodon/streamingUpgrade'
 import { startDatabaseQueueRunner } from '@/lib/services/queue/databaseRunner'
 import { withQueueRuntime } from '@/lib/testing/withQueueRuntime'
 import { logger } from '@/lib/utils/logger'
@@ -33,6 +34,10 @@ vi.mock('@/lib/services/bluesky/syncSweep', () => ({
 
 vi.mock('@/lib/services/domains/servedDomainSnapshot', () => ({
   startServedDomainRefresher: vi.fn()
+}))
+
+vi.mock('@/lib/services/mastodon/streamingUpgrade', () => ({
+  rejectMastodonStreamingUpgrades: vi.fn()
 }))
 
 vi.mock('@/lib/services/queue/databaseRunner', () => ({
@@ -194,6 +199,38 @@ describe('register', () => {
     }
   )
 
+  // A split pds-server.js turns its runner off and leaves every sweep to the
+  // web app, so `external` there is the intended setup, not a mistake.
+  it('does not warn about an outside scheduler when the database queue runner is off', async () => {
+    mockGetConfig.mockReturnValue({
+      queue: { type: 'database' }
+    } as unknown as ReturnType<typeof getConfig>)
+    vi.mocked(getMaintenanceConfig).mockReturnValue({
+      schedule: 'external',
+      queueRetentionDays: 15
+    })
+    vi.stubEnv('ACTIVITIES_QUEUE_DATABASE_RUNNER', 'off')
+    try {
+      await register()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    expect(logger.warn).not.toHaveBeenCalled()
+    expect(startActorDeletionSweep).not.toHaveBeenCalled()
+    expect(startBlueskySyncSweep).not.toHaveBeenCalled()
+    expect(startDatabaseQueueRunner).not.toHaveBeenCalled()
+  })
+
+  it('answers streaming WebSocket upgrades, with or without a database', async () => {
+    mockGetConfig.mockReturnValue({} as ReturnType<typeof getConfig>)
+    mockGetDatabase.mockReturnValue(null)
+
+    await register()
+
+    expect(rejectMastodonStreamingUpgrades).toHaveBeenCalledTimes(1)
+  })
+
   it('checks the database for pending migrations without waiting for it', async () => {
     mockGetConfig.mockReturnValue({
       database: databaseConfig
@@ -232,5 +269,6 @@ describe('register', () => {
     await register()
 
     expect(startActorDeletionSweep).not.toHaveBeenCalled()
+    expect(rejectMastodonStreamingUpgrades).not.toHaveBeenCalled()
   })
 })

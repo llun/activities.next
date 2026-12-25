@@ -3,6 +3,11 @@ import { type Instrumentation } from 'next'
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    // Streaming WebSocket attempts get a 404 at once instead of hanging until
+    // the host's request timeout (lib/services/mastodon/streamingUpgrade.ts).
+    const { rejectMastodonStreamingUpgrades } =
+      await import('@/lib/services/mastodon/streamingUpgrade')
+    rejectMastodonStreamingUpgrades()
     const { getConfig, getMaintenanceConfig } = await import('@/lib/config')
     const { getEffectiveQueueConfig, isDatabaseQueueRunnerEnabled } =
       await import('@/lib/config/queue')
@@ -13,7 +18,14 @@ export async function register() {
     // `external`: an outside scheduler publishes RunMaintenanceSweepJob, and
     // no sweep runs on an in-process timer (docs/maintenance.md).
     const timersOn = getMaintenanceConfig().schedule === 'internal'
-    if (!timersOn && queue?.type !== 'cloudtasks' && queue?.type !== 'qstash') {
+    if (
+      !timersOn &&
+      queue?.type !== 'cloudtasks' &&
+      queue?.type !== 'qstash' &&
+      // With its runner off this process runs no background work on purpose
+      // (a split pds-server.js): another process runs the jobs and sweeps.
+      !(queue?.type === 'database' && !isDatabaseQueueRunnerEnabled())
+    ) {
       // The database and in-process queues have no endpoint a scheduler can
       // post the job to, so nothing would run the sweeps at all.
       const { logger } = await import('@/lib/utils/logger')
