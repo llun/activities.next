@@ -1295,8 +1295,9 @@ null }` files the status into one of the viewer's folders, or unfiles it with
   answered 202 without effect, and an `Accept` or `Reject` may also answer a
   quote request or a pending relay subscription. The inbound follow's id is made
   from the activity, so the same `Follow` at both inboxes at once is stored and
-  notified once. An `Undo` that carries nothing but the id of the sender's own
-  Follow names no account, so only the personal inbox can apply it. What the
+  notified once. An `Undo` that carries nothing but an id we do not store (the
+  sender's own id of its Follow) names no account, so only the personal inbox
+  can apply it. What the
   shared inbox still does not know is logged as "Shared inbox dropped
   unsupported activity shape", with the types and the sender's host.
 

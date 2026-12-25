@@ -292,7 +292,7 @@ export const POST = traceApiRoute(
           })
           logger.info({
             message: 'Shared inbox dropped unsupported activity shape',
-            activityType: activity.type,
+            activityType: traceAttributes.activity_type,
             objectType: traceAttributes.activity_object_type,
             senderHost: getHostFromUrl(verifiedSenderActorId)
           })

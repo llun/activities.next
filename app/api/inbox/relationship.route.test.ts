@@ -247,6 +247,45 @@ describe('shared inbox relationship route behaviour', () => {
     expect(notifications).toHaveLength(0)
   })
 
+  it('ignores a Follow of a profile on a domain that is no longer served', async () => {
+    await database.createAccount({
+      email: 'gone@gone.test',
+      username: 'gone',
+      passwordHash: 'hash',
+      domain: 'gone.test',
+      privateKey: seedActor1.privateKey,
+      publicKey: seedActor1.publicKey
+    })
+    const object = 'https://gone.test/users/gone'
+
+    const response = await deliverShared({
+      ...FEDIVERSE_FOLLOWS.pixelfedFollow,
+      object
+    })
+
+    expect(response.status).toBe(202)
+    await expect(
+      database.getAcceptedOrRequestedFollow({
+        actorId: FEDIVERSE_FOLLOWS.pixelfedFollow.actor,
+        targetActorId: object
+      })
+    ).resolves.toBeNull()
+  })
+
+  it('refuses a Follow whose actor is not the verified signer', async () => {
+    mockVerifiedSenderOverride = FEDIVERSE_ACTORS.gotosocial.id
+
+    const response = await deliverShared(FEDIVERSE_FOLLOWS.pixelfedFollow)
+
+    expect(response.status).toBe(403)
+    await expect(
+      database.getAcceptedOrRequestedFollow({
+        actorId: FEDIVERSE_FOLLOWS.pixelfedFollow.actor,
+        targetActorId: ACTOR1_ID
+      })
+    ).resolves.toBeNull()
+  })
+
   it('ignores with 202 and no side effects when the remote sender is suspended', async () => {
     await recordActorIfNeeded({
       actorId: FEDIVERSE_ACTORS.pixelfed.id,

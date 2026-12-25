@@ -15,6 +15,8 @@ import { undoFollowRequest } from '@/lib/actions/undoFollowRequest'
 import { FollowRequest } from '@/lib/activities/followAction'
 import { UndoFollow } from '@/lib/activities/undoFollow'
 import { Database } from '@/lib/database/types'
+import { isLocalDomain } from '@/lib/services/domains/localDomains'
+import { isFederationSigningActorIdUsername } from '@/lib/services/federation/instanceActor'
 import {
   Accept,
   Block,
@@ -29,6 +31,7 @@ import {
   normalizeActorId
 } from '@/lib/utils/activitypub'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
+import { normalizeUsername } from '@/lib/utils/normalizeUsername'
 import { isRecord } from '@/lib/utils/typeGuards'
 
 // An Accept/Reject delivered to the instance/federation signing actor (or the
@@ -84,7 +87,8 @@ export type RelationshipActivityOutcome =
       kind: 'unmatched'
     }
 
-// The profile `id` names, when this server hosts it.
+// The profile `id` names, when a personal inbox here would answer for it: the
+// same rules as `OnlyLocalUserGuard`, which knows the host from the URL.
 const getHostedActor = async (
   database: Database,
   id: string | null
@@ -96,7 +100,11 @@ const getHostedActor = async (
     (normalizedId && normalizedId !== id
       ? await database.getActorFromId({ id: normalizedId })
       : null)
-  return actor?.privateKey && isLocalAccountActor(actor) ? actor : null
+  if (!actor?.privateKey || !isLocalAccountActor(actor)) return null
+  if (isFederationSigningActorIdUsername(normalizeUsername(actor.username))) {
+    return null
+  }
+  return (await isLocalDomain(database, actor.domain)) ? actor : null
 }
 
 const getReferencedFollow = async (

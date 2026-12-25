@@ -6,6 +6,10 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import { CREATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
+import {
   MOCK_PRIVATE_KEY,
   MOCK_SECRET_PHASES,
   MockActor
@@ -73,10 +77,12 @@ describe('shared inbox signed delivery', () => {
     mockPublish.mockReset()
     fetchMock.resetMocks()
     mockFediverseRequests(fetchMock)
+    setServedDomainsForTests(['llun.test'])
   })
 
   afterEach(async () => {
     vi.useRealTimers()
+    resetServedDomainsForTests()
     testDatabase.current = null
     await database.destroy()
   })

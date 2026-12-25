@@ -610,6 +610,30 @@ describe('POST /api/users/[username]/inbox', () => {
     })
   })
 
+  it('answers 404 to an Undo of a Block it does not know', async () => {
+    mockApplyRemoteUnblock.mockResolvedValueOnce(null)
+    const response = await POST(
+      new NextRequest('https://activities.local/api/users/llun/inbox', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          id: 'https://remote.test/users/alice/activities/undo-block',
+          type: 'Undo',
+          actor: 'https://remote.test/users/alice',
+          object: {
+            id: 'https://remote.test/users/alice#blocks/1',
+            type: 'Block',
+            actor: 'https://remote.test/users/alice',
+            object: 'https://activities.local/users/llun'
+          }
+        })
+      }),
+      { params: Promise.resolve({ username: 'llun' }) }
+    )
+
+    expect(response.status).toBe(404)
+  })
+
   it('rejects full Undo Follow activities whose object actor does not match the activity actor', async () => {
     const response = await POST(
       new NextRequest('https://activities.local/api/users/llun/inbox', {

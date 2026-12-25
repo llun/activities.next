@@ -2,10 +2,11 @@ import { Database } from '@/lib/database/types'
 import { RelayData } from '@/lib/types/database/operations'
 import { normalizeActorId } from '@/lib/utils/activitypub'
 
-// A relay confirms (Accept) or declines (Reject) the Follow we sent. The
-// activity is delivered to the instance/federation signing actor's inbox and
-// is HTTP-signature verified as the relay before reaching here. `object` is the
-// Follow we sent — relays echo it either as the full object or as a bare id
+// A relay confirms (Accept) or declines (Reject) the Follow we sent, at the
+// instance/federation signing actor's inbox or the shared inbox. The signature
+// proves who sent it, not that they are the relay: that rests on the random id
+// of a pending Follow, which only the relay was given. `object` is the Follow
+// we sent — relays echo it either as the full object or as a bare id
 // string, so accept both shapes.
 interface RelayHandshakeActivity {
   actor: string

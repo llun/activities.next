@@ -17,6 +17,10 @@ import {
   RECEIVE_FLAG_JOB_NAME,
   UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
+import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
 import type { JobMessage } from '@/lib/services/queue/type'
 import { Timeline } from '@/lib/services/timelines/types'
 import { TEST_SHARED_INBOX, seedDatabase } from '@/lib/stub/database'
@@ -116,9 +120,11 @@ describe('fediverse interop: shared inbox', () => {
     mockPublish.mockResolvedValue(undefined)
     fetchMock.resetMocks()
     mockFediverseRequests(fetchMock)
+    setServedDomainsForTests(['llun.test'])
   })
 
   afterEach(async () => {
+    resetServedDomainsForTests()
     testDatabase.current = null
     await database.destroy()
   })
