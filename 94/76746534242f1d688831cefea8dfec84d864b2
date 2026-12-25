@@ -1,0 +1,21 @@
+lib/services/pds/server/servedDomains.test.ts
+  s_1f11e8ffcb0e14::t_7148548977e1dc 28-44
+lib/services/domains/servedDomainSnapshot.ts
+  s_1f11e8ffcb0e14::t_7148548977e1dc 17-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9476746534242f1d688831cefea8dfec84d864b2",
+  "prompts": {},
+  "sessions": {
+    "s_1f11e8ffcb0e14": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "460d5482-06d5-40f1-a241-a2878f0cab4b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
