@@ -2,6 +2,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { SignInLink } from '@/lib/components/auth/SignInLink'
 import { Posts } from '@/lib/components/posts/posts'
 import { Button } from '@/lib/components/ui/button'
 import type { Status } from '@/lib/types/domain/status'
@@ -59,7 +60,7 @@ export const LandingPublicFeed: FC<LandingPublicFeedProps> = ({
         </div>
         <div className="ml-auto flex shrink-0 gap-1.5 md:hidden">
           <Button asChild variant="outline" size="sm" className="px-2.5">
-            <Link href="/auth/signin">Sign in</Link>
+            <SignInLink>Sign in</SignInLink>
           </Button>
           {signupOpen ? (
             <Button asChild size="sm" className="px-2.5">
