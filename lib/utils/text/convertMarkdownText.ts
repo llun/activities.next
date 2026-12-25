@@ -24,15 +24,30 @@ const MENTION_USERNAME = '[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?'
 const HOST_LABEL = '[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?'
 const MENTION_DOMAIN = `${HOST_LABEL}(?:\\.${HOST_LABEL})*(?::\\d{1,5})?`
 
+// Scripts written without spaces, or with endings joined to a name: a letter of
+// one beside a handle (`@bob@example.comさん`) is prose, not part of it.
+const PROSE_LETTER = `[${[
+  'Han',
+  'Hiragana',
+  'Katakana',
+  'Hangul',
+  'Thai',
+  'Lao',
+  'Khmer',
+  'Myanmar'
+]
+  .map((script) => `\\p{Script=${script}}`)
+  .join('')}]`
+
 // A mention never starts right after one of these (Mastodon's rule, and `@`),
 // so the `@` of an address (`me@example.com`), a link (`/@bob`) or a longer
 // handle (`x@y@z`) starts nothing, while `.@bob` and `(@bob)` are mentions. An
 // underscore alone is emphasis (`_@bob hello_`), not part of a word.
-const NOT_BEFORE_MENTION = '[\\p{L}\\p{N}@=/]_*'
+const NOT_BEFORE_MENTION = `(?!${PROSE_LETTER})[\\p{L}\\p{N}@=/]_*`
 
 // A handle this grammar cannot read to its end (`@john.doe@münchen.de`) is no
 // mention: a shorter reading would name, and notify, somebody else.
-const HANDLE_GOES_ON = '[.-]*[\\p{L}\\p{N}_@]'
+const HANDLE_GOES_ON = `(?:[._-]+|(?!${PROSE_LETTER}))[\\p{L}\\p{N}@]`
 
 const MENTION_REGEX = new RegExp(
   `@(?<username>${MENTION_USERNAME})(?:@(?<domain>${MENTION_DOMAIN}))?(?!${HANDLE_GOES_ON})`,
