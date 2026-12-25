@@ -1,0 +1,19 @@
+lib/actions/acceptFollowRequest.test.ts
+  s_7afa1c263a492e::t_6d0be942543403 191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "864b7800849fcebef502699e27a0d2d51d1a65ca",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
