@@ -2,6 +2,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
+  Maximize2,
   Pause,
   Pencil,
   Play,
@@ -35,6 +36,7 @@ import type { ActorEmojiTag } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import type { Tag } from '@/lib/types/domain/tag'
 import { cn } from '@/lib/utils'
+import { isHttpUrl } from '@/lib/utils/isHttpUrl'
 
 // Only the owner's lightbox shows the albums button, and it carries the menu,
 // the New album dialog and the album picker behind it: keep that out of every
@@ -63,6 +65,16 @@ const viewerTabbables = (root: HTMLElement | null): HTMLElement[] =>
           (element.checkVisibility?.({ visibilityProperty: true }) ?? true)
       )
     : []
+
+/**
+ * The stored picture's own address, for the Full size link; null for a video or
+ * an audio file. A remote attachment's url is its server's claim, so only a web
+ * address (or a path on this server) becomes a link.
+ */
+const getFullSizeUrl = (media: Attachment | null): string | null => {
+  if (!media?.mediaType.startsWith('image/')) return null
+  return media.url.startsWith('/') || isHttpUrl(media.url) ? media.url : null
+}
 
 const MIN_SWIPE_DISTANCE = 50 // Minimum distance in pixels for a swipe to be recognized
 const INTERACTIVE_SWIPE_IGNORE_SELECTOR =
@@ -143,6 +155,7 @@ export const MediasModal: FC<Props> = ({
   // element holding it is removed.
   const focusInOverlay = useRef(false)
   const focusInAlbums = useRef(false)
+  const focusOnFullSize = useRef(false)
   // Public details, keyed by media id, so going back to a photo reuses the
   // answer. The cache belongs to one viewing session: it is dropped whenever
   // the attachment list changes (which includes closing the modal, since the
@@ -158,6 +171,7 @@ export const MediasModal: FC<Props> = ({
   const detailsSession = useRef(0)
   const currentMedia = medias?.[currentIndex] ?? null
   const currentMediaId = currentMedia?.mediaId ?? null
+  const fullSizeUrl = getFullSizeUrl(currentMedia)
   const loadedDetails = currentMediaId
     ? (detailsByMediaId[currentMediaId] ?? null)
     : null
@@ -205,7 +219,12 @@ export const MediasModal: FC<Props> = ({
       restoreFocus()
       focusInAlbums.current = false
     }
-  }, [overlayVisible, hasOverlayContent, currentMediaId])
+    // Moving on to a video takes the focused Full size link away.
+    if (focusOnFullSize.current && lostFocus) {
+      restoreFocus()
+      focusOnFullSize.current = false
+    }
+  }, [overlayVisible, hasOverlayContent, currentMediaId, fullSizeUrl])
 
   // The photos the list held when it last changed: an edit hands the viewer the
   // same photos with new alt text and details, which must not hide the info
@@ -535,13 +554,15 @@ export const MediasModal: FC<Props> = ({
       />
       {/* Header */}
       <div
-        className="flex items-center justify-between p-4"
+        className="flex items-center justify-between p-4 max-md:px-2"
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="text-sm text-white">
+        <span className="text-sm whitespace-nowrap text-white max-md:pl-2">
           {shouldShowNavigation && `${currentIndex + 1} / ${medias.length}`}
         </span>
-        <div className="flex items-center gap-1">
+        {/* Five controls beside the counter for an owner: on a phone Edit and
+            Full size are icons, so the row fits down to 320px. */}
+        <div className="flex items-center gap-1 max-[359px]:gap-0">
           <Button
             ref={detailsButtonRef}
             variant="ghost"
@@ -554,7 +575,7 @@ export const MediasModal: FC<Props> = ({
             aria-hidden={hasOverlayContent ? undefined : true}
             tabIndex={hasOverlayContent ? undefined : -1}
             className={cn(
-              'text-white hover:bg-white/20 hover:text-white',
+              'text-white hover:bg-white/20 hover:text-white max-[359px]:has-[>svg]:px-2',
               !hasOverlayContent && 'invisible'
             )}
           >
@@ -592,10 +613,36 @@ export const MediasModal: FC<Props> = ({
                 e.stopPropagation()
                 onEdit(currentIndex)
               }}
-              className="text-white hover:bg-white/20 hover:text-white"
+              className="text-white hover:bg-white/20 hover:text-white max-md:has-[>svg]:px-2.5"
             >
               <Pencil className="h-5 w-5" aria-hidden="true" />
-              Edit
+              <span className="max-md:sr-only">Edit</span>
+            </Button>
+          ) : null}
+          {fullSizeUrl ? (
+            <Button
+              asChild
+              variant="ghost"
+              className="text-white hover:bg-white/20 hover:text-white max-md:has-[>svg]:px-2.5"
+            >
+              <a
+                href={fullSizeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Full size (opens in a new tab)"
+                onFocus={() => {
+                  focusOnFullSize.current = true
+                }}
+                onBlur={(e) => {
+                  const target = e.target
+                  queueMicrotask(() => {
+                    if (target.isConnected) focusOnFullSize.current = false
+                  })
+                }}
+              >
+                <Maximize2 className="h-5 w-5" aria-hidden="true" />
+                <span className="max-md:hidden">Full size</span>
+              </a>
             </Button>
           ) : null}
           <Button
