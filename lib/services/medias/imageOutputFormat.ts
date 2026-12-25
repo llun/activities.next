@@ -1,6 +1,5 @@
-import sharp, { type Metadata, type OutputInfo, type Sharp } from 'sharp'
+import type { Metadata, OutputInfo, Sharp } from 'sharp'
 
-import { MAX_IMAGE_INPUT_PIXELS } from './constants'
 import { MediaValidationError } from './errors'
 import { readUploadImageMetadata } from './imageInput'
 import { createStoredImagePipeline } from './storedImagePipeline'
@@ -64,14 +63,16 @@ export const resolveImageOutputFormat = async (
   if (!metadata.hasAlpha) {
     return 'jpeg'
   }
-  const { isOpaque } = await sharp(input, {
-    limitInputPixels: MAX_IMAGE_INPUT_PIXELS
-  })
-    .stats()
+  // A pipeline output, not `stats()`, which can resolve on a file it could not
+  // decode; and the encode's own input chain, so it judges the stored pixels.
+  const alpha = await createStoredImagePipeline(input)
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer()
     .catch(() => {
       throw new MediaValidationError('Uploaded image could not be processed')
     })
-  return isOpaque ? 'jpeg' : 'png'
+  return alpha.every((value) => value === 255) ? 'jpeg' : 'png'
 }
 
 export interface EncodeImageOutputOptions {

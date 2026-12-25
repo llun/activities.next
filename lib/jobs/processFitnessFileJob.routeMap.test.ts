@@ -349,7 +349,6 @@ describe('processFitnessFileJob', () => {
       const { html } =
         mockSendNotificationAlerts.mock.calls[0][0].events[0].emailContent
       expect(html).not.toContain('route-map')
-      // No map means nothing to make a JPEG copy of.
     })
 
     it('clears the map failure when a retry succeeds', async () => {

@@ -1,8 +1,8 @@
 import { MAX_SOURCE_PIXELS } from '@/lib/services/medias/edit/recipe'
 import type { Media } from '@/lib/types/database/operations'
 
-// The upload's type, which the row keeps. A still GIF or AVIF is stored as
-// WebP (the edit source is sniffed from the stored bytes), so it edits like one.
+// The type on the row: the stored file's, or on older rows the upload's, which
+// is why GIF and AVIF are here. The edit source is sniffed from the bytes.
 export const EDITABLE_MEDIA_TYPES: readonly string[] = [
   'image/jpeg',
   'image/png',
