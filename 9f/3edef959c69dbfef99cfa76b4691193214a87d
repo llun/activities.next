@@ -1,0 +1,23 @@
+app/(nosidebar)/oauth/token/route.test.ts
+  s_7afa1c263a492e::t_b09209e7579d72 276-279
+app/(nosidebar)/oauth/token/route.ts
+  s_7afa1c263a492e::t_709c350d16bd07 44
+docs/maintenance.md
+  s_7afa1c263a492e::t_39b57b55742cea 1465
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9f3edef959c69dbfef99cfa76b4691193214a87d",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
