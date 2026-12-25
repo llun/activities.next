@@ -170,8 +170,8 @@ export const generateMetadata = async ({
 }
 
 // Link preview card + `fediverse:creator` for a local profile anyone may be
-// shown (`isPublicLocalPreviewActor`). Computed solely for a signed-out
-// visitor, never reading the viewer's session; best-effort on DB errors.
+// shown (`isPublicLocalPreviewActor`). The same for every viewer: it never
+// reads the session. Best-effort on DB errors.
 const getLocalProfileMetadata = async (parts: string[]): Promise<Metadata> => {
   if (parts.length !== 2) return {}
   const database = getDatabase()

@@ -584,30 +584,46 @@ describe('generateMetadata', () => {
       expect(metadata.robots).toEqual({ index: false, follow: false })
     })
 
-    it("credits the local author on another server's boost", async () => {
-      const metadata = await resolveNote(
-        {
-          type: 'Announce',
-          isLocalActor: false,
-          originalStatus: {
-            id: 'https://llun.test/users/test1/statuses/original',
-            actorId: 'https://llun.test/users/test1',
-            url: 'https://llun.test/@test1/original',
-            actor: { username: 'test1', domain: 'llun.test' },
-            isLocalActor: true,
-            type: 'Note',
-            text: '<p>Original</p>',
-            summary: '',
-            to: ['https://www.w3.org/ns/activitystreams#Public'],
-            cc: []
-          }
-        },
-        author()
-      )
-      expect(metadata.other).toEqual({
-        'fediverse:creator': '@test1@llun.test'
-      })
-    })
+    it.each([
+      {
+        audience: 'public',
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: []
+      },
+      {
+        audience: 'unlisted',
+        to: ['https://llun.test/users/test1/followers'],
+        cc: ['https://www.w3.org/ns/activitystreams#Public']
+      }
+    ])(
+      "credits the local author on another server's $audience boost",
+      async ({ to, cc }) => {
+        const metadata = await resolveNote(
+          {
+            type: 'Announce',
+            isLocalActor: false,
+            to,
+            cc,
+            originalStatus: {
+              id: 'https://llun.test/users/test1/statuses/original',
+              actorId: 'https://llun.test/users/test1',
+              url: 'https://llun.test/@test1/original',
+              actor: { username: 'test1', domain: 'llun.test' },
+              isLocalActor: true,
+              type: 'Note',
+              text: '<p>Original</p>',
+              summary: '',
+              to: ['https://www.w3.org/ns/activitystreams#Public'],
+              cc: []
+            }
+          },
+          author()
+        )
+        expect(metadata.other).toEqual({
+          'fediverse:creator': '@test1@llun.test'
+        })
+      }
+    )
 
     it.each([
       {

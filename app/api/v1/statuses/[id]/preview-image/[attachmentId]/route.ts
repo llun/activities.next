@@ -25,6 +25,7 @@ import { logger } from '@/lib/utils/logger'
 import { isPublicId } from '@/lib/utils/publicId'
 import {
   HTTP_STATUS,
+  type StatusCode,
   apiErrorResponse,
   apiRateLimitedResponse
 } from '@/lib/utils/response'
@@ -77,6 +78,14 @@ interface Params {
 const isOversizedPixelError = (error: unknown): boolean =>
   error instanceof Error && /pixel limit/i.test(error.message)
 
+// A shared cache may keep a bare 404: the image must work again as soon as its
+// post or its file does.
+const uncachedErrorResponse = (code: StatusCode) => {
+  const response = apiErrorResponse(code)
+  response.headers.set('Cache-Control', 'no-store')
+  return response
+}
+
 // The JPEG, or the error response to answer instead.
 const encodePreviewImage = async (
   database: Database,
@@ -89,17 +98,17 @@ const encodePreviewImage = async (
     stored = await readStoredImage(database, mediaPath, maxInputBytes)
   } catch (error) {
     if (error instanceof StreamByteLimitError) {
-      return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+      return uncachedErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
     }
     logger.error({
       message: 'Failed to read stored image for status link preview',
       ...logContext,
       err: toLoggableError(error)
     })
-    return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
+    return uncachedErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
   }
   if (!stored) {
-    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+    return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
   }
 
   let metadata
@@ -109,9 +118,9 @@ const encodePreviewImage = async (
     }).metadata()
   } catch (error) {
     if (isOversizedPixelError(error)) {
-      return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+      return uncachedErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
     }
-    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+    return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
   }
 
   const format = metadata.format ?? ''
@@ -119,7 +128,7 @@ const encodePreviewImage = async (
     !ACCEPTED_SHARP_FORMATS.has(format) ||
     (format === 'heif' && metadata.compression !== 'av1')
   ) {
-    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+    return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
   }
 
   const width = metadata.width ?? 0
@@ -129,10 +138,10 @@ const encodePreviewImage = async (
       ? Math.min(maxInputPixels, MAX_AVIF_INPUT_PIXELS)
       : maxInputPixels
   if (width <= 0 || height <= 0) {
-    return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+    return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
   }
   if (width * height > pixelLimit) {
-    return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+    return uncachedErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
   }
 
   try {
@@ -149,14 +158,14 @@ const encodePreviewImage = async (
       .toBuffer()
   } catch (error) {
     if (isOversizedPixelError(error)) {
-      return apiErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
+      return uncachedErrorResponse(HTTP_STATUS.PAYLOAD_TOO_LARGE)
     }
     logger.error({
       message: 'Failed to encode JPEG preview image',
       ...logContext,
       err: toLoggableError(error)
     })
-    return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
+    return uncachedErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
   }
 }
 
@@ -187,40 +196,40 @@ export const GET = traceApiRoute(
       (!isStatusPublicId && !isStatusUrlHash) ||
       !ATTACHMENT_ID_PATTERN.test(attachmentId)
     ) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+      return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
     }
 
     const database = getDatabase()
     if (!database) {
-      return apiErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
+      return uncachedErrorResponse(HTTP_STATUS.INTERNAL_SERVER_ERROR)
     }
 
     const status = isStatusPublicId
       ? await database.getStatusFromPublicId({ publicId: id })
       : await database.getStatusFromUrlHash({ urlHash: id.toLowerCase() })
     if (!status) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+      return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
     }
 
     // Re-check signed-out visibility, author state, server filters, CW and
     // sensitivity on every uncached request.
     const preview = await getPublicLocalStatusPreviewContext(database, status)
     if (!preview || preview.hasContentWarning || preview.isSensitive) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+      return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
     }
 
     const attachment = (preview.actualStatus.attachments ?? []).find(
       (item) => item.id === attachmentId
     )
     if (!attachment) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+      return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
     }
 
     const mediaPath = getLocalAttachmentMediaPath(
       getAttachmentPreviewSourceUrl(attachment)
     )
     if (!mediaPath) {
-      return apiErrorResponse(HTTP_STATUS.NOT_FOUND)
+      return uncachedErrorResponse(HTTP_STATUS.NOT_FOUND)
     }
 
     const globalLimit = checkPreviewImageGlobalLimit()

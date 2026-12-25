@@ -407,6 +407,9 @@ describe('GET /api/v1/statuses/[id]/preview-image/[attachmentId]', () => {
     for (let i = 0; i < PREVIEW_IMAGE_GLOBAL_LIMIT; i += 1) {
       expect((await callRoute('x', 'y')).status).toBe(404)
     }
+    expect((await callRoute('x', 'y')).headers.get('cache-control')).toBe(
+      'no-store'
+    )
     expect((await callRoute(note.publicId!, attachment.id)).status).toBe(200)
 
     while (checkPreviewImageGlobalLimit().allowed);
