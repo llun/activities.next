@@ -26,8 +26,9 @@ const MENTION_DOMAIN = `${HOST_LABEL}(?:\\.${HOST_LABEL})*(?::\\d{1,5})?`
 
 // A mention never starts right after one of these (Mastodon's rule, and `@`),
 // so the `@` of an address (`me@example.com`), a link (`/@bob`) or a longer
-// handle (`x@y@z`) starts nothing, while `.@bob` and `(@bob)` are mentions.
-const NOT_BEFORE_MENTION = '[\\p{L}\\p{N}_@=/]'
+// handle (`x@y@z`) starts nothing, while `.@bob` and `(@bob)` are mentions. An
+// underscore alone is emphasis (`_@bob hello_`), not part of a word.
+const NOT_BEFORE_MENTION = '[\\p{L}\\p{N}@=/]_*'
 
 // A handle this grammar cannot read to its end (`@john.doe@münchen.de`) is no
 // mention: a shorter reading would name, and notify, somebody else.

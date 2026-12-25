@@ -31,6 +31,16 @@ describe('getStatusBody', () => {
     expect(html).toContain(`href="${BASE_URL}/tags/tag"`)
   })
 
+  it('absolutizes the relative hashtag link of an old stored poll', () => {
+    const { html } = getStatusBody(
+      status({
+        text: '<p>a <a href="/tags/tag" class="hashtag" rel="tag">#<span>tag</span></a></p>',
+        isLocalActor: true
+      })
+    )
+    expect(html).toContain(`href="${BASE_URL}/tags/tag"`)
+  })
+
   it('absolutizes a relative href that survives sanitizeText on the remote path', () => {
     const { html } = getStatusBody(
       status({ text: '<a href="/foo">x</a>', isLocalActor: false })

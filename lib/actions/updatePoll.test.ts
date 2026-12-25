@@ -117,6 +117,18 @@ describe('updatePollFromUserInput federation', () => {
     }
   })
 
+  it("stores links on the author's own domain", async () => {
+    const poll = StatusPoll.parse(
+      await updatePollFromUserInput({
+        statusId: status.id,
+        currentActor: { ...actor, domain: 'second.example' },
+        text: 'Which bird? #birds',
+        database
+      })
+    )
+    expect(poll.text).toContain('href="https://second.example/tags/birds"')
+  })
+
   it('stores edited text rendered, so the next edit keeps its line breaks', async () => {
     const host = getConfig().host
     const typed = 'Which colour?\nPick **one**\n\n- warm\n- cool'

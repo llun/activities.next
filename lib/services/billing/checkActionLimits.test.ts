@@ -242,6 +242,14 @@ describe('action limits of a plan', () => {
     await expect(post(older, { text })).resolves.toBeNull()
   })
 
+  it('does not count hashtags as links', async () => {
+    await expect(
+      post(await createActor('shared'), {
+        text: '#one #two https://a.example'
+      })
+    ).resolves.toBeNull()
+  })
+
   it.each([
     String.raw`[a](https\://a.example) [b](https\://b.example)`,
     '[a](&#104;ttps://a.example) [b](&#104;ttps://b.example)',

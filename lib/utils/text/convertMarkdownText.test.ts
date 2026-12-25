@@ -147,6 +147,9 @@ describe('convertMarkdownText', () => {
   it.each([
     ['.@bob@my-server.social hi', ['@bob@my-server.social']],
     ['-@bob', ['@bob']],
+    ['so _@bob hello_ all', ['@bob']],
+    ['**@bob@my-server.social**', ['@bob@my-server.social']],
+    ['foo_@example.com', []],
     ['https://my-server.social/@bob', []],
     ['see my-server.social/@bob', []],
     ['@bob\u00e9', []],
