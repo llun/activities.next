@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
 import {
   ACTIVITY_STREAMS_CONTEXT_URL,
   EXTENSION_TERM_FALLBACK_CONTEXT,
@@ -683,8 +686,11 @@ describe('normalizeInputContext', () => {
     }) as unknown[]
 
     expect(context).toContainEqual({ htmlMfm: 'https://x.example#m' })
-    expect(JSON.stringify(context)).not.toContain('@language')
-    expect(JSON.stringify(context)).not.toContain('@direction')
+    const senderEntries = context.filter(
+      (entry) => entry !== EXTENSION_TERM_FALLBACK_CONTEXT
+    )
+    expect(JSON.stringify(senderEntries)).not.toContain('@language')
+    expect(JSON.stringify(senderEntries)).not.toContain('@direction')
   })
 
   it('preserves a meaningful default language (note language detection relies on it)', () => {
@@ -998,5 +1004,531 @@ describe('compactActivityPub note language handling', () => {
         }
       })
     })
+  })
+})
+
+describe('compactActivityPub extension term fallback', () => {
+  const UNKNOWN_CONTEXT_URL = 'https://unknown.example/context.jsonld'
+  const FEDIVERSE_FIXTURES_DIR = path.join(process.cwd(), 'lib/stub/fediverse')
+
+  const listJsonFiles = (dir: string): string[] =>
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .flatMap((entry) => {
+        const fullPath = path.join(dir, entry.name)
+        if (entry.isDirectory()) return listJsonFiles(fullPath)
+        return entry.name.endsWith('.json') ? [fullPath] : []
+      })
+      .sort()
+
+  // Collects property names whose value is non-null and non-empty (JSON-LD
+  // expansion intentionally omits null and empty set values). Language-map
+  // containers hold locale keys, not property terms, so we do not descend into
+  // them.
+  const collectPropertyNames = (
+    value: unknown,
+    names = new Set<string>()
+  ): Set<string> => {
+    if (Array.isArray(value)) {
+      for (const item of value) collectPropertyNames(item, names)
+      return names
+    }
+    if (!value || typeof value !== 'object') return names
+    for (const [key, item] of Object.entries(value)) {
+      if (key === '@context') continue
+      if (item === null || item === undefined) continue
+      if (Array.isArray(item) && item.length === 0) continue
+      names.add(key)
+      if (key === 'contentMap' || key === 'summaryMap' || key === 'nameMap') {
+        continue
+      }
+      collectPropertyNames(item, names)
+    }
+    return names
+  }
+
+  // Terms present in third-party fixtures that this server deliberately does
+  // not read, so compaction is allowed to drop or CURIE-compact them. Any other
+  // dropped property fails the fixture table test.
+  const IGNORED_FIXTURE_TERMS: Record<string, string> = {
+    _misskey_content: 'Misskey MFM raw source; we read content',
+    _misskey_requireSigninToViewContents: 'Misskey profile flag; not read',
+    _misskey_summary: 'Misskey MFM bio source; we read summary',
+    announce: 'Pixelfed capabilities policy; not read',
+    atomUri: 'OStatus legacy Atom URI; not read',
+    capabilities: 'Pixelfed/Pleroma capability flags; not read',
+    category: 'PeerTube video category; not read',
+    commentsEnabled: 'PeerTube/Lemmy/Pixelfed comment toggle; not read',
+    conversation: 'OStatus legacy thread URI; not read',
+    downloadEnabled: 'PeerTube download toggle; not read',
+    featured:
+      'Not read inbound; Misskey defines inline without @type:@id so it compacts to toot:featured',
+    fps: 'PeerTube video frame rate; not read',
+    identifier: 'PeerTube/Lemmy language or category identifier; not read',
+    isCat: 'Misskey profile flag; not read',
+    isLiveBroadcast: 'PeerTube livestream flag; not read',
+    language:
+      'PeerTube/Lemmy schema.org language object; getLanguage reads AS2 locale maps',
+    like: 'Pixelfed capabilities policy; not read',
+    originallyPublishedAt: 'PeerTube original publish timestamp; not read',
+    playlists: 'PeerTube playlists collection; not read',
+    postingRestrictedToMods: 'Lemmy/PeerTube group moderation flag; not read',
+    size: 'PeerTube media byte size; not read',
+    speakAsCat: 'Firefish/Misskey profile flag; not read',
+    state: 'PeerTube video publication state; not read',
+    uuid: 'PeerTube video UUID; not read',
+    views: 'PeerTube view count; not read',
+    waitTranscoding: 'PeerTube transcoding status; not read'
+  }
+
+  const fixtureEntries = listJsonFiles(FEDIVERSE_FIXTURES_DIR).map(
+    (filePath) => ({
+      name: path.relative(FEDIVERSE_FIXTURES_DIR, filePath),
+      filePath
+    })
+  )
+
+  it.each(fixtureEntries)(
+    'preserves every read property in fixture $name',
+    async ({ filePath }) => {
+      const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<
+        string,
+        unknown
+      >
+      const rawNames = collectPropertyNames(raw)
+      const compacted = await compactActivityPub(raw)
+      const compactedNames = collectPropertyNames(compacted)
+
+      const unexpectedlyDropped = [...rawNames].filter(
+        (name) =>
+          !compactedNames.has(name) &&
+          !Object.hasOwn(IGNORED_FIXTURE_TERMS, name)
+      )
+
+      expect(unexpectedlyDropped).toEqual([])
+    }
+  )
+
+  it.each([
+    { fixture: 'pleroma/note.json', sensitive: true },
+    { fixture: 'pleroma/note.json', sensitive: false },
+    { fixture: 'lemmy/page.json', sensitive: true },
+    { fixture: 'lemmy/page.json', sensitive: false }
+  ])(
+    'keeps sensitive=$sensitive on $fixture',
+    async ({ fixture, sensitive }) => {
+      const raw = JSON.parse(
+        fs.readFileSync(path.join(FEDIVERSE_FIXTURES_DIR, fixture), 'utf8')
+      ) as Record<string, unknown>
+
+      const compacted = asRecord(
+        await compactActivityPub({ ...raw, sensitive })
+      )
+
+      expect(compacted.sensitive).toBe(sensitive)
+    }
+  )
+
+  it.each([
+    {
+      label: 'unresolvable remote context only',
+      context: [ACTIVITY_STREAMS_CONTEXT_URL, UNKNOWN_CONTEXT_URL]
+    },
+    { label: 'no @context at all', context: undefined }
+  ])('preserves all extension terms with $label', async ({ context }) => {
+    const withContext = (doc: Record<string, unknown>) =>
+      context ? { '@context': context, ...doc } : doc
+
+    const note = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/notes/1',
+          type: 'Note',
+          attributedTo: 'https://remote.example/users/alice',
+          published: '2026-01-01T00:00:00Z',
+          sensitive: true,
+          quote: 'https://remote.example/notes/9',
+          quoteUrl: 'https://remote.example/notes/9',
+          quoteUri: 'https://remote.example/notes/9',
+          _misskey_quote: 'https://remote.example/notes/9',
+          quoteAuthorization: 'https://remote.example/stamps/1',
+          interactionPolicy: {
+            canQuote: {
+              automaticApproval: [
+                'https://www.w3.org/ns/activitystreams#Public'
+              ],
+              manualApproval: ['https://remote.example/users/alice/followers']
+            }
+          },
+          attachment: [
+            {
+              type: 'Document',
+              mediaType: 'image/jpeg',
+              url: 'https://remote.example/media/1.jpg',
+              thumbnailUrl: 'https://remote.example/media/1-thumb.jpg',
+              blurhash: 'LEHV6nWB2yk8pyo0adR*',
+              focalPoint: [-0.5, 0.25]
+            }
+          ],
+          tag: [
+            {
+              type: 'Hashtag',
+              href: 'https://remote.example/tags/ap',
+              name: '#ap'
+            },
+            {
+              type: 'Emoji',
+              name: ':blob:',
+              icon: {
+                type: 'Image',
+                url: 'https://remote.example/emoji/blob.png'
+              }
+            }
+          ]
+        })
+      )
+    )
+
+    expect(note.sensitive).toBe(true)
+    expect(note.quote).toBe('https://remote.example/notes/9')
+    expect(note.quoteUrl).toBe('https://remote.example/notes/9')
+    expect(note.quoteUri).toBe('https://remote.example/notes/9')
+    expect(note._misskey_quote).toBe('https://remote.example/notes/9')
+    expect(note.quoteAuthorization).toBe('https://remote.example/stamps/1')
+    expect(note.interactionPolicy).toEqual({
+      canQuote: {
+        automaticApproval: ['as:Public'],
+        manualApproval: ['https://remote.example/users/alice/followers']
+      }
+    })
+    const attachments = note.attachment as Record<string, unknown>[]
+    expect(attachments[0].blurhash).toBe('LEHV6nWB2yk8pyo0adR*')
+    expect(attachments[0].focalPoint).toEqual([-0.5, 0.25])
+    expect(attachments[0].thumbnailUrl).toBe(
+      'https://remote.example/media/1-thumb.jpg'
+    )
+    const tags = note.tag as Record<string, unknown>[]
+    expect(tags[0].type).toBe('Hashtag')
+    expect(tags[1].type).toBe('Emoji')
+
+    const poll = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/polls/1',
+          type: 'Question',
+          attributedTo: 'https://remote.example/users/alice',
+          published: '2026-01-01T00:00:00Z',
+          votersCount: 42
+        })
+      )
+    )
+    expect(poll.votersCount).toBe(42)
+
+    const audio = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/audio/1',
+          type: 'Audio',
+          attributedTo: 'https://remote.example/users/alice',
+          published: '2026-01-01T00:00:00Z',
+          url: [
+            {
+              type: 'Link',
+              mimeType: 'audio/ogg',
+              href: 'https://remote.example/listen/1.ogg'
+            }
+          ]
+        })
+      )
+    )
+    expect(asRecord(audio.url).mimeType).toBe('audio/ogg')
+
+    const htmlField =
+      '<a href="https://alice.example/?a=1&amp;b=2" rel="me">alice.example</a>'
+    const actor = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/users/alice',
+          type: 'Person',
+          preferredUsername: 'alice',
+          manuallyApprovesFollowers: true,
+          discoverable: true,
+          indexable: true,
+          memorial: true,
+          suspended: true,
+          movedTo: 'https://new.example/users/alice',
+          alsoKnownAs: ['https://old.example/users/alice'],
+          attributionDomains: ['blog.example'],
+          featured: 'https://remote.example/users/alice/featured',
+          featuredTags: 'https://remote.example/users/alice/tags',
+          devices: 'https://remote.example/users/alice/devices',
+          webfinger: 'alice@remote.example',
+          attachment: [
+            {
+              type: 'PropertyValue',
+              name: 'Website',
+              value: htmlField
+            }
+          ]
+        })
+      )
+    )
+    expect(actor.manuallyApprovesFollowers).toBe(true)
+    expect(actor.discoverable).toBe(true)
+    expect(actor.indexable).toBe(true)
+    expect(actor.memorial).toBe(true)
+    expect(actor.suspended).toBe(true)
+    expect(actor.movedTo).toBe('https://new.example/users/alice')
+    expect(actor.alsoKnownAs).toEqual(['https://old.example/users/alice'])
+    expect(actor.attributionDomains).toEqual(['blog.example'])
+    expect(actor.featured).toBe('https://remote.example/users/alice/featured')
+    expect(actor.featuredTags).toBe('https://remote.example/users/alice/tags')
+    expect(actor.devices).toBe('https://remote.example/users/alice/devices')
+    expect(actor.webfinger).toBe('alice@remote.example')
+    const fields = actor.attachment as Record<string, unknown>[]
+    expect(fields[0]).toEqual({
+      type: 'PropertyValue',
+      name: 'Website',
+      value: htmlField
+    })
+
+    const quoteRequest = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/requests/1',
+          type: 'QuoteRequest',
+          actor: 'https://remote.example/users/alice',
+          object: 'https://llun.test/users/me/statuses/1',
+          instrument: 'https://remote.example/notes/1'
+        })
+      )
+    )
+    expect(quoteRequest.type).toBe('QuoteRequest')
+
+    const quoteAuth = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/stamps/1',
+          type: 'QuoteAuthorization',
+          attributedTo: 'https://remote.example/users/alice',
+          interactingObject: 'https://remote.example/notes/2',
+          interactionTarget: 'https://remote.example/notes/1'
+        })
+      )
+    )
+    expect(quoteAuth.type).toBe('QuoteAuthorization')
+    expect(quoteAuth.interactingObject).toBe('https://remote.example/notes/2')
+    expect(quoteAuth.interactionTarget).toBe('https://remote.example/notes/1')
+
+    const reaction = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/likes/1',
+          type: 'Like',
+          actor: 'https://remote.example/users/alice',
+          object: 'https://llun.test/users/me/statuses/1',
+          content: '🔥',
+          _misskey_reaction: '🔥'
+        })
+      )
+    )
+    expect(reaction._misskey_reaction).toBe('🔥')
+
+    const emojiReact = asRecord(
+      await compactActivityPub(
+        withContext({
+          id: 'https://remote.example/reacts/1',
+          type: 'EmojiReact',
+          actor: 'https://remote.example/users/alice',
+          object: 'https://llun.test/users/me/statuses/1',
+          content: '🔥'
+        })
+      )
+    )
+    expect(emojiReact.type).toBe('EmojiReact')
+  })
+
+  it('lets a sender inline definition with another IRI win over the fallback', async () => {
+    const custom = 'https://other.example/ns#'
+    const result = asRecord(
+      await compactActivityPub({
+        '@context': [
+          ACTIVITY_STREAMS_CONTEXT_URL,
+          {
+            '@protected': true,
+            other: custom,
+            sensitive: 'other:sensitive',
+            blurhash: 'other:blurhash',
+            focalPoint: 'other:focalPoint',
+            manuallyApprovesFollowers: 'other:manuallyApprovesFollowers',
+            movedTo: 'other:movedTo',
+            quote: 'other:quote',
+            value: 'other:value'
+          }
+        ],
+        id: 'https://other.example/objects/1',
+        type: 'Note',
+        sensitive: true,
+        blurhash: 'LEHV6nWB2yk8pyo0adR*',
+        focalPoint: [-0.5, 0.25],
+        manuallyApprovesFollowers: true,
+        movedTo: 'https://other.example/users/new',
+        quote: 'https://other.example/notes/2',
+        value: 'custom value'
+      })
+    )
+
+    expect(result.sensitive).toBeUndefined()
+    expect(result.blurhash).toBeUndefined()
+    expect(result.focalPoint).toBeUndefined()
+    expect(result.manuallyApprovesFollowers).toBeUndefined()
+    expect(result.movedTo).toBeUndefined()
+    expect(result.quote).toBeUndefined()
+    expect(result.value).toBeUndefined()
+    expect(result[`${custom}sensitive`]).toBe(true)
+  })
+
+  it.each([
+    {
+      label: 'fallback with unresolvable remote context',
+      context: [ACTIVITY_STREAMS_CONTEXT_URL, UNKNOWN_CONTEXT_URL]
+    },
+    { label: 'no @context', context: undefined },
+    {
+      label: 'sender inline definition with @list',
+      context: [
+        ACTIVITY_STREAMS_CONTEXT_URL,
+        {
+          toot: 'http://joinmastodon.org/ns#',
+          focalPoint: { '@id': 'toot:focalPoint', '@container': '@list' }
+        }
+      ]
+    },
+    {
+      label: 'sender inline definition without @list',
+      context: [
+        ACTIVITY_STREAMS_CONTEXT_URL,
+        {
+          toot: 'http://joinmastodon.org/ns#',
+          focalPoint: 'toot:focalPoint'
+        }
+      ]
+    }
+  ])(
+    'preserves focalPoint order and equal pairs for $label',
+    async ({ context }) => {
+      for (const pair of [
+        [-0.5, 0.25],
+        [0.25, -0.5],
+        [0, 0]
+      ]) {
+        const result = asRecord(
+          await compactActivityPub({
+            ...(context ? { '@context': context } : {}),
+            id: 'https://remote.example/notes/1',
+            type: 'Note',
+            attachment: [
+              {
+                type: 'Document',
+                mediaType: 'image/jpeg',
+                url: 'https://remote.example/photo.jpg',
+                focalPoint: pair
+              }
+            ]
+          })
+        )
+
+        const attachment = asRecord(
+          (result.attachment as Record<string, unknown>[])[0]
+        )
+        expect(attachment.focalPoint).toEqual(pair)
+      }
+    }
+  )
+
+  it.each([
+    {
+      label: 'unresolvable remote context',
+      context: [ACTIVITY_STREAMS_CONTEXT_URL, UNKNOWN_CONTEXT_URL]
+    },
+    { label: 'no @context', context: undefined }
+  ])(
+    'keeps single-valued alsoKnownAs and attributionDomains as arrays with $label',
+    async ({ context }) => {
+      const result = asRecord(
+        await compactActivityPub({
+          ...(context ? { '@context': context } : {}),
+          id: 'https://remote.example/users/alice',
+          type: 'Person',
+          preferredUsername: 'alice',
+          alsoKnownAs: 'https://old.example/users/alice',
+          attributionDomains: 'blog.example'
+        })
+      )
+
+      expect(result.alsoKnownAs).toEqual(['https://old.example/users/alice'])
+      expect(result.attributionDomains).toEqual(['blog.example'])
+    }
+  )
+
+  it('keeps PropertyValue HTML value byte-for-byte without interfering with @value', async () => {
+    const html =
+      '<a href="https://example.org/a?x=1&amp;y=2" rel="nofollow noopener me"><span>example.org</span></a>'
+    const result = asRecord(
+      await compactActivityPub({
+        '@context': [ACTIVITY_STREAMS_CONTEXT_URL, UNKNOWN_CONTEXT_URL],
+        id: 'https://remote.example/users/alice',
+        type: 'Person',
+        preferredUsername: 'alice',
+        summary: { '@value': 'hello', '@language': 'en' },
+        attachment: [{ type: 'PropertyValue', name: 'Site', value: html }]
+      })
+    )
+
+    expect(result.summaryMap).toEqual({ en: 'hello' })
+    const fields = result.attachment as Record<string, unknown>[]
+    expect(fields[0].value).toBe(html)
+  })
+
+  it('keeps fallback string terms as plain strings under a real document default @language', async () => {
+    const html = '<a href="https://alice.example">alice.example</a>'
+    const result = asRecord(
+      await compactActivityPub({
+        '@context': [
+          ACTIVITY_STREAMS_CONTEXT_URL,
+          UNKNOWN_CONTEXT_URL,
+          { '@language': 'th' }
+        ],
+        id: 'https://remote.example/notes/1',
+        type: 'Note',
+        attributedTo: 'https://remote.example/users/alice',
+        content: '<p>สวัสดี</p>',
+        published: '2026-01-01T00:00:00Z',
+        sensitive: true,
+        quoteUrl: 'https://remote.example/notes/9',
+        quoteUri: 'https://remote.example/notes/9',
+        _misskey_quote: 'https://remote.example/notes/9',
+        _misskey_reaction: '🔥',
+        attachment: [
+          {
+            type: 'Document',
+            mediaType: 'image/jpeg',
+            url: 'https://remote.example/photo.jpg',
+            blurhash: 'LEHV6nWB2yk8pyo0adR*'
+          },
+          { type: 'PropertyValue', name: 'Site', value: html }
+        ]
+      })
+    )
+
+    expect(getLanguage(result as unknown as BaseNote)).toBe('th')
+    expect(result.sensitive).toBe(true)
+    expect(result.quoteUrl).toBe('https://remote.example/notes/9')
+    expect(result.quoteUri).toBe('https://remote.example/notes/9')
+    expect(result._misskey_quote).toBe('https://remote.example/notes/9')
+    expect(result._misskey_reaction).toBe('🔥')
+    const attachments = result.attachment as Record<string, unknown>[]
+    expect(attachments[0].blurhash).toBe('LEHV6nWB2yk8pyo0adR*')
+    expect(attachments[1].value).toBe(html)
   })
 })

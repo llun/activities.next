@@ -112,4 +112,30 @@ describe('Actor', () => {
       ).toBe(false)
     })
   })
+
+  it('drops malformed optional extension fields instead of rejecting the whole actor', () => {
+    const result = Actor.safeParse({
+      ...base,
+      manuallyApprovesFollowers: 'yes',
+      discoverable: [true, false],
+      indexable: 1,
+      memorial: 'no',
+      suspended: {},
+      featured: 'not-a-url',
+      featuredTags: 123,
+      devices: ['https://remote.example/devices']
+    })
+
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.manuallyApprovesFollowers).toBeUndefined()
+      expect(result.data.discoverable).toBeUndefined()
+      expect(result.data.indexable).toBeUndefined()
+      expect(result.data.memorial).toBeUndefined()
+      expect(result.data.suspended).toBeUndefined()
+      expect(result.data.featured).toBeUndefined()
+      expect(result.data.featuredTags).toBeUndefined()
+      expect(result.data.devices).toBeUndefined()
+    }
+  })
 })

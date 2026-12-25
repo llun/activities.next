@@ -42,8 +42,8 @@ export const APActor = z.object({
   followers: z.string().url().optional(),
   inbox: z.string().url(),
   outbox: z.string().url(),
-  featured: ActorCollectionReference.optional(),
-  featuredTags: ActorCollectionReference.optional(),
+  featured: ActorCollectionReference.optional().catch(undefined),
+  featuredTags: ActorCollectionReference.optional().catch(undefined),
   preferredUsername: z.string(),
   // FEP-2c59: the actor's `user@domain` handle, for an actor whose handle
   // lives on another domain than its id. A hint for `confirmActorHandle`,
@@ -54,9 +54,9 @@ export const APActor = z.object({
   summary: z.string().nullish(),
   url: z.union([ActorUrl, ActorUrl.array()]).optional(),
   published: z.string().nullish(),
-  manuallyApprovesFollowers: z.boolean().optional(),
-  discoverable: z.boolean().optional(),
-  indexable: z.boolean().optional(),
+  manuallyApprovesFollowers: z.boolean().optional().catch(undefined),
+  discoverable: z.boolean().optional().catch(undefined),
+  indexable: z.boolean().optional().catch(undefined),
   // Mastodon 4.4+: domains allowed to credit this actor as an author.
   // A single domain can compact to a bare string, and a peer can send junk:
   // accept a string or strings, keep the strings, and never reject the actor.
@@ -69,9 +69,9 @@ export const APActor = z.object({
     )
     .optional()
     .catch(undefined),
-  memorial: z.boolean().optional(),
-  suspended: z.boolean().optional(),
-  devices: z.string().url().optional(),
+  memorial: z.boolean().optional().catch(undefined),
+  suspended: z.boolean().optional().catch(undefined),
+  devices: z.string().url().optional().catch(undefined),
   // `alsoKnownAs` is a set of ids, but a single alias can arrive as a bare
   // string (JSON-LD compaction collapses a one-element set, and the raw-input
   // fallback preserves whatever the peer sent). Accept either shape and
