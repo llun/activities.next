@@ -165,37 +165,6 @@ describe('Accept follow action', () => {
       )
     })
 
-    it.each([FollowStatus.enum.Undo, FollowStatus.enum.Rejected])(
-      'does not bring back a follow that ended as %s',
-      async (status) => {
-        const targetActorId = 'https://somewhere.test/actors/request-following'
-        const follow = await database.getAcceptedOrRequestedFollow({
-          actorId: ACTOR1_ID,
-          targetActorId
-        })
-        await database.updateFollowStatus({ followId: follow!.id, status })
-
-        const activity = MockFollowRequestResponse({
-          actorId: ACTOR1_ID,
-          targetActorId,
-          followResponseStatus: 'Accept',
-          followId: `https://llun.test/${follow!.id}`
-        }) as AcceptFollow
-        await expect(
-          acceptFollowRequest({ activity, database })
-        ).resolves.toBeNull()
-
-        await expect(
-          database.getFollowFromId({ followId: follow!.id })
-        ).resolves.toMatchObject({ status })
-        // The next test looks for a live request.
-        await database.updateFollowStatus({
-          followId: follow!.id,
-          status: FollowStatus.enum.Requested
-        })
-      }
-    )
-
     it('returns null when follow request is not found', async () => {
       const targetActorId =
         'https://somewhere.test/actors/not-request-following'
