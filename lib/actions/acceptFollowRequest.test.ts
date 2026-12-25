@@ -188,7 +188,7 @@ describe('Accept follow action', () => {
         await expect(
           database.getFollowFromId({ followId: follow!.id })
         ).resolves.toMatchObject({ status })
-        // The next test looks for a live request.
+        // Later tests look for a live request.
         await database.updateFollowStatus({
           followId: follow!.id,
           status: FollowStatus.enum.Requested
