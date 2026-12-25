@@ -274,6 +274,10 @@ describe('OAuth token endpoint', () => {
     ['empty Basic credentials', 'Basic '],
     ['bare Basic scheme', 'Basic'],
     [
+      'a tab after the scheme',
+      `Basic\t${Buffer.from('pkce-client:client-secret').toString('base64')}`
+    ],
+    [
       'empty client_id',
       `Basic ${Buffer.from(':client-secret').toString('base64')}`
     ],
