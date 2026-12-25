@@ -6,6 +6,27 @@ import { notifyLocalFollow } from '@/lib/services/notifications/notifyLocalFollo
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { actorIdsMatch } from '@/lib/utils/activitypub'
 import { BLUESKY_BRIDGE_ACTOR_ID } from '@/lib/utils/blueskySharing'
+import { getHashFromString } from '@/lib/utils/getHashFromString'
+
+// The same Follow can arrive at the personal and the shared inbox at the same
+// time. An id made from the activity makes the second insert find the first,
+// instead of a second row and a second notification.
+const getInboundFollowId = (
+  activityId: string,
+  actorId: string,
+  targetActorId: string
+) => {
+  const hex = getHashFromString(
+    `inbound-follow:${activityId}\0${actorId}\0${targetActorId}`
+  )
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `5${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32)
+  ].join('-')
+}
 
 interface CreateFollowerParams {
   followRequest: FollowRequest
@@ -106,9 +127,28 @@ export const createFollower = async ({
     return followRequest
   }
 
+  const inboundFollowId = getInboundFollowId(
+    followRequest.id,
+    followerActor.id,
+    targetActor.id
+  )
+  const sameActivity = await database.getFollowFromId({
+    followId: inboundFollowId
+  })
+  if (
+    sameActivity?.status === FollowStatus.enum.Requested ||
+    sameActivity?.status === FollowStatus.enum.Accepted
+  ) {
+    // The delivery to the other inbox got here first, since the check above.
+    return followRequest
+  }
+  // A server may use the id again after an Undo or a Reject.
+  const followId = sameActivity ? undefined : inboundFollowId
+
   if (manuallyApprovesFollowers && !bridgeSharingEnabled) {
     // Create follow with Requested status, don't auto-accept
-    const follow = await database.createFollow({
+    const { follow, inserted } = await database.createFollowIfAbsent({
+      id: followId,
       actorId: followerActor.id,
       targetActorId: targetActor.id,
       status: FollowStatus.enum.Requested,
@@ -116,16 +156,19 @@ export const createFollower = async ({
       sharedInbox: followerActor.sharedInboxUrl
     })
 
-    await notifyLocalFollow({
-      database,
-      targetActor,
-      followerActor,
-      followId: follow.id,
-      type: 'follow_request'
-    })
+    if (inserted) {
+      await notifyLocalFollow({
+        database,
+        targetActor,
+        followerActor,
+        followId: follow.id,
+        type: 'follow_request'
+      })
+    }
   } else {
     // Auto-accept: create follow with Accepted status and send Accept activity
-    const follow = await database.createFollow({
+    const { follow, inserted } = await database.createFollowIfAbsent({
+      id: followId,
       actorId: followerActor.id,
       targetActorId: targetActor.id,
       status: FollowStatus.enum.Accepted,
@@ -133,16 +176,18 @@ export const createFollower = async ({
       sharedInbox: followerActor.sharedInboxUrl
     })
 
-    await Promise.all([
-      acceptFollow(targetActor, followerActor.inboxUrl, followRequest),
-      notifyLocalFollow({
-        database,
-        targetActor,
-        followerActor,
-        followId: follow.id,
-        type: 'follow'
-      })
-    ])
+    if (inserted) {
+      await Promise.all([
+        acceptFollow(targetActor, followerActor.inboxUrl, followRequest),
+        notifyLocalFollow({
+          database,
+          targetActor,
+          followerActor,
+          followId: follow.id,
+          type: 'follow'
+        })
+      ])
+    }
   }
 
   return followRequest

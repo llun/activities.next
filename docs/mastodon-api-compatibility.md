@@ -1286,6 +1286,21 @@ null }` files the status into one of the viewer's folders, or unfiles it with
   idempotent (a Like delivered to both inboxes is stored once and notifies
   once). A group's `Announce(Like)` (Lemmy) is still dropped.
 
+  **`Follow`, `Accept`, `Reject`, `Block` and the `Undo` of a Follow or Block
+  are handled by one function for both inboxes**, `handleRelationshipActivity`
+  (`app/api/inbox/handleRelationshipActivity.ts`). A personal inbox names the
+  local account in its URL; the shared inbox finds it in the activity, or
+  through the follow or block a bare id belongs to, on any domain this server
+  hosts. There an activity about nobody here, or about a suspended account, is
+  answered 202 without effect, and an `Accept` or `Reject` may also answer a
+  quote request or a pending relay subscription. The inbound follow's id is made
+  from the activity, so the same `Follow` at both inboxes at once is stored and
+  notified once. An `Undo` that carries nothing but an id we do not store (the
+  sender's own id of its Follow) names no account, so only the personal inbox
+  can apply it. What the
+  shared inbox still does not know is logged as "Shared inbox dropped
+  unsupported activity shape", with the types and the sender's host.
+
   **Inbound `Flag` (a report another server forwards) is a local report.**
   Both inboxes route a `Flag` to `ReceiveFlagJob` (`lib/jobs/receiveFlagJob.ts`),
   which mirrors Mastodon's `ActivityPub::Activity::Flag`. The `Flag`'s `actor`
@@ -2360,7 +2375,7 @@ domain)` index and the ledger arm of `isUsernameExists` fold casing at every
     server verifies for itself.
 - Compaction emits the public collection as the compact alias `as:Public`; `toRecipientArray` canonicalises it back to the full ActivityStreams Public IRI when coercing recipients for persistence so stored recipients have one canonical form. JSON-LD blank-node ids (`_:b0`) are document-local artifacts and are rejected by `extractActivityPubId`/`normalizeActivityPubUri` — they are never valid resolvable ActivityPub ids.
 - **Read a collection's items through `toCollectionItems` (`lib/activities/orderedCollection.ts`), never by iterating `items`/`orderedItems` directly.** Compaction collapses a one-element array into the bare value, so a replies page holding exactly one reply reaches the reader as that reply — an embedded object, or a string id ref — and `for…of` throws on the object (failing the whole thread fetch) and walks the string one character at a time. `orderedItems` keeps its array under a conformant processor (the ActivityStreams context declares it `@container: @list`), but a remote is free to serve a bare value there too, so the raw outbox readers normalise it the same way. `fetchRemoteStatusJob`'s replies walk, `getActorPosts`, `followTimelineBackfillJob` and `getActorCollections` (for a collection root that inlines its `orderedItems`) all go through it; `remoteFollowCollection` deliberately reports a non-array page as `unavailable` instead.
-- **Every non-Mastodon dialect this instance must read has a fixture in `lib/stub/fediverse/`, and a change to inbound parsing runs against all of them.** The corpus holds actor, object, activity and collection payloads in the shapes Misskey, Lemmy, PeerTube, Pixelfed, Pleroma/Akkoma, GoToSocial, Funkwhale and Mobilizon put on the wire (hosts rewritten to `<software>.test`, `gts.test` for GoToSocial); `mockFediverseRequests` serves each document at its own `id`, plus WebFinger for every fixture actor. Three suites push them through the real code: `app/api/inbox/fediverseInterop.test.ts` (shared inbox → `getJobMessage` → the job, on a real database), `app/api/users/[username]/inbox/fediverseInterop.test.ts` (Follow, Like and reactions at the personal inbox) and `lib/activities/fediverseInterop.test.ts` (actor recording, `getRemoteStatus`, outboxes, reply-thread crawls). When a federation bug comes from a dialect, add or extend that server's fixture with the shape that broke rather than writing a one-off payload into a unit test, so every path sees it. The corpus is what caught these, each pinned there:
+- **Every non-Mastodon dialect this instance must read has a fixture in `lib/stub/fediverse/`, and a change to inbound parsing runs against all of them.** The corpus holds actor, object, activity and collection payloads in the shapes Misskey, Lemmy, PeerTube, Pixelfed, Pleroma/Akkoma, GoToSocial, Funkwhale and Mobilizon put on the wire (hosts rewritten to `<software>.test`, `gts.test` for GoToSocial); `mockFediverseRequests` serves each document at its own `id`, plus WebFinger for every fixture actor. Three suites push them through the real code: `app/api/inbox/fediverseInterop.test.ts` (shared inbox → `getJobMessage` → the job, and follows and blocks, on a real database), `app/api/users/[username]/inbox/fediverseInterop.test.ts` (Follow, Like and reactions at the personal inbox) and `lib/activities/fediverseInterop.test.ts` (actor recording, `getRemoteStatus`, outboxes, reply-thread crawls). When a federation bug comes from a dialect, add or extend that server's fixture with the shape that broke rather than writing a one-off payload into a unit test, so every path sees it. The corpus is what caught these, each pinned there:
   - **An `Announce` need not carry `published`.** Lemmy communities and PeerTube channels omit it, and with it required every boost they sent — the only way a community or channel follower sees anything — was dropped as malformed.
   - **A FEP-1b12 group announces the author's `Create`, not the post.** `normalizeActivityPubAnnounce` reads the boosted object from an embedded `Create`'s `object` (id only; the post is still fetched from its origin). Any other announced activity is routed by `getJobMessage` as the bullet on community Announces below describes, so a relayed vote (`Announce(Like)`) stores nothing.
   - **PeerTube attributes a video to the account and its channel.** `bindObjectToSender` in `getJobMessage` accepts it signed by the account (see the bullet on it below).

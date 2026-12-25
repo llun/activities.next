@@ -5,6 +5,8 @@ import friendicaPerson from './friendica/person.json'
 import funkwhaleAudio from './funkwhale/audio.json'
 import funkwhaleCreateAudio from './funkwhale/create-audio.json'
 import funkwhalePerson from './funkwhale/person.json'
+import gotosocialAcceptFollow from './gotosocial/accept-follow.json'
+import gotosocialBlock from './gotosocial/block.json'
 import gotosocialCreateNote from './gotosocial/create-note.json'
 import gotosocialFollow from './gotosocial/follow.json'
 import gotosocialLike from './gotosocial/like.json'
@@ -13,17 +15,23 @@ import gotosocialOutboxPage from './gotosocial/outbox-page.json'
 import gotosocialOutbox from './gotosocial/outbox.json'
 import gotosocialPersonTurtle from './gotosocial/person-turtle.json'
 import gotosocialPerson from './gotosocial/person.json'
+import gotosocialRejectFollow from './gotosocial/reject-follow.json'
 import gotosocialRepliesPage from './gotosocial/replies-page.json'
 import gotosocialReply from './gotosocial/reply.json'
+import gotosocialUndoBlock from './gotosocial/undo-block.json'
+import gotosocialUndoFollow from './gotosocial/undo-follow.json'
+import lemmyAcceptFollow from './lemmy/accept-follow.json'
 import lemmyAnnounceCreatePage from './lemmy/announce-create-page.json'
 import lemmyAnnounceLike from './lemmy/announce-like.json'
 import lemmyComment from './lemmy/comment.json'
 import lemmyCreatePage from './lemmy/create-page.json'
+import lemmyFollow from './lemmy/follow.json'
 import lemmyGroupOutbox from './lemmy/group-outbox.json'
 import lemmyGroup from './lemmy/group.json'
 import lemmyLike from './lemmy/like.json'
 import lemmyPage from './lemmy/page.json'
 import lemmyPerson from './lemmy/person.json'
+import lemmyUndoFollow from './lemmy/undo-follow.json'
 import mastodonCreateNote from './mastodon/create-note.json'
 import mastodonCreateQuestion from './mastodon/create-question.json'
 import mastodonCreateQuote from './mastodon/create-quote.json'
@@ -61,13 +69,17 @@ import peertubeFollow from './peertube/follow.json'
 import peertubeGroup from './peertube/group.json'
 import peertubePerson from './peertube/person.json'
 import peertubeVideo from './peertube/video.json'
+import pixelfedAcceptFollow from './pixelfed/accept-follow.json'
 import pixelfedAnnounce from './pixelfed/announce.json'
+import pixelfedBlock from './pixelfed/block.json'
 import pixelfedCreateNote from './pixelfed/create-note.json'
 import pixelfedFollow from './pixelfed/follow.json'
 import pixelfedLike from './pixelfed/like.json'
 import pixelfedNote from './pixelfed/note.json'
 import pixelfedOutbox from './pixelfed/outbox.json'
 import pixelfedPerson from './pixelfed/person.json'
+import pixelfedUndoBlock from './pixelfed/undo-block.json'
+import pixelfedUndoFollow from './pixelfed/undo-follow.json'
 import pleromaAnnounce from './pleroma/announce.json'
 import pleromaCreateChatMessage from './pleroma/create-chat-message.json'
 import pleromaCreateNote from './pleroma/create-note.json'
@@ -168,12 +180,18 @@ export const FEDIVERSE_ACTIVITIES = {
   lemmyAnnounceCreatePage,
   lemmyAnnounceLike,
   lemmyLike,
+  lemmyAcceptFollow,
+  lemmyUndoFollow,
   peertubeCreateVideo,
   peertubeAnnounceVideo,
   peertubeCreateComment,
   pixelfedCreateNote,
   pixelfedAnnounce,
   pixelfedLike,
+  pixelfedAcceptFollow,
+  pixelfedUndoFollow,
+  pixelfedBlock,
+  pixelfedUndoBlock,
   pleromaCreateNote,
   pleromaAnnounce,
   pleromaEmojiReact,
@@ -182,6 +200,11 @@ export const FEDIVERSE_ACTIVITIES = {
   pleromaCreateChatMessage,
   gotosocialCreateNote,
   gotosocialLike,
+  gotosocialAcceptFollow,
+  gotosocialRejectFollow,
+  gotosocialBlock,
+  gotosocialUndoFollow,
+  gotosocialUndoBlock,
   funkwhaleCreateAudio,
   mobilizonCreateEvent,
   mastodonMove
@@ -189,6 +212,7 @@ export const FEDIVERSE_ACTIVITIES = {
 
 // Follows of the seeded local actor `https://llun.test/users/test1`.
 export const FEDIVERSE_FOLLOWS = {
+  lemmyFollow,
   misskeyFollow,
   peertubeFollow,
   pixelfedFollow,

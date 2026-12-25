@@ -6,6 +6,10 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import { CREATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
+import {
   MOCK_PRIVATE_KEY,
   MOCK_SECRET_PHASES,
   MockActor
@@ -16,7 +20,7 @@ import {
   FEDIVERSE_ACTORS,
   mockFediverseRequests
 } from '@/lib/stub/fediverse'
-import { seedActor1 } from '@/lib/stub/seed/actor1'
+import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 import { signHttpMessage } from '@/lib/utils/httpMessageSignature'
 import { signedHeaders } from '@/lib/utils/signature'
 
@@ -73,10 +77,12 @@ describe('shared inbox signed delivery', () => {
     mockPublish.mockReset()
     fetchMock.resetMocks()
     mockFediverseRequests(fetchMock)
+    setServedDomainsForTests(['llun.test'])
   })
 
   afterEach(async () => {
     vi.useRealTimers()
+    resetServedDomainsForTests()
     testDatabase.current = null
     await database.destroy()
   })
@@ -125,6 +131,31 @@ describe('shared inbox signed delivery', () => {
         verifiedSenderActorId: FEDIVERSE_ACTORS.mastodon.id
       })
     )
+  })
+
+  it('accepts a draft-cavage signed Follow delivery and creates the follower', async () => {
+    const follow = {
+      '@context': 'https://www.w3.org/ns/activitystreams',
+      id: `${FEDIVERSE_ACTORS.mastodon.id}/follows/signed-1`,
+      type: 'Follow',
+      actor: FEDIVERSE_ACTORS.mastodon.id,
+      object: ACTOR1_ID
+    }
+    const body = JSON.stringify(follow)
+    const headers = signedHeaders(mastodonSender, 'POST', getInboxUrl(), body)
+
+    const response = await postSigned({ body, headers })
+
+    expect(response.status).toBe(202)
+    expect(mockPublish).not.toHaveBeenCalled()
+    const storedFollow = await database.getAcceptedOrRequestedFollow({
+      actorId: FEDIVERSE_ACTORS.mastodon.id,
+      targetActorId: ACTOR1_ID
+    })
+    expect(storedFollow).toMatchObject({
+      actorId: FEDIVERSE_ACTORS.mastodon.id,
+      targetActorId: ACTOR1_ID
+    })
   })
 
   it('rejects a tampered body whose digest does not match', async () => {

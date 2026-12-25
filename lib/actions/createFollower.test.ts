@@ -284,7 +284,8 @@ describe('locked profile bridge follow-back', () => {
     isEitherBlocking: vi.fn(),
     getActorSettings: vi.fn(),
     getAcceptedOrRequestedFollow: vi.fn(),
-    createFollow: vi.fn(),
+    getFollowFromId: vi.fn(),
+    createFollowIfAbsent: vi.fn(),
     updateFollowStatus: vi.fn()
   }
 
@@ -296,9 +297,13 @@ describe('locked profile bridge follow-back', () => {
       manuallyApprovesFollowers: true
     })
     database.getAcceptedOrRequestedFollow.mockReset()
-    database.createFollow.mockImplementation(async (input) => ({
-      ...input,
-      id: 'bridge-follow'
+    database.getFollowFromId.mockResolvedValue(null)
+    database.createFollowIfAbsent.mockImplementation(async (input) => ({
+      follow: {
+        ...input,
+        id: input.id ?? 'bridge-follow'
+      },
+      inserted: true
     }))
     vi.spyOn(actorUtils, 'recordActorIfNeeded').mockResolvedValue(bot)
     vi.spyOn(followNotifications, 'notifyLocalFollow').mockResolvedValue(null)
@@ -321,7 +326,7 @@ describe('locked profile bridge follow-back', () => {
         database: database as unknown as Database,
         followRequest
       })
-      expect(database.createFollow).toHaveBeenCalledWith(
+      expect(database.createFollowIfAbsent).toHaveBeenCalledWith(
         expect.objectContaining({
           actorId: bot.id,
           targetActorId: target.id,
@@ -348,7 +353,7 @@ describe('locked profile bridge follow-back', () => {
       database: database as unknown as Database,
       followRequest
     })
-    expect(database.createFollow).toHaveBeenCalledWith(
+    expect(database.createFollowIfAbsent).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'Requested' })
     )
     expect(acceptFollow).not.toHaveBeenCalled()
@@ -381,7 +386,7 @@ describe('locked profile bridge follow-back', () => {
       bot.inboxUrl,
       followRequest
     )
-    expect(database.createFollow).not.toHaveBeenCalled()
+    expect(database.createFollowIfAbsent).not.toHaveBeenCalled()
   })
 
   it('does not auto-accept another account on the bridge domain', async () => {
@@ -401,7 +406,7 @@ describe('locked profile bridge follow-back', () => {
         targetActorId: target.id
       })
     })
-    expect(database.createFollow).toHaveBeenCalledWith(
+    expect(database.createFollowIfAbsent).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'Requested' })
     )
     expect(acceptFollow).not.toHaveBeenCalled()
@@ -417,6 +422,6 @@ describe('locked profile bridge follow-back', () => {
       })
     })
     expect(rejectFollow).toHaveBeenCalled()
-    expect(database.createFollow).not.toHaveBeenCalled()
+    expect(database.createFollowIfAbsent).not.toHaveBeenCalled()
   })
 })

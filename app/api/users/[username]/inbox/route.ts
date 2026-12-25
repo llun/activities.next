@@ -4,32 +4,24 @@ import { z } from 'zod'
 import { getForwardedJobMessage } from '@/app/api/inbox/getForwardedJobMessage'
 import { getInboxJobId } from '@/app/api/inbox/getInboxJobId'
 import { getJobMessage } from '@/app/api/inbox/getJobMessage'
-import { acceptFollowRequest } from '@/lib/actions/acceptFollowRequest'
 import {
-  acceptRelayRequest,
-  rejectRelayRequest
-} from '@/lib/actions/acceptRelayRequest'
-import { applyRemoteBlock } from '@/lib/actions/applyRemoteBlock'
-import { applyRemoteUnblock } from '@/lib/actions/applyRemoteUnblock'
-import { createFollower } from '@/lib/actions/createFollower'
+  handleRelationshipActivity,
+  handleRelayHandshake
+} from '@/app/api/inbox/handleRelationshipActivity'
 import {
   emojiReactionRequest,
   getReactionContent,
   undoEmojiReactionRequest
 } from '@/lib/actions/emojiReaction'
-import { handleQuoteResponse } from '@/lib/actions/handleQuoteResponse'
 import { likeRequest } from '@/lib/actions/like'
-import { rejectFollowRequest } from '@/lib/actions/rejectFollowRequest'
-import { undoFollowRequest } from '@/lib/actions/undoFollowRequest'
-import { FollowRequest } from '@/lib/activities/followAction'
 import { compactActivityPub } from '@/lib/activities/jsonld'
 import { StatusActivity } from '@/lib/activities/statusAction'
-import { UndoFollow } from '@/lib/activities/undoFollow'
 import { HANDLE_QUOTE_REQUEST_JOB_NAME } from '@/lib/jobs/names'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { scheduleFollowersSync } from '@/lib/services/federation/followersSync/inbound'
 import { withSigningDomain } from '@/lib/services/federation/getFederationSigningActor'
 import { isFederationSigningActor } from '@/lib/services/federation/instanceActor'
+import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/policyUnavailable'
 import { ActivityPubVerifySenderGuard } from '@/lib/services/guards/ActivityPubVerifyGuard'
 import {
   OnlyLocalUserGuard,
@@ -50,7 +42,6 @@ import {
   Undo
 } from '@/lib/types/activitypub'
 import {
-  actorIdsMatch,
   extractActivityPubId,
   isSameActivityPubOrigin
 } from '@/lib/utils/activitypub'
@@ -132,18 +123,6 @@ const Activity = z.union([
   InboundQuoteRequest,
   GracefullyAcceptedActivity
 ])
-
-// An Accept/Reject delivered to the instance/federation signing actor is a
-// relay handshake response. Parse it leniently: relays echo the Follow we sent
-// either as the full object or as a bare id string.
-const RelayHandshake = z
-  .object({
-    id: z.string(),
-    actor: z.string(),
-    type: z.enum(['Accept', 'Reject']),
-    object: z.union([z.string(), z.object({ id: z.string() }).passthrough()])
-  })
-  .passthrough()
 
 // The signature guard binds the HTTP signer to the RAW body's `actor`, before
 // any JSON-LD processing. Compaction then runs under the sender's own
@@ -253,16 +232,10 @@ export const POST = traceApiRoute(
               const compactedHandshake = await compactWithVerifiedActor(
                 context.activityBody
               )
-              const relayHandshake =
-                RelayHandshake.safeParse(compactedHandshake)
-              if (relayHandshake.success) {
-                const activity = relayHandshake.data
-                if (activity.type === 'Accept') {
-                  await acceptRelayRequest({ activity, database })
-                } else {
-                  await rejectRelayRequest({ activity, database })
-                }
-              }
+              await handleRelayHandshake({
+                database,
+                activity: compactedHandshake
+              })
               return apiResponse({
                 req,
                 allowedMethods: CORS_HEADERS,
@@ -375,171 +348,67 @@ export const POST = traceApiRoute(
 
             const activity = parsed.data
 
+            const relationshipOutcome = await handleRelationshipActivity({
+              database,
+              activity: compactedActivity,
+              verifiedSenderActorId: context.verifiedSenderActorId,
+              localActor: actor
+            })
+            if (relationshipOutcome.kind !== 'unmatched') {
+              switch (relationshipOutcome.kind) {
+                case 'handled':
+                  return apiResponse({
+                    req,
+                    allowedMethods: CORS_HEADERS,
+                    data: relationshipOutcome.data ?? DEFAULT_202,
+                    responseStatusCode: 202
+                  })
+                case 'ignored':
+                  if (relationshipOutcome.rejectReason) {
+                    annotateInboxRejection(relationshipOutcome.rejectReason, {
+                      sender_actor_id: context.verifiedSenderActorId,
+                      ...getActivityTraceAttributes(activity)
+                    })
+                  }
+                  if (relationshipOutcome.logReason) {
+                    logAcceptedWithoutSideEffects({
+                      activity,
+                      reason: relationshipOutcome.logReason
+                    })
+                  }
+                  return apiResponse({
+                    req,
+                    allowedMethods: CORS_HEADERS,
+                    data: DEFAULT_202,
+                    responseStatusCode: 202
+                  })
+                case 'not_found':
+                  annotateInboxRejection(relationshipOutcome.rejectReason, {
+                    sender_actor_id: context.verifiedSenderActorId,
+                    ...getActivityTraceAttributes(activity)
+                  })
+                  return apiResponse({
+                    req,
+                    allowedMethods: CORS_HEADERS,
+                    data: ERROR_404,
+                    responseStatusCode: 404
+                  })
+                case 'forbidden':
+                  annotateInboxRejection(relationshipOutcome.rejectReason, {
+                    verified_sender: relationshipOutcome.verifiedSender,
+                    ...getActivityTraceAttributes(activity),
+                    activity_actor: relationshipOutcome.activityActor
+                  })
+                  return apiResponse({
+                    req,
+                    allowedMethods: CORS_HEADERS,
+                    data: ERROR_403,
+                    responseStatusCode: 403
+                  })
+              }
+            }
+
             switch (activity.type) {
-              case 'Accept': {
-                // A remote author accepting our QuoteRequest is matched first;
-                // it falls through to the follow handshake on no match.
-                if (
-                  await handleQuoteResponse({
-                    database,
-                    activity: compactedActivity,
-                    verifiedSenderActorId: context.verifiedSenderActorId,
-                    signingDomain: actor.domain
-                  })
-                ) {
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-                // Not a quote response: fall through to the follow handshake,
-                // which needs the strict Accept(Follow) shape the lenient
-                // quote-response member above does not carry.
-                const acceptFollow = Accept.safeParse(activity)
-                if (!acceptFollow.success) {
-                  logAcceptedWithoutSideEffects({
-                    activity,
-                    reason:
-                      'Accept of an object that is neither a Follow nor a known QuoteRequest'
-                  })
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-                const follow = await acceptFollowRequest({
-                  activity: acceptFollow.data,
-                  database,
-                  recipientActorId: actor.id
-                })
-                if (!follow) {
-                  annotateInboxRejection('follow_request_not_found', {
-                    sender_actor_id: context.verifiedSenderActorId,
-                    ...getActivityTraceAttributes(activity)
-                  })
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: DEFAULT_202,
-                  responseStatusCode: 202
-                })
-              }
-              case 'Reject': {
-                if (
-                  await handleQuoteResponse({
-                    database,
-                    activity: compactedActivity,
-                    verifiedSenderActorId: context.verifiedSenderActorId,
-                    signingDomain: actor.domain
-                  })
-                ) {
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-                const rejectFollow = Reject.safeParse(activity)
-                if (!rejectFollow.success) {
-                  logAcceptedWithoutSideEffects({
-                    activity,
-                    reason:
-                      'Reject of an object that is neither a Follow nor a known QuoteRequest'
-                  })
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-                const follow = await rejectFollowRequest({
-                  activity: rejectFollow.data,
-                  database,
-                  recipientActorId: actor.id
-                })
-                if (!follow) {
-                  annotateInboxRejection('follow_request_not_found', {
-                    sender_actor_id: context.verifiedSenderActorId,
-                    ...getActivityTraceAttributes(activity)
-                  })
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: DEFAULT_202,
-                  responseStatusCode: 202
-                })
-              }
-              case 'Follow': {
-                const follow = await createFollower({
-                  followRequest: activity as FollowRequest,
-                  recipientActorId: actor.id,
-                  database
-                })
-                if (!follow) {
-                  annotateInboxRejection('follow_creation_failed', {
-                    sender_actor_id: context.verifiedSenderActorId,
-                    ...getActivityTraceAttributes(activity)
-                  })
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: ERROR_404,
-                    responseStatusCode: 404
-                  })
-                }
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: { target: follow.object },
-                  responseStatusCode: 202
-                })
-              }
-              case 'Block': {
-                const block = await applyRemoteBlock({
-                  database,
-                  activity,
-                  targetActorId: actor.id,
-                  signingDomain: actor.domain
-                })
-                if (!block) {
-                  annotateInboxRejection('block_failed', {
-                    sender_actor_id: context.verifiedSenderActorId,
-                    ...getActivityTraceAttributes(activity)
-                  })
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: ERROR_404,
-                    responseStatusCode: 404
-                  })
-                }
-                return apiResponse({
-                  req,
-                  allowedMethods: CORS_HEADERS,
-                  data: DEFAULT_202,
-                  responseStatusCode: 202
-                })
-              }
               case 'EmojiReact': {
                 await emojiReactionRequest({
                   activity,
@@ -580,44 +449,6 @@ export const POST = traceApiRoute(
               case 'Undo': {
                 const undoObject = activity.object
                 if (typeof undoObject === 'string') {
-                  const block = await applyRemoteUnblock({
-                    database,
-                    actorId: activity.actor,
-                    object: undoObject,
-                    targetActorId: actor.id
-                  })
-                  if (block) {
-                    return apiResponse({
-                      req,
-                      allowedMethods: CORS_HEADERS,
-                      data: DEFAULT_202,
-                      responseStatusCode: 202
-                    })
-                  }
-
-                  const undoneFollow = await undoFollowRequest({
-                    database,
-                    request: {
-                      id: activity.id,
-                      actor: activity.actor,
-                      type: 'Undo',
-                      object: {
-                        id: undoObject,
-                        actor: activity.actor,
-                        object: actor.id,
-                        type: 'Follow'
-                      }
-                    } as UndoFollow
-                  })
-                  if (undoneFollow) {
-                    return apiResponse({
-                      req,
-                      allowedMethods: CORS_HEADERS,
-                      data: { target: actor.id },
-                      responseStatusCode: 202
-                    })
-                  }
-
                   logAcceptedWithoutSideEffects({
                     activity,
                     reason: 'reference-only Undo object'
@@ -626,76 +457,6 @@ export const POST = traceApiRoute(
                     req,
                     allowedMethods: CORS_HEADERS,
                     data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-
-                const undoFollow = Follow.safeParse(undoObject)
-                const undoFollowRef =
-                  !undoFollow.success &&
-                  typeof undoObject === 'object' &&
-                  undoObject !== null &&
-                  'id' in undoObject &&
-                  typeof undoObject.id === 'string' &&
-                  (!('type' in undoObject) || undoObject.type === 'Follow')
-                    ? {
-                        id: undoObject.id,
-                        actor:
-                          'actor' in undoObject &&
-                          typeof undoObject.actor === 'string'
-                            ? undoObject.actor
-                            : activity.actor,
-                        object:
-                          'object' in undoObject &&
-                          typeof undoObject.object === 'string'
-                            ? undoObject.object
-                            : actor.id,
-                        type: 'Follow' as const
-                      }
-                    : null
-
-                const followData = undoFollow.success
-                  ? undoFollow.data
-                  : undoFollowRef
-
-                if (followData) {
-                  if (!actorIdsMatch(activity.actor, followData.actor)) {
-                    annotateInboxRejection('sender_actor_mismatch', {
-                      verified_sender: activity.actor,
-                      ...getActivityTraceAttributes(activity),
-                      activity_actor: followData.actor
-                    })
-                    return apiResponse({
-                      req,
-                      allowedMethods: CORS_HEADERS,
-                      data: ERROR_403,
-                      responseStatusCode: 403
-                    })
-                  }
-
-                  const result = await undoFollowRequest({
-                    database,
-                    request: {
-                      ...activity,
-                      object: followData
-                    } as UndoFollow
-                  })
-                  if (!result) {
-                    annotateInboxRejection('undo_follow_not_found', {
-                      sender_actor_id: context.verifiedSenderActorId,
-                      ...getActivityTraceAttributes(activity)
-                    })
-                    return apiResponse({
-                      req,
-                      allowedMethods: CORS_HEADERS,
-                      data: DEFAULT_202,
-                      responseStatusCode: 202
-                    })
-                  }
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: { target: followData.object },
                     responseStatusCode: 202
                   })
                 }
@@ -740,48 +501,6 @@ export const POST = traceApiRoute(
                         ? likedObject
                         : likedObject.id
                   })
-                  return apiResponse({
-                    req,
-                    allowedMethods: CORS_HEADERS,
-                    data: DEFAULT_202,
-                    responseStatusCode: 202
-                  })
-                }
-
-                const undoBlock = Block.safeParse(undoObject)
-                if (undoBlock.success) {
-                  if (!actorIdsMatch(activity.actor, undoBlock.data.actor)) {
-                    annotateInboxRejection('sender_actor_mismatch', {
-                      verified_sender: activity.actor,
-                      ...getActivityTraceAttributes(activity),
-                      activity_actor: undoBlock.data.actor
-                    })
-                    return apiResponse({
-                      req,
-                      allowedMethods: CORS_HEADERS,
-                      data: ERROR_403,
-                      responseStatusCode: 403
-                    })
-                  }
-
-                  const result = await applyRemoteUnblock({
-                    database,
-                    actorId: activity.actor,
-                    object: undoBlock.data,
-                    targetActorId: actor.id
-                  })
-                  if (!result) {
-                    annotateInboxRejection('undo_block_not_found', {
-                      sender_actor_id: context.verifiedSenderActorId,
-                      ...getActivityTraceAttributes(activity)
-                    })
-                    return apiResponse({
-                      req,
-                      allowedMethods: CORS_HEADERS,
-                      data: ERROR_404,
-                      responseStatusCode: 404
-                    })
-                  }
                   return apiResponse({
                     req,
                     allowedMethods: CORS_HEADERS,
@@ -848,6 +567,7 @@ export const POST = traceApiRoute(
                 })
             }
           } catch (error) {
+            rethrowIfFederationPolicyUnavailable(error)
             const span = trace.getActiveSpan()
             const err =
               error instanceof Error ? error : new Error(String(error))

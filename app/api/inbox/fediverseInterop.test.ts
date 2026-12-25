@@ -17,12 +17,17 @@ import {
   RECEIVE_FLAG_JOB_NAME,
   UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
+import {
+  resetServedDomainsForTests,
+  setServedDomainsForTests
+} from '@/lib/services/domains/servedDomainSnapshot'
 import type { JobMessage } from '@/lib/services/queue/type'
 import { Timeline } from '@/lib/services/timelines/types'
 import { TEST_SHARED_INBOX, seedDatabase } from '@/lib/stub/database'
 import {
   FEDIVERSE_ACTIVITIES,
   FEDIVERSE_ACTORS,
+  FEDIVERSE_FOLLOWS,
   FEDIVERSE_OBJECTS,
   mockFediverseRequests
 } from '@/lib/stub/fediverse'
@@ -112,11 +117,14 @@ describe('fediverse interop: shared inbox', () => {
     await seedDatabase(database)
     testDatabase.current = database
     mockPublish.mockReset()
+    mockPublish.mockResolvedValue(undefined)
     fetchMock.resetMocks()
     mockFediverseRequests(fetchMock)
+    setServedDomainsForTests(['llun.test'])
   })
 
   afterEach(async () => {
+    resetServedDomainsForTests()
     testDatabase.current = null
     await database.destroy()
   })
@@ -631,6 +639,200 @@ describe('fediverse interop: shared inbox', () => {
       expect(
         await database.getAdminReports({ accountId: activity.actor })
       ).toHaveLength(0)
+    })
+  })
+
+  describe('follows, blocks and handshakes', () => {
+    it.each(
+      Object.entries(FEDIVERSE_FOLLOWS).map(([description, activity]) => ({
+        description,
+        activity
+      }))
+    )(
+      '$description creates a follower at the shared inbox',
+      async ({ activity }) => {
+        await deliver(activity)
+
+        const follow = await database.getAcceptedOrRequestedFollow({
+          actorId: activity.actor,
+          targetActorId: ACTOR1_ID
+        })
+        expect(follow).toMatchObject({
+          actorId: activity.actor,
+          targetActorId: ACTOR1_ID
+        })
+      }
+    )
+
+    it.each([
+      {
+        description: 'lemmy Group Accept with an embedded Follow',
+        activity: FEDIVERSE_ACTIVITIES.lemmyAcceptFollow,
+        followId: '11111111-1111-4111-8111-111111111111',
+        targetActorId: FEDIVERSE_ACTORS.lemmyGroup.id
+      },
+      {
+        description: 'pixelfed Accept with an embedded Follow',
+        activity: FEDIVERSE_ACTIVITIES.pixelfedAcceptFollow,
+        followId: '22222222-2222-4222-8222-222222222222',
+        targetActorId: FEDIVERSE_ACTORS.pixelfed.id
+      },
+      {
+        description: 'gotosocial Accept with a bare Follow id',
+        activity: FEDIVERSE_ACTIVITIES.gotosocialAcceptFollow,
+        followId: '33333333-3333-4333-8333-333333333333',
+        targetActorId: FEDIVERSE_ACTORS.gotosocial.id
+      }
+    ])(
+      '$description marks the outbound follow Accepted',
+      async ({ activity, followId, targetActorId }) => {
+        await database.createFollow({
+          id: followId,
+          actorId: ACTOR1_ID,
+          targetActorId,
+          inbox: `${ACTOR1_ID}/inbox`,
+          sharedInbox: TEST_SHARED_INBOX,
+          status: FollowStatus.enum.Requested
+        })
+
+        await deliver(activity)
+
+        const updated = await database.getFollowFromId({ followId })
+        expect(updated?.status).toBe(FollowStatus.enum.Accepted)
+      }
+    )
+
+    it('gotosocial Reject marks the outbound follow Rejected', async () => {
+      const followId = '44444444-4444-4444-8444-444444444444'
+      await database.createFollow({
+        id: followId,
+        actorId: ACTOR1_ID,
+        targetActorId: FEDIVERSE_ACTORS.gotosocial.id,
+        inbox: `${ACTOR1_ID}/inbox`,
+        sharedInbox: TEST_SHARED_INBOX,
+        status: FollowStatus.enum.Requested
+      })
+
+      await deliver(FEDIVERSE_ACTIVITIES.gotosocialRejectFollow)
+
+      const updated = await database.getFollowFromId({ followId })
+      expect(updated?.status).toBe(FollowStatus.enum.Rejected)
+    })
+
+    it.each([
+      {
+        description: 'pixelfed Undo(Follow)',
+        follow: FEDIVERSE_FOLLOWS.pixelfedFollow,
+        undo: FEDIVERSE_ACTIVITIES.pixelfedUndoFollow
+      },
+      {
+        description: 'gotosocial Undo(Follow)',
+        follow: FEDIVERSE_FOLLOWS.gotosocialFollow,
+        undo: FEDIVERSE_ACTIVITIES.gotosocialUndoFollow
+      },
+      {
+        description: 'lemmy Undo(Follow)',
+        follow: FEDIVERSE_FOLLOWS.lemmyFollow,
+        undo: FEDIVERSE_ACTIVITIES.lemmyUndoFollow
+      }
+    ])('$description removes the follow', async ({ follow, undo }) => {
+      await deliver(follow)
+      expect(
+        await database.getAcceptedOrRequestedFollow({
+          actorId: follow.actor,
+          targetActorId: ACTOR1_ID
+        })
+      ).not.toBeNull()
+
+      await deliver(undo)
+
+      expect(
+        await database.getAcceptedOrRequestedFollow({
+          actorId: follow.actor,
+          targetActorId: ACTOR1_ID
+        })
+      ).toBeNull()
+    })
+
+    it('Undo(Follow) by bare follow id string removes the follow', async () => {
+      const followId = '55555555-5555-4555-8555-555555555555'
+      await database.createFollow({
+        id: followId,
+        actorId: FEDIVERSE_ACTORS.gotosocial.id,
+        targetActorId: ACTOR1_ID,
+        inbox: FEDIVERSE_ACTORS.gotosocial.inbox,
+        sharedInbox: FEDIVERSE_ACTORS.gotosocial.endpoints.sharedInbox,
+        status: FollowStatus.enum.Accepted
+      })
+
+      await deliver({
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: 'https://gts.test/users/the_mighty_zork/undo/ref-follow-1',
+        type: 'Undo',
+        actor: FEDIVERSE_ACTORS.gotosocial.id,
+        object: `https://gts.test/follows/${followId}`
+      })
+
+      const updated = await database.getFollowFromId({ followId })
+      expect(updated?.status).toBe(FollowStatus.enum.Undo)
+    })
+
+    it.each([
+      {
+        description: 'pixelfed Block and Undo(Block)',
+        block: FEDIVERSE_ACTIVITIES.pixelfedBlock,
+        undoBlock: FEDIVERSE_ACTIVITIES.pixelfedUndoBlock
+      },
+      {
+        description: 'gotosocial Block and Undo(Block)',
+        block: FEDIVERSE_ACTIVITIES.gotosocialBlock,
+        undoBlock: FEDIVERSE_ACTIVITIES.gotosocialUndoBlock
+      }
+    ])(
+      '$description stores and removes the block',
+      async ({ block, undoBlock }) => {
+        await deliver(block)
+        expect(
+          await database.isBlocking({
+            actorId: block.actor,
+            targetActorId: ACTOR1_ID
+          })
+        ).toBe(true)
+
+        await deliver(undoBlock)
+        expect(
+          await database.isBlocking({
+            actorId: block.actor,
+            targetActorId: ACTOR1_ID
+          })
+        ).toBe(false)
+      }
+    )
+
+    it('Undo(Block) by bare block URI string removes the block', async () => {
+      const block = FEDIVERSE_ACTIVITIES.pixelfedBlock
+      await deliver(block)
+      expect(
+        await database.isBlocking({
+          actorId: block.actor,
+          targetActorId: ACTOR1_ID
+        })
+      ).toBe(true)
+
+      await deliver({
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: 'https://pixelfed.test/users/dansup#undo-block/ref-1',
+        type: 'Undo',
+        actor: block.actor,
+        object: block.id
+      })
+
+      expect(
+        await database.isBlocking({
+          actorId: block.actor,
+          targetActorId: ACTOR1_ID
+        })
+      ).toBe(false)
     })
   })
 
