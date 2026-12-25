@@ -260,8 +260,8 @@ type PostWords = {
 
 // The links a reader gets, from the text as it is rendered: Markdown has more
 // than one way to write an address. The warning is rendered apart, or an open
-// code block in it would hide the links of the text. A mention is a link to
-// this server's own page of the profile.
+// code block in it would hide the links of the text. A mention or a hashtag is
+// a link to this server's own page, not a link a reader leaves for.
 const getLinks = (words: PostWords | undefined, domain: string): Set<string> =>
   new Set(
     [words?.text, words?.summary]
@@ -273,7 +273,11 @@ const getLinks = (words: PostWords | undefined, domain: string): Set<string> =>
           ([, href]) => href
         )
       )
-      .filter((href) => !href.startsWith(`https://${domain}/@`))
+      .filter(
+        (href) =>
+          !href.startsWith(`https://${domain}/@`) &&
+          !href.startsWith(`https://${domain}/tags/`)
+      )
   )
 
 // The Bluesky handles in a post, the ways it can be written there: a reply as
@@ -287,16 +291,14 @@ const getBlueskyHandles = (words: PostWords | undefined): Set<string> =>
 
 type Handle = { username: string; domain: string | null }
 
-// The handles `getMentions` looks up, by their lowercase text. The pattern also
-// finds the `@name` inside an address or a link, which names somebody only when
-// this server has a profile by that name; `countStrangers` sees to that. It
-// swallows a sentence's full stop with the domain.
+// The handles `getMentions` looks up, by their lowercase text. A name
+// that belongs to nobody here is sorted out by `countStrangers`.
 const getHandles = (text: string): Map<string, Handle> =>
   new Map(
     Array.from(text.matchAll(MENTION_GLOBAL_REGEX), ({ groups }) => {
       const handle: Handle = {
         username: groups!.username.toLowerCase(),
-        domain: groups!.domain?.replace(/\.+$/, '').toLowerCase() || null
+        domain: groups!.domain?.toLowerCase() ?? null
       }
       return [`${handle.username}@${handle.domain ?? ''}`, handle]
     })

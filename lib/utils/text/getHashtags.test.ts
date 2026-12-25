@@ -88,4 +88,10 @@ describe('getHashtags', () => {
   ])('$description', ({ text, expected }) => {
     expect(getHashtags(text, host)).toEqual(expected)
   })
+
+  it('accepts a full origin without double-prefixing the scheme', () => {
+    expect(getHashtags('Hello #world', 'https://other.example')).toEqual([
+      { name: '#world', value: 'https://other.example/tags/world' }
+    ])
+  })
 })

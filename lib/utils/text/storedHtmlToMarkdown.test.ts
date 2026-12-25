@@ -321,13 +321,48 @@ describe('storedHtmlToMarkdown', () => {
     expect(renderMarkdown(editable)).toBe(html)
   })
 
+  // The mentions and tags a status can carry, as its author typed them: the
+  // edit box shows the same text back, not a rewritten handle.
+  it.each([
+    'Hi @bob@my-server.social',
+    'hi @bob@example.com. and @bob@example.com, hello',
+    'Hello #world.',
+    "@bob@my-server.social's post",
+    '(ask @bob@my-server.social) and (@bob@my-server.social)',
+    '@alice@one.test @bob@two-server.test',
+    'See [profile of @bob@my-server.social](https://example.com) and https://my-server.social/@bob',
+    'Use `@bob@my-server.social` in code',
+    'Contact me@example.com or a.b@c-d.com or x@y@z'
+  ])('keeps %j as the text its author typed', (markdown) => {
+    const html = renderMarkdown(markdown)
+    const editable = getEditableText(
+      { type: 'Poll', text: html },
+      { localHost: HOST }
+    )
+    expect(editable).toBe(markdown)
+    expect(renderMarkdown(editable)).toBe(html)
+  })
+
+  it('round-trips an old stored relative hashtag link back to #tag and absolute HTML', () => {
+    const oldHtml =
+      '<p>Old <a href="/tags/world" class="hashtag" rel="tag">#<span>world</span></a>.</p>'
+    const editable = getEditableText(
+      { type: 'Poll', text: oldHtml },
+      { localHost: HOST }
+    )
+    expect(editable).toBe('Old #world.')
+    expect(renderMarkdown(editable)).toBe(
+      `<p>Old <a href="https://${HOST}/tags/world" class="hashtag" rel="tag">#<span>world</span></a>.</p>`
+    )
+  })
+
   it('writes a Mastodon hashtag that starts a line as a hashtag', () => {
     const html =
       '<p><a href="https://mastodon.social/tags/foo" class="mention hashtag" rel="tag">#<span>foo</span></a> rocks</p>'
     const result = storedHtmlToMarkdown(html)
     expect(result).toBe('#foo rocks')
     expect(renderMarkdown(result)).toBe(
-      '<p><a href="/tags/foo" class="hashtag" rel="tag">#<span>foo</span></a> rocks</p>'
+      `<p><a href="https://${HOST}/tags/foo" class="hashtag" rel="tag">#<span>foo</span></a> rocks</p>`
     )
   })
 
@@ -488,7 +523,7 @@ describe('storedHtmlToMarkdown', () => {
     },
     {
       text: 'a hashtag',
-      html: '<p><a href="https://x.test/a">x.test/a</a><a href="/tags/t" class="hashtag" rel="tag">#<span>t</span></a></p>',
+      html: `<p><a href="https://x.test/a">x.test/a</a><a href="https://${HOST}/tags/t" class="hashtag" rel="tag">#<span>t</span></a></p>`,
       markdown: '[x.test/a](https://x.test/a)#t'
     },
     {

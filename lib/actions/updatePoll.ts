@@ -1,5 +1,4 @@
 import { persistEmojiTagsForStatus } from '@/lib/actions/createNote'
-import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
@@ -77,7 +76,7 @@ export const updatePollFromUserInput = async ({
       text:
         text === undefined
           ? status.text
-          : convertMarkdownText(getConfig().host)(text),
+          : convertMarkdownText(currentActor.domain)(text),
       summary: summary === undefined ? undefined : summary?.trim() || '',
       choices: resetVotes
         ? poll!.options.map((title) => ({ title, totalVotes: 0 }))

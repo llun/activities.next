@@ -2063,8 +2063,9 @@ legacy shape left to copy.
   That is `buildBaseURL` of the brand's domain, and `getBaseURL()` when no brand is passed or the brand
   is the primary (`toEmailBrand` leaves the primary's `domain` empty, so a configured host that
   carries a scheme keeps the link it always had). A
-  root-relative URL is unresolvable in a mail client (note `convertMarkdownText`
-  emits `/tags/x` for hashtags), and a hardcoded `https://${config.host}` is
+  root-relative URL is unresolvable in a mail client (`convertMarkdownText`
+  links hashtags absolutely, but a remote post, or an old one stored before it
+  did, can still carry `/tags/x`), and a hardcoded `https://${config.host}` is
   wrong under `ACTIVITIES_INSECURE_AUTH=true`. URLs are protocol-checked to
   http/https/mailto; anything else degrades to plain text rather than shipping a
   dead or dangerous link, since remote actors control `status.url`. The header

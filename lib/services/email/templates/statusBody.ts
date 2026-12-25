@@ -12,10 +12,10 @@ import { sanitizeText } from '@/lib/utils/text/sanitizeText'
 // Rewrites root-relative hrefs to absolute ones. A mail client has no origin to
 // resolve them against, so `/tags/x` is simply a dead link in an inbox.
 //
-// convertMarkdownText emits exactly that for every hashtag
-// (`<a href="/tags/foo" …>`), which is why the mention and reply emails have
-// been shipping dead hashtag links. sanitizeText also permits a schemeless href
-// on the remote path, so both pipelines need this.
+// convertMarkdownText links hashtags absolutely on the author's own domain, but
+// a post stored before it did — every local hashtag was written as
+// `<a href="/tags/foo" …>` — still carries the relative one. sanitizeText also
+// permits a schemeless href on the remote path, so both pipelines need this.
 //
 // Only `href="/…"` is rewritten, never `href="//…"` — a protocol-relative URL
 // points at another origin entirely and must not be silently re-homed.

@@ -22,7 +22,7 @@ const status = (overrides: Partial<EditableStatus> = {}): EditableStatus =>
   }) as EditableStatus
 
 describe('getStatusBody', () => {
-  it('absolutizes the relative hashtag link convertMarkdownText emits', () => {
+  it('builds hashtag links on an absolute url', () => {
     const { html } = getStatusBody(
       status({ text: 'a #tag here', isLocalActor: true })
     )
