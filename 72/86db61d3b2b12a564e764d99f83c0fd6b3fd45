@@ -1,0 +1,33 @@
+docs/mastodon-api-compatibility.md
+  s_7afa1c263a492e::t_7a69b4c4f5f761 2112-2113,2178
+lib/activities/jsonld/index.test.ts
+  s_7afa1c263a492e::t_1b0b166ca5641b 1-3,689-693,1009-1534
+lib/activities/jsonld/index.ts
+  s_7afa1c263a492e::t_8c88428b16dfec 24-26,33,86-87,89-101,104-178,195-198,204,206,221-222,255-261
+lib/activities/quoteNoteFields.test.ts
+  s_7afa1c263a492e::t_2b419ab2a84b4a 1-6,249-259,261-277
+lib/types/activitypub/actor.test.ts
+  s_7afa1c263a492e::t_aa3cfdb9711b15 115-140
+lib/types/activitypub/actor.ts
+  s_7afa1c263a492e::t_39c2b5e74589fb 45-46,57-59,72-74
+lib/types/activitypub/objects.test.ts
+  s_7afa1c263a492e::t_030c3a50f13c16 277-328
+lib/types/activitypub/objects.ts
+  s_7afa1c263a492e::t_930b6b8f403224 173-181,256,270-271,284,306-307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7286db61d3b2b12a564e764d99f83c0fd6b3fd45",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
