@@ -274,4 +274,56 @@ describe('lenient tags', () => {
     })
     expect(result.success && result.data.mediaType).toBe('text/markdown')
   })
+
+  it('drops malformed optional extension fields instead of rejecting the whole Note or Question', () => {
+    const noteResult = Note.safeParse({
+      id: 'https://remote.example/notes/bad-ext',
+      type: 'Note',
+      attributedTo: 'https://remote.example/users/a',
+      content: '<p>hi</p>',
+      published: '2026-01-01T00:00:00Z',
+      quote: ['https://a.example/1', 'https://b.example/2'],
+      quoteUrl: 42,
+      quoteUri: { '@value': 'https://a.example/1', '@language': 'en' },
+      _misskey_quote: ['https://a.example/1'],
+      quoteAuthorization: { id: 'https://a.example/stamp' },
+      interactionPolicy: 'public'
+    })
+    expect(noteResult.success).toBe(true)
+    if (noteResult.success) {
+      expect(noteResult.data.quote).toBeUndefined()
+      expect(noteResult.data.quoteUrl).toBeUndefined()
+      expect(noteResult.data.quoteUri).toBeUndefined()
+      expect(noteResult.data._misskey_quote).toBeUndefined()
+      expect(noteResult.data.quoteAuthorization).toBeUndefined()
+      expect(noteResult.data.interactionPolicy).toBeUndefined()
+    }
+
+    const questionResult = Question.safeParse({
+      id: 'https://remote.example/polls/bad-ext',
+      type: 'Question',
+      attributedTo: 'https://remote.example/users/a',
+      content: '<p>poll</p>',
+      published: '2026-01-01T00:00:00Z',
+      votersCount: '12'
+    })
+    expect(questionResult.success).toBe(true)
+    if (questionResult.success) {
+      expect(questionResult.data.votersCount).toBeUndefined()
+    }
+
+    const imageResult = ImageContent.safeParse({
+      id: 'https://remote.example/images/bad-ext',
+      type: 'Image',
+      attributedTo: 'https://remote.example/users/a',
+      published: '2026-01-01T00:00:00Z',
+      blurhash: 123,
+      focalPoint: 'center'
+    })
+    expect(imageResult.success).toBe(true)
+    if (imageResult.success) {
+      expect(imageResult.data.blurhash).toBeUndefined()
+      expect(imageResult.data.focalPoint).toBeUndefined()
+    }
+  })
 })

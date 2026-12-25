@@ -21,13 +21,16 @@ import securityV1Context from './contexts/security-v1.json'
 // The processor MUST NOT dereference remote `@context` URLs at runtime — that
 // is an SSRF/DoS vector. Instead the context documents we understand are
 // bundled as committed JSON assets and served by an offline document loader;
-// every other URL resolves to an empty context (its terms simply drop).
+// every other URL resolves to an empty context (extension terms we consume
+// still survive via `EXTENSION_TERM_FALLBACK_CONTEXT`, while unrecognised
+// terms are ignored).
 // ============================================================================
 
 export const ACTIVITY_STREAMS_CONTEXT_URL =
   'https://www.w3.org/ns/activitystreams'
 export const SECURITY_V1_CONTEXT_URL = 'https://w3id.org/security/v1'
 
+const ACTIVITY_STREAMS_NAMESPACE = 'https://www.w3.org/ns/activitystreams#'
 const MASTODON_NAMESPACE = 'http://joinmastodon.org/ns#'
 const SCHEMA_NAMESPACE = 'http://schema.org#'
 const FEP_044F_NAMESPACE = 'https://w3id.org/fep/044f#'
@@ -80,22 +83,99 @@ const getProcessor = (): Promise<JsonLdProcessor> => {
 }
 
 /**
- * Extension terms we match on that a sender may emit *without* defining them —
- * either because it omits `@context` entirely or because it declares them in a
- * vocabulary our offline loader cannot dereference.
+ * Single source of truth for every non-core extension type and property this
+ * server reads from inbound ActivityPub documents.
  *
- * This matters because the bundled ActivityStreams context sets
- * `"@vocab": "_:"`, so an undefined property expands to a blank node that
- * `stripJsonLdArtifacts` then deletes: an undefined `_misskey_reaction` would
- * simply vanish and a Misskey reaction would read as a plain favourite. The
- * object is prepended to every inbound context as the LOWEST-precedence entry
- * (same trick as the security/v1 fallback below), so a sender that does define
- * these terms still wins.
+ * Used in two places:
+ * 1. Prepended to every inbound `@context` as the LOWEST-precedence fallback
+ *    (before `security/v1` and any sender contexts), so terms declared only in
+ *    an unresolvable remote context (e.g. Pleroma/Akkoma litepub, Lemmy,
+ *    GoToSocial) or omitted from `@context` still expand to their canonical
+ *    IRIs instead of blank nodes that `stripJsonLdArtifacts` would delete —
+ *    while a sender's own inline definition still wins.
+ * 2. Included in `CANONICAL_CONTEXT` so compaction emits bare property/type
+ *    names.
+ *
+ * Plain string properties carry `@language: null` so a real document-level
+ * `@language` (kept for note language detection) never wraps fallback values
+ * such as `blurhash`, `value` or `quoteUrl` in `{ @value, @language }` objects.
  */
 export const EXTENSION_TERM_FALLBACK_CONTEXT = {
-  EmojiReact: `${LITEPUB_NAMESPACE}EmojiReact`,
-  _misskey_reaction: `${MISSKEY_NAMESPACE}_misskey_reaction`,
-  webfinger: WEBFINGER_TERM
+  as: ACTIVITY_STREAMS_NAMESPACE,
+  toot: MASTODON_NAMESPACE,
+  schema: SCHEMA_NAMESPACE,
+  fep044f: FEP_044F_NAMESPACE,
+  gts: GOTOSOCIAL_NAMESPACE,
+  fedibird: FEDIBIRD_NAMESPACE,
+  misskey: MISSKEY_NAMESPACE,
+  litepub: LITEPUB_NAMESPACE,
+
+  // Extension *types* we match on, aliased so they compact to bare terms.
+  Emoji: 'toot:Emoji',
+  Hashtag: 'as:Hashtag',
+  PropertyValue: 'schema:PropertyValue',
+  QuoteRequest: 'fep044f:QuoteRequest',
+  QuoteAuthorization: 'fep044f:QuoteAuthorization',
+  EmojiReact: 'litepub:EmojiReact',
+
+  // Extension properties we read or model on inbound documents.
+  sensitive: 'as:sensitive',
+  votersCount: 'toot:votersCount',
+  blurhash: { '@id': 'toot:blurhash', '@language': null },
+  focalPoint: { '@id': 'toot:focalPoint', '@container': '@list' },
+  discoverable: 'toot:discoverable',
+  indexable: 'toot:indexable',
+  memorial: 'toot:memorial',
+  suspended: 'toot:suspended',
+  manuallyApprovesFollowers: 'as:manuallyApprovesFollowers',
+  movedTo: { '@id': 'as:movedTo', '@type': '@id' },
+  // Force an array so a single migration alias or attribution domain does not
+  // compact to a scalar string.
+  alsoKnownAs: {
+    '@id': 'as:alsoKnownAs',
+    '@type': '@id',
+    '@container': '@set'
+  },
+  attributionDomains: {
+    '@id': 'toot:attributionDomains',
+    '@type': '@id',
+    '@container': '@set'
+  },
+  featured: { '@id': 'toot:featured', '@type': '@id' },
+  featuredTags: { '@id': 'toot:featuredTags', '@type': '@id' },
+  devices: { '@id': 'toot:devices', '@type': '@id' },
+  value: { '@id': 'schema:value', '@language': null },
+  // Funkwhale writes an Audio Link's media type as `mimeType`.
+  mimeType: { '@id': 'as:mimeType', '@language': null },
+  thumbnailUrl: { '@id': 'schema:thumbnailUrl', '@language': null },
+
+  // Quote target (FEP-044f `quote`) and legacy compat aliases (plain strings).
+  quote: { '@id': 'fep044f:quote', '@type': '@id' },
+  quoteUrl: { '@id': 'as:quoteUrl', '@language': null },
+  quoteUri: { '@id': 'fedibird:quoteUri', '@language': null },
+  _misskey_quote: { '@id': 'misskey:_misskey_quote', '@language': null },
+  _misskey_reaction: { '@id': 'misskey:_misskey_reaction', '@language': null },
+  webfinger: WEBFINGER_TERM,
+  quoteAuthorization: {
+    '@id': 'fep044f:quoteAuthorization',
+    '@type': '@id'
+  },
+  interactingObject: { '@id': 'gts:interactingObject', '@type': '@id' },
+  interactionTarget: { '@id': 'gts:interactionTarget', '@type': '@id' },
+
+  // Interaction policy (GoToSocial ns, emitted by Mastodon 4.5).
+  interactionPolicy: 'gts:interactionPolicy',
+  canQuote: 'gts:canQuote',
+  automaticApproval: {
+    '@id': 'gts:automaticApproval',
+    '@type': '@id',
+    '@container': '@set'
+  },
+  manualApproval: {
+    '@id': 'gts:manualApproval',
+    '@type': '@id',
+    '@container': '@set'
+  }
 }
 
 /**
@@ -112,117 +192,18 @@ const DEFAULT_INPUT_CONTEXT = [
 ]
 
 /**
- * The single context we compact every inbound document against. It defines the
- * ActivityStreams + security vocabularies plus the handful of extension terms
- * we actually consume, and forces collection-like properties to always be
- * arrays via `@container: @set` so the Zod schemas can rely on it.
+ * The single context we compact every inbound document against. Shares
+ * `EXTENSION_TERM_FALLBACK_CONTEXT` for all extension terms and adds core AS2
+ * `@container: @set` overrides so collection-like properties always compact to
+ * arrays.
  */
 const CANONICAL_CONTEXT = {
   '@context': [
     ACTIVITY_STREAMS_CONTEXT_URL,
     SECURITY_V1_CONTEXT_URL,
+    EXTENSION_TERM_FALLBACK_CONTEXT,
     {
-      toot: MASTODON_NAMESPACE,
-      schema: SCHEMA_NAMESPACE,
-      fep044f: FEP_044F_NAMESPACE,
-      gts: GOTOSOCIAL_NAMESPACE,
-      fedibird: FEDIBIRD_NAMESPACE,
-      misskey: MISSKEY_NAMESPACE,
-      litepub: LITEPUB_NAMESPACE,
-
-      // Extension *types* we match on, aliased so they compact to bare terms.
-      // These are not defined in the bundled ActivityStreams context, so without
-      // an alias they would compact to a CURIE (e.g. `toot:Emoji`, `as:Hashtag`)
-      // and be dropped by the strict `type` validators downstream.
-      Emoji: 'toot:Emoji',
-      Hashtag: 'as:Hashtag',
-      // Quote-post extension types (FEP-044f). Mastodon 4.5 defines these in its
-      // outbound context, so without aliases they compact to full IRIs and the
-      // strict `type` validators drop them.
-      QuoteRequest: 'fep044f:QuoteRequest',
-      QuoteAuthorization: 'fep044f:QuoteAuthorization',
-      // Emoji-reaction extension type (FEP-c0e0, litepub vocabulary). A Pleroma
-      // sender that declares it via its own (unresolvable) context survives on
-      // the blank-node type recovery below, but one that types the activity with
-      // the full IRI needs this alias or the reaction is dropped.
-      EmojiReact: 'litepub:EmojiReact',
-
-      // Extension terms we read, mapped to their canonical IRIs so they survive
-      // compaction as bare property names instead of being dropped.
-      sensitive: 'as:sensitive',
-      votersCount: 'toot:votersCount',
-      blurhash: 'toot:blurhash',
-      focalPoint: { '@id': 'toot:focalPoint', '@container': '@list' },
-      discoverable: 'toot:discoverable',
-      indexable: 'toot:indexable',
-      memorial: 'toot:memorial',
-      suspended: 'toot:suspended',
-      manuallyApprovesFollowers: 'as:manuallyApprovesFollowers',
-      movedTo: { '@id': 'as:movedTo', '@type': '@id' },
-      // A set of migration aliases — force an array so a single alias does not
-      // compact to a scalar string and fail the actor schema's `string[]`.
-      alsoKnownAs: {
-        '@id': 'as:alsoKnownAs',
-        '@type': '@id',
-        '@container': '@set'
-      },
-      // A set of domains — force an array so a single domain does not compact
-      // to a scalar string.
-      attributionDomains: {
-        '@id': 'toot:attributionDomains',
-        '@type': '@id',
-        '@container': '@set'
-      },
-      featured: { '@id': 'toot:featured', '@type': '@id' },
-      featuredTags: { '@id': 'toot:featuredTags', '@type': '@id' },
-      devices: { '@id': 'toot:devices', '@type': '@id' },
-      PropertyValue: 'schema:PropertyValue',
-      value: 'schema:value',
-
-      // Quote target (FEP-044f `quote`) — a by-reference id. `@type: @id` keeps
-      // a bare id as a string while an embedded object still passes through
-      // (same pattern as `movedTo`).
-      quote: { '@id': 'fep044f:quote', '@type': '@id' },
-      // Legacy compat aliases (Mastodon `quoteUrl`, Fedibird `quoteUri`, Misskey
-      // `_misskey_quote`). These servers define the terms *without* `@type: @id`
-      // and emit the target as a plain URL string literal, so keep them plain
-      // here — an `@type: @id` mapping would fail to represent that literal and
-      // drop the value during compaction.
-      quoteUrl: 'as:quoteUrl',
-      quoteUri: 'fedibird:quoteUri',
-      _misskey_quote: 'misskey:_misskey_quote',
-      // Misskey carries the reaction on a `Like` under both `content` (a core
-      // AS2 term) and `_misskey_reaction`, which it defines in its own context —
-      // so without this alias the property compacts to `misskey:_misskey_reaction`
-      // and the reaction reads as a plain favourite.
-      _misskey_reaction: 'misskey:_misskey_reaction',
-      // FEP-2c59 actor handle (`user@domain`), read by `confirmActorHandle`.
-      webfinger: WEBFINGER_TERM,
-      quoteAuthorization: {
-        '@id': 'fep044f:quoteAuthorization',
-        '@type': '@id'
-      },
-      // FEP-044f QuoteAuthorization stamp fields (GoToSocial ns).
-      interactingObject: { '@id': 'gts:interactingObject', '@type': '@id' },
-      interactionTarget: { '@id': 'gts:interactionTarget', '@type': '@id' },
-
-      // Interaction policy (GoToSocial ns, emitted by Mastodon 4.5). The
-      // approval arrays are `@container: @set` so a single approver does not
-      // collapse to a scalar (the #1119/#1120 array-collapse class).
-      interactionPolicy: 'gts:interactionPolicy',
-      canQuote: 'gts:canQuote',
-      automaticApproval: {
-        '@id': 'gts:automaticApproval',
-        '@type': '@id',
-        '@container': '@set'
-      },
-      manualApproval: {
-        '@id': 'gts:manualApproval',
-        '@type': '@id',
-        '@container': '@set'
-      },
-
-      // Collection-like properties: always arrays.
+      // Core AS2 collection-like properties: always arrays.
       to: { '@id': 'as:to', '@type': '@id', '@container': '@set' },
       cc: { '@id': 'as:cc', '@type': '@id', '@container': '@set' },
       tag: { '@id': 'as:tag', '@container': '@set' },
@@ -237,8 +218,8 @@ const CANONICAL_CONTEXT = {
 
 /**
  * Offline document loader: serves the bundled contexts we understand and never
- * touches the network. Unknown context URLs resolve to an empty context, so
- * compaction still succeeds and unrecognised terms are simply dropped.
+ * touches the network. Unknown context URLs resolve to an empty context;
+ * extension terms we read still survive via `EXTENSION_TERM_FALLBACK_CONTEXT`.
  */
 export const offlineDocumentLoader = async (
   url: Url
@@ -271,6 +252,13 @@ const stripJsonLdArtifacts = (value: unknown): unknown => {
   for (const [key, item] of Object.entries(value)) {
     if (key === '@context') continue
     if (key.startsWith('_:')) continue
+    // A sender that defines `focalPoint: "toot:focalPoint"` inline without
+    // `@container: @list` compacts to the CURIE `toot:focalPoint` (preserving
+    // the array order and equal pairs like [0, 0]); unwrap it to `focalPoint`.
+    if (key === 'toot:focalPoint' && !Object.hasOwn(value, 'focalPoint')) {
+      result.focalPoint = stripJsonLdArtifacts(item)
+      continue
+    }
     if (key === 'type') {
       result[key] = stripBlankNodePrefix(item)
       continue

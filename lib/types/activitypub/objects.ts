@@ -170,12 +170,15 @@ export const BaseContent = z.object({
   // `interactionPolicy` object is tolerated but not validated here. The object
   // form is a loose object (no required `id`) so an unusual/blank-node quote
   // value never rejects the whole note — getQuoteTargetId reads `.id` defensively.
-  quote: z.union([z.string(), z.looseObject({})]).nullish(),
-  quoteUrl: z.string().nullish(),
-  quoteUri: z.string().nullish(),
-  _misskey_quote: z.string().nullish(),
-  quoteAuthorization: z.string().nullish(),
-  interactionPolicy: z.looseObject({}).nullish(),
+  quote: z
+    .union([z.string(), z.looseObject({})])
+    .nullish()
+    .catch(undefined),
+  quoteUrl: z.string().nullish().catch(undefined),
+  quoteUri: z.string().nullish().catch(undefined),
+  _misskey_quote: z.string().nullish().catch(undefined),
+  quoteAuthorization: z.string().nullish().catch(undefined),
+  interactionPolicy: z.looseObject({}).nullish().catch(undefined),
 
   published: z.string().describe('Object published datetime'),
   updated: z.string().describe('Object updated datetime').nullish()
@@ -250,6 +253,7 @@ export const Question = BaseContent.extend({
     .number()
     .describe('Total number of unique voters (Misskey extension)')
     .optional()
+    .catch(undefined)
 })
 export type Question = z.infer<typeof Question>
 
@@ -263,8 +267,8 @@ export const ImageContent = BaseContent.extend({
   mediaType: z.string().nullish(),
   width: z.number().nullish(),
   height: z.number().nullish(),
-  blurhash: z.string().nullish(),
-  focalPoint: z.array(z.number()).nullish()
+  blurhash: z.string().nullish().catch(undefined),
+  focalPoint: z.array(z.number()).nullish().catch(undefined)
 })
 export type ImageContent = z.infer<typeof ImageContent>
 
@@ -277,7 +281,7 @@ export const PageContent = BaseContent.extend({
   mediaType: z.string().nullish(),
   width: z.number().nullish(),
   height: z.number().nullish(),
-  blurhash: z.string().nullish()
+  blurhash: z.string().nullish().catch(undefined)
 })
 export type PageContent = z.infer<typeof PageContent>
 
@@ -299,8 +303,8 @@ export const VideoContent = BaseContent.extend({
   mediaType: z.string().nullish(),
   width: z.number().nullish(),
   height: z.number().nullish(),
-  blurhash: z.string().nullish(),
-  focalPoint: z.array(z.number()).nullish(),
+  blurhash: z.string().nullish().catch(undefined),
+  focalPoint: z.array(z.number()).nullish().catch(undefined),
   icon: z
     .union([
       z.string(),

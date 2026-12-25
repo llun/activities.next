@@ -1,4 +1,9 @@
-import { compactActivityPub } from '@/lib/activities/jsonld'
+import jsonld, { type JsonLdDocument } from 'jsonld'
+
+import {
+  compactActivityPub,
+  offlineDocumentLoader
+} from '@/lib/activities/jsonld'
 import { QUOTE_ACTIVITY_CONTEXT } from '@/lib/activities/quoteContext'
 import {
   addQuoteFallbackToContent,
@@ -241,20 +246,34 @@ describe('quote fields under JSON-LD compaction', () => {
     })
   })
 
-  it('is dropped when the note declares only the ActivityStreams context', async () => {
-    // The regression this guards: a quoting note delivered under the bare AS2
-    // context reaches the receiver as a plain note, so the quote never renders
-    // and an approval stamp riding on it is never seen.
-    const result = (await compactActivityPub(
-      noteWith(ACTIVITY_STREAM_URL)
-    )) as Record<string, unknown>
+  it('expands to blank nodes under a strict receiver when the note declares only the ActivityStreams context', async () => {
+    // Our own inbound `compactActivityPub` recovers undefined extension terms
+    // via `EXTENSION_TERM_FALLBACK_CONTEXT`, so test the outbound contract with
+    // raw `jsonld.expand`: a strict remote JSON-LD receiver sees only blank-node
+    // predicates unless the outbound note declares `QUOTE_ACTIVITY_CONTEXT`.
+    const [expanded] = (await jsonld.expand(
+      noteWith(ACTIVITY_STREAM_URL) as JsonLdDocument,
+      {
+        documentLoader: offlineDocumentLoader
+      }
+    )) as unknown as Record<string, unknown>[]
 
-    expect(result.content).toBe('quoting')
-    expect(result.quote).toBeUndefined()
-    expect(result.quoteUrl).toBeUndefined()
-    expect(result.quoteUri).toBeUndefined()
-    expect(result._misskey_quote).toBeUndefined()
-    expect(result.quoteAuthorization).toBeUndefined()
-    expect(result.interactionPolicy).toBeUndefined()
+    expect(expanded['https://www.w3.org/ns/activitystreams#content']).toEqual([
+      { '@value': 'quoting' }
+    ])
+    expect(expanded['https://w3id.org/fep/044f#quote']).toBeUndefined()
+    expect(
+      expanded['https://www.w3.org/ns/activitystreams#quoteUrl']
+    ).toBeUndefined()
+    expect(expanded['http://fedibird.com/ns#quoteUri']).toBeUndefined()
+    expect(
+      expanded['https://misskey-hub.net/ns#_misskey_quote']
+    ).toBeUndefined()
+    expect(
+      expanded['https://w3id.org/fep/044f#quoteAuthorization']
+    ).toBeUndefined()
+    expect(
+      expanded['https://gotosocial.org/ns#interactionPolicy']
+    ).toBeUndefined()
   })
 })
