@@ -152,7 +152,12 @@ describe('convertMarkdownText', () => {
     ['@bob\u00e9', []],
     ['@@bob', []],
     ['me@example.com', []],
-    ['@bob@my_server', []]
+    ['@bob@my_server', []],
+    ['@john.doe@m\u00fcnchen.de', []],
+    ['@john-doe@bad_host', []],
+    ['@john.doe@', []],
+    ['@bob@social.example.\u0440\u0444', []],
+    ['@bob@example.com... or @alice-', ['@bob@example.com', '@alice']]
   ])('reads the same mentions in %s as getMentions does', (text, expected) => {
     const linked = Array.from(
       convertMarkdownText(TEST_DOMAIN)(text).matchAll(

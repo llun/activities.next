@@ -29,8 +29,12 @@ const MENTION_DOMAIN = `${HOST_LABEL}(?:\\.${HOST_LABEL})*(?::\\d{1,5})?`
 // handle (`x@y@z`) starts nothing, while `.@bob` and `(@bob)` are mentions.
 const NOT_BEFORE_MENTION = '[\\p{L}\\p{N}_@=/]'
 
+// A handle this grammar cannot read to its end (`@john.doe@münchen.de`) is no
+// mention: a shorter reading would name, and notify, somebody else.
+const HANDLE_GOES_ON = '[.-]*[\\p{L}\\p{N}_@]'
+
 const MENTION_REGEX = new RegExp(
-  `@(?<username>${MENTION_USERNAME})(?:@(?<domain>${MENTION_DOMAIN}))?(?![\\p{L}\\p{N}_@])`,
+  `@(?<username>${MENTION_USERNAME})(?:@(?<domain>${MENTION_DOMAIN}))?(?!${HANDLE_GOES_ON})`,
   'u'
 )
 const MENTION_TOKENIZER_REGEX = new RegExp(`^${MENTION_REGEX.source}`, 'u')
