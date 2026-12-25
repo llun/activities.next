@@ -1,0 +1,21 @@
+lib/components/medias-modal/medias-modal.tsx
+  s_7afa1c263a492e::t_8457e030935fc5 578,616,626
+lib/components/medias-modal/medias-modal-full-size.test.tsx
+  s_7afa1c263a492e::t_8457e030935fc5 94-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "81a36a8bf79988e761cb7aca023ec5ae8c0292b2",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
