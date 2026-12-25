@@ -556,7 +556,13 @@ describe('the account search document follows the actor row', () => {
         discoverable: true
       })
 
-      await database[method]({ actorId: id, scheduledAt: new Date() })
+      await database.scheduleActorDeletion({
+        actorId: id,
+        scheduledAt: new Date()
+      })
+      if (method === 'startActorDeletion') {
+        await database.startActorDeletion({ actorId: id })
+      }
 
       await expect(readDocument('account', id)).resolves.toMatchObject({
         discoverable: false

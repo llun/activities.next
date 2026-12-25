@@ -101,7 +101,7 @@ export const publishActorDeletion = async ({
 
 /**
  * Publish a `DeleteActorJob` for every actor whose scheduled deletion has come
- * due. This is the only thing that carries a delayed deletion out under the
+ * due, or whose deletion stopped half-way and is free to be taken over. This is the only thing that carries a delayed deletion out under the
  * in-process queue, and under a real queue it is the safety net for a delayed
  * job that was lost or never accepted. Returns how many jobs it published.
  */

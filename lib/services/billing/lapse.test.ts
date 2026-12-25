@@ -221,6 +221,10 @@ describe('sweepLapsedPlans', () => {
     ).resolves.toBeTruthy()
 
     for (const profile of profiles) {
+      await database.scheduleActorDeletion({
+        actorId: profile.id,
+        scheduledAt: null
+      })
       await database.startActorDeletion({ actorId: profile.id })
       await database.deleteActorData({ actorId: profile.id })
     }
@@ -472,6 +476,10 @@ describe('sweepLapsedPlans', () => {
       const left = await subscribe(gone, later)
       const kept = await subscribe(there, later)
       const profile = await getProfile(gone)
+      await database.scheduleActorDeletion({
+        actorId: profile.id,
+        scheduledAt: null
+      })
       await database.startActorDeletion({ actorId: profile.id })
       await sweepLapsedPlans(database)
       expect(left.status).toBe('active')

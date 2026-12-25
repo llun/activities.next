@@ -385,6 +385,8 @@ export const getActorDeletionStatus = async (
   }
 }
 
+// The deletions to run: scheduled ones that came due, and ones whose worker
+// stopped half-way and whose claim ran out (see startActorDeletion).
 export const getActorsScheduledForDeletion = async (
   db: Db,
   { beforeDate }: GetActorsScheduledForDeletionParams
@@ -393,8 +395,18 @@ export const getActorsScheduledForDeletion = async (
     .selectFrom('actors')
     .select('id')
     .$narrowType<{ id: string }>()
-    .where('deletionStatus', '=', 'scheduled')
-    .where('deletionScheduledAt', '<=', timestampValue(beforeDate))
+    .where((eb) =>
+      eb.or([
+        eb.and([
+          eb('deletionStatus', 'in', ['scheduled', 'deleting']),
+          eb('deletionScheduledAt', '<=', timestampValue(beforeDate))
+        ]),
+        eb.and([
+          eb('deletionStatus', '=', 'deleting'),
+          eb('deletionScheduledAt', 'is', null)
+        ])
+      ])
+    )
     .execute()
 
   const results: Actor[] = []

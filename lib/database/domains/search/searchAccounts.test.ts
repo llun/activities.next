@@ -597,14 +597,11 @@ describe('SearchDatabase accounts', () => {
       await expect(
         database.searchAccountIds({ q: 'runner', limit: 10 })
       ).resolves.toEqual([actorId])
+      await database.scheduleActorDeletion({ actorId, scheduledAt: null })
       await database.startActorDeletion({ actorId })
       await expect(
         database.searchAccountIds({ q: 'runner', limit: 10 })
       ).resolves.toEqual([])
-      await database.cancelActorDeletion({ actorId })
-      await expect(
-        database.searchAccountIds({ q: 'runner', limit: 10 })
-      ).resolves.toEqual([actorId])
     } finally {
       await database.destroy()
     }

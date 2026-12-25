@@ -85,7 +85,7 @@ left in progress remains eligible for stalled-job recovery.
 ## Scheduled maintenance sweep
 
 The server runs its periodic clean-ups (`runActorDeletionSweepSteps` in
-`lib/services/actors/actorDeletion.ts`: due scheduled actor deletions, expired
+`lib/services/actors/actorDeletion.ts`: actor deletions that came due or stopped half-way, expired
 idempotency keys, queued Bluesky replies that have not moved, Bluesky post edits stuck for 30 minutes, remote signature schemes and account archives, stuck archive
 exports and imports, the PDS retention prunes, accounts whose plan is not paid,
 the queue retention in
@@ -355,7 +355,7 @@ read-only against the database and storage.
 > terminal runner cleanup also deletes it. The same sweep expires a queued
 > upload that was never started 24 hours after its import row was created,
 > failing the row with `upload_expired` and deleting the upload. Actor
-> deletion removes the actor's import uploads together with the rows, before
+> deletion removes the actor's import uploads together with the rows, once
 > the actor is marked `deleting`. For S3/object storage, configure a lifecycle
 > rule that aborts incomplete multipart uploads after a day or two and covers
 > both `archives/` and `imports/`. An interrupted export or server-streamed

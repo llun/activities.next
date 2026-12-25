@@ -22,9 +22,8 @@ export const deleteAccountImportUploads = async (
 
 /**
  * Removes an actor's import uploads before `deleteActorData` removes the rows.
- * The files go first, and before the actor is marked `deleting`: a failure
- * here throws while the deletion is still `scheduled`, so the job retries and
- * the files stay findable by the rows that still name them.
+ * The files go first: after a failure here the job runs again, and the files
+ * stay findable by the rows that still name them.
  */
 export const purgeActorAccountImports = async ({
   database,

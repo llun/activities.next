@@ -255,11 +255,8 @@ export const deletePdsBlobFilesBestEffort = async (
 
 /**
  * Removes an actor's PDS blob files before `deleteActorData` deletes the
- * `pds_*` rows. It runs while the actor is still `scheduled`, like the archive
- * and import purges, so a storage error propagates and the job retries with
- * the rows intact. A cancel that lands after a partial purge keeps rows whose
- * files are gone; a hosted repo holds blobs only from D2.3b (blob uploads),
- * which owns this edge.
+ * `pds_*` rows. A storage error propagates, like in the archive and import
+ * purges, so a later run of the job retries with the rows intact.
  */
 export const purgeActorPdsBlobs = async ({
   database,

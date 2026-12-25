@@ -3573,14 +3573,28 @@ moved` (`movedAccountResponse`): on `POST /api/v1/statuses` (the check
   key, and `deleteActorData` removes the row that holds it, so a queued
   `DeliverActivityJob` would find no actor on retry and discard itself. Do
   not move the sends after the data delete or onto the queue. Do not move
-  them after `startActorDeletion` either: a worker that dies mid-fan-out is
-  retried, and a retry of a row already marked `deleting` stops at the
-  status check, which would leave the account in `deleting` with its data
-  never removed.
-  - The job re-reads the status after the sends so a cancel that landed
-    meanwhile still keeps the account locally; the Deletes already sent
-    cannot be recalled, so remote servers that processed one have dropped
-    the account's copy and its follows there.
+  them after `startActorDeletion` either: a run that resumes a `deleting` row
+  does not send them again, so a worker that dies mid-fan-out would leave the
+  remaining servers untold.
+  - `startActorDeletion` claims the deletion for one worker, in one statement,
+    and only while it is still due, so a cancel that landed during the sends
+    still keeps the account locally; the Deletes already sent cannot be
+    recalled, so remote servers that processed one have dropped the account's
+    copy and its follows there. The claim comes before the first stored file is
+    removed, and neither a cancel nor a new schedule changes a `deleting` row.
+  - **A deletion that stops half-way is finished, not stuck.** While a row is
+    `deleting`, `deletionScheduledAt` is the end of the claim
+    (`ACTOR_DELETION_LEASE_MS`, 15 minutes). A failed run gives the claim up
+    (`releaseActorDeletion`), so the queue's retry carries on at once; after a
+    crash the maintenance sweep publishes the job again when the claim ends.
+    Every step before `deleteActorData` can run twice, and `deleteActorData` is
+    one transaction that locks the actor row first, so a second worker finds no
+    row and moves no counter.
+- **Every table that names an actor is cleared by `deleteActorData` or listed
+  as kept.** `actorDeletionTables.test.ts` reads the live schema, gives each
+  such column a row and fails for one the purge leaves behind. A foreign key to
+  `actors` needs `ON DELETE CASCADE` or an explicit delete: without either, one
+  row makes the whole deletion fail.
   - The sends share a wall-clock budget
     (`ACTOR_DELETION_FEDERATION_BUDGET_MS`, under QStash's 30s job limit)
     and each uses a short timeout (the request layer never retries a POST):

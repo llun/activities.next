@@ -590,6 +590,7 @@ describe('PDS blob storage', () => {
         writtenKey = key
         await fileStore.put(key, bytes)
         // Simulate actor entering `deleting` while the blob upload was in flight.
+        await database.scheduleActorDeletion({ actorId, scheduledAt: null })
         await database.startActorDeletion({ actorId })
       },
       openRead: (key) => fileStore.openRead(key),

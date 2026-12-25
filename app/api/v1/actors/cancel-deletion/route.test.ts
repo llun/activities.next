@@ -88,7 +88,7 @@ describe('POST /api/v1/actors/cancel-deletion', () => {
       status: 'scheduled',
       scheduledAt: Date.now()
     } as never)
-    mockDb.cancelActorDeletion.mockResolvedValue(undefined)
+    mockDb.cancelActorDeletion.mockResolvedValue(true)
   })
 
   it('cancels scheduled deletion for an owned actor', async () => {
@@ -242,6 +242,19 @@ describe('POST /api/v1/actors/cancel-deletion', () => {
       error: 'Cannot cancel deletion that is already in progress'
     })
     expect(mockDb.cancelActorDeletion).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 when the deletion starts before the cancel lands', async () => {
+    mockDb.cancelActorDeletion.mockResolvedValue(false)
+
+    const response = await POST(buildRequest({ actorId: 'actor-b' }), {
+      params: Promise.resolve({})
+    })
+
+    expect(response.status).toBe(400)
+    await expect(response.json()).resolves.toEqual({
+      error: 'Cannot cancel deletion that is already in progress'
+    })
   })
 
   it('returns 400 when request body is invalid', async () => {

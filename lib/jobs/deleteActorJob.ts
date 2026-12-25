@@ -18,6 +18,7 @@ import { rethrowIfFederationPolicyUnavailable } from '@/lib/services/federation/
 import { getFederatedStatusDeliveryInboxes } from '@/lib/services/federation/statusDelivery'
 import { purgeActorPdsBlobs } from '@/lib/services/pds/blobStorage'
 import { getQueue } from '@/lib/services/queue'
+import type { JobMessage } from '@/lib/services/queue/type'
 import { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
@@ -112,6 +113,68 @@ const federateActorDeletion = async (
   }
 }
 
+// The checks a deletion that has not started must pass, then its fan-out.
+// False when this job must not run it. A cancel that lands during the sends
+// still wins: `startActorDeletion` claims only a deletion that is still due.
+const prepareScheduledDeletion = async ({
+  database,
+  actor,
+  message,
+  data
+}: {
+  database: Database
+  actor: Actor
+  message: JobMessage
+  data: z.infer<typeof DeleteActorJobData>
+}): Promise<boolean> => {
+  const actorId = actor.id
+  // A delayed deletion must not run before its time: a job can be delivered
+  // early (clock skew, a manual replay), and one queued for an earlier
+  // schedule must not carry out a later one. Immediate deletions have no
+  // `deletionScheduledAt` and fall straight through.
+  const deletionStatus = await database.getActorDeletionStatus({ id: actorId })
+  const dueAt = deletionStatus?.scheduledAt ?? null
+  if (
+    data.scheduledAt !== undefined &&
+    dueAt !== null &&
+    // A second of slack: the stored time need not round-trip to the ms.
+    Math.abs(data.scheduledAt - dueAt) > 1000
+  ) {
+    logger.info({
+      message: 'Delete actor job superseded by a newer schedule',
+      actorId,
+      jobScheduledAt: data.scheduledAt,
+      currentScheduledAt: dueAt
+    })
+    return false
+  }
+  if (dueAt !== null && dueAt > Date.now()) {
+    const queue = getQueue()
+    logger.info({
+      message: 'Delete actor job arrived before the scheduled time',
+      actorId,
+      scheduledAt: dueAt
+    })
+    // A real queue can run it again at the right time. The in-process queue
+    // cannot, but then only the sweep publishes jobs, and only once due.
+    if (!queue.runsInline) {
+      await queue.publish({
+        id: `${message.id}:early:${dueAt}`,
+        name: DELETE_ACTOR_JOB_NAME,
+        data: { actorId, scheduledAt: dueAt },
+        delaySeconds: Math.max(1, Math.ceil((dueAt - Date.now()) / 1000))
+      })
+    }
+    return false
+  }
+
+  // Federate while the row is still `scheduled`, so a cancel can still stop
+  // the local delete. A worker that dies during the sends is retried from
+  // here; a repeated Delete is a no-op for the receiver.
+  await federateActorDeletion(database, actor, dueAt)
+  return true
+}
+
 export const deleteActorJob = createJobHandle(
   DELETE_ACTOR_JOB_NAME,
   async (database, message) => {
@@ -184,86 +247,45 @@ export const deleteActorJob = createJobHandle(
       }
 
       // Check if deletion was cancelled before proceeding
-      if (actor.deletionStatus !== 'scheduled') {
+      if (!actor.deletionStatus) {
         logger.info({
-          message: 'Actor deletion was cancelled or already processed',
-          actorId,
-          currentStatus: actor.deletionStatus
+          message: 'Actor deletion was cancelled',
+          actorId
         })
         span.setStatus({
           code: SpanStatusCode.OK,
-          message: 'Deletion cancelled or processed'
+          message: 'Deletion cancelled'
         })
         return
       }
 
-      // A delayed deletion must not run before its time: a job can be delivered
-      // early (clock skew, a manual replay), and one queued for an earlier
-      // schedule must not carry out a later one. Immediate deletions have no
-      // `deletionScheduledAt` and fall straight through.
-      const deletionStatus = await database.getActorDeletionStatus({
-        id: actorId
-      })
-      const dueAt = deletionStatus?.scheduledAt ?? null
+      // Only a deletion that has not started is checked and announced: one that
+      // is `deleting` was, before an earlier worker claimed it and stopped.
       if (
-        data.scheduledAt !== undefined &&
-        dueAt !== null &&
-        // A second of slack: the stored time need not round-trip to the ms.
-        Math.abs(data.scheduledAt - dueAt) > 1000
+        actor.deletionStatus === 'scheduled' &&
+        !(await prepareScheduledDeletion({ database, actor, message, data }))
       ) {
-        logger.info({
-          message: 'Delete actor job superseded by a newer schedule',
-          actorId,
-          jobScheduledAt: data.scheduledAt,
-          currentScheduledAt: dueAt
-        })
-        span.setStatus({ code: SpanStatusCode.OK, message: 'Superseded' })
-        return
-      }
-      if (dueAt !== null && dueAt > Date.now()) {
-        const queue = getQueue()
-        logger.info({
-          message: 'Delete actor job arrived before the scheduled time',
-          actorId,
-          scheduledAt: dueAt
-        })
-        // A real queue can run it again at the right time. The in-process queue
-        // cannot, but then only the sweep publishes jobs, and only once due.
-        if (!queue.runsInline) {
-          await queue.publish({
-            id: `${message.id}:early:${dueAt}`,
-            name: DELETE_ACTOR_JOB_NAME,
-            data: { actorId, scheduledAt: dueAt },
-            delaySeconds: Math.max(1, Math.ceil((dueAt - Date.now()) / 1000))
-          })
-        }
-        span.setStatus({ code: SpanStatusCode.OK, message: 'Not yet due' })
+        span.setStatus({ code: SpanStatusCode.OK, message: 'Not to be run' })
         return
       }
 
-      // Federate while the row is still `scheduled`: a worker that dies during
-      // the sends is retried from here, whereas one marked `deleting` would be
-      // skipped by the status check above and never finish. A repeated Delete
-      // is a no-op for the receiver.
-      await federateActorDeletion(database, actor, dueAt)
-
-      // The sends take a while, and a cancel landing meanwhile must still win
-      // over the local delete.
-      const statusAfterFederation = await database.getActorDeletionStatus({
-        id: actorId
-      })
-      if (statusAfterFederation?.status !== 'scheduled') {
+      // From here on the deletion cannot be cancelled, and no other worker runs
+      // it until the claim ends. The claim comes before the first file is
+      // removed: a cancel must never bring back a half-deleted profile.
+      const leaseUntil = await database.startActorDeletion({ actorId })
+      if (!leaseUntil) {
         logger.info({
-          message: 'Actor deletion was cancelled while federating',
-          actorId,
-          currentStatus: statusAfterFederation?.status ?? null
+          message:
+            'Actor deletion was cancelled or is being run by another worker',
+          actorId
         })
         span.setStatus({
           code: SpanStatusCode.OK,
-          message: 'Deletion cancelled or processed'
+          message: 'Deletion cancelled or already running'
         })
         return
       }
+      logger.info({ message: 'Marked actor as deleting', actorId })
 
       // Store email for notification before deletion
       // Only a local profile's account hears about it or loses its exports: an
@@ -276,77 +298,50 @@ export const deleteActorJob = createJobHandle(
         hasEmail: !!accountEmail
       })
 
-      // The last actor of an account takes the account's data exports with it.
-      // The files go first, and before the actor is marked `deleting`: a failure
-      // here is retried from `scheduled`, whereas a `deleting` actor is skipped.
       const ownerAccountId = localAccount?.id
-      if (ownerAccountId) {
-        const siblings = await database.getActorsForAccount({
-          accountId: ownerAccountId
-        })
-        if (siblings.every((sibling) => sibling.id === actorId)) {
-          await purgeAccountArchives({
-            database,
+      let deleted
+      try {
+        // The last actor of an account takes the account's data exports with
+        // it. The files go before the rows that name them, so a failure leaves
+        // the next run able to find what is left.
+        if (ownerAccountId) {
+          const siblings = await database.getActorsForAccount({
             accountId: ownerAccountId
           })
+          if (siblings.every((sibling) => sibling.id === actorId)) {
+            await purgeAccountArchives({
+              database,
+              accountId: ownerAccountId
+            })
+          }
         }
-      }
 
-      // The actor's import uploads are personal data the import rows point at;
-      // they go the same way as the exports above, before the actor is marked
-      // `deleting`, so a failure here is retried from `scheduled`.
-      await purgeActorAccountImports({ database, actorId })
+        // The actor's import uploads are personal data the import rows point
+        // at; they go the same way as the exports above.
+        await purgeActorAccountImports({ database, actorId })
 
-      // The linked Bluesky grant stops being used here; revoke it before the
-      // rows go. Best effort: it never throws and stops at its own deadline.
-      try {
-        const blueskyAccount = await database.getBlueskyAccount({ actorId })
-        if (blueskyAccount && blueskyAccount.authType !== 'hosted') {
-          await revokeBlueskyAccess(database, actor, blueskyAccount)
+        // The linked Bluesky grant stops being used here; revoke it before the
+        // rows go. Best effort: it never throws and stops at its own deadline.
+        try {
+          const blueskyAccount = await database.getBlueskyAccount({ actorId })
+          if (blueskyAccount && blueskyAccount.authType !== 'hosted') {
+            await revokeBlueskyAccess(database, actor, blueskyAccount)
+          }
+        } catch (error) {
+          logger.warn({
+            message:
+              'Bluesky grant could not be revoked before deleting the actor',
+            actorId,
+            err: toLoggableError(error)
+          })
         }
-      } catch (error) {
-        logger.warn({
-          message:
-            'Bluesky grant could not be revoked before deleting the actor',
-          actorId,
-          err: toLoggableError(error)
-        })
-      }
 
-      // Delete raw PDS blob files before the actor is marked `deleting` so any
-      // storage error retries while `pds_blobs` rows still identify the keys.
-      await purgeActorPdsBlobs({ database, actorId })
+        // Delete raw PDS blob files while `pds_blobs` rows still identify the
+        // keys.
+        await purgeActorPdsBlobs({ database, actorId })
 
-      // Mark actor as deleting
-      try {
-        await database.startActorDeletion({ actorId })
-        logger.info({
-          message: 'Marked actor as deleting',
-          actorId
-        })
-      } catch (err) {
-        logger.error({
-          message: 'Failed to mark actor as deleting',
-          actorId,
-          err: toLoggableError(err)
-        })
-        span.setStatus({
-          code: SpanStatusCode.ERROR,
-          message: 'Failed to start deletion'
-        })
-        span.recordException(
-          err instanceof Error ? err : new Error(String(err))
-        )
-        throw err
-      }
-
-      // Delete all actor data
-      try {
-        await database.deleteActorData({ actorId })
-        logger.info({
-          message: 'Deleted actor data',
-          actorId
-        })
+        // Delete all actor data
+        deleted = await database.deleteActorData({ actorId })
       } catch (err) {
         logger.error({
           message: 'Failed to delete actor data',
@@ -360,8 +355,31 @@ export const deleteActorJob = createJobHandle(
         span.recordException(
           err instanceof Error ? err : new Error(String(err))
         )
+        // Lets the queue's retry, or the next sweep, carry on at once instead
+        // of when the claim ends.
+        try {
+          await database.releaseActorDeletion({ actorId, leaseUntil })
+        } catch (releaseError) {
+          logger.warn({
+            message: 'Failed to release the actor deletion claim',
+            actorId,
+            err: toLoggableError(releaseError)
+          })
+        }
         throw err
       }
+      if (!deleted) {
+        logger.info({
+          message: 'Actor data was already deleted by another worker',
+          actorId
+        })
+        span.setStatus({ code: SpanStatusCode.OK, message: 'Already deleted' })
+        return
+      }
+      logger.info({
+        message: 'Deleted actor data',
+        actorId
+      })
 
       // Two actors of one account deleted at the same time each saw the other
       // still there before; whichever finishes last finds the account empty.

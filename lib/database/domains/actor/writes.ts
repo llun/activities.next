@@ -1,7 +1,7 @@
 // Writing actors: creation, profile and settings updates, removal of the row,
 // and the deletion state. Every write that changes what account search shows
 // re-indexes the actor's search document in the same transaction.
-import { sql } from 'kysely'
+import { type Expression, type SqlBool, expressionBuilder, sql } from 'kysely'
 
 import {
   getActorFromId,
@@ -20,6 +20,7 @@ import type {
   MarkActorMoveQueuedParams,
   MarkActorMoveVerifiedParams,
   MarkActorProfileFieldsVerifiedParams,
+  ReleaseActorDeletionParams,
   ScheduleActorDeletionParams,
   SetActorFollowersSyncBackoffParams,
   StartActorDeletionParams,
@@ -38,7 +39,8 @@ import {
   notifyActorUnindexed
 } from '@/lib/database/domains/search/semanticHooks'
 import { type Db, inTransaction } from '@/lib/database/kysely'
-import { forUpdate } from '@/lib/database/kysely/dialect'
+import type { DB } from '@/lib/database/kysely/db'
+import { forUpdate, timestampValue } from '@/lib/database/kysely/dialect'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import type { PdsAccountEventStatus } from '@/lib/services/pds/accountEvents'
 import type {
@@ -796,7 +798,8 @@ export const deleteActor = async (
 // Sets the deletion columns and re-indexes the actor, whose search document
 // leaves the index while a deletion is pending. A scheduled or cancelled
 // deletion also announces the actor's hosted repo to relays, in the same
-// transaction as the status write.
+// transaction as the status write. `when` limits the change to a row still in
+// the state it expects, in the same statement; answers whether it was.
 const setDeletionState = (
   db: Db,
   actorId: string,
@@ -808,14 +811,17 @@ const setDeletionState = (
     active: boolean
     status?: PdsAccountEventStatus
     requireEffectiveActive?: boolean
-  }
-) =>
+  },
+  when?: Expression<SqlBool>
+): Promise<boolean> =>
   inTransaction(db, async (trx) => {
-    await trx
+    const { numUpdatedRows } = await trx
       .updateTable('actors')
       .set({ ...values, updatedAt: new Date() })
       .where('id', '=', actorId)
-      .execute()
+      .$if(when !== undefined, (qb) => qb.where(when!))
+      .executeTakeFirst()
+    if (when && numUpdatedRows === 0n) return false
     await indexActorSearchDocument(trx, { id: actorId })
     if (pdsAccountEvent) {
       // Loaded on use: a static import would close an import cycle through
@@ -824,26 +830,36 @@ const setDeletionState = (
         await import('@/lib/services/pds/accountEvents')
       await appendPdsAccountStatusEvent(trx, { actorId, ...pdsAccountEvent })
     }
+    return true
   })
 
-export const scheduleActorDeletion = (
+// Never puts a `deleting` actor back to `scheduled`, where it could be cancelled.
+export const scheduleActorDeletion = async (
   db: Db,
   { actorId, scheduledAt }: ScheduleActorDeletionParams
-): Promise<void> =>
-  setDeletionState(
+): Promise<void> => {
+  await setDeletionState(
     db,
     actorId,
     {
       deletionStatus: 'scheduled',
       deletionScheduledAt: scheduledAt
     },
-    { active: false, status: 'deactivated' }
+    { active: false, status: 'deactivated' },
+    expressionBuilder<DB, 'actors'>()(
+      'deletionStatus',
+      'is distinct from',
+      'deleting'
+    )
   )
+}
 
+// Only a deletion that has not started can be cancelled: a `deleting` profile
+// may have lost files already.
 export const cancelActorDeletion = (
   db: Db,
   { actorId }: CancelActorDeletionParams
-): Promise<void> =>
+): Promise<boolean> =>
   setDeletionState(
     db,
     actorId,
@@ -851,11 +867,54 @@ export const cancelActorDeletion = (
       deletionStatus: null,
       deletionScheduledAt: null
     },
-    { active: true, requireEffectiveActive: true }
+    { active: true, requireEffectiveActive: true },
+    expressionBuilder<DB, 'actors'>()('deletionStatus', '=', 'scheduled')
   )
 
-export const startActorDeletion = (
+// How long a worker has a deletion to itself. Longer than any job deadline; a
+// worker that outlives it is still stopped by the row lock in deleteActorData.
+export const ACTOR_DELETION_LEASE_MS = 15 * 60 * 1000
+
+// Claims a due deletion for one worker and answers until when it holds it, or
+// null when there is nothing to claim: cancelled, not due yet, or held by
+// another worker. While an actor is `deleting`, `deletionScheduledAt` is the
+// time the next worker may take over; a row without one was left by a release
+// that kept no lease, and is free.
+export const startActorDeletion = async (
   db: Db,
   { actorId }: StartActorDeletionParams
-): Promise<void> =>
-  setDeletionState(db, actorId, { deletionStatus: 'deleting' })
+): Promise<Date | null> => {
+  const now = new Date()
+  const leaseUntil = new Date(now.getTime() + ACTOR_DELETION_LEASE_MS)
+  const eb = expressionBuilder<DB, 'actors'>()
+  const claimed = await setDeletionState(
+    db,
+    actorId,
+    { deletionStatus: 'deleting', deletionScheduledAt: leaseUntil },
+    undefined,
+    eb.and([
+      eb('deletionStatus', 'in', ['scheduled', 'deleting']),
+      eb.or([
+        eb('deletionScheduledAt', 'is', null),
+        eb('deletionScheduledAt', '<=', timestampValue(now))
+      ])
+    ])
+  )
+  return claimed ? leaseUntil : null
+}
+
+// Gives up a claim after a failure, so the queue's retry or the next sweep can
+// take over at once. The actor stays `deleting`. Does nothing once another
+// worker holds it.
+export const releaseActorDeletion = async (
+  db: Db,
+  { actorId, leaseUntil }: ReleaseActorDeletionParams
+): Promise<void> => {
+  await db
+    .updateTable('actors')
+    .set({ deletionScheduledAt: new Date() })
+    .where('id', '=', actorId)
+    .where('deletionStatus', '=', 'deleting')
+    .where('deletionScheduledAt', '=', timestampValue(leaseUntil))
+    .execute()
+}

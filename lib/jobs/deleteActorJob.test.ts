@@ -12,6 +12,8 @@ import {
   deleteActorJob
 } from '@/lib/jobs/deleteActorJob'
 import { DELETE_ACTOR_JOB_NAME } from '@/lib/jobs/names'
+import { sweepScheduledActorDeletions } from '@/lib/services/actors/actorDeletion'
+import { sendMail } from '@/lib/services/email'
 import { FederationPolicyUnavailableError } from '@/lib/services/federation/policyUnavailable'
 import {
   FilePdsBlobObjectStore,
@@ -1010,7 +1012,7 @@ describe('deleteActorJob', () => {
       }
     })
 
-    it('keeps actor scheduled and pds_* rows intact when PDS blob file deletion fails so the job retries', async () => {
+    it('keeps pds_* rows intact when PDS blob file deletion fails, and the retry finishes', async () => {
       const tempDir = await fs.mkdtemp(
         path.join(os.tmpdir(), 'delete-actor-pds-retry-')
       )
@@ -1072,18 +1074,100 @@ describe('deleteActorJob', () => {
           deleteSpy.mockRestore()
         }
 
-        // Actor must remain `scheduled` (not `deleting`) and PDS rows must remain for retry.
+        // Files may be gone already, so a cancel must not bring the actor back.
+        expect(await database.cancelActorDeletion({ actorId })).toBe(false)
         const deletionStatus = await database.getActorDeletionStatus({
           id: actorId
         })
-        expect(deletionStatus?.status).toBe('scheduled')
+        expect(deletionStatus?.status).toBe('deleting')
         expect(await database.getPdsRepo({ did })).not.toBeNull()
         expect(await database.listPdsBlobStorageKeys({ did })).toEqual([
           storageKey
         ])
+
+        await deleteActorJob(database, {
+          id: `delete-pds-retry-again-${suffix}`,
+          name: DELETE_ACTOR_JOB_NAME,
+          data: { actorId }
+        })
+        expect(await database.getActorFromId({ id: actorId })).toBeNull()
+        expect(await database.listPdsBlobStorageKeys({ did })).toEqual([])
       } finally {
         await fs.rm(tempDir, { recursive: true, force: true })
       }
+    })
+  })
+
+  describe('a deletion that stopped half-way', () => {
+    const createDeleting = async (
+      label: string,
+      deletionScheduledAt: Date | null
+    ) => {
+      const username = `${label}-${crypto.randomUUID().slice(0, 8)}`
+      const actorId = `https://test.social/users/${username}`
+      await database.createAccount({
+        email: `${username}@test.social`,
+        username,
+        domain: 'test.social',
+        passwordHash: 'hash',
+        privateKey: `privateKey-${username}`,
+        publicKey: `publicKey-${username}`
+      })
+      await db
+        .updateTable('actors')
+        .set({ deletionStatus: 'deleting', deletionScheduledAt })
+        .where('id', '=', actorId)
+        .execute()
+      return actorId
+    }
+
+    const run = (actorId: string) =>
+      deleteActorJob(database, {
+        id: `resume-${actorId}`,
+        name: DELETE_ACTOR_JOB_NAME,
+        data: { actorId }
+      })
+
+    it('is finished by the next sweep, without telling remote servers again', async () => {
+      const actorId = await createDeleting('stuck', null)
+      vi.mocked(getQueue).mockReturnValue({
+        runsInline: true,
+        publish: (message: Parameters<typeof deleteActorJob>[1]) =>
+          deleteActorJob(database, message),
+        handle: vi.fn()
+      } as unknown as ReturnType<typeof getQueue>)
+
+      await sweepScheduledActorDeletions(database)
+
+      expect(await database.getActorFromId({ id: actorId })).toBeNull()
+      // The sweep also runs deletions other tests left due.
+      expect(deleteActor).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentActor: expect.objectContaining({ id: actorId })
+        })
+      )
+    })
+
+    it('is left to the worker that holds it', async () => {
+      const actorId = await createDeleting(
+        'held',
+        new Date(Date.now() + 60_000)
+      )
+
+      await run(actorId)
+
+      expect(await database.getActorFromId({ id: actorId })).not.toBeNull()
+      expect(sendMail).not.toHaveBeenCalled()
+    })
+
+    it('runs once when two workers take it at the same time', async () => {
+      const actorId = await createDeleting('raced', new Date(Date.now() - 1000))
+      const purge = vi.spyOn(database, 'deleteActorData')
+
+      await Promise.all([run(actorId), run(actorId)])
+
+      expect(purge).toHaveBeenCalledTimes(1)
+      expect(await database.getActorFromId({ id: actorId })).toBeNull()
     })
   })
 

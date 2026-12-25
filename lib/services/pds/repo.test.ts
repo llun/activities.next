@@ -1373,6 +1373,10 @@ describe('PDS repository service', () => {
       status: 'deactivated'
     })
 
+    await database.scheduleActorDeletion({
+      actorId: deletingActorId,
+      scheduledAt: null
+    })
     await database.startActorDeletion({ actorId: deletingActorId })
     await expect(
       getPdsRepoCar(database, { did: deletingDid })
@@ -1762,6 +1766,10 @@ describe('PDS repository service', () => {
         signingKey: fixedKey
       })
     ).rejects.toBeInstanceOf(PdsNotAllowedError)
+    await database.scheduleActorDeletion({
+      actorId: deletingActorId,
+      scheduledAt: null
+    })
     await database.startActorDeletion({ actorId: deletingActorId })
     await expect(
       createPdsRepo(database, {
