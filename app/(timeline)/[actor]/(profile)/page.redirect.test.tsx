@@ -19,7 +19,11 @@ const mockDatabase = {
 }
 
 const mockVisitedIdentity = vi.hoisted(() =>
-  vi.fn(async () => ({ domain: 'visited.example', isPaid: false }))
+  vi.fn(async () => ({
+    domain: 'visited.example',
+    name: 'Llun',
+    isPaid: false
+  }))
 )
 
 vi.mock('@/lib/services/domains/domainIdentity', () => ({
@@ -273,9 +277,10 @@ describe('[actor] page redirects and non-local handles', () => {
       it("credits a local profile with the actor's own handle", async () => {
         mockDatabase.getActorFromUsername.mockResolvedValue(localActor())
 
-        expect(await read()).toEqual({
-          title: '@LocalUser@LLUN.social',
-          other: { 'fediverse:creator': '@localuser@llun.social' }
+        const metadata = await read()
+        expect(metadata.title).toBe('@LocalUser@LLUN.social')
+        expect(metadata.other).toEqual({
+          'fediverse:creator': '@localuser@llun.social'
         })
         expect(mockDatabase.getActorFromUsername).toHaveBeenCalledWith({
           username: 'LocalUser',

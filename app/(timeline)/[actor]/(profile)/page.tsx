@@ -42,7 +42,12 @@ import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { getRelationship } from '@/lib/services/accounts/relationship'
 import { hasLinkedAccount } from '@/lib/services/bluesky/profiles'
-import { getVisitedNamedHost } from '@/lib/services/domains/visitedHost'
+import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
+import {
+  getNamedBaseURL,
+  getVisitedNamedHost
+} from '@/lib/services/domains/visitedHost'
 import { getFediverseCreatorMetadata } from '@/lib/services/fediverseCreator/metadata'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
@@ -52,6 +57,10 @@ import {
   profileNetworkQuery
 } from '@/lib/services/profiles/profileNetwork'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
+import {
+  buildLocalProfilePreviewMetadata,
+  isPublicLocalPreviewActor
+} from '@/lib/services/statuses/statusPreview'
 import { getActorProfile } from '@/lib/types/domain/actor'
 import { parseProfileTab } from '@/lib/types/domain/profileTabs'
 import { cn } from '@/lib/utils'
@@ -93,10 +102,6 @@ export const generateMetadata = async ({
     const [username, domain] = parts
     const database = getDatabase()
     if (database) {
-      // A blocked session is anonymous here, exactly as it is in the page: the
-      // flag decides whether a signed-in visitor gets a chance to resolve the
-      // actor locally, and a suspended/disabled/unconfirmed session must not.
-      const isLoggedIn = Boolean(await resolveOptionalSessionActor(database))
       const targetUrl = await getNonLocalActorRedirectTarget(
         database,
         username,
@@ -104,13 +109,21 @@ export const generateMetadata = async ({
         ''
       )
       // page.tsx-only gate: a signed-in visitor still gets a chance to
-      // resolve the actor locally (see getNonLocalActorRedirectTarget).
-      if (!isLoggedIn && targetUrl) {
-        return {
-          title: decodedActorHandle,
-          robots: { index: false, follow: false },
-          alternates: {
-            canonical: targetUrl
+      // resolve the actor locally (see getNonLocalActorRedirectTarget). Local
+      // profiles skip the session read completely so tags never depend on who
+      // is asking.
+      if (targetUrl) {
+        // A blocked session is anonymous here, exactly as it is in the page:
+        // a suspended/disabled/unconfirmed session must not take the signed-in
+        // path.
+        const isLoggedIn = Boolean(await resolveOptionalSessionActor(database))
+        if (!isLoggedIn) {
+          return {
+            title: decodedActorHandle,
+            robots: { index: false, follow: false },
+            alternates: {
+              canonical: targetUrl
+            }
           }
         }
       }
@@ -138,8 +151,10 @@ export const generateMetadata = async ({
   // profile pages do, so a reader given the page finds the feed.
   const feedUrl =
     parts.length === 2 ? await getProfileFeedUrl(parts[0], parts[1]) : null
+  const localProfileMetadata = await getLocalProfileMetadata(parts)
   return {
     title: decodedActorHandle,
+    ...localProfileMetadata,
     ...(feedUrl
       ? {
           alternates: {
@@ -150,15 +165,14 @@ export const generateMetadata = async ({
             }
           }
         }
-      : null),
-    ...(await getProfileCreatorMetadata(parts))
+      : null)
   }
 }
 
-// The `fediverse:creator` meta for a profile this server hosts (see
-// getFediverseCreatorMetadata). Best-effort: a failed lookup costs the tag,
-// never the page.
-const getProfileCreatorMetadata = async (parts: string[]) => {
+// Link preview card + `fediverse:creator` for a local profile anyone may be
+// shown (`isPublicLocalPreviewActor`). Computed solely for a signed-out
+// visitor, never reading the viewer's session; best-effort on DB errors.
+const getLocalProfileMetadata = async (parts: string[]): Promise<Metadata> => {
   if (parts.length !== 2) return {}
   const database = getDatabase()
   if (!database) return {}
@@ -169,7 +183,33 @@ const getProfileCreatorMetadata = async (parts: string[]) => {
       username,
       domain.toLowerCase()
     )
-    return getFediverseCreatorMetadata(actor)
+    if (!isPublicLocalPreviewActor(actor)) {
+      return {}
+    }
+
+    const identity = await getVisitedDomainIdentity()
+    const baseUrl = getNamedBaseURL(identity)
+    const siteName = getDomainDisplayName(identity)
+    let avatarDescription: string | null = null
+    if (actor.iconUrl) {
+      try {
+        avatarDescription =
+          (await database.getActorSettings({ actorId: actor.id }))
+            ?.avatarDescription ?? null
+      } catch {
+        // Best-effort avatar alt text only
+      }
+    }
+
+    return {
+      ...buildLocalProfilePreviewMetadata({
+        actor,
+        siteName,
+        baseUrl,
+        avatarDescription
+      }),
+      ...getFediverseCreatorMetadata(actor)
+    }
   } catch {
     return {}
   }
