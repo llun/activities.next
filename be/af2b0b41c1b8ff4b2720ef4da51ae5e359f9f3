@@ -1,0 +1,82 @@
+lib/services/pds/repo.test.ts
+  s_7afa1c263a492e::t_0bc465b067119b 1376-1379,1769-1772
+lib/database/domains/search/searchAccounts.test.ts
+  s_7afa1c263a492e::t_98e7aff30fede9 600
+lib/services/billing/stripe/syncSubscription.test.ts
+  s_7afa1c263a492e::t_0bc465b067119b 159-162,633-636
+lib/database/domains/actor/writes.ts
+  s_7afa1c263a492e::t_0d73d63095610f 801-802,814-816,818,822-824,833,836-837,840-841,848-853,855,857-858,862,870-871,874-883,886-920
+  s_7afa1c263a492e::t_583c12e0b49c16 4,23,42-43
+lib/database/domains/actor/deletion.ts
+  s_7afa1c263a492e::t_c5f083128217ec 694-697
+  s_7afa1c263a492e::t_0d73d63095610f 26,43-47,65,68,71-79,83,396,692-693,698-721,1046,1065
+lib/database/domains/actor/lookups.ts
+  s_7afa1c263a492e::t_0d73d63095610f 388-389,398-409
+lib/database/domains/actor/actorDeletionTables.test.ts
+  s_7afa1c263a492e::t_02a5fb03bb0bd6 79,88,237
+  s_7afa1c263a492e::t_c5f083128217ec 191-192
+  s_7afa1c263a492e::t_0983965b9ce9b9 89-91
+  s_7afa1c263a492e::t_44211358495fdc 137-140,142,194-195,199
+  s_7afa1c263a492e::t_74d39b49c08745 1-4,6-26,29,31-32,35-38,41-78,80-87,92-108,124-132,134-136,141,143-190,193,200-236,238-253
+  s_7afa1c263a492e::t_98e7aff30fede9 5,27-28,30,33-34,39-40,196-198
+  s_7afa1c263a492e::t_e03c044bc22ab3 109-122,133
+  s_7afa1c263a492e::t_b43d385bac3bc6 123
+lib/services/actors/actorDeletion.ts
+  s_7afa1c263a492e::t_0bc465b067119b 104
+lib/database/domains/actor/actorDeletionQueries.test.ts
+  s_7afa1c263a492e::t_98e7aff30fede9 1323-1325,1370,1521-1532,1851-1876
+  s_7afa1c263a492e::t_0bc465b067119b 1722-1724
+app/api/v1/actors/cancel-deletion/route.test.ts
+  s_7afa1c263a492e::t_0bc465b067119b 247-259
+  s_7afa1c263a492e::t_98e7aff30fede9 91
+lib/services/pds/blobs.test.ts
+  s_7afa1c263a492e::t_e03c044bc22ab3 593
+docs/architecture.md
+  s_7afa1c263a492e::t_0bc465b067119b 3576-3597
+lib/database/domains/actor/actorDeletion.test.ts
+  s_7afa1c263a492e::t_98e7aff30fede9 542-549
+lib/jobs/deleteActorJob.ts
+  s_7afa1c263a492e::t_c5f083128217ec 21
+  s_7afa1c263a492e::t_f8a95b7b875e5e 116-177,250,252-253,257,262-263,265-266,268,272-276,278-280,284,288,302-308,311-316,319-321,323-336,339-341,343-344,347,353,358-368,371,373,376-377,379-382
+lib/database/domains/actor/actorQueries.test.ts
+  s_7afa1c263a492e::t_0bc465b067119b 569-575,578
+  s_7afa1c263a492e::t_98e7aff30fede9 490,508,526,531-568,576-577,579-582,596,600-606,613-614,616,1131-1133,1137,1140
+lib/services/billing/lapse.test.ts
+  s_7afa1c263a492e::t_0bc465b067119b 224-227,479-482
+lib/database/domains/search/searchAccountQueries.test.ts
+  s_7afa1c263a492e::t_98e7aff30fede9 559-565
+lib/database/domains/actor/queries.ts
+  s_7afa1c263a492e::t_0d73d63095610f 41,92
+lib/database/domains/search/searchStatuses.test.ts
+  s_7afa1c263a492e::t_0bc465b067119b 569
+docs/maintenance.md
+  s_7afa1c263a492e::t_0bc465b067119b 88,358
+lib/jobs/deleteActorJob.test.ts
+  s_7afa1c263a492e::t_4e3abefe2b52b2 1143-1148
+  s_7afa1c263a492e::t_0bc465b067119b 15-16,1015,1077-1078,1082,1087-1094,1101-1142,1149-1171
+  s_7afa1c263a492e::t_3b9e1ca4481578 1172-1173
+lib/database/domains/actor/types.ts
+  s_7afa1c263a492e::t_0d73d63095610f 278,355-359,363-364
+app/api/v1/actors/cancel-deletion/route.ts
+  s_7afa1c263a492e::t_288005a70dad96 107-111
+lib/services/accountImport/purge.ts
+  s_7afa1c263a492e::t_27d5ec8a73f15f 25-26
+lib/services/pds/blobStorage.ts
+  s_7afa1c263a492e::t_8c2b614327f187 258-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "beaf2b0b41c1b8ff4b2720ef4da51ae5e359f9f3",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
