@@ -77,8 +77,18 @@ describe('encodeImageOutput', () => {
     expect(metadata.isProgressive).toBe(false)
   })
 
-  it('encodes jpeg without chroma subsampling', async () => {
+  it('encodes photos as jpeg with 4:2:0 chroma subsampling', async () => {
     const buffer = await encodeImageOutput(createImage(), 'jpeg').toBuffer()
+
+    // Photos default to 4:2:0 so an already-JPEG upload does not grow.
+    const metadata = await sharp(buffer).metadata()
+    expect(metadata.chromaSubsampling).toBe('4:2:0')
+  })
+
+  it('encodes route maps as jpeg without chroma subsampling when asked', async () => {
+    const buffer = await encodeImageOutput(createImage(), 'jpeg', {
+      jpegChromaSubsampling: '4:4:4'
+    }).toBuffer()
 
     // A route map is a saturated thin polyline over pale tiles, which is
     // exactly what chroma subsampling smears.

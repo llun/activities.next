@@ -1234,12 +1234,18 @@ need a custom libvips with libde265, plus an explicit upload-policy change, to
 support HEIC. Installing the bundled dependencies does not enable it.
 
 An image reaches storage by one of two routes. Both process its bytes before
-completion; the same picker can take either route. GIF and WebP animation is
-preserved as animated WebP, including frame timing and loop count, with a
-static first-frame preview. BlurHash, focus analysis and JPEG email renditions
-also use the first frame. These remain image attachments: `gifv`/`playbackType`
-is reserved here for video-container animations rendered by a video player.
-The photo editor opens still JPEG, PNG, WebP, GIF and AVIF uploads (a still GIF or AVIF is stored as WebP) and refuses animated ones rather than flattening them: the composer and gallery hide the Edit pill for media whose `pages` is above 1, and where an item does not carry `pages` (a post attachment row does not store it) the edit route answers 422 "Animated images can't be edited", which the editor shows as its error, without a retry; any other load failure keeps the generic copy and its retry.
+completion; the same picker can take either route. A still image is stored as
+baseline JPEG (quality 90, 4:2:0 chroma) unless it has real transparency — an
+alpha channel with at least one pixel that is not fully opaque — in which case
+it is stored as PNG; a fully opaque RGBA image is still JPEG. Route maps pass
+4:4:4 so their thin polylines stay crisp. An upload that is already a JPEG is
+re-encoded once at a lower quality if the default quality grows it. GIF and WebP
+animation is preserved as animated WebP, including frame timing and loop count,
+with a static JPEG first-frame preview. BlurHash and focus analysis also use the
+first frame. These remain image attachments: `gifv`/`playbackType` is reserved
+here for video-container animations rendered by a video player. Nothing
+re-encodes files already stored.
+The photo editor opens still JPEG, PNG, WebP, GIF and AVIF uploads (a still GIF or AVIF is stored as JPEG, or PNG when it has transparency) and refuses animated ones rather than flattening them: the composer and gallery hide the Edit pill for media whose `pages` is above 1, and where an item does not carry `pages` (a post attachment row does not store it) the edit route answers 422 "Animated images can't be edited", which the editor shows as its error, without a retry; any other load failure keeps the generic copy and its retry.
 
 Before decoding all frames, the server caps input at 100 million total pixels
 (width × frame height × frame count), in addition to sharp's pixel limit.
@@ -1255,14 +1261,16 @@ Custom emoji accept the same still formats but must be **static**: an animated
 GIF/WebP/AVIF upload is refused with `422 { error }`, because the emoji's
 `static_url` would otherwise be animated.
 
-**Server-side write** (`saveMedia`, `saveMediaThumbnail` and
-`saveMediaImageRendition` in `lib/services/medias/`) re-encodes the image — WebP
-unless the caller asks for another format — and bounds the result by a 4000x4000
-pixel box. That box is a **cap, not a target**: an image already inside it is
+**Server-side write** (`saveMedia` and `saveMediaThumbnail` in
+`lib/services/medias/`) re-encodes the image through `encodeStoredImage`, so the
+format rule above and the encoder live in one place for both drivers, and bounds
+the result by a 4000x4000 pixel box. That box is a **cap, not a target**: an image already inside it is
 stored at its own dimensions and is never upscaled. BlurHash, smart focus and
-automated alt text are computed from the **stored** copy (the resized WebP, or
-its first frame for an animated input), never from the raw upload, so the
-analysis decodes a bounded image instead of the client's original. The row
+automated alt text are computed from the **stored** copy (the resized encoding,
+or its first frame for an animated input), never from the raw upload, so the
+analysis decodes a bounded image instead of the client's original. The mime type,
+extension and object-storage `ContentType` all describe those bytes, and the
+`medias` row records that type — not the upload's. The row
 records the auto-oriented width and height (EXIF orientation applied), so a
 portrait phone JPEG is stored as its displayed shape. Both drivers meter the
 account for the **stored** bytes, not the upload's: the sync path records the
@@ -1272,8 +1280,7 @@ limit or the remaining quota, exactly as the presigned path does, with the early
 server itself holds the bytes: the sync upload endpoint, the Mastodon-API
 multipart avatar/header handler (`PATCH /api/v1/accounts/update_credentials`
 and `PATCH /api/v1/profile`), custom emojis, thumbnail replacement
-(`PUT /api/v1/media/:id`), the JPEG route-map copy the import email points at,
-and the fitness import jobs — which cover both the route maps the server
+(`PUT /api/v1/media/:id`), and the fitness import jobs — which cover both the route maps the server
 generates and the arbitrary-sized activity photos it fetches from Strava.
 
 The sync upload endpoint also accepts an optional `thumbnail` beside the file,
@@ -1294,12 +1301,15 @@ unreachable.
 **Presigned direct-to-S3** initially receives the client's bytes at the presign
 key. Completion validates their actual format and decoded pixel budget, reads
 EXIF, then writes a metadata-free copy at a new key before atomically verifying
-the row. The copy is capped at 4000×4000 without upscaling. JPEG/PNG retain their
-existing output format; WebP/GIF/AVIF become WebP (animated when applicable).
-BlurHash, focus and alt text are computed from that stripped copy, so the raw
-client object is decoded once, for EXIF and the re-encode.
-The object content type and extension describe the stored encoding; the media
-row's MIME type continues to describe the upload, as on the synchronous path.
+the row. The copy is capped at 4000×4000 without upscaling and encoded by the same
+`encodeStoredImage` rule as the synchronous path: a still image without real
+transparency becomes JPEG, one with any non-opaque pixel becomes PNG, and
+GIF/WebP animation stays animated WebP. A still WebP, GIF or AVIF therefore
+lands as JPEG instead of staying WebP, which is why a presigned WebP upload is no
+longer served as one. BlurHash, focus and alt text are computed from that
+stripped copy, so the raw client object is decoded once, for EXIF and the
+re-encode. The object content type, the stored key's extension and the media
+row's MIME type all describe the stored encoding.
 The client's key remains tracked for deletion. Clients must use the completion
 response's URL. See [metadata stripping](maintenance.md#media-details-exif-and-gallery-settings).
 `uploadAttachment` (`lib/client.ts`) tries presigned upload first and falls back
@@ -1358,7 +1368,8 @@ browser and uploads the result (`POST /api/v1/media/:id/edit`); the server never
 applies a recipe itself. It checks the render's pixel size against the recipe
 (`getRecipeOutputSize` in `lib/services/medias/edit/geometry.ts`, within 2 px),
 stores it through the same pipeline as any image (`saveEditedImage` on both
-drivers: WebP, no EXIF, inside the 4000 px box) and makes it the live file:
+drivers: the format rule above, no EXIF, inside the 4000 px box) and makes it the
+live file:
 `medias.original` points at the render, so every reader (the Mastodon entity,
 the gallery, new posts) serves it with no special case. The recipe, an
 optimistic `editVersion`, `editedAt` and the client's `editSaveId` live on the
@@ -2112,26 +2123,22 @@ legacy shape left to copy.
   a fixture the preview cannot represent honestly: the fitness card passes no map
   URL because the generated maps are 4:3 and any stand-in image renders the card
   a third taller than it ever will be.
-- **An email must never point an `<img src>` at a stored image path directly.**
-  The media storages write WebP unless the caller asks for another format
-  (`_saveImageBuffer` / `_uploadImageBufferToS3`), and Outlook desktop (Word
-  rendering engine) and Windows Mail have no WebP decoder — those recipients get
-  the `alt` text. So an email image needs a stored JPEG copy
-  (`saveMediaImageRendition(database, actor, file, 'jpeg')`) plus a column to
-  remember it; the route map's lives in `fitness_files.mapImageEmailPath`. Keep
-  the WebP as a **live** fallback for whenever the copy is missing — no media
-  storage configured, over quota, a failed encode — not merely for rows written
-  before the column existed. A stored file with no `medias` row is invisible to
-  every generic media path, so whoever writes one owns its whole lifecycle:
-  delete it wherever the reference is dropped — `deleteEmailMapImage` is the one
-  helper for that, and every site that drops a reference must call it (activity
-  delete, `delete_media` status delete, reprocess, re-import, map regeneration,
-  the Strava repair script) — teach
-  `scripts/maintenance/cleanupMediaStorage.ts` that it is referenced, and add it
-  to `scripts/backup/productionArchive.ts`. An on-demand transcode off
-  `/api/v1/files/:path` is **not** an option: with object storage behind a public
-  hostname that route answers `Response.redirect(url, 308)`, so there are no
-  bytes to convert.
+- **An email may point an `<img src>` at a stored image only when every mail
+  client can decode that encoding.** Stored still images are baseline JPEG (or
+  PNG when transparent), so the activity-import email uses the route map's own
+  URL and stores no second copy: Outlook desktop (Word rendering engine) and
+  Windows Mail have no WebP decoder, and they do not need one any more. Pointing
+  at an animated WebP would still be wrong — those recipients get the `alt` text.
+  An on-demand transcode off `/api/v1/files/:path` is **not** an option: with
+  object storage behind a public hostname that route answers
+  `Response.redirect(url, 308)`, so there are no bytes to convert.
+  `fitness_files.mapImageEmailPath` and `deleteEmailMapImage` remain for rows
+  written while maps were WebP: that copy is a stored file with no `medias` row,
+  so it is invisible to every generic media path and whoever drops the reference
+  must delete it — activity delete, `delete_media` status delete, reprocess,
+  re-import, map regeneration, the Strava repair script — it stays referenced in
+  `scripts/maintenance/cleanupMediaStorage.ts` and archived by
+  `scripts/backup/productionArchive.ts`.
 - **The quoted-actor avatar is a fixed-size table nested in the row's cell, and
   it shows the actor's image.** `toQuoteAuthor` carries `actor.iconUrl` into
   `QuoteAuthor`, and `quote()` renders it as a 24px `<img>` with `width`/`height`
@@ -2178,13 +2185,13 @@ legacy shape left to copy.
 - **The avatar is the one email image that is not on `getBaseURL()` and not a
   JPEG copy, and that is an accepted trade-off.** `iconUrl` is used as stored: a
   remote actor's own host, or this instance's media storage for a local actor
-  (WebP by default). Two consequences follow. (1) Opening the email makes the
+  (JPEG, or PNG when the avatar has transparency). Two consequences follow. (1) Opening the email makes the
   recipient's client fetch from a host the actor controls, which can see the
   open time, IP and user agent — the same exposure as a remote avatar in the web
   UI, which also loads `iconUrl` directly; there is no image proxy in this repo
-  to route it through. (2) A client that cannot decode the format (Outlook
-  desktop and Windows Mail have no WebP decoder) or blocks images shows the
-  monogram-coloured disc, not the picture. The alternative — a
+  to route it through. (2) A client that cannot decode the format — a remote
+  actor's WebP avatar is the case Outlook desktop and Windows Mail cannot — or
+  blocks images shows the monogram-coloured disc, not the picture. The alternative — a
   stored JPEG rendition per actor — needs a column, a backfill and the lifecycle
   the route-map bullet above spells out, and a remote actor's avatar is not
   stored here at all, so it was not built for a 24px badge. If that changes,

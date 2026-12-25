@@ -237,6 +237,9 @@ export type MarkMediaUploadVerifiedParams = {
   // stripped copy to a NEW key and swaps it in here, so the client's upload is
   // never overwritten while the row is still pending.
   originalPath?: string
+  // The MIME type of the bytes written at `originalPath` (e.g. `image/jpeg`
+  // when a still WebP or opaque PNG was converted to JPEG).
+  originalMimeType?: string
   // The client's presign key being replaced by `originalPath`; persisted in
   // `upload.clientPath` so deletion can remove a re-PUT at that key.
   clientPath?: string

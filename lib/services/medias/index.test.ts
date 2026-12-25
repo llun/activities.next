@@ -43,7 +43,6 @@ const createStorageMock = () => ({
   isPresigedSupported: vi.fn(),
   saveFile: vi.fn(),
   saveThumbnail: vi.fn(),
-  saveImageRendition: vi.fn(),
   getPresigedForSaveFileUrl: vi.fn(),
   completePresignedUpload: vi.fn(),
   getFile: vi.fn(),
@@ -135,13 +134,6 @@ const MEDIA_STORAGE_FUNCTIONS: MediaStorageFunctionCase[] = [
     name: 'saveMediaThumbnail',
     method: 'saveThumbnail',
     callArguments: [actor, file],
-    supportedTypes: ALL_STORAGE_TYPES,
-    fallbackValue: null
-  },
-  {
-    name: 'saveMediaImageRendition',
-    method: 'saveImageRendition',
-    callArguments: [actor, file, 'jpeg'],
     supportedTypes: ALL_STORAGE_TYPES,
     fallbackValue: null
   },

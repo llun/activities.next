@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import fs from 'fs/promises'
 import mime from 'mime-types'
 import path from 'path'
+import { type Metadata } from 'sharp'
 import { Readable } from 'stream'
 
 import { MediaStorageFileConfig } from '@/lib/config/mediaStorage'
@@ -15,27 +16,22 @@ import { readUploadImageMetadata } from '@/lib/services/medias/imageInput'
 import { Actor } from '@/lib/types/domain/actor'
 import { logger } from '@/lib/utils/logger'
 
-import { MediaValidationError } from './errors'
 import { extractVideoMeta } from './extractVideoMeta'
 import { getStoredMediaExtension } from './fileName'
 import {
-  DEFAULT_IMAGE_OUTPUT_FORMAT,
   type ImageOutputFormat,
+  type JpegChromaSubsampling,
   encodeImageOutput,
+  encodeStoredImage,
   getImageOutputFormatDetail
 } from './imageOutputFormat'
-import { getMediaFileUrl } from './mediaFileUrl'
 import { requireQuota } from './quota'
 import { saveMediaFile } from './saveMediaFile'
 import { assertStorageFilePath, resolveStorageFilePath } from './storagePath'
-import {
-  createStoredImagePipeline,
-  createStoredMaskPipeline
-} from './storedImagePipeline'
+import { createStoredMaskPipeline } from './storedImagePipeline'
 import { readValidThumbnail } from './thumbnailInput'
 import {
   EditedImageStorageOutput,
-  ImageRenditionOutput,
   MaskImageStorageOutput,
   MediaSchema,
   MediaStorage,
@@ -51,7 +47,9 @@ import { getAcceptedVideoDimensions } from './videoProbe'
 interface SaveImageOptions {
   isThumbnail?: boolean
   format?: ImageOutputFormat
+  jpegChromaSubsampling?: JpegChromaSubsampling
   manualFocus?: { x: number; y: number } | null
+  metadata?: Metadata
 }
 
 export class LocalFileStorage implements MediaStorage {
@@ -159,6 +157,7 @@ export class LocalFileStorage implements MediaStorage {
       media,
       withGalleryDetails: options?.withGalleryDetails,
       skipUploadCheck: options?.skipUploadCheck,
+      jpegChromaSubsampling: options?.jpegChromaSubsampling,
       driver: {
         saveVideoFile: (file, options) => this._saveVideoFile(file, options),
         saveImageFile: (file, options) => this._saveImageFile(file, options),
@@ -200,41 +199,13 @@ export class LocalFileStorage implements MediaStorage {
     }
   }
 
-  async saveImageRendition(
-    actor: Actor,
-    file: File,
-    format: ImageOutputFormat
-  ): Promise<ImageRenditionOutput | null> {
-    if (!file.type.startsWith('image')) return null
-
-    // Refuse the write when the account is already over quota. Note the bytes
-    // are not metered afterwards: usage is counter-based and those counters are
-    // maintained alongside `medias` rows, which a rendition has none of. Keep
-    // renditions few and small.
-    await requireQuota(this._database, actor, file.size)
-
-    const { outputInfo, path, contentType } = await this._saveImageFile(file, {
-      format
-    })
-    return {
-      path,
-      url: getMediaFileUrl(this._host, path),
-      bytes: outputInfo.size,
-      mimeType: contentType,
-      metaData: {
-        width: outputInfo.width,
-        height: outputInfo.height
-      }
-    }
-  }
-
   async saveEditedImage({
     buffer,
     manualFocus
   }: SaveEditedImageParams): Promise<EditedImageStorageOutput> {
     // The same pipeline and encoder as every stored image: orientation
-    // applied, fitted inside the stored-image box, WebP with no EXIF, under a
-    // random name inside the storage root.
+    // applied, fitted inside the stored-image box, JPEG or PNG with no EXIF,
+    // under a random name inside the storage root.
     const { outputInfo, path, contentType, blurhash, focus } =
       await this._saveImageBuffer(buffer, { manualFocus })
     return {
@@ -274,8 +245,8 @@ export class LocalFileStorage implements MediaStorage {
     options: SaveImageOptions = {}
   ) {
     const buffer = Buffer.from(await imageFile.arrayBuffer())
-    await readUploadImageMetadata(buffer, imageFile.type)
-    return this._saveImageBuffer(buffer, options)
+    const metadata = await readUploadImageMetadata(buffer, imageFile.type)
+    return this._saveImageBuffer(buffer, { ...options, metadata })
   }
 
   // Images are re-encoded under a generated name, so the supplied file name
@@ -285,48 +256,47 @@ export class LocalFileStorage implements MediaStorage {
     imageBuffer: Buffer,
     {
       isThumbnail = false,
-      format = DEFAULT_IMAGE_OUTPUT_FORMAT,
-      manualFocus
+      format,
+      jpegChromaSubsampling,
+      manualFocus,
+      metadata
     }: SaveImageOptions = {}
   ) {
     const uploadPath = this._config.path
-    const { extension, contentType } = getImageOutputFormatDetail(format)
-
-    const randomPrefix = crypto.randomBytes(8).toString('hex')
-    const filename = `${randomPrefix}${isThumbnail ? '-thumbnail' : ''}.${extension}`
-    const filePath = assertStorageFilePath(uploadPath, filename)
-    const metaData = await readUploadImageMetadata(imageBuffer)
-    const animated =
-      !isThumbnail && format === 'webp' && (metaData.pages ?? 1) > 1
-    const resizedImage = encodeImageOutput(
-      createStoredImagePipeline(imageBuffer, animated),
-      format
-    )
     // Finish decoding before opening a storage file: invalid bytes must not
     // leave a partial public original without a database row.
-    const { data, info: outputInfo } = await resizedImage
-      .toBuffer({ resolveWithObject: true })
-      .catch(() => {
-        throw new MediaValidationError('Uploaded image could not be processed')
-      })
+    const encoded = await encodeStoredImage(imageBuffer, {
+      isThumbnail,
+      format,
+      jpegChromaSubsampling,
+      inputBytes: imageBuffer.length,
+      metadata
+    })
+
+    const randomPrefix = crypto.randomBytes(8).toString('hex')
+    const filename = `${randomPrefix}${isThumbnail ? '-thumbnail' : ''}.${encoded.extension}`
+    const filePath = assertStorageFilePath(uploadPath, filename)
     // Analyse the bytes that were just encoded, not the raw upload: the stored
     // copy is already inside the 4000x4000 box, so this decodes a bounded image
     // instead of the client's original (an AVIF cannot shrink-on-load, and a
     // 10000x10000 one costs gigabytes). For an animated input sharp reads the
     // first frame, which is what BlurHash and focus want.
-    const analysis = await analyzeImageBuffer(data, { manualFocus })
-    await fs.writeFile(filePath, data)
+    const analysis = await analyzeImageBuffer(encoded.data, { manualFocus })
+    await fs.writeFile(filePath, encoded.data)
 
     return {
-      image: resizedImage,
-      metaData,
-      outputInfo,
+      metaData: {
+        width: encoded.width,
+        height: encoded.height,
+        ...(encoded.pages > 1 ? { pages: encoded.pages } : {})
+      },
+      outputInfo: encoded.info,
       path: filename,
-      contentType,
+      contentType: encoded.contentType,
       // The first frame of the stored copy, so the thumbnail encode does not
       // decode the raw upload again.
-      previewImage: animated ? data : null,
-      bytes: outputInfo.size,
+      previewImage: encoded.animated ? encoded.data : null,
+      bytes: encoded.data.length,
       blurhash: analysis.blurhash,
       focus: analysis.focus
     }

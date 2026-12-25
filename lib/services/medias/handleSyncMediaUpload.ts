@@ -166,6 +166,7 @@ export const handleSyncMediaUpload = async (
           // no stored frame to read, so its preview is still extracted from the
           // upload.
           let previewBuffer: Buffer | null
+          let previewMimeType = isVideo ? 'image/jpeg' : response.mime_type
           if (isVideo) {
             previewBuffer = await extractVideoPreviewFrame(
               Buffer.from(await media.data.file.arrayBuffer()),
@@ -181,6 +182,7 @@ export const handleSyncMediaUpload = async (
             )
             const stored = path ? await readStoredImage(database, path) : null
             previewBuffer = stored?.buffer ?? null
+            if (stored?.mimeType) previewMimeType = stored.mimeType
           }
           if (!previewBuffer) {
             throw new Error('The stored media could not be read for alt text')
@@ -188,7 +190,7 @@ export const handleSyncMediaUpload = async (
           const generatedDescription = await generateAltText(
             altText,
             previewBuffer,
-            isVideo ? 'image/jpeg' : 'image/webp'
+            previewMimeType
           )
           if (generatedDescription) {
             await database.updateMedia({

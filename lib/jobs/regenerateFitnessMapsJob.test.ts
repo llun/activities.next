@@ -1167,8 +1167,9 @@ describe('regenerateFitnessMapsJob', () => {
           expect.objectContaining({
             description: 'A scenic 10km mountain loop.'
           }),
-          // The server drew it, so it is not looked up.
-          { skipUploadCheck: true }
+          // The server drew it, so it is not looked up, and its lines are
+          // kept crisp with 4:4:4 chroma.
+          { skipUploadCheck: true, jpegChromaSubsampling: '4:4:4' }
         )
 
         const attachments = await database.getAttachments({ statusId })

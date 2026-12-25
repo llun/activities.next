@@ -98,8 +98,7 @@ export const requireQuota = async (
 
 // What one upload should reserve. `createMedia` meters the original's STORED
 // bytes plus the thumbnail's STORED bytes, so this is best-effort rather than
-// exact: a lossy JPEG can re-encode into a near-lossless WebP larger than it
-// arrived as. Reserving nothing for the thumbnail was worse — an upload that
+// exact: an image can re-encode into a JPEG or PNG larger than it arrived as. Reserving nothing for the thumbnail was worse — an upload that
 // fits only without it was accepted and left the account over its quota. The
 // original under-counts the same way, which is why `saveMediaFile` checks the
 // encoded sizes again before writing the row.

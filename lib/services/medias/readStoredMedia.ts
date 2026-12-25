@@ -23,9 +23,9 @@ export interface StoredImage {
 const ACCEPTED_SNIFFED_FORMATS = new Set(['jpeg', 'png', 'webp', 'gif'])
 
 /**
- * The mime type of the bytes themselves. `medias.original.mimeType` records the
- * type of the file that was UPLOADED, not the encoding it was stored as (every
- * image is re-encoded), so it cannot label what is read back. Only the formats
+ * The mime type of the bytes themselves. On rows written while every image was
+ * stored as WebP, `medias.original.mimeType` is the type of the file that was
+ * UPLOADED, so it cannot label what is read back. Only the formats
  * this instance accepts are named; anything else is `application/octet-stream`.
  */
 const sniffImageMimeType = async (buffer: Buffer): Promise<string> => {

@@ -1,4 +1,3 @@
-import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   PROCESS_FITNESS_FILE_JOB_NAME,
@@ -20,7 +19,6 @@ import {
   mockGenerateMapImage,
   mockParseFitnessFile,
   mockSaveMedia,
-  mockSaveMediaImageRendition,
   resetProcessMocks
 } from './processFitnessFileJob.testUtils'
 
@@ -49,7 +47,6 @@ vi.mock('@/lib/services/fitness-files/generateMapImage', async () => ({
 
 vi.mock('@/lib/services/medias', async () => ({
   saveMedia: vi.fn(),
-  saveMediaImageRendition: vi.fn(),
   deleteMediaFile: vi.fn()
 }))
 
@@ -414,14 +411,14 @@ describe('processFitnessFileJob', () => {
       expect(emailContent.html.toLowerCase()).not.toContain('strava')
     })
 
-    it('points the email at a jpeg copy of the map, not the stored webp', async () => {
+    it('points the email at the stored map, with no second copy', async () => {
       const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
         text: 'Morning run'
       })
       arrangeRouteWithMap()
 
       await processFitnessFileJob(database, {
-        id: 'job-notify-jpeg',
+        id: 'job-notify-stored-map',
         name: PROCESS_FITNESS_FILE_JOB_NAME,
         data: {
           actorId: actor.id,
@@ -431,122 +428,41 @@ describe('processFitnessFileJob', () => {
         }
       })
 
-      // The copy is made from the same map buffer, as a JPEG.
-      expect(mockSaveMediaImageRendition).toHaveBeenCalledTimes(1)
-      const [, , renditionFile, renditionFormat] =
-        mockSaveMediaImageRendition.mock.calls[0]
-      expect(renditionFormat).toBe('jpeg')
-      expect(await renditionFile.text()).toBe('png-map-image')
-
-      const updatedFitnessFile = await database.getFitnessFile({
-        id: fitnessFileId
-      })
-      expect(updatedFitnessFile).toMatchObject({
-        mapImagePath: 'medias/route-map.webp',
-        mapImageEmailPath: 'medias/route-map.jpg'
-      })
-
-      // Outlook desktop and Windows Mail have no WebP decoder, so the email
-      // must reference the JPEG even though the post keeps the WebP.
-      const { html, text } =
-        mockSendNotificationAlerts.mock.calls[0][0].events[0].emailContent
-      expect(html).toContain(
-        '<img src="https://llun.test/api/v1/files/medias/route-map.jpg"'
-      )
-      expect(html).not.toContain('route-map.webp')
-      expect(text).not.toContain('route-map.webp')
-
-      // The status itself is unchanged: the JPEG is not attached and does not
-      // federate.
-      const status = await database.getStatus({ statusId, withReplies: false })
-      expect(status?.type).toBe(StatusType.enum.Note)
-      if (status?.type !== StatusType.enum.Note) fail('Expected a note status')
-      expect(status.attachments).toHaveLength(1)
-      expect(status.attachments[0]).toMatchObject({
-        name: 'Activity route map',
-        url: 'https://llun.test/api/v1/files/medias/route-map.webp'
-      })
-    })
-
-    it.each([
-      {
-        description: 'falls back to the webp when no jpeg copy is stored',
-        arrange: () => mockSaveMediaImageRendition.mockResolvedValue(null)
-      },
-      {
-        description: 'falls back to the webp when storing the copy throws',
-        arrange: () =>
-          mockSaveMediaImageRendition.mockRejectedValue(
-            new Error('storage unavailable')
-          )
-      }
-    ])('$description', async ({ arrange }) => {
-      const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
-        text: 'Morning run'
-      })
-      arrangeRouteWithMap()
-      arrange()
-
-      await processFitnessFileJob(database, {
-        id: 'job-notify-fallback',
-        name: PROCESS_FITNESS_FILE_JOB_NAME,
-        data: {
-          actorId: actor.id,
-          statusId,
-          fitnessFileId,
-          notifyOnComplete: true
-        }
-      })
-
-      const updatedFitnessFile = await database.getFitnessFile({
-        id: fitnessFileId
-      })
-      // The import still completes with its map — only the email degrades.
-      expect(updatedFitnessFile).toMatchObject({
-        processingStatus: 'completed',
-        hasMapData: true,
-        mapImagePath: 'medias/route-map.webp'
-      })
-      expect(updatedFitnessFile?.mapImageEmailPath).toBeUndefined()
-
+      // The stored map is a baseline 4:4:4 JPEG every mail client renders, so
+      // the email links to it directly instead of a copy of its own.
       const { html } =
         mockSendNotificationAlerts.mock.calls[0][0].events[0].emailContent
       expect(html).toContain(
         '<img src="https://llun.test/api/v1/files/medias/route-map.webp"'
       )
+
+      const updatedFitnessFile = await database.getFitnessFile({
+        id: fitnessFileId
+      })
+      expect(updatedFitnessFile).toMatchObject({
+        mapImagePath: 'medias/route-map.webp'
+      })
+      expect(updatedFitnessFile?.mapImageEmailPath).toBeUndefined()
     })
 
-    it('deletes a stale jpeg copy when the activity is reprocessed', async () => {
+    it('deletes the copy an earlier run left on the fitness file', async () => {
       const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
         text: 'Morning run'
       })
-      arrangeRouteWithMap()
-
-      // First run: an unattended import that emails the owner and stores a copy.
-      await processFitnessFileJob(database, {
-        id: 'job-reprocess-first',
-        name: PROCESS_FITNESS_FILE_JOB_NAME,
-        data: {
-          actorId: actor.id,
-          statusId,
-          fitnessFileId,
-          notifyOnComplete: true
-        }
+      // A row written while maps were WebP still points at the JPEG twin that
+      // only existed for that reason.
+      await database.updateFitnessFileActivityData(fitnessFileId, {
+        mapImagePath: 'medias/old-route-map.webp',
+        mapImageEmailPath: 'medias/route-map.jpg'
       })
-      expect(
-        (await database.getFitnessFile({ id: fitnessFileId }))
-          ?.mapImageEmailPath
-      ).toBe('medias/route-map.jpg')
-
-      mockDeleteMediaFile.mockClear()
       arrangeRouteWithMap()
 
       // A retry or a recovery script reprocesses with notifyOnComplete false, so
-      // nothing rewrites the column. Without deleting the file it is orphaned —
-      // and if the owner added a privacy location first, the old UNFILTERED
-      // route would stay fetchable at its unchanged URL.
+      // nothing rewrites the column — the file has to be deleted explicitly or
+      // it is orphaned, and an unfiltered earlier route stays fetchable at its
+      // unchanged URL after the owner adds a privacy location.
       await processFitnessFileJob(database, {
-        id: 'job-reprocess-retry',
+        id: 'job-reprocess-stale-copy',
         name: PROCESS_FITNESS_FILE_JOB_NAME,
         data: { actorId: actor.id, statusId, fitnessFileId }
       })
@@ -557,101 +473,6 @@ describe('processFitnessFileJob', () => {
       )
       const reprocessed = await database.getFitnessFile({ id: fitnessFileId })
       expect(reprocessed?.mapImageEmailPath).toBeUndefined()
-    })
-
-    it('stores no jpeg copy when the instance sends no email', async () => {
-      const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
-        text: 'Morning run'
-      })
-      arrangeRouteWithMap()
-
-      const config = getConfig()
-      vi.mocked(getConfig).mockReturnValue({
-        ...config,
-        email: undefined
-      } as unknown as ReturnType<typeof getConfig>)
-
-      try {
-        await processFitnessFileJob(database, {
-          id: 'job-notify-no-email-config',
-          name: PROCESS_FITNESS_FILE_JOB_NAME,
-          data: {
-            actorId: actor.id,
-            statusId,
-            fitnessFileId,
-            notifyOnComplete: true
-          }
-        })
-      } finally {
-        vi.mocked(getConfig).mockReturnValue(config)
-      }
-
-      // Nothing would ever fetch it, so it must not be written.
-      expect(mockSaveMediaImageRendition).not.toHaveBeenCalled()
-      const updatedFitnessFile = await database.getFitnessFile({
-        id: fitnessFileId
-      })
-      expect(updatedFitnessFile?.mapImagePath).toBe('medias/route-map.webp')
-      expect(updatedFitnessFile?.mapImageEmailPath).toBeUndefined()
-    })
-
-    it('stores no jpeg copy when the owner turned import emails off', async () => {
-      const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
-        text: 'Morning run'
-      })
-      arrangeRouteWithMap()
-
-      await database.updateActor({
-        actorId: actor.id,
-        emailNotifications: { activity_import: false }
-      })
-
-      try {
-        await processFitnessFileJob(database, {
-          id: 'job-notify-email-off',
-          name: PROCESS_FITNESS_FILE_JOB_NAME,
-          data: {
-            actorId: actor.id,
-            statusId,
-            fitnessFileId,
-            notifyOnComplete: true
-          }
-        })
-      } finally {
-        await database.updateActor({
-          actorId: actor.id,
-          emailNotifications: { activity_import: true }
-        })
-      }
-
-      expect(mockSaveMediaImageRendition).not.toHaveBeenCalled()
-      const updatedFitnessFile = await database.getFitnessFile({
-        id: fitnessFileId
-      })
-      expect(updatedFitnessFile?.mapImagePath).toBe('medias/route-map.webp')
-      expect(updatedFitnessFile?.mapImageEmailPath).toBeUndefined()
-    })
-
-    it('stores no jpeg copy when no email is going out', async () => {
-      const { statusId, fitnessFileId } = await createStatusWithFitnessFile({
-        text: 'Morning run'
-      })
-      arrangeRouteWithMap()
-
-      await processFitnessFileJob(database, {
-        id: 'job-no-notify-no-copy',
-        name: PROCESS_FITNESS_FILE_JOB_NAME,
-        data: { actorId: actor.id, statusId, fitnessFileId }
-      })
-
-      // A direct upload notifies nobody, so a JPEG copy would be storage spent
-      // on an image no one would ever fetch.
-      expect(mockSaveMediaImageRendition).not.toHaveBeenCalled()
-      const updatedFitnessFile = await database.getFitnessFile({
-        id: fitnessFileId
-      })
-      expect(updatedFitnessFile?.mapImagePath).toBe('medias/route-map.webp')
-      expect(updatedFitnessFile?.mapImageEmailPath).toBeUndefined()
     })
 
     it('stays silent when the run is a reprocess rather than a first import', async () => {

@@ -610,6 +610,7 @@ export const markMediaUploadVerified = async (
     dimensions,
     originalBytes,
     originalPath,
+    originalMimeType,
     clientPath,
     details
   }: MarkMediaUploadVerifiedParams
@@ -675,6 +676,7 @@ export const markMediaUploadVerified = async (
           originalMetaData: JSON.stringify(metaData),
           ...(originalBytes === undefined ? null : { originalBytes }),
           ...(originalPath === undefined ? null : { original: originalPath }),
+          ...(originalMimeType === undefined ? null : { originalMimeType }),
           ...detailsColumns,
           ...(sortAt !== undefined ? { sortAt } : null)
         })
@@ -721,6 +723,9 @@ export const markMediaUploadVerified = async (
             ...media.original,
             ...(originalBytes === undefined ? null : { bytes: originalBytes }),
             ...(originalPath === undefined ? null : { path: originalPath }),
+            ...(originalMimeType === undefined
+              ? null
+              : { mimeType: originalMimeType }),
             metaData
           }
         },

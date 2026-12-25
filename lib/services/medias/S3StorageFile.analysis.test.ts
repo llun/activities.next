@@ -351,7 +351,7 @@ describe('S3FileStorage presigned upload analysis', () => {
     expect(mockGenerateAltText).toHaveBeenCalledWith(
       altTextConfig,
       expect.any(Buffer),
-      'image/png'
+      'image/jpeg'
     )
     expect(database.updateMedia).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -857,9 +857,9 @@ describe('S3FileStorage presigned upload analysis', () => {
       expect.objectContaining({
         input: expect.objectContaining({
           Key: expect.stringMatching(
-            /^medias\/\d{4}-\d{2}-\d{2}\/[a-f0-9]+-thumbnail\.webp$/
+            /^medias\/\d{4}-\d{2}-\d{2}\/[a-f0-9]+-thumbnail\.jpg$/
           ),
-          ContentType: 'image/webp'
+          ContentType: 'image/jpeg'
         })
       })
     )
@@ -874,10 +874,10 @@ describe('S3FileStorage presigned upload analysis', () => {
         description: 'A generated video description',
         thumbnail: expect.objectContaining({
           path: expect.stringMatching(
-            /^medias\/\d{4}-\d{2}-\d{2}\/[a-f0-9]+-thumbnail\.webp$/
+            /^medias\/\d{4}-\d{2}-\d{2}\/[a-f0-9]+-thumbnail\.jpg$/
           ),
           bytes: expect.any(Number),
-          mimeType: 'image/webp',
+          mimeType: 'image/jpeg',
           metaData: expect.objectContaining({
             width: expect.any(Number),
             height: expect.any(Number)
@@ -990,7 +990,7 @@ describe('S3FileStorage presigned upload analysis', () => {
     )
     expect(deleteCall).toBeDefined()
     expect(deleteCall?.[0].input.Key).toMatch(
-      /^medias\/\d{4}-\d{2}-\d{2}\/[a-f0-9]+-thumbnail\.webp$/
+      /^medias\/\d{4}-\d{2}-\d{2}\/[a-f0-9]+-thumbnail\.png$/
     )
   })
 

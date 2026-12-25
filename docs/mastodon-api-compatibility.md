@@ -438,7 +438,11 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
   endpoints and presigned completion, as advertised by both instance endpoints.
   Avatar/header uploads accept the same formats. HEIC/HEIF receive the normal
   `422 { error }` response: bundled libvips supports AV1/AVIF, not HEVC/HEIC.
-  GIF/WebP animations remain animated WebP images with first-frame previews.
+  Stored bytes are not the uploaded ones: a still image without real
+  transparency is stored as baseline JPEG (PNG when it has a non-opaque pixel),
+  so the media entity's `mime_type`, `url` and `preview_url` describe the stored
+  encoding. GIF/WebP animations remain animated WebP images with JPEG
+  first-frame previews.
   Local animated images are `type: "image"`; `gifv` here denotes an animation
   in a video container. AVIF is capped at 40 million single-frame pixels
   (libheif cannot shrink-on-load), refused with the same `422 { error }`.

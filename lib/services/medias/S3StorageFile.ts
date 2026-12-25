@@ -11,6 +11,7 @@ import { format } from 'date-fns/format'
 import { createReadStream } from 'fs'
 import fs from 'fs/promises'
 import { IncomingMessage } from 'http'
+import { type Metadata } from 'sharp'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'stream/web'
@@ -43,13 +44,13 @@ import {
 } from '@/lib/services/medias/imageAnalysis'
 import { readUploadImageMetadata } from '@/lib/services/medias/imageInput'
 import {
-  DEFAULT_IMAGE_OUTPUT_FORMAT,
   type ImageOutputFormat,
+  type JpegChromaSubsampling,
   encodeImageOutput,
+  encodeStoredImage,
   getImageOutputFormatDetail
 } from '@/lib/services/medias/imageOutputFormat'
 import { getOwnerMediaAttachment } from '@/lib/services/medias/mediaDetails'
-import { getMediaFileUrl } from '@/lib/services/medias/mediaFileUrl'
 import {
   PresignedUploadValidationError,
   probePresignedMedia
@@ -64,14 +65,10 @@ import {
   isObjectStorageMediaKey
 } from '@/lib/services/medias/reservedPaths'
 import { saveMediaFile } from '@/lib/services/medias/saveMediaFile'
-import {
-  createStoredImagePipeline,
-  createStoredMaskPipeline
-} from '@/lib/services/medias/storedImagePipeline'
+import { createStoredMaskPipeline } from '@/lib/services/medias/storedImagePipeline'
 import { readValidThumbnail } from '@/lib/services/medias/thumbnailInput'
 import {
   EditedImageStorageOutput,
-  ImageRenditionOutput,
   MaskImageStorageOutput,
   MediaSchema,
   MediaStorage,
@@ -171,7 +168,9 @@ const PRESIGNED_UPLOAD_UNHOISTABLE_HEADERS = new Set([
 interface UploadImageOptions {
   isThumbnail?: boolean
   format?: ImageOutputFormat
+  jpegChromaSubsampling?: JpegChromaSubsampling
   manualFocus?: { x: number; y: number } | null
+  metadata?: Metadata
 }
 
 export class S3FileStorage implements MediaStorage {
@@ -503,7 +502,7 @@ export class S3FileStorage implements MediaStorage {
             mediaId,
             accountId,
             verifiedAt: Date.now(),
-            dimensions,
+            dimensions: stripped?.dimensions ?? dimensions,
             // Committed with the swap: the client's original (and its EXIF)
             // is deleted right after, so a separate write that failed would
             // lose the details for good.
@@ -515,6 +514,7 @@ export class S3FileStorage implements MediaStorage {
               : {
                   originalBytes: stripped.bytes,
                   originalPath: stripped.key,
+                  originalMimeType: stripped.contentType,
                   clientPath: media.original.path
                 })
           })
@@ -553,13 +553,17 @@ export class S3FileStorage implements MediaStorage {
         }
 
         const output = await this._decoratePresignedMedia(
-          media,
+          verifiedMedia,
           accountId,
           tempFilePath,
           expectedSize,
           prepared,
           stripped
-            ? { buffer: stripped.buffer, contentType: stripped.contentType }
+            ? {
+                buffer: stripped.buffer,
+                contentType: stripped.contentType,
+                isAnimated: stripped.isAnimated
+              }
             : undefined
         )
         return output ?? (await this._getSaveFileOutput(verifiedMedia))
@@ -695,20 +699,19 @@ export class S3FileStorage implements MediaStorage {
   }
 
   // Stores a copy of the original without its metadata under a fresh key next
-  // to it, and returns that key and its size. The re-encode keeps the declared
-  // JPEG/PNG format for legacy inputs; WebP/GIF/AVIF become WebP. It applies EXIF
-  // orientation and the stored-image dimension cap, preserving animation. Failing to
-  // produce a clean copy fails closed: the upload is refused and removed
-  // rather than left public with its metadata. A transient storage error
-  // propagates, leaving the upload pending (and the client's object as it
-  // was) for a retry.
+  // to it, and returns that key, its size, actual output content type and
+  // stored dimensions. Uses the same `encodeStoredImage` rules as the sync
+  // path: opaque still images become JPEG, transparent still images become
+  // PNG, and multi-frame animations stay animated WebP, applying EXIF
+  // orientation and the 4000px cap. Failing to produce a clean copy fails
+  // closed: the upload is refused and removed rather than left public with its
+  // metadata. A transient storage error propagates, leaving the upload pending
+  // (and the client's object as it was) for a retry.
   //
-  // The copy is re-encoded, so it can come out larger than what was uploaded
-  // (and presign-time checks only saw the original). A copy larger than the
-  // original is re-encoded once more at a lower quality; one that still
-  // exceeds the per-file limit, or would push the account past its quota by
-  // the growth, is refused like a failed re-encode — before anything is
-  // written to storage.
+  // A JPEG upload that grows at the default quality is retried once at a lower
+  // quality inside `encodeStoredImage`; a copy that still exceeds the per-file
+  // limit, or would push the account past its quota by the growth, is refused
+  // before anything is written to storage.
   private async _stripPresignedImageMetadata(
     actor: Actor,
     key: string,
@@ -720,28 +723,14 @@ export class S3FileStorage implements MediaStorage {
     bytes: number
     buffer: Buffer
     contentType: string
+    dimensions: { width: number; height: number; pages?: number }
+    isAnimated: boolean
   }> {
-    let stripped: Buffer
+    let encoded
     try {
-      const encode = (quality: number) => {
-        const format =
-          contentType === 'image/jpeg'
-            ? 'jpeg'
-            : contentType === 'image/png'
-              ? 'png'
-              : 'webp'
-        const image = createStoredImagePipeline(tempFilePath, format === 'webp')
-        if (format === 'png')
-          return image
-            .png({ compressionLevel: quality === 95 ? 6 : 9 })
-            .toBuffer()
-        if (format === 'jpeg') return image.jpeg({ quality }).toBuffer()
-        return image.webp({ quality }).toBuffer()
-      }
-      stripped = await encode(95)
-      if (stripped.length > originalBytes) {
-        stripped = await encode(85)
-      }
+      encoded = await encodeStoredImage(tempFilePath, {
+        inputBytes: originalBytes
+      })
     } catch (error) {
       logger.warn({
         message: 'Failed to strip metadata from a presigned image upload',
@@ -751,6 +740,7 @@ export class S3FileStorage implements MediaStorage {
         'Uploaded image could not be processed'
       )
     }
+    const stripped = encoded.data
     const maxFileSize = await getMaxMediaUploadSize(
       this._database,
       actor.account?.id,
@@ -775,26 +765,16 @@ export class S3FileStorage implements MediaStorage {
       }
     }
     // Same directory as the server-made key, new random name and the actual
-    // output encoding's extension. The row's mimeType still describes the input.
+    // output encoding's extension.
     const nameStart = key.lastIndexOf('/') + 1
-    const extensionStart = key.lastIndexOf('.')
-    const outputType = ['image/jpeg', 'image/png'].includes(contentType)
-      ? contentType
-      : 'image/webp'
-    const extension =
-      outputType === 'image/webp'
-        ? '.webp'
-        : extensionStart >= nameStart
-          ? key.slice(extensionStart)
-          : ''
     const strippedKey = `${key.slice(0, nameStart)}${crypto
       .randomBytes(8)
-      .toString('hex')}${extension}`
+      .toString('hex')}.${encoded.extension}`
     await this._client.send(
       new PutObjectCommand({
         Bucket: this._config.bucket,
         Key: strippedKey,
-        ContentType: outputType,
+        ContentType: encoded.contentType,
         Body: stripped
       })
     )
@@ -802,7 +782,13 @@ export class S3FileStorage implements MediaStorage {
       key: strippedKey,
       bytes: stripped.length,
       buffer: stripped,
-      contentType: outputType
+      contentType: encoded.contentType,
+      dimensions: {
+        width: encoded.width,
+        height: encoded.height,
+        ...(encoded.pages > 1 ? { pages: encoded.pages } : {})
+      },
+      isAnimated: encoded.animated
     }
   }
 
@@ -817,7 +803,7 @@ export class S3FileStorage implements MediaStorage {
     tempFilePath: string,
     size: number,
     prepared: { buffer: Buffer | null },
-    storedImage?: { buffer: Buffer; contentType: string }
+    storedImage?: { buffer: Buffer; contentType: string; isAnimated: boolean }
   ): Promise<MediaStorageSaveFileOutput | null> {
     const mediaId = media.id
     const { buffer } = prepared
@@ -827,7 +813,8 @@ export class S3FileStorage implements MediaStorage {
     try {
       const isAnimated =
         isImage &&
-        ((await readUploadImageMetadata(tempFilePath)).pages ?? 1) > 1
+        (storedImage?.isAnimated ??
+          ((await readUploadImageMetadata(tempFilePath)).pages ?? 1) > 1)
       // The stored copy is already inside the 4000x4000 box (and is the first
       // frame for an animated input), so analysis and alt text never decode the
       // client's raw upload again. A video is analysed and described from its
@@ -864,7 +851,9 @@ export class S3FileStorage implements MediaStorage {
           generatedDescription = await generateAltText(
             altText,
             previewBuffer,
-            isVideo ? 'image/jpeg' : (storedImage?.contentType ?? 'image/webp')
+            isVideo
+              ? 'image/jpeg'
+              : (storedImage?.contentType ?? media.original.mimeType)
           )
         }
       }
@@ -952,6 +941,7 @@ export class S3FileStorage implements MediaStorage {
       media,
       withGalleryDetails: options?.withGalleryDetails,
       skipUploadCheck: options?.skipUploadCheck,
+      jpegChromaSubsampling: options?.jpegChromaSubsampling,
       driver: {
         saveVideoFile: (file, options) =>
           this._uploadVideoToS3(currentTime, file, options),
@@ -999,43 +989,13 @@ export class S3FileStorage implements MediaStorage {
     }
   }
 
-  async saveImageRendition(
-    actor: Actor,
-    file: File,
-    imageFormat: ImageOutputFormat
-  ): Promise<ImageRenditionOutput | null> {
-    if (!file.type.startsWith('image')) return null
-
-    // Refuse the write when the account is already over quota. Note the bytes
-    // are not metered afterwards: usage is counter-based and those counters are
-    // maintained alongside `medias` rows, which a rendition has none of. Keep
-    // renditions few and small.
-    await requireQuota(this._database, actor, file.size)
-
-    const { outputInfo, path, contentType } = await this._uploadImageToS3(
-      Date.now(),
-      file,
-      { format: imageFormat }
-    )
-    return {
-      path,
-      url: getMediaFileUrl(this._host, path),
-      bytes: outputInfo.size,
-      mimeType: contentType,
-      metaData: {
-        width: outputInfo.width,
-        height: outputInfo.height
-      }
-    }
-  }
-
   async saveEditedImage({
     buffer,
     manualFocus
   }: SaveEditedImageParams): Promise<EditedImageStorageOutput> {
     // The same pipeline and encoder as every stored image: orientation
-    // applied, fitted inside the stored-image box, WebP with no EXIF, at
-    // `medias/<yyyy-MM-dd>/<hex>.webp`.
+    // applied, fitted inside the stored-image box, JPEG or PNG with no EXIF,
+    // at `medias/<yyyy-MM-dd>/<hex>.<ext>`.
     const { outputInfo, path, contentType, blurhash, focus } =
       await this._uploadImageBufferToS3(Date.now(), buffer, { manualFocus })
     return {
@@ -1085,8 +1045,11 @@ export class S3FileStorage implements MediaStorage {
     options: UploadImageOptions = {}
   ) {
     const buffer = Buffer.from(await file.arrayBuffer())
-    await readUploadImageMetadata(buffer, file.type)
-    return this._uploadImageBufferToS3(currentTime, buffer, options)
+    const metadata = await readUploadImageMetadata(buffer, file.type)
+    return this._uploadImageBufferToS3(currentTime, buffer, {
+      ...options,
+      metadata
+    })
   }
 
   private async _uploadImageBufferToS3(
@@ -1094,53 +1057,51 @@ export class S3FileStorage implements MediaStorage {
     buffer: Buffer,
     {
       isThumbnail = false,
-      format: imageFormat = DEFAULT_IMAGE_OUTPUT_FORMAT,
-      manualFocus
+      format: imageFormat,
+      jpegChromaSubsampling,
+      manualFocus,
+      metadata
     }: UploadImageOptions = {}
   ) {
     const { bucket } = this._config
     const randomPrefix = crypto.randomBytes(8).toString('hex')
-    const { extension, contentType } = getImageOutputFormatDetail(imageFormat)
+    const encoded = await encodeStoredImage(buffer, {
+      isThumbnail,
+      format: imageFormat,
+      jpegChromaSubsampling,
+      inputBytes: buffer.length,
+      metadata
+    })
 
-    const metaData = await readUploadImageMetadata(buffer)
-    const animated =
-      !isThumbnail && imageFormat === 'webp' && (metaData.pages ?? 1) > 1
-    const resizedImage = encodeImageOutput(
-      createStoredImagePipeline(buffer, animated),
-      imageFormat
-    )
-
-    const { data: imageBody, info: outputInfo } = await resizedImage
-      .toBuffer({ resolveWithObject: true })
-      .catch(() => {
-        throw new MediaValidationError('Uploaded image could not be processed')
-      })
     // Analyse the encoded copy, not the raw upload: it is already inside the
     // 4000x4000 box, so this decodes a bounded image instead of the client's
     // original (an AVIF cannot shrink-on-load). For an animated input sharp
     // reads the first frame, which is what BlurHash and focus want.
-    const analysis = await analyzeImageBuffer(imageBody, { manualFocus })
+    const analysis = await analyzeImageBuffer(encoded.data, { manualFocus })
 
     const timeDirectory = format(currentTime, 'yyyy-MM-dd')
-    const path = `${MEDIA_OBJECT_KEY_PREFIX}${timeDirectory}/${randomPrefix}${isThumbnail ? '-thumbnail' : ''}.${extension}`
+    const path = `${MEDIA_OBJECT_KEY_PREFIX}${timeDirectory}/${randomPrefix}${isThumbnail ? '-thumbnail' : ''}.${encoded.extension}`
     const s3client = this._client
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: path,
-      ContentType: contentType,
-      Body: imageBody
+      ContentType: encoded.contentType,
+      Body: encoded.data
     })
     await s3client.send(command)
     return {
-      image: resizedImage,
-      metaData,
-      outputInfo,
+      metaData: {
+        width: encoded.width,
+        height: encoded.height,
+        ...(encoded.pages > 1 ? { pages: encoded.pages } : {})
+      },
+      outputInfo: encoded.info,
       path,
-      contentType,
+      contentType: encoded.contentType,
       // The first frame of the stored copy, so the thumbnail encode does not
       // decode the raw upload again.
-      previewImage: animated ? imageBody : null,
-      bytes: outputInfo.size,
+      previewImage: encoded.animated ? encoded.data : null,
+      bytes: encoded.data.length,
       blurhash: analysis.blurhash,
       focus: analysis.focus
     }
