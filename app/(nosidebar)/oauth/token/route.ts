@@ -41,7 +41,7 @@ const ACCEPTED_TOKEN_MEDIA_TYPES = new Set([
 // The token endpoint is authenticated by client credentials / PKCE, not cookies.
 const TOKEN_PROXY_EXCLUDED_HEADERS = ['content-length', 'host', 'cookie']
 const BASIC_SCHEME_PATTERN = /^basic(?:\s|$)/i
-const BASIC_CREDENTIALS_PATTERN = /^basic\s+([A-Za-z0-9+/]+={0,2})$/i
+const BASIC_CREDENTIALS_PATTERN = /^basic\s+([A-Za-z0-9+/_-]+={0,2})$/i
 const BASIC_AUTH_CHALLENGE = 'Basic realm="oauth"'
 
 // RFC 6749 §5.1: a response carrying tokens MUST forbid caching. The body is

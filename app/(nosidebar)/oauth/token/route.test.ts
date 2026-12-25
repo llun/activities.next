@@ -1136,6 +1136,34 @@ describe('OAuth token endpoint', () => {
       expect(response.status).toBe(200)
     })
 
+    test('reads Basic credentials written in the URL-safe base64 alphabet', async () => {
+      mockClients.set('post-client', {
+        clientId: 'post-client',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        requirePKCE: false
+      })
+      const credentials =
+        Buffer.from('post-client:???>>>').toString('base64url')
+      expect(credentials).toMatch(/[-_]/)
+      mockAuthHandler.mockImplementation(async (request: Request) => {
+        const forwarded = new URLSearchParams(await request.text())
+        expect(forwarded.get('client_secret')).toBe('???>>>')
+        return Response.json({ access_token: 'issued' })
+      })
+
+      const response = await POST(
+        new NextRequest('https://llun.test/oauth/token', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: `Basic ${credentials}`
+          },
+          body: new URLSearchParams({ grant_type: 'client_credentials' })
+        })
+      )
+      expect(response.status).toBe(200)
+    })
+
     test.each([
       ['client_secret_basic', 'client_secret_basic'],
       ['null (default basic)', null],

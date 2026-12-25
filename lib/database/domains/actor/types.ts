@@ -26,6 +26,8 @@ export type CreateActorParams = {
   iconUrl?: string
   headerImageUrl?: string
   manuallyApprovesFollowers?: boolean
+  // False leaves the account out of the directory and follow suggestions.
+  discoverable?: boolean
   // Mastodon's opt-in to full-text search of the actor's public posts.
   indexable?: boolean
   // Mastodon profile metadata fields. A field keeps the verification of a

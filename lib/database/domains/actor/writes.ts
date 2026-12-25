@@ -92,6 +92,7 @@ export const createActor = async (
     iconUrl,
     headerImageUrl,
     manuallyApprovesFollowers,
+    discoverable,
     indexable,
     fields,
     tags,
@@ -127,6 +128,7 @@ export const createActor = async (
     ...(manuallyApprovesFollowers !== undefined
       ? { manuallyApprovesFollowers }
       : null),
+    ...(discoverable !== undefined ? { discoverable } : null),
     ...(indexable !== undefined ? { indexable } : null),
     ...(fields !== undefined ? { fields } : null),
     ...(resolvedTags && resolvedTags.length > 0
