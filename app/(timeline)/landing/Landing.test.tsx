@@ -114,6 +114,20 @@ describe('Landing', () => {
       expect(signIn.parentElement).toHaveClass('md:hidden')
     })
 
+    it('cuts a long server name short instead of pushing the links out', () => {
+      renderLanding([{ id: 'p1' }] as unknown as Status[])
+
+      // jsdom has no layout, so the classes are the contract: the name's box
+      // may shrink and truncates, the links never shrink.
+      const host = screen.getByText('llun.social')
+      expect(host).toHaveClass('truncate')
+      expect(host.parentElement).toHaveClass('min-w-0')
+      expect(
+        feedBar().getByRole('link', { name: 'Sign in' }).parentElement
+      ).toHaveClass('shrink-0')
+      expect(screen.getByText('on this server')).toHaveClass('max-md:hidden')
+    })
+
     it('offers only Sign in while sign-ups are closed', () => {
       renderLanding([{ id: 'p1' }] as unknown as Status[], false)
 
