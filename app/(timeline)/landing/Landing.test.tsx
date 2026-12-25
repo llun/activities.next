@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 
 import { Status } from '@/lib/types/domain/status'
@@ -94,6 +94,36 @@ describe('Landing', () => {
       /(?:^|:)!?(?:(?:(?:min-|max-)?h|size)-|overflow-)/.test(name)
     )
     expect(sizing).toEqual([])
+  })
+
+  describe("the feed bar's links for phones", () => {
+    const feedBar = () => {
+      const bar = screen.getByText('llun.social').closest('.sticky')
+      return within(bar as HTMLElement)
+    }
+
+    it('offers Sign in and Create account, below md only', () => {
+      renderLanding([{ id: 'p1' }] as unknown as Status[])
+
+      const signIn = feedBar().getByRole('link', { name: 'Sign in' })
+      expect(signIn).toHaveAttribute('href', '/auth/signin')
+      expect(
+        feedBar().getByRole('link', { name: 'Create account' })
+      ).toHaveAttribute('href', '/auth/signup')
+      // From md up the auth panel beside the feed has them.
+      expect(signIn.parentElement).toHaveClass('md:hidden')
+    })
+
+    it('offers only Sign in while sign-ups are closed', () => {
+      renderLanding([{ id: 'p1' }] as unknown as Status[], false)
+
+      expect(
+        feedBar().getByRole('link', { name: 'Sign in' })
+      ).toBeInTheDocument()
+      expect(
+        feedBar().queryByRole('link', { name: 'Create account' })
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('forwards currentTime to the feed as a number (no in-render Date.now)', () => {
