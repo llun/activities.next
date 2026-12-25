@@ -312,6 +312,20 @@ describe('Create poll action', () => {
       expect(poll?.summary).toBe('Mystery spoilers')
     })
 
+    it("stores links on the author's own domain", async () => {
+      const poll = await createPollFromUserInput({
+        text: 'Which bird? #birds',
+        currentActor: { ...actor1, domain: 'second.example' },
+        choices: ['Yes', 'No'],
+        database,
+        endAt: Date.now() + 24 * 60 * 60 * 1000
+      })
+
+      expect((poll as StatusPoll).text).toContain(
+        'href="https://second.example/tags/birds"'
+      )
+    })
+
     it('creates a poll with mentions in cc', async () => {
       await createPollFromUserInput({
         text: `@${actor2.username}@${actor2.domain} What do you think?`,

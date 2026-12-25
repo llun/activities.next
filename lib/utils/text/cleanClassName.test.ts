@@ -160,6 +160,15 @@ describe('cleanClassName', () => {
       expect(output).not.toContain('target="_blank"')
     })
 
+    it('rewrites an absolute hashtag link of any served domain', () => {
+      const html =
+        '<a href="https://second.example/tags/world" class="hashtag" rel="tag">#<span>world</span></a>'
+      const output = renderToHtml(html, { host: 'primary.example' })
+      expect(output).toContain('href="/tags/world"')
+      expect(output).not.toContain('second.example')
+      expect(output).not.toContain('target="_blank"')
+    })
+
     it('lowercases tag name in rewritten URL', () => {
       const html =
         '<a href="https://remote.server/tags/CamelCase" class="hashtag" rel="tag">#<span>CamelCase</span></a>'

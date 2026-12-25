@@ -69,6 +69,26 @@ describe('processStatusText', () => {
       expect(result).toBe('<p>Status with <strong>markdown</strong></p>')
     })
 
+    it('links hashtags and mentions absolutely on the given host', async () => {
+      const localStatus = await database.createNote({
+        id: `${ACTOR1_ID}/statuses/markdown-tag-test`,
+        url: `${ACTOR1_ID}/statuses/markdown-tag-test`,
+        actorId: ACTOR1_ID,
+        text: 'Hi @bob@my-server.social #world',
+        to: [],
+        cc: []
+      })
+
+      const result = processStatusText(mockHost, localStatus)
+
+      // Clients resolve nothing: the Mastodon API's `content` is absolute.
+      expect(result).toContain(`href="https://${mockHost}/tags/world"`)
+      expect(result).toContain(
+        `href="https://${mockHost}/@bob@my-server.social"`
+      )
+      expect(result).not.toContain('href="/')
+    })
+
     it('strips unsafe markdown link schemes from local actor statuses', async () => {
       const localStatus = await database.createNote({
         id: `${ACTOR1_ID}/statuses/markdown-javascript-link-test`,

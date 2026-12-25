@@ -14,7 +14,6 @@ import {
   statusRecipientsTo,
   trackInFlightStatusCreation
 } from '@/lib/actions/createNote'
-import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
 import { getCommunityForNewReply } from '@/lib/services/federation/replyCommunity'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
@@ -90,7 +89,6 @@ export const createPollFromUserInput = async ({
       language: requestedLanguage
     })
 
-    const config = getConfig()
     const replyStatus = replyStatusId
       ? await database.getStatus({
           statusId: replyStatusId,
@@ -180,7 +178,7 @@ export const createPollFromUserInput = async ({
         url: `https://${currentActor.domain}/${getMention(currentActor)}/${postId}`,
         publicId: postId,
         actorId: currentActor.id,
-        text: convertMarkdownText(config.host)(text),
+        text: convertMarkdownText(currentActor.domain)(text),
         summary: summary?.trim() || null,
         to,
         cc,

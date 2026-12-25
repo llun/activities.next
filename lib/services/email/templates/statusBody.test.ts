@@ -22,12 +22,22 @@ const status = (overrides: Partial<EditableStatus> = {}): EditableStatus =>
   }) as EditableStatus
 
 describe('getStatusBody', () => {
-  it('absolutizes the relative hashtag link convertMarkdownText emits', () => {
+  it('builds hashtag links on an absolute url', () => {
     const { html } = getStatusBody(
       status({ text: 'a #tag here', isLocalActor: true })
     )
     // The whole point: `/tags/tag` has no origin to resolve against in an inbox.
     expect(html).not.toMatch(/href="\/(?!\/)/)
+    expect(html).toContain(`href="${BASE_URL}/tags/tag"`)
+  })
+
+  it('absolutizes the relative hashtag link of an old stored poll', () => {
+    const { html } = getStatusBody(
+      status({
+        text: '<p>a <a href="/tags/tag" class="hashtag" rel="tag">#<span>tag</span></a></p>',
+        isLocalActor: true
+      })
+    )
     expect(html).toContain(`href="${BASE_URL}/tags/tag"`)
   })
 

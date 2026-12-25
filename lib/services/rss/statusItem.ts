@@ -52,8 +52,9 @@ const getMedia = (status: RssStatus, adult: boolean): RssMedia[] =>
   })
 
 // A relative `href`/`src` in a description is dead in a reader, which resolves
-// nothing against this server: convertMarkdownText links every hashtag as
-// `/tags/<tag>`, and sanitizeText lets a schemeless URL through. Each one is
+// nothing against this server: a post stored before hashtag links became
+// absolute carries `/tags/<tag>`, and sanitizeText lets a schemeless URL
+// through. Each one is
 // resolved against `baseUrl` (no trailing slash). An absolute URL (any scheme)
 // is left alone, and so is a protocol-relative `//host/…`, which already names
 // another origin. String concatenation rather than `new URL`, so an attribute's
