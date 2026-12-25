@@ -28,6 +28,7 @@ import {
   DEFAULT_202,
   ERROR_400,
   ERROR_403,
+  ERROR_500,
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
@@ -37,6 +38,15 @@ import { isRecord } from '@/lib/utils/typeGuards'
 
 import { getForwardedJobMessage } from './getForwardedJobMessage'
 import { getJobMessage } from './getJobMessage'
+import { handleSharedInboxRelationshipActivity } from './handleRelationshipActivity'
+
+const getHostFromUrl = (value: string): string | undefined => {
+  try {
+    return new URL(value).host || undefined
+  } catch {
+    return undefined
+  }
+}
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.POST]
 
@@ -51,6 +61,7 @@ export const POST = traceApiRoute(
     ) => {
       // FEP-8fcf: handled after the response, never failing this request.
       scheduleFollowersSync(request, { database, verifiedSenderActorId })
+      let retryableOnError = false
       try {
         // Canonicalise the activity (and its embedded object) via JSON-LD
         // compaction before matching on `type`/`object.type`, so dialect
@@ -225,9 +236,65 @@ export const POST = traceApiRoute(
 
         const jobMessage = getJobMessage(activity, verifiedSenderActorId)
         if (!jobMessage) {
+          retryableOnError = true
+          const outcome = await handleSharedInboxRelationshipActivity({
+            database,
+            activity: { ...body, actor },
+            verifiedSenderActorId
+          })
+          retryableOnError = false
+
+          if (outcome.kind === 'handled') {
+            return apiResponse({
+              req: request,
+              allowedMethods: CORS_HEADERS,
+              data: DEFAULT_202,
+              responseStatusCode: 202
+            })
+          }
+
+          if (outcome.kind === 'forbidden') {
+            annotateInboxRejection(outcome.rejectReason, {
+              verified_sender: outcome.verifiedSender,
+              ...getActivityTraceAttributes(activity),
+              activity_actor: outcome.activityActor
+            })
+            return apiResponse({
+              req: request,
+              allowedMethods: CORS_HEADERS,
+              data: ERROR_403,
+              responseStatusCode: 403
+            })
+          }
+
+          if (
+            outcome.kind === 'not_found' ||
+            (outcome.kind === 'ignored' && outcome.rejectReason)
+          ) {
+            annotateInboxRejection(outcome.rejectReason!, {
+              sender_actor_id: verifiedSenderActorId,
+              ...getActivityTraceAttributes(activity)
+            })
+            return apiResponse({
+              req: request,
+              allowedMethods: CORS_HEADERS,
+              data: DEFAULT_202,
+              responseStatusCode: 202
+            })
+          }
+
+          // One fixed line per dropped activity, so the shapes this inbox does
+          // not know can be counted.
+          const traceAttributes = getActivityTraceAttributes(activity)
           annotateInboxRejection('unsupported_activity_shape', {
             sender_actor_id: verifiedSenderActorId,
-            ...getActivityTraceAttributes(activity)
+            ...traceAttributes
+          })
+          logger.info({
+            message: 'Shared inbox dropped unsupported activity shape',
+            activityType: activity.type,
+            objectType: traceAttributes.activity_object_type,
+            senderHost: getHostFromUrl(verifiedSenderActorId)
           })
           return apiResponse({
             req: request,
@@ -269,8 +336,8 @@ export const POST = traceApiRoute(
         return apiResponse({
           req: request,
           allowedMethods: CORS_HEADERS,
-          data: ERROR_400,
-          responseStatusCode: 400
+          data: retryableOnError ? ERROR_500 : ERROR_400,
+          responseStatusCode: retryableOnError ? 500 : 400
         })
       }
     },

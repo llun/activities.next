@@ -1,0 +1,12 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://pixelfed.test/users/dansup#undo-block/736419587328737404",
+  "type": "Undo",
+  "actor": "https://pixelfed.test/users/dansup",
+  "object": {
+    "id": "https://pixelfed.test/users/dansup#block/736419587328737403",
+    "type": "Block",
+    "actor": "https://pixelfed.test/users/dansup",
+    "object": "https://llun.test/users/test1"
+  }
+}

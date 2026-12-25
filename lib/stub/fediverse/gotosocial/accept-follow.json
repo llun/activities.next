@@ -1,0 +1,8 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "actor": "https://gts.test/users/the_mighty_zork",
+  "id": "https://gts.test/users/the_mighty_zork/accept/01HACCEPT00000000000000000",
+  "object": "https://llun.test/follows/33333333-3333-4333-8333-333333333333",
+  "to": "https://llun.test/users/test1",
+  "type": "Accept"
+}

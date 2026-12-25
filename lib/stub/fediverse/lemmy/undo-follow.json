@@ -1,0 +1,15 @@
+{
+  "@context": [
+    "https://join-lemmy.org/context.json",
+    "https://www.w3.org/ns/activitystreams"
+  ],
+  "id": "https://lemmy.test/activities/undo/5c9e20f3-8d5f-4c1f-ad23-2b3c4d5e6f70",
+  "type": "Undo",
+  "actor": "https://lemmy.test/u/picard",
+  "object": {
+    "id": "https://lemmy.test/activities/follow/4b8d19e2-7c4e-4b0e-9c12-1a2b3c4d5e6f",
+    "type": "Follow",
+    "actor": "https://lemmy.test/u/picard",
+    "object": "https://llun.test/users/test1"
+  }
+}

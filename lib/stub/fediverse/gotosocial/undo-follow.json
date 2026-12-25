@@ -1,0 +1,13 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "actor": "https://gts.test/users/the_mighty_zork",
+  "id": "https://gts.test/users/the_mighty_zork/undo/01HUND0F0LL0W0000000000000",
+  "object": {
+    "actor": "https://gts.test/users/the_mighty_zork",
+    "id": "https://gts.test/users/the_mighty_zork/follow/01HF0LLOW00000000000000000",
+    "object": "https://llun.test/users/test1",
+    "type": "Follow"
+  },
+  "to": "https://llun.test/users/test1",
+  "type": "Undo"
+}

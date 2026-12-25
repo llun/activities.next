@@ -16,11 +16,19 @@ const mockCanFederateWithDomain = vi.fn()
 const mockGetRelayByActorId = vi.fn()
 const mockGetModerationStatesForActors = vi.fn()
 const mockGetPaidDomainNames = vi.fn()
+const mockGetActorFromId = vi.fn()
+const mockGetStatusQuoteByQuoteRequestId = vi.fn()
+const mockGetRelayByFollowActivityId = vi.fn()
 const mockDatabase = {
   getPaidDomainNames: () => mockGetPaidDomainNames(),
   getRelayByActorId: (...params: unknown[]) => mockGetRelayByActorId(...params),
   getModerationStatesForActors: (...params: unknown[]) =>
-    mockGetModerationStatesForActors(...params)
+    mockGetModerationStatesForActors(...params),
+  getActorFromId: (...params: unknown[]) => mockGetActorFromId(...params),
+  getStatusQuoteByQuoteRequestId: (...params: unknown[]) =>
+    mockGetStatusQuoteByQuoteRequestId(...params),
+  getRelayByFollowActivityId: (...params: unknown[]) =>
+    mockGetRelayByFollowActivityId(...params)
 }
 const mockPublish = vi.fn()
 const mockScheduleFollowersSync = vi.fn()
@@ -141,6 +149,9 @@ describe('POST /api/inbox', () => {
     mockGetRelayByActorId.mockResolvedValue(null)
     mockGetPaidDomainNames.mockResolvedValue([])
     mockGetModerationStatesForActors.mockResolvedValue(new Map())
+    mockGetActorFromId.mockResolvedValue(null)
+    mockGetStatusQuoteByQuoteRequestId.mockResolvedValue(null)
+    mockGetRelayByFollowActivityId.mockResolvedValue(null)
   })
 
   afterEach(() => {
@@ -663,7 +674,7 @@ describe('POST /api/inbox', () => {
     expect(mockPublish).not.toHaveBeenCalled()
   })
 
-  it('acknowledges with 202 without queueing when activity type is unsupported', async () => {
+  it('acknowledges with 202 without queueing and writes a countable log line when activity type is unsupported', async () => {
     const actor = 'https://allowed.test/users/a'
     mockCanFederateWithDomain.mockResolvedValue(true)
     mockVerifiedSenderActorId = actor
@@ -671,7 +682,10 @@ describe('POST /api/inbox', () => {
       id: `${actor}/activities/unsupported-1`,
       type: 'Dislike',
       actor,
-      object: `${actor}/statuses/1`
+      object: {
+        id: `${actor}/statuses/1`,
+        type: 'Note'
+      }
     }
 
     const response = await POST(createRequest(actor), {
@@ -689,6 +703,64 @@ describe('POST /api/inbox', () => {
       'inbox.activity_object_id': `${actor}/statuses/1`,
       'inbox.sender_actor_id': actor
     })
+    expect(mockLogger.info).toHaveBeenCalledWith({
+      message: 'Shared inbox dropped unsupported activity shape',
+      activityType: 'Dislike',
+      objectType: 'Note',
+      senderHost: 'allowed.test'
+    })
+    // Never log the activity body.
+    const loggedArg = mockLogger.info.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >
+    expect(loggedArg).not.toHaveProperty('body')
+    expect(loggedArg).not.toHaveProperty('activity')
+    expect(loggedArg).not.toHaveProperty('activityBody')
+  })
+
+  it('returns 500 (retryable) when a relationship handler throws', async () => {
+    const actor = 'https://allowed.test/users/a'
+    mockCanFederateWithDomain.mockResolvedValue(true)
+    mockVerifiedSenderActorId = actor
+    mockGetActorFromId.mockRejectedValueOnce(new Error('db down'))
+    mockActivityBody = {
+      id: `${actor}/follows/1`,
+      type: 'Follow',
+      actor,
+      object: 'https://activities.local/users/llun'
+    }
+
+    const response = await POST(createRequest(actor), {
+      params: Promise.resolve({})
+    })
+
+    expect(response.status).toBe(500)
+    expect(harness.recordedSpans[0].attributes).toMatchObject({
+      'inbox.reject_reason': 'handler_exception',
+      'inbox.error': 'db down'
+    })
+  })
+
+  it('rethrows FederationPolicyUnavailableError from a relationship handler', async () => {
+    const actor = 'https://allowed.test/users/a'
+    mockCanFederateWithDomain.mockResolvedValue(true)
+    mockVerifiedSenderActorId = actor
+    mockGetActorFromId.mockRejectedValueOnce(
+      new FederationPolicyUnavailableError()
+    )
+    mockActivityBody = {
+      id: `${actor}/follows/1`,
+      type: 'Follow',
+      actor,
+      object: 'https://activities.local/users/llun'
+    }
+
+    await expect(
+      POST(createRequest(actor), {
+        params: Promise.resolve({})
+      })
+    ).rejects.toThrow(FederationPolicyUnavailableError)
   })
 
   it('records exception, reject reason, and logs error when shared inbox handler throws', async () => {

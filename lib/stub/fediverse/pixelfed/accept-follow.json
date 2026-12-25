@@ -1,0 +1,12 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://pixelfed.test/users/dansup#accept/736419587328737401",
+  "type": "Accept",
+  "actor": "https://pixelfed.test/users/dansup",
+  "object": {
+    "id": "https://llun.test/follows/22222222-2222-4222-8222-222222222222",
+    "type": "Follow",
+    "actor": "https://llun.test/users/test1",
+    "object": "https://pixelfed.test/users/dansup"
+  }
+}
