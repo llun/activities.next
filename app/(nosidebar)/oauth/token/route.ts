@@ -98,6 +98,10 @@ const parseBasicAuthorization = (
     const delimiterIndex = decoded.indexOf(':')
     if (delimiterIndex < 0) return { kind: 'invalid' }
 
+    // A raw `&` is not form-urlencoded, and better-auth would cut the value
+    // there: the two would check different clients.
+    if (decoded.includes('&')) return { kind: 'invalid' }
+
     const rawClientId = decoded.slice(0, delimiterIndex)
     const rawClientSecret = decoded.slice(delimiterIndex + 1)
     if (!rawClientId || !rawClientSecret) return { kind: 'invalid' }
@@ -119,10 +123,12 @@ const validateBasicBodyParameters = (
   params: URLSearchParams,
   basicClientId: string
 ): Response | null => {
+  // RFC 6749 §3.2: a parameter sent without a value counts as omitted.
+  const sent = (name: string) => params.getAll(name).filter(Boolean)
   if (
-    params.has('client_secret') ||
-    params.has('client_assertion') ||
-    params.has('client_assertion_type')
+    sent('client_secret').length > 0 ||
+    sent('client_assertion').length > 0 ||
+    sent('client_assertion_type').length > 0
   ) {
     return apiResponse({
       req,
@@ -137,7 +143,7 @@ const validateBasicBodyParameters = (
     })
   }
 
-  const bodyClientIds = params.getAll('client_id')
+  const bodyClientIds = sent('client_id')
   if (bodyClientIds.length > 1) {
     return apiResponse({
       req,
@@ -452,10 +458,12 @@ const validatePkceTokenExchange = async (
   body: URLSearchParams,
   basicClientId: string | null
 ): Promise<Response | null> => {
-  if (body.get('grant_type') !== 'authorization_code') return null
-  if (body.get('code_verifier')) return null
+  // The last value of a repeated parameter is the one better-auth reads.
+  const last = (name: string) => body.getAll(name).at(-1)
+  if (last('grant_type') !== 'authorization_code') return null
+  if (last('code_verifier')) return null
 
-  const clientId = basicClientId ?? body.get('client_id')
+  const clientId = basicClientId ?? last('client_id')
   if (!clientId) {
     return apiResponse({
       req,

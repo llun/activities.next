@@ -282,6 +282,10 @@ describe('OAuth token endpoint', () => {
       `Basic ${Buffer.from('pkce-client:').toString('base64')}`
     ],
     [
+      'raw ampersand after client_id',
+      `Basic ${Buffer.from('pkce-client&v=z:client-secret').toString('base64')}`
+    ],
+    [
       'bad percent escape in client_id',
       `Basic ${Buffer.from('pkce%ZZ:client-secret').toString('base64')}`
     ],
@@ -505,6 +509,27 @@ describe('OAuth token endpoint', () => {
     })
     expect(response.status).toBe(200)
     expect(mockAuthHandler).toHaveBeenCalled()
+  })
+
+  test('checks PKCE against the last value of a repeated parameter', async () => {
+    mockClients.set('pkce-client', {
+      clientId: 'pkce-client',
+      requirePKCE: true
+    })
+
+    const response = await POST(
+      new NextRequest('https://llun.test/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'grant_type=refresh_token&grant_type=authorization_code&code=abc&client_id=pkce-client'
+      })
+    )
+
+    await expect(response.json()).resolves.toEqual({
+      error: 'invalid_request',
+      error_description: 'PKCE is required for this client'
+    })
+    expect(mockAuthHandler).not.toHaveBeenCalled()
   })
 
   test('rejects malformed JSON token bodies with a 400', async () => {
@@ -975,7 +1000,6 @@ describe('OAuth token endpoint', () => {
         'identical client_secret',
         'grant_type=client_credentials&client_secret=super-secret'
       ],
-      ['empty client_secret', 'grant_type=client_credentials&client_secret='],
       [
         'repeated client_secret',
         'grant_type=client_credentials&client_secret=a&client_secret=b'
@@ -991,8 +1015,7 @@ describe('OAuth token endpoint', () => {
       [
         'repeated matching client_id',
         'grant_type=client_credentials&client_id=post-client&client_id=post-client'
-      ],
-      ['empty body client_id', 'grant_type=client_credentials&client_id=']
+      ]
     ])(
       'rejects Basic combined with %s in body with 400 invalid_request',
       async (_label, body) => {
@@ -1108,6 +1131,32 @@ describe('OAuth token endpoint', () => {
       const response = await POST(req)
       expect(response.status).toBe(200)
       expect(mockAuthHandler).toHaveBeenCalledTimes(1)
+    })
+
+    test('counts body parameters sent without a value as omitted beside Basic', async () => {
+      mockClients.set('post-client', {
+        clientId: 'post-client',
+        tokenEndpointAuthMethod: 'client_secret_post',
+        requirePKCE: false
+      })
+      mockAuthHandler.mockImplementation(async (request: Request) => {
+        const forwarded = new URLSearchParams(await request.text())
+        expect(forwarded.getAll('client_id')).toEqual(['post-client'])
+        expect(forwarded.getAll('client_secret')).toEqual(['super-secret'])
+        return Response.json({ access_token: 'issued' })
+      })
+
+      const response = await POST(
+        new NextRequest('https://llun.test/oauth/token', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: encodeFormBasic('post-client', 'super-secret')
+          },
+          body: 'grant_type=client_credentials&client_id=&client_secret='
+        })
+      )
+      expect(response.status).toBe(200)
     })
 
     test('splits Basic credentials at the first colon so an unencoded colon in the secret survives', async () => {
