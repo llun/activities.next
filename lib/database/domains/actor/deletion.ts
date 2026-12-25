@@ -23,6 +23,7 @@ import {
   deleteCounterValue,
   deleteCounterValues
 } from '@/lib/database/kysely/counter'
+import { forUpdate } from '@/lib/database/kysely/dialect'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
 import { isLocalActorAt } from '@/lib/database/kysely/visibility/localActor'
 import { CounterKey, parseCounterValue } from '@/lib/database/utils/counter'
@@ -39,7 +40,11 @@ import { logger } from '@/lib/utils/logger'
 // its follows, lists, endorsements, featured tags, blocks, mutes, notes,
 // filters, likes, reactions, bookmarks, markers, poll votes, attachments,
 // albums and media, the counters all of these moved, and last the actor row
-// and its search document. The hashtag search documents its tags fed are
+// and its search document. Answers whether there was an actor to purge: the
+// row is locked first, so of two workers one purges and the other, once it
+// gets the lock, finds nothing and moves no counter a second time.
+// actorDeletionTables.test.ts fails when a table that names actors is neither
+// cleared here nor listed there as kept. The hashtag search documents its tags fed are
 // refreshed after the transaction commits, best effort.
 
 // Runs `run` once per chunk of `values`, one after the other, each chunk as
@@ -57,22 +62,25 @@ const forEachChunk = async <Value>(
 export const deleteActorData = async (
   db: Db,
   { actorId }: DeleteActorDataParams
-): Promise<void> => {
+): Promise<boolean> => {
   const affectedHashtags: string[] = []
 
-  await inTransaction(db, async (trx) => {
+  const purged = await inTransaction(db, async (trx) => {
     const currentTime = new Date()
 
-    const persistedActor = await trx
-      .selectFrom('actors')
-      .select(['accountId', 'privateKey'])
-      .where('id', '=', actorId)
-      .limit(1)
-      .executeTakeFirst()
+    const persistedActor = await forUpdate(
+      trx,
+      trx
+        .selectFrom('actors')
+        .select(['accountId', 'privateKey'])
+        .where('id', '=', actorId)
+        .limit(1)
+    ).executeTakeFirst()
+    if (!persistedActor) return false
     // The user and post counters count local profiles only. An account-backed
     // Bluesky row has no signing key and was never counted (see isLocalActor).
     const isLocalProfile = Boolean(
-      persistedActor?.accountId && persistedActor.privateKey
+      persistedActor.accountId && persistedActor.privateKey
     )
 
     // The stored Bluesky copies go too, tombstoned so no later sync stores
@@ -385,7 +393,7 @@ export const deleteActorData = async (
         0
       ) +
       editFiles.reduce((sum, file) => sum + parseCounterValue(file.bytes), 0)
-    if (persistedActor?.accountId && totalMediaBytes > 0) {
+    if (persistedActor.accountId && totalMediaBytes > 0) {
       await decreaseCounterValue(
         trx,
         CounterKey.mediaUsage(persistedActor.accountId),
@@ -680,6 +688,36 @@ export const deleteActorData = async (
     await trx
       .deleteFrom('fitness_threshold_history')
       .where('actorId', '=', actorId)
+      .execute()
+    // The foreign keys of these two have no ON DELETE rule: a row left behind
+    // makes the actor delete fail. (The other fitness tables cascade.)
+    for (const table of [
+      'fitness_settings',
+      'fitness_route_heatmaps'
+    ] as const) {
+      await trx.deleteFrom(table).where('actorId', '=', actorId).execute()
+    }
+
+    // What only this actor's own client reads or acts on. None of these has a
+    // foreign key to the actor, so nothing else would remove them.
+    for (const table of [
+      'actor_domain_blocks',
+      'announcement_reactions',
+      'announcement_reads',
+      'direct_conversation_memberships',
+      'followed_tags',
+      'push_subscriptions',
+      'scheduled_statuses',
+      'status_mutes',
+      'strava_archive_imports'
+    ] as const) {
+      await trx.deleteFrom(table).where('actorId', '=', actorId).execute()
+    }
+    await trx
+      .deleteFrom('suggestion_dismissals')
+      .where((eb) =>
+        eb.or([eb('actorId', '=', actorId), eb('targetActorId', '=', actorId)])
+      )
       .execute()
 
     // Delete markers made by this actor
@@ -1005,6 +1043,7 @@ export const deleteActorData = async (
     await trx.deleteFrom('actors').where('id', '=', actorId).execute()
     // Called through searchQueries, so a test can stand in for it.
     await searchQueries.deleteActorSearchDocument(trx, { id: actorId })
+    return true
   })
 
   if (affectedHashtags.length > 0) {
@@ -1023,4 +1062,5 @@ export const deleteActorData = async (
       )
     }
   }
+  return purged
 }

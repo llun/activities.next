@@ -566,9 +566,7 @@ describe('SearchDatabase statuses', () => {
         80
       )
 
-      await expect(database.deleteActorData({ actorId })).resolves.toBe(
-        undefined
-      )
+      await expect(database.deleteActorData({ actorId })).resolves.toBe(true)
 
       const [statusCountRow, searchDocumentCountRow] = await Promise.all([
         db

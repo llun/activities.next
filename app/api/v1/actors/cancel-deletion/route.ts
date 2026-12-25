@@ -104,7 +104,11 @@ export const POST = traceApiRoute(
       })
     }
 
-    if (deletionStatus.status === 'deleting') {
+    // Cancel the deletion, unless it started in the meantime
+    if (
+      deletionStatus.status === 'deleting' ||
+      !(await database.cancelActorDeletion({ actorId }))
+    ) {
       return apiResponse({
         req,
         allowedMethods: ALLOWED_METHODS,
@@ -112,9 +116,6 @@ export const POST = traceApiRoute(
         responseStatusCode: HTTP_STATUS.BAD_REQUEST
       })
     }
-
-    // Cancel the deletion
-    await database.cancelActorDeletion({ actorId })
 
     return apiResponse({
       req,

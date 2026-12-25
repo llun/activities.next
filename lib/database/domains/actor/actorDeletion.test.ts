@@ -539,6 +539,14 @@ describe('ActorDatabase deletion', () => {
           kind: 'move' as const,
           followersCount: 1
         })
+        await database.createAccount({
+          email: `delete-mig-${suffix}@${TEST_DOMAIN}`,
+          username: `delete-mig-${suffix}`,
+          passwordHash: TEST_PASSWORD_HASH,
+          domain: TEST_DOMAIN,
+          privateKey: `privateKey-${suffix}`,
+          publicKey: `publicKey-${suffix}`
+        })
         await database.createActorMigration(migration(`mig-${suffix}`, actorId))
         await database.createActorMigration(
           migration(`mig-other-${suffix}`, otherActorId)

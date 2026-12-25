@@ -156,6 +156,10 @@ describe('Stripe subscriptions', () => {
       const noPrice = await signUp('domain')
       const deleting = await signUp()
       const actor = await getActor(deleting)
+      await database.scheduleActorDeletion({
+        actorId: actor.id,
+        scheduledAt: null
+      })
       await database.startActorDeletion({ actorId: actor.id })
       const noPlan = await getActor(paid)
       noPlan.account!.id = 'unknown'
@@ -625,6 +629,10 @@ describe('Stripe subscriptions', () => {
         status: 'canceled',
         provider: 'stripe',
         lapsedAt: Date.now() - 100 * DAY_MS
+      })
+      await database.scheduleActorDeletion({
+        actorId: profile.id,
+        scheduledAt: null
       })
       await database.startActorDeletion({ actorId: profile.id })
       const subscription = fake.subscribe(soldTo(accountId))

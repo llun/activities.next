@@ -487,7 +487,7 @@ describe('counters', () => {
 })
 
 describe('deletion state', () => {
-  it('schedules, starts and cancels the requested actor only', async () => {
+  it('schedules and cancels the requested actor only', async () => {
     const target = await insertActor('del-t')
     const neighbour = await insertActor('del-n')
     const scheduledAt = new Date('2030-01-02T03:04:05.000Z')
@@ -505,13 +505,7 @@ describe('deletion state', () => {
       await database.getActorDeletionStatus({ id: `${target}-missing` })
     ).toBeUndefined()
 
-    await database.startActorDeletion({ actorId: target })
-    expect(await database.getActorDeletionStatus({ id: target })).toEqual({
-      status: 'deleting',
-      scheduledAt: scheduledAt.getTime()
-    })
-
-    await database.cancelActorDeletion({ actorId: target })
+    expect(await database.cancelActorDeletion({ actorId: target })).toBe(true)
     expect(await database.getActorDeletionStatus({ id: target })).toEqual({
       status: null,
       scheduledAt: null
@@ -529,11 +523,63 @@ describe('deletion state', () => {
     expect((await searchDocument(actorId))?.discoverable).toBe(false)
     await database.cancelActorDeletion({ actorId })
     expect((await searchDocument(actorId))?.discoverable).toBe(true)
+    await database.scheduleActorDeletion({ actorId, scheduledAt: null })
     await database.startActorDeletion({ actorId })
     expect((await searchDocument(actorId))?.discoverable).toBe(false)
   })
 
-  it('lists the actors scheduled at or before the date, and no other', async () => {
+  it('claims a due deletion for one worker until its lease ends or is released', async () => {
+    const actorId = await insertActor('claim')
+    const statusOf = () => database.getActorDeletionStatus({ id: actorId })
+    // Nothing to claim, then not due yet.
+    expect(await database.startActorDeletion({ actorId })).toBeNull()
+    await database.scheduleActorDeletion({
+      actorId,
+      scheduledAt: new Date(Date.now() + 60_000)
+    })
+    expect(await database.startActorDeletion({ actorId })).toBeNull()
+    expect((await statusOf())?.status).toBe('scheduled')
+
+    await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+    const claims = await Promise.all([
+      database.startActorDeletion({ actorId }),
+      database.startActorDeletion({ actorId })
+    ])
+    const [lease, ...others] = claims.filter((claim) => claim !== null)
+    expect(others).toEqual([])
+    expect(await statusOf()).toEqual({
+      status: 'deleting',
+      scheduledAt: lease.getTime()
+    })
+
+    // Neither a cancel nor a new schedule brings it back.
+    expect(await database.cancelActorDeletion({ actorId })).toBe(false)
+    await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+    expect((await statusOf())?.status).toBe('deleting')
+
+    // Another worker's claim is not released.
+    await database.releaseActorDeletion({
+      actorId,
+      leaseUntil: new Date(lease.getTime() - 1)
+    })
+    expect(await database.startActorDeletion({ actorId })).toBeNull()
+    await database.releaseActorDeletion({ actorId, leaseUntil: lease })
+    expect(await database.startActorDeletion({ actorId })).not.toBeNull()
+
+    const setLease = (deletionScheduledAt: Date | null) =>
+      db()
+        .updateTable('actors')
+        .set({ deletionScheduledAt })
+        .where('id', '=', actorId)
+        .execute()
+    await setLease(new Date(Date.now() - 1000))
+    expect(await database.startActorDeletion({ actorId })).not.toBeNull()
+    // Left by a release that kept no lease.
+    await setLease(null)
+    expect(await database.startActorDeletion({ actorId })).not.toBeNull()
+  })
+
+  it('lists the deletions due or stopped at the date, and no other', async () => {
     const at = Date.parse('2031-05-05T00:00:00.000Z')
     const due = await insertActor('due', {
       deletionStatus: 'scheduled',
@@ -547,9 +593,16 @@ describe('deletion state', () => {
       deletionStatus: 'scheduled',
       deletionScheduledAt: new Date(at + 1000)
     })
-    await insertActor('due-deleting', {
+    const stopped = await insertActor('due-deleting', {
       deletionStatus: 'deleting',
       deletionScheduledAt: new Date(at - 1000)
+    })
+    const stoppedWithoutLease = await insertActor('due-deleting-old', {
+      deletionStatus: 'deleting'
+    })
+    await insertActor('due-deleting-now', {
+      deletionStatus: 'deleting',
+      deletionScheduledAt: new Date(at + 1000)
     })
     await insertActor('due-none', { deletionScheduledAt: new Date(at - 1000) })
 
@@ -557,9 +610,10 @@ describe('deletion state', () => {
       beforeDate: new Date(at)
     })
     const ids = actors.map((actor) => actor.id)
-    expect(ids).toEqual(expect.arrayContaining([due, boundary]))
+    const expected = [due, boundary, stopped, stoppedWithoutLease]
+    expect(ids).toEqual(expect.arrayContaining(expected))
     expect(ids.filter((id) => id.includes('/due-')).sort()).toEqual(
-      [due, boundary].sort()
+      expected.sort()
     )
   })
 })
@@ -1074,13 +1128,16 @@ describe('transactions', () => {
     ],
     [
       'startActorDeletion',
-      (actorId: string) => database.startActorDeletion({ actorId })
+      (actorId: string) => database.startActorDeletion({ actorId }),
+      (actorId: string) =>
+        database.scheduleActorDeletion({ actorId, scheduledAt: null })
     ]
   ])(
     '%s keeps the deletion state when its search document write fails',
-    async (_, write) => {
+    async (_, write, prepare?: (actorId: string) => Promise<void>) => {
       const { actorId, params } = createRemoteActor('tx-state')
       await database.createActor(params)
+      await prepare?.(actorId)
       await expectRollback(
         () => write(actorId),
         ['search_documents', 'insert', 'entityId', actorId]

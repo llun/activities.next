@@ -1320,7 +1320,9 @@ describe('deleteActorData', () => {
     await seedWorld()
     const refresh = refreshSpy()
     const before = await dumpDatabase(testDb)
-    await deleteActorData(db(), { actorId: actorIn('nobody') })
+    expect(await deleteActorData(db(), { actorId: actorIn('nobody') })).toBe(
+      false
+    )
     expect(await dumpDatabase(testDb)).toEqual(before)
     expect(refresh).not.toHaveBeenCalled()
   })
@@ -1365,7 +1367,7 @@ describe('deleteActorData', () => {
       deleteActorData(db(), { actorId: actor.id })
     )
     expect(statements[1].sql).toMatch(
-      /^select "accountId", "privateKey" from "actors" where "id" = (\?|\$1) limit (\?|\$2)$/
+      /^select "accountId", "privateKey" from "actors" where "id" = (\?|\$1) limit (\?|\$2)( for update)?$/
     )
     expect(statements[1].bindings).toEqual([actor.id, 1])
   })
@@ -1516,6 +1518,18 @@ describe('statements', () => {
       'delete fitness_planned_routes by actorId',
       'delete fitness_file_loads by actorId',
       'delete fitness_threshold_history by actorId',
+      'delete fitness_settings by actorId',
+      'delete fitness_route_heatmaps by actorId',
+      'delete actor_domain_blocks by actorId',
+      'delete announcement_reactions by actorId',
+      'delete announcement_reads by actorId',
+      'delete direct_conversation_memberships by actorId',
+      'delete followed_tags by actorId',
+      'delete push_subscriptions by actorId',
+      'delete scheduled_statuses by actorId',
+      'delete status_mutes by actorId',
+      'delete strava_archive_imports by actorId',
+      'delete suggestion_dismissals by actorId',
       'delete markers by actorId',
       'select bluesky_profile_merges by apActorId',
       // A moderated profile's suspension and silence are carried over to the
@@ -1705,9 +1719,9 @@ describe('hashtag refresh', () => {
       failure
     )
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
-    await expect(
-      deleteActorData(db(), { actorId: w.target.id })
-    ).resolves.toBeUndefined()
+    await expect(deleteActorData(db(), { actorId: w.target.id })).resolves.toBe(
+      true
+    )
     expect(warn).toHaveBeenCalledWith(
       {
         actorId: w.target.id,
@@ -1834,6 +1848,32 @@ const dumpDatabaseWithoutBigMedia = async () => {
 }
 
 describe.runIf(testDb.backend === 'pg')('PostgreSQL locks', () => {
+  it('makes a second worker wait and then find nothing to purge', async () => {
+    const w = await seedWorld()
+    refreshSpy()
+    const first = pauseAfterStatement((sql) =>
+      /^select .* from "actors" .* for update$/.test(sql)
+    )
+    const purge = start(() => deleteActorData(db(), { actorId: w.target.id }))
+    await first.reached
+    const second = start(() => deleteActorData(db(), { actorId: w.target.id }))
+    expect(await waitForLockWait(testDb, second)).toEqual([
+      expect.stringMatching(/from "actors" .* for update$/)
+    ])
+    first.release()
+    expect(await purge.result()).toBe(true)
+    expect(await second.result()).toBe(false)
+    expect(
+      (
+        await db()
+          .selectFrom('counters')
+          .select('value')
+          .where('id', '=', CounterKey.serviceTotalActors())
+          .executeTakeFirstOrThrow()
+      ).value
+    ).toBe(19)
+  })
+
   // The purge is one transaction: stopped after its last statement, it still
   // holds the counter rows it moved, so a like counted on the same status
   // waits until it commits, and both adjustments land.

@@ -275,6 +275,7 @@ export type GetActorSettingsParams = { actorId: string }
 export type CancelActorDeletionParams = { actorId: string }
 export type GetActorsScheduledForDeletionParams = { beforeDate: Date }
 export type StartActorDeletionParams = { actorId: string }
+export type ReleaseActorDeletionParams = { actorId: string; leaseUntil: Date }
 export type DeleteActorDataParams = { actorId: string }
 
 export interface ActorDatabase {
@@ -351,12 +352,16 @@ export interface ActorDatabase {
     params: IsCurrentActorFollowingParams
   ): Promise<boolean>
   scheduleActorDeletion(params: ScheduleActorDeletionParams): Promise<void>
-  cancelActorDeletion(params: CancelActorDeletionParams): Promise<void>
-  startActorDeletion(params: StartActorDeletionParams): Promise<void>
+  // False when the deletion was not `scheduled` any more, and nothing changed.
+  cancelActorDeletion(params: CancelActorDeletionParams): Promise<boolean>
+  // The end of the claim, or null when this worker may not run the deletion.
+  startActorDeletion(params: StartActorDeletionParams): Promise<Date | null>
+  releaseActorDeletion(params: ReleaseActorDeletionParams): Promise<void>
   getActorsScheduledForDeletion(
     params: GetActorsScheduledForDeletionParams
   ): Promise<Actor[]>
-  deleteActorData(params: DeleteActorDataParams): Promise<void>
+  // False when there was no such actor (another worker finished it).
+  deleteActorData(params: DeleteActorDataParams): Promise<boolean>
   getActorDeletionStatus(
     params: GetActorFromIdParams
   ): Promise<{ status: string | null; scheduledAt: number | null } | undefined>

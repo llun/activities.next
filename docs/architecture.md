@@ -453,17 +453,20 @@ ways. Under a real queue `publishActorDeletion` publishes a `DeleteActorJob`
 with `delaySeconds` (and the `scheduledAt` it was queued for). Under the
 in-process queue, which drops delayed messages, nothing is published; instead
 `instrumentation.ts` starts `startActorDeletionSweep`, which every ten minutes
-publishes a job for each actor whose `deletionScheduledAt` has passed. The
-sweep also runs behind a real queue as the safety net for a lost job, skipping
-deletions overdue by less than five minutes so an in-flight job is not doubled.
+publishes a job for each actor whose `deletionScheduledAt` has passed, or whose
+deletion started and was left by its worker (see
+[Actor deletion federation](#actor-deletion-federation)). The sweep also runs
+behind a real queue as the safety net for a lost job, skipping deletions overdue
+by less than five minutes so an in-flight job is not doubled.
 `deleteActorJob` is the guard that makes both safe: it does nothing for an actor
-that is no longer `scheduled` (cancelled), does nothing before
+whose deletion was cancelled or is held by another worker, does nothing before
 `deletionScheduledAt` (re-queuing itself with the remaining delay when the queue
 can), and discards a job whose `scheduledAt` no longer matches (cancelled, then
 scheduled again). A process that never runs `instrumentation.ts` (a serverless
-deployment on the inline queue) has no sweep, so delayed deletions need a
-real queue there. With `ACTIVITIES_MAINTENANCE_SCHEDULE=external` neither this
-sweep nor the Bluesky one below is started: an outside scheduler publishes
+deployment on the inline queue) has no sweep, so delayed deletions, and
+finishing one that failed, need a real queue there. With
+`ACTIVITIES_MAINTENANCE_SCHEDULE=external` neither this sweep nor the Bluesky
+one below is started: an outside scheduler publishes
 `RunMaintenanceSweepJob` instead (see
 [Scheduled maintenance sweep](maintenance.md#scheduled-maintenance-sweep)).
 
@@ -3573,14 +3576,23 @@ moved` (`movedAccountResponse`): on `POST /api/v1/statuses` (the check
   key, and `deleteActorData` removes the row that holds it, so a queued
   `DeliverActivityJob` would find no actor on retry and discard itself. Do
   not move the sends after the data delete or onto the queue. Do not move
-  them after `startActorDeletion` either: a worker that dies mid-fan-out is
-  retried, and a retry of a row already marked `deleting` stops at the
-  status check, which would leave the account in `deleting` with its data
-  never removed.
-  - The job re-reads the status after the sends so a cancel that landed
-    meanwhile still keeps the account locally; the Deletes already sent
-    cannot be recalled, so remote servers that processed one have dropped
-    the account's copy and its follows there.
+  them after `startActorDeletion` either: a run that resumes a `deleting` row
+  does not send them again, so a worker that dies mid-fan-out would leave the
+  remaining servers untold.
+  - `startActorDeletion` claims the deletion for one worker, in one statement,
+    and only while it is still due, so a cancel that landed during the sends
+    still keeps the account locally; the Deletes already sent cannot be
+    recalled, so remote servers that processed one have dropped the account's
+    copy and its follows there. The claim comes before the first stored file is
+    removed, and neither a cancel nor a new schedule changes a `deleting` row.
+  - **A deletion that stops half-way is finished, not stuck.** While a row is
+    `deleting`, `deletionScheduledAt` is the end of the claim
+    (`ACTOR_DELETION_LEASE_MS`, 15 minutes). A failed run gives the claim up
+    (`releaseActorDeletion`), so the queue's retry carries on at once; after a
+    crash the maintenance sweep publishes the job again when the claim ends.
+    Every step before `deleteActorData` can run twice, and `deleteActorData` is
+    one transaction that locks the actor row first, so a second worker finds no
+    row and moves no counter.
   - The sends share a wall-clock budget
     (`ACTOR_DELETION_FEDERATION_BUDGET_MS`, under QStash's 30s job limit)
     and each uses a short timeout (the request layer never retries a POST):
@@ -3591,6 +3603,11 @@ moved` (`movedAccountResponse`): on `POST /api/v1/statuses` (the check
     would run the inbound actor delete (`deleteObjectJob` →
     `database.deleteActor`) on the row the job is still emptying. Sending is
     best effort and never stops the local deletion.
+- **Every table that names an actor is cleared by `deleteActorData` or listed
+  as kept.** `actorDeletionTables.test.ts` reads the live schema, gives each
+  such column a row and fails for one the purge leaves behind. A foreign key to
+  `actors` needs `ON DELETE CASCADE` or an explicit delete: without either, one
+  row makes the whole deletion fail.
 
 #### Inbound actor profile updates
 
@@ -3730,7 +3747,7 @@ The ActivityStreams context already declares both maps as language containers.
 - **The web resend page sends only to the address on file, and says the same thing whatever it finds.** It is linked from the check-email page, the invalid confirmation card, and sign-in's "Confirm your email first" alert (better-auth's `EMAIL_NOT_VERIFIED`, which comes only after a correct password). `/auth/confirmation/new` posts an email to the unauthenticated `POST /api/v1/accounts/confirmation/request`, which looks the account up and, only when it exists, is not disabled and is still pending (`isAccountConfirmationPending`), re-sends its existing code to its own stored address. It never changes the address or the code, so it cannot be used to take an account over the way the bearer route above could, and it answers `200` with one fixed message in every case (unknown address, confirmed, disabled, no mail configured, a send failure) so it does not tell anyone which addresses have accounts; the rate-limit write and the send run after the answer (`after()` from `next/server`), so the response time does not tell either. A disabled account is never confirmed by a link (`verifyAccount` skips it). It is limited per IP behind a trusted proxy (`checkEmailConfirmationIpRateLimit`, a `429`, enforced only with `ACTIVITIES_TRUST_PROXY_IP_HEADERS`) and per account (`checkEmailConfirmationAccountRateLimit`, which shares the `email-confirmation-account` bucket with the bearer route and is silent, so a caller cannot probe it).
 - **An account that has not paid for its plan is treated the same way, and is signed out on every page but one.** `accounts.approvedAt` is null from a sign-up on a domain that sells a plan until its first payment (`isAccountApprovalPending`). `OAuthGuard` and `OAuthAppGuard` refuse its token with 403 and `OptionalOAuthGuard` reads as nobody; `unconfirmedAccount: 'allow'` lets it through too, because it has to confirm its address before it can pay. It does get a session (`canCreateSessionForAccount` with `awaitingPayment`: no approval, but a plan row), so `getAccountFromSession`, and with it `getActorFromSession`, `getAdminFromSession` and `sessionActor.ts`, resolve nobody for it, OAuth consent is refused, and better-auth's own endpoints answer 403 except the ones to sign in, sign out and read the session (`UNPAID_ACCOUNT_PATHS` in `lib/services/auth/auth.ts`). An admin cannot approve it by hand. What it needs to pay asks for it by name: `getPayingActorFromSession`, or `allowUnpaidAccount` on `AuthenticatedGuard`, which only `billingRoute` passes. The page is `/account/billing`: Home sends such an account there, and every page that asks for sign-in leads to Home, so a new page needs nothing. Do not read `session.user` as "signed in and allowed".
 - **`allowModerationBlocked` is the carve-out on `AuthenticatedGuard` for restrictive session and connected-app revocations.** `DELETE /api/v1/accounts/sessions`, `DELETE /api/v1/accounts/sessions/[id]` (keyed by `sessions.id`, never the session token, which is the cookie credential and must not reach a URL, a trace or the browser), and `DELETE /api/v1/accounts/connected-apps/[clientId]` pass `allowModerationBlocked: true` so a legitimate account owner can terminate attacker sessions and revoke authorized OAuth apps during compromise containment even if the account is disabled or an actor is suspended. Revocation only ever _reduces_ capability (destroying sessions and tokens) and cannot post, follow, or federate on the platform. It relaxes `isActorModerationBlocked` only; CSRF same-origin proof and `isActorConfirmationPending` remain strictly enforced (unconfirmed accounts are still refused with 403). The carve-out is reachable only with a session the account already holds: sign-in is refused when every actor of the account is suspended (see below), so a fully suspended single-actor account cannot mint a new session to revoke with — it can only use one minted before the suspension, which is exactly the compromise-containment case this exists for.
-- **Account-level actor endpoints (`actors/switch`, `actors/cancel-deletion`) authenticate the session's account directly rather than fronting an arbitrary `currentActor`.** `POST /api/v1/actors/cancel-deletion` operates on the target `actorId`, so gating on the session's selected actor would 403 whenever another actor on the same account is suspended (and fail if the only active actor is pending deletion). Like `switch`, it validates same-origin CSRF proof, resolves the account via `getAccountFromSession`, enforces `isAccountConfirmationPending`, and checks that the account owns `actorId`. It also refuses (403) when the **target** actor is suspended: the admin hard delete (`DELETE /api/v1/admin/accounts/:id`) requires suspension, marks the actor `scheduled` and only then enqueues the job, which exits if the status is no longer `scheduled` — so a suspended owner cancelling would win that race and undo the moderator's decision. A disabled account, or a different suspended actor on the same account, does not block it. Both resolve the account through `resolveSessionAccount` (`lib/services/guards/sessionActor.ts`) rather than reading the cookie session by hand. `cancel-deletion` passes `{ allowDisabled: true }` because a disabled account must still be able to cancel a scheduled deletion; `switch` does not, so a disabled account is refused there.
+- **Account-level actor endpoints (`actors/switch`, `actors/cancel-deletion`) authenticate the session's account directly rather than fronting an arbitrary `currentActor`.** `POST /api/v1/actors/cancel-deletion` operates on the target `actorId`, so gating on the session's selected actor would 403 whenever another actor on the same account is suspended (and fail if the only active actor is pending deletion). Like `switch`, it validates same-origin CSRF proof, resolves the account via `getAccountFromSession`, enforces `isAccountConfirmationPending`, and checks that the account owns `actorId`. It also refuses (403) when the **target** actor is suspended: the admin hard delete (`DELETE /api/v1/admin/accounts/:id`) requires suspension, marks the actor `scheduled` and only then enqueues the job, which exits if the deletion was cancelled — so a suspended owner cancelling would win that race and undo the moderator's decision. A disabled account, or a different suspended actor on the same account, does not block it. Both resolve the account through `resolveSessionAccount` (`lib/services/guards/sessionActor.ts`) rather than reading the cookie session by hand. `cancel-deletion` passes `{ allowDisabled: true }` because a disabled account must still be able to cancel a scheduled deletion; `switch` does not, so a disabled account is refused there.
 - **A route that reads the cookie session by hand goes through `lib/services/guards/sessionActor.ts`, never `getServerAuthSession` plus its own actor lookup.** The guard family only covers routes that front it; a handler that calls `getServerAuthSession()` directly and then acts for the resolved actor skipped `isActorModerationBlocked` and `isActorConfirmationPending` entirely, so a suspended actor or a disabled/unconfirmed account kept using it through a session minted before the moderation action. `resolveSessionActor(database)` answers `unauthenticated | blocked | { actor, session }` and applies the same two checks `AuthenticatedGuard` does; `resolveOptionalSessionActor(database)` is the public-read counterpart that downgrades `blocked` to `null` (the `OptionalOAuthGuard` `unconfirmedAccount: 'anonymous'` disposition — a credential must never make a request worse than sending none); `resolveSessionAccount(database)` resolves the account without selecting an actor for the account-level routes above; it refuses an unconfirmed account, and a disabled one unless called with `{ allowDisabled: true }`, so "account-level" is not a way around the guard's account-state checks. `resolveSessionAdmin(database)` is the admin counterpart admin server actions use, applying the same checks `AdminApiGuard` applies to a cookie-session admin. They answer a discriminated result rather than a `Response` so each route keeps its own shape (`apiResponse`/`apiCorsError`, Mastodon `{ error }` bodies). `getServerAuthSession` and `getActorFromSession` are React-`cache`d, so calling a helper after a route already read either costs no extra query. The `no-direct-cookie-session` lint rule (`lint/agentsRules.mjs`, wired in `.oxlintrc.json` for `app/**/route.ts(x)`, `app/api/**/*.ts` and `app/**/actions.ts`) flags the IMPORT of `@/lib/services/auth/getSession` and of `getActorFromSession`/`getAccountFromSession` from `@/lib/utils/getActorFromSession` there — flagging the import, not a call, is what catches a renamed or namespace import. `app/api/v1/accounts/sessions/route.ts` (needs the session token itself) is the one frozen exception.
 - **A suspended actor's or disabled account's shared heatmaps 404, on every public surface.** A share token is a capability the owner handed out; a moderation action withdraws it, which is the same answer a revoked token gets. `loadSharedHeatmap` (`app/u/heatmaps/[token]/loadSharedHeatmap.ts`) returns null when the owner is missing (including a failed lookup) or `isActorModerationBlocked(owner)` is true, and the embed page, tiles route and image route 404 the same way. A shared planned route (`/u/routes/[token]`, `loadSharedRoute`) refuses a missing or blocked owner the same way. A missing or blocked owner is a refusal — not a degrade — because a share belonging to an actor this instance no longer has has nothing legitimate left to publish.
 - **Sign-in is refused when every actor of the account is suspended.** `canCreateSessionForAccount` (`lib/services/auth/canCreateSessionForAccount.ts`) already refused a disabled account and an unconfirmed one; it now also refuses when the account's actors are all suspended, because the session would be minted only for every guarded route to refuse it. A suspended actor among others does not block sign-in — the account can still act as the actors that are not suspended. The better-auth session-create hook (`lib/services/auth/auth.ts`) loads `getActorsForAccount` and passes them in, so the refusal uses the same error path as the disabled/unconfirmed cases.
