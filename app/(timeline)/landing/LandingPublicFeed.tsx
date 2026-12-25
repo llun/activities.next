@@ -1,7 +1,10 @@
 import Image from 'next/image'
+import Link from 'next/link'
 import { FC } from 'react'
 
+import { SignInLink } from '@/lib/components/auth/SignInLink'
 import { Posts } from '@/lib/components/posts/posts'
+import { Button } from '@/lib/components/ui/button'
 import type { Status } from '@/lib/types/domain/status'
 
 interface LandingPublicFeedProps {
@@ -11,6 +14,8 @@ interface LandingPublicFeedProps {
   logoSrc: string
   currentTime: number
   statuses: Status[]
+  /** Whether the bar's phone buttons offer "Create account" beside "Sign in". */
+  signupOpen: boolean
 }
 
 /**
@@ -19,12 +24,17 @@ interface LandingPublicFeedProps {
  * `Posts` component the signed-in timeline uses, with `showActions={false}` and
  * no `currentActor`, so logged-out visitors see real posts without interactive
  * controls. Real interactions live behind sign-in (the right column).
+ *
+ * Below `md` that column is under the whole feed, so the sticky bar carries the
+ * sign-in and sign-up links too, as `PublicTopBar` does on the other
+ * logged-out pages.
  */
 export const LandingPublicFeed: FC<LandingPublicFeedProps> = ({
   host,
   logoSrc,
   currentTime,
-  statuses
+  statuses,
+  signupOpen
 }) => {
   return (
     // No `h-full` / `min-h-full`: the wrapper must grow to the whole feed so the
@@ -44,9 +54,19 @@ export const LandingPublicFeed: FC<LandingPublicFeedProps> = ({
           <h1 className="truncate text-sm font-semibold leading-tight">
             {host}
           </h1>
-          <div className="text-xs text-muted-foreground">
-            Recent posts on this server
+          <div className="truncate text-xs text-muted-foreground">
+            Recent posts<span className="max-md:hidden"> on this server</span>
           </div>
+        </div>
+        <div className="ml-auto flex shrink-0 gap-1.5 md:hidden">
+          <Button asChild variant="outline" size="sm" className="px-2.5">
+            <SignInLink>Sign in</SignInLink>
+          </Button>
+          {signupOpen ? (
+            <Button asChild size="sm" className="px-2.5">
+              <Link href="/auth/signup">Create account</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 

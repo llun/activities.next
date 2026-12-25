@@ -67,6 +67,7 @@ export const Landing: FC<LandingProps> = ({
             logoSrc={feedLogoSrc}
             currentTime={currentTime}
             statuses={statuses}
+            signupOpen={signupOpen}
           />
         ) : (
           <LandingHero

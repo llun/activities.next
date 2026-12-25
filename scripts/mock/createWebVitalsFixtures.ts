@@ -1488,7 +1488,7 @@ async function main() {
           path: '/',
           markers: {
             text: ['Sign in'],
-            absentText: ['Recent posts on this server'],
+            absentText: ['Recent posts'],
             forbidText: forbidden
           }
         }
@@ -1498,7 +1498,7 @@ async function main() {
           description: `Logged-out landing, public feed preview (>= ${FEED_MIN_POSTS} public posts)`,
           path: '/',
           markers: {
-            text: ['Recent posts on this server', 'Golden hour over the canal'],
+            text: ['Recent posts', 'Golden hour over the canal'],
             mediaImagesMin: 3,
             forbidText: forbidden
           }
