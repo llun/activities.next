@@ -17,6 +17,7 @@ import {
   codeMap,
   defaultOptions
 } from '@/lib/utils/response'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.POST]
 const MAX_TOKEN_REQUEST_BODY_BYTES = 64 * 1024
@@ -39,7 +40,9 @@ const ACCEPTED_TOKEN_MEDIA_TYPES = new Set([
 // cookie in place makes better-auth reject the request with MISSING_OR_NULL_ORIGIN.
 // The token endpoint is authenticated by client credentials / PKCE, not cookies.
 const TOKEN_PROXY_EXCLUDED_HEADERS = ['content-length', 'host', 'cookie']
+const BASIC_SCHEME_PATTERN = /^basic(?:\s|$)/i
 const BASIC_CREDENTIALS_PATTERN = /^basic\s+([A-Za-z0-9+/]+={0,2})$/i
+const BASIC_AUTH_CHALLENGE = 'Basic realm="oauth"'
 
 // RFC 6749 §5.1: a response carrying tokens MUST forbid caching. The body is
 // rebuilt through apiResponse below, which drops better-auth's own headers, so
@@ -48,8 +51,19 @@ const TOKEN_RESPONSE_CACHE_HEADERS: [string, string][] = [
   ['Cache-Control', 'no-store'],
   ['Pragma', 'no-cache']
 ]
+// RFC 6749 §5.2: a 401 for HTTP Basic auth MUST include WWW-Authenticate.
+const BASIC_AUTH_ERROR_HEADERS: [string, string][] = [
+  ...TOKEN_RESPONSE_CACHE_HEADERS,
+  ['WWW-Authenticate', BASIC_AUTH_CHALLENGE],
+  ['Access-Control-Expose-Headers', 'WWW-Authenticate']
+]
 
 export const OPTIONS = defaultOptions(CORS_HEADERS)
+
+type ParsedBasicAuthorization =
+  | { kind: 'absent' }
+  | { kind: 'invalid' }
+  | { kind: 'valid'; clientId: string; clientSecret: string }
 
 const normalizeBase64Credentials = (credentials: string): string | null => {
   const paddingLength = credentials.length % 4
@@ -59,33 +73,96 @@ const normalizeBase64Credentials = (credentials: string): string | null => {
   return `${credentials}${'='.repeat(4 - paddingLength)}`
 }
 
-const parseBasicClientId = (authorization: string | null): string | null => {
-  const credentials = authorization?.match(BASIC_CREDENTIALS_PATTERN)?.[1]
-  if (!credentials) return null
+// RFC 6749 §2.3.1: client_id and client_secret are application/x-www-form-urlencoded
+// before base64 ('+' is space, %XX is UTF-8); decodeURIComponent rejects bad escapes.
+const decodeFormUrlComponent = (value: string): string =>
+  decodeURIComponent(value.replace(/\+/g, ' '))
+
+const parseBasicAuthorization = (
+  authorization: string | null
+): ParsedBasicAuthorization => {
+  const trimmed = authorization?.trim()
+  if (!trimmed || !BASIC_SCHEME_PATTERN.test(trimmed)) {
+    return { kind: 'absent' }
+  }
+
+  const credentials = trimmed.match(BASIC_CREDENTIALS_PATTERN)?.[1]
+  if (!credentials) return { kind: 'invalid' }
 
   const normalizedCredentials = normalizeBase64Credentials(credentials)
-  if (!normalizedCredentials) return null
+  if (!normalizedCredentials) return { kind: 'invalid' }
 
   try {
-    const decoded = Buffer.from(normalizedCredentials, 'base64').toString(
-      'utf8'
-    )
+    const bytes = Buffer.from(normalizedCredentials, 'base64')
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     const delimiterIndex = decoded.indexOf(':')
-    if (delimiterIndex < 0) return null
+    if (delimiterIndex < 0) return { kind: 'invalid' }
 
-    const clientId = decoded.slice(0, delimiterIndex)
-    return clientId || null
+    const rawClientId = decoded.slice(0, delimiterIndex)
+    const rawClientSecret = decoded.slice(delimiterIndex + 1)
+    if (!rawClientId || !rawClientSecret) return { kind: 'invalid' }
+
+    const clientId = decodeFormUrlComponent(rawClientId)
+    const clientSecret = decodeFormUrlComponent(rawClientSecret)
+    if (!clientId || !clientSecret) return { kind: 'invalid' }
+
+    return { kind: 'valid', clientId, clientSecret }
   } catch {
-    return null
+    return { kind: 'invalid' }
   }
 }
 
-const getClientId = (
+// RFC 6749 §2.3: a request using Basic auth must not carry another client auth
+// method in the body, repeat client_id/client_secret, or send a mismatched client_id.
+const validateBasicBodyParameters = (
   req: NextRequest,
-  body: URLSearchParams
-): string | null => {
-  const basicClientId = parseBasicClientId(req.headers.get('authorization'))
-  return basicClientId || body.get('client_id')
+  params: URLSearchParams,
+  basicClientId: string
+): Response | null => {
+  if (
+    params.has('client_secret') ||
+    params.has('client_assertion') ||
+    params.has('client_assertion_type')
+  ) {
+    return apiResponse({
+      req,
+      allowedMethods: CORS_HEADERS,
+      data: {
+        error: 'invalid_request',
+        error_description:
+          'A request must use only one client authentication method'
+      },
+      responseStatusCode: HTTP_STATUS.BAD_REQUEST,
+      additionalHeaders: TOKEN_RESPONSE_CACHE_HEADERS
+    })
+  }
+
+  const bodyClientIds = params.getAll('client_id')
+  if (bodyClientIds.length > 1) {
+    return apiResponse({
+      req,
+      allowedMethods: CORS_HEADERS,
+      data: {
+        error: 'invalid_request',
+        error_description: 'client_id must not be repeated'
+      },
+      responseStatusCode: HTTP_STATUS.BAD_REQUEST,
+      additionalHeaders: TOKEN_RESPONSE_CACHE_HEADERS
+    })
+  }
+  if (bodyClientIds.length === 1 && bodyClientIds[0] !== basicClientId) {
+    return apiResponse({
+      req,
+      allowedMethods: CORS_HEADERS,
+      data: {
+        error: 'invalid_request',
+        error_description: 'client_id does not match Authorization header'
+      },
+      responseStatusCode: HTTP_STATUS.BAD_REQUEST,
+      additionalHeaders: TOKEN_RESPONSE_CACHE_HEADERS
+    })
+  }
+  return null
 }
 
 class TokenRequestBodyTooLargeError extends Error {}
@@ -226,7 +303,7 @@ const multipartBodyToParams = (
     if (!name) continue
 
     const value = segment.slice(headerEnd + 2)
-    params.set(name, value.endsWith('\n') ? value.slice(0, -1) : value)
+    params.append(name, value.endsWith('\n') ? value.slice(0, -1) : value)
   }
   return params
 }
@@ -372,12 +449,13 @@ const getTokenRequestBody = async (
 
 const validatePkceTokenExchange = async (
   req: NextRequest,
-  body: URLSearchParams
+  body: URLSearchParams,
+  basicClientId: string | null
 ): Promise<Response | null> => {
   if (body.get('grant_type') !== 'authorization_code') return null
   if (body.get('code_verifier')) return null
 
-  const clientId = getClientId(req, body)
+  const clientId = basicClientId ?? body.get('client_id')
   if (!clientId) {
     return apiResponse({
       req,
@@ -443,8 +521,57 @@ export const POST = async (req: NextRequest) => {
     return error
   }
 
+  const basicAuth = parseBasicAuthorization(req.headers.get('authorization'))
+  if (basicAuth.kind === 'invalid') {
+    oauthLogger.warn(
+      {
+        endpoint: 'token',
+        status: HTTP_STATUS.UNAUTHORIZED,
+        reason: 'basic_auth_format',
+        headers: sanitizeHeaders(req.headers),
+        requestBody: sanitizeFormBody(bodyText ?? '')
+      },
+      `OAuth token request rejected with ${HTTP_STATUS.UNAUTHORIZED}`
+    )
+    return apiResponse({
+      req,
+      allowedMethods: CORS_HEADERS,
+      data: {
+        error: 'invalid_client',
+        error_description: 'Invalid Basic authorization header'
+      },
+      responseStatusCode: HTTP_STATUS.UNAUTHORIZED,
+      additionalHeaders: BASIC_AUTH_ERROR_HEADERS
+    })
+  }
+
+  if (basicAuth.kind === 'valid' && params) {
+    const basicBodyError = validateBasicBodyParameters(
+      req,
+      params,
+      basicAuth.clientId
+    )
+    if (basicBodyError) {
+      oauthLogger.warn(
+        {
+          endpoint: 'token',
+          status: basicBodyError.status,
+          reason: 'basic_auth_conflict',
+          headers: sanitizeHeaders(req.headers),
+          requestBody: sanitizeFormBody(bodyText ?? '')
+        },
+        `OAuth token request rejected with ${basicBodyError.status}`
+      )
+      return basicBodyError
+    }
+  }
+
   if (params) {
-    const pkceError = await validatePkceTokenExchange(req, params)
+    const pkceError = await validatePkceTokenExchange(
+      req,
+      params,
+      basicAuth.kind === 'valid' ? basicAuth.clientId : null
+    )
     if (pkceError) {
       oauthLogger.warn(
         {
@@ -463,15 +590,58 @@ export const POST = async (req: NextRequest) => {
   // Rewrite the URL to better-auth's token endpoint
   const url = new URL('/api/auth/oauth2/token', getBaseURL())
   const proxyHeaders = getTokenProxyHeaders(req.headers)
+  let forwardBodyText = bodyText ?? ''
   // multipart/JSON bodies were normalized to urlencoded; override the forwarded
   // content-type to match so better-auth parses the body it actually receives.
   if (forwardContentType) {
     proxyHeaders.set('content-type', forwardContentType)
   }
+
+  // Clients registered via /api/v1/apps use client_secret_post while discovery
+  // advertises client_secret_basic; translate valid Basic requests to match
+  // client_secret_post and leave every other registration (basic, null, none,
+  // unknown) on Basic so better-auth enforces its own verification and refusal.
+  if (basicAuth.kind === 'valid') {
+    let registeredAuthMethod: string | null | undefined
+    try {
+      const database = getDatabase()
+      if (!database) throw new Error('Database not initialized')
+      registeredAuthMethod =
+        await database.getOAuthClientTokenEndpointAuthMethod({
+          clientId: basicAuth.clientId
+        })
+    } catch (e) {
+      oauthLogger.error(
+        {
+          endpoint: 'token',
+          reason: 'client_auth_method',
+          err: toLoggableError(e)
+        },
+        'OAuth client auth method lookup failed'
+      )
+      return apiResponse({
+        req,
+        allowedMethods: CORS_HEADERS,
+        data: { error: 'server_error' },
+        responseStatusCode: HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        additionalHeaders: TOKEN_RESPONSE_CACHE_HEADERS
+      })
+    }
+
+    if (registeredAuthMethod === 'client_secret_post') {
+      const forwardParams = new URLSearchParams(params ?? undefined)
+      forwardParams.set('client_id', basicAuth.clientId)
+      forwardParams.set('client_secret', basicAuth.clientSecret)
+      forwardBodyText = forwardParams.toString()
+      proxyHeaders.set('content-type', FORM_URLENCODED_MEDIA_TYPE)
+      proxyHeaders.delete('authorization')
+    }
+  }
+
   const proxyReq = new Request(url.toString(), {
     method: 'POST',
     headers: proxyHeaders,
-    body: bodyText ?? ''
+    body: forwardBodyText
   })
 
   let response: Response
@@ -508,6 +678,14 @@ export const POST = async (req: NextRequest) => {
         : 400
   ) as StatusCode
 
+  const isBasicInvalidClient =
+    basicAuth.kind === 'valid' &&
+    !response.ok &&
+    data.error === 'invalid_client'
+  const responseStatusCode: StatusCode = isBasicInvalidClient
+    ? HTTP_STATUS.UNAUTHORIZED
+    : statusCode
+
   // Log token exchanges better-auth rejected so 400s from third-party Mastodon
   // clients can be diagnosed in production: the request the client sent (secrets
   // redacted) plus the upstream OAuth error body (e.g. invalid_grant /
@@ -518,13 +696,13 @@ export const POST = async (req: NextRequest) => {
     oauthLogger.warn(
       {
         endpoint: 'token',
-        status: statusCode,
+        status: responseStatusCode,
         reason: 'upstream',
         headers: sanitizeHeaders(req.headers),
         requestBody: sanitizeFormBody(bodyText ?? ''),
         upstreamBody: sanitizeParams(data)
       },
-      `OAuth token request failed with ${statusCode}`
+      `OAuth token request failed with ${responseStatusCode}`
     )
   }
 
@@ -534,7 +712,9 @@ export const POST = async (req: NextRequest) => {
     data: response.ok
       ? { ...data, created_at: Math.floor(Date.now() / 1000) }
       : data,
-    responseStatusCode: statusCode,
-    additionalHeaders: TOKEN_RESPONSE_CACHE_HEADERS
+    responseStatusCode,
+    additionalHeaders: isBasicInvalidClient
+      ? BASIC_AUTH_ERROR_HEADERS
+      : TOKEN_RESPONSE_CACHE_HEADERS
   })
 }

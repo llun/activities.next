@@ -21,6 +21,7 @@ import {
 import type { PdsRepoStatus } from '@/lib/database/domains/pds/types'
 import type { Db } from '@/lib/database/kysely'
 import { selectInChunks } from '@/lib/database/kysely/inList'
+import { isActorDiscoverable } from '@/lib/database/kysely/visibility/discoverable'
 import { isActorListedInScope } from '@/lib/database/kysely/visibility/domainScope'
 import {
   isHostedPdsDomainEnabled,
@@ -280,6 +281,9 @@ export const getLocalMastodonActors = async (
     // Bluesky accounts are for signed-in viewers, and one user's Home sync
     // would otherwise fill everyone's directory with the people they follow.
     .where('actors.network', 'is', null)
+    // Leave out accounts that opted out of discovery before LIMIT/OFFSET so
+    // directory pages are never returned short.
+    .where(isActorDiscoverable(db, 'actors'))
     .$if(Boolean(scope), (qb) =>
       qb.where((eb) => isActorListedInScope(eb, 'actors', scope!))
     )

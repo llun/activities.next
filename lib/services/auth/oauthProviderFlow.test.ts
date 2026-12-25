@@ -1,6 +1,8 @@
 import bcrypt from 'bcrypt'
+import { NextRequest } from 'next/server'
 import crypto from 'node:crypto'
 
+import { POST as tokenRoutePost } from '@/app/(nosidebar)/oauth/token/route'
 import { createApplication } from '@/app/api/v1/apps/createApplication'
 import type { SuccessResponse } from '@/app/api/v1/apps/types'
 import {
@@ -647,6 +649,112 @@ describe('OAuth provider token grants', () => {
       })
       expect(claims.email).toBe(EMAIL)
       expect(claims).toHaveProperty('email_verified')
+    })
+  })
+
+  describe('POST /oauth/token Basic authentication for client_secret_post clients', () => {
+    const basicHeader = (clientId: string, clientSecret: string) => {
+      const formEncode = (value: string) =>
+        new URLSearchParams({ v: value }).toString().slice(2)
+      const encoded = Buffer.from(
+        `${formEncode(clientId)}:${formEncode(clientSecret)}`,
+        'utf8'
+      ).toString('base64')
+      return `Basic ${encoded}`
+    }
+
+    it('issues a token via Basic auth for an app registered by /api/v1/apps and refuses a wrong secret', async () => {
+      const registration = await createApplication({
+        client_name: 'Basic Auth Client',
+        redirect_uris: 'https://client.example.com/callback',
+        scopes: 'read'
+      })
+      expect(registration.type).toBe('success')
+      const app = registration as SuccessResponse
+
+      const okRes = await tokenRoutePost(
+        new NextRequest(`${BASE_URL}/oauth/token`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: basicHeader(app.client_id, app.client_secret)
+          },
+          body: new URLSearchParams({
+            grant_type: 'client_credentials',
+            scope: 'read'
+          }).toString()
+        })
+      )
+      expect(okRes.status).toBe(200)
+      expect(okRes.headers.get('Cache-Control')).toBe('no-store')
+      const okBody = (await okRes.json()) as {
+        access_token?: string
+        scope?: string
+      }
+      expect(okBody.access_token).toBeTruthy()
+      expect(okBody.scope).toBe('read')
+
+      const badRes = await tokenRoutePost(
+        new NextRequest(`${BASE_URL}/oauth/token`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: basicHeader(
+              app.client_id,
+              `${app.client_secret}-wrong`
+            )
+          },
+          body: new URLSearchParams({
+            grant_type: 'client_credentials',
+            scope: 'read'
+          }).toString()
+        })
+      )
+      expect(badRes.status).toBe(401)
+      expect(badRes.headers.get('WWW-Authenticate')).toMatch(
+        /^Basic realm=".+"$/
+      )
+      await expect(badRes.json()).resolves.toMatchObject({
+        error: 'invalid_client'
+      })
+    })
+
+    it('issues a token via Basic auth when client_id and client_secret contain :, %, +, and non-ASCII characters', async () => {
+      const clientId = 'basic:id%20+test'
+      const clientSecret = 'sec:ret%25+café'
+      await db()
+        .insertInto('oauthClient')
+        .values({
+          id: crypto.randomUUID(),
+          clientId,
+          clientSecret: hashClientSecret(clientSecret),
+          name: 'Encoded Basic Client',
+          redirectUris: JSON.stringify([REDIRECT_URI]),
+          scopes: JSON.stringify(['read']),
+          clientCredentialsScopes: JSON.stringify(['read']),
+          grantTypes: JSON.stringify(['client_credentials']),
+          responseTypes: JSON.stringify(['code']),
+          tokenEndpointAuthMethod: 'client_secret_post',
+          disabled: false
+        })
+        .execute()
+
+      const res = await tokenRoutePost(
+        new NextRequest(`${BASE_URL}/oauth/token`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            authorization: basicHeader(clientId, clientSecret)
+          },
+          body: new URLSearchParams({
+            grant_type: 'client_credentials',
+            scope: 'read'
+          }).toString()
+        })
+      )
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { access_token?: string }
+      expect(body.access_token).toBeTruthy()
     })
   })
 })

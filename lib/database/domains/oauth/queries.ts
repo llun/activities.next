@@ -10,6 +10,7 @@ import type {
   GetAccountConnectedAppsParams,
   GetClientFromIdParams,
   GetOAuthAccessTokenByHashParams,
+  GetOAuthClientTokenEndpointAuthMethodParams,
   IsOAuthClientPKCERequiredParams,
   OAuthAccessTokenRecord,
   RevokeAccountConnectedAppParams,
@@ -98,6 +99,22 @@ export const isOAuthClientPKCERequired = async (
     .limit(1)
     .executeTakeFirst()
   return Boolean(row?.requirePKCE)
+}
+
+export const getOAuthClientTokenEndpointAuthMethod = async (
+  db: Db,
+  { clientId }: GetOAuthClientTokenEndpointAuthMethodParams
+): Promise<string | null | undefined> => {
+  // Narrow read beside isOAuthClientPKCERequired: avoids parsing JSON columns
+  // and distinguishes unknown client (undefined) from unset method (null).
+  const row = await db
+    .selectFrom('oauthClient')
+    .select('tokenEndpointAuthMethod')
+    .where('clientId', '=', clientId)
+    .limit(1)
+    .executeTakeFirst()
+  if (!row) return undefined
+  return row.tokenEndpointAuthMethod ?? null
 }
 
 export const countRecentAppRegistrations = async (
@@ -354,6 +371,7 @@ export const oauthQueries = {
   getClientFromId,
   getOAuthAccessTokenByHash,
   isOAuthClientPKCERequired,
+  getOAuthClientTokenEndpointAuthMethod,
   countRecentAppRegistrations,
   createOAuthClientRegistration,
   createOAuthAccessToken,

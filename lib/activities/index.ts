@@ -1070,6 +1070,10 @@ export const rejectFollow = async (
 const statusIdHash = (statusId: string) =>
   crypto.createHash('md5').update(statusId).digest('hex')
 
+// Shared by sendLike and sendUndoLike so an Undo always names the exact Like id.
+const likeActivityId = (actorId: string, statusId: string) =>
+  `${actorId}#likes/${statusIdHash(statusId)}`
+
 const publishInteractionDelivery = async ({
   span,
   inbox,
@@ -1125,7 +1129,7 @@ export const sendLike = async ({ currentActor, status }: LikeParams) =>
 
       const activity: LikeStatus = {
         '@context': ACTIVITY_STREAM_URL,
-        id: `${currentActor.id}#likes/${statusIdHash(status.id)}`,
+        id: likeActivityId(currentActor.id, status.id),
         type: 'Like',
         actor: currentActor.id,
         object: status.id
@@ -1240,13 +1244,14 @@ export const sendUndoLike = async ({ currentActor, status }: UndoLikeParams) =>
     async (span) => {
       if (isBlueskyInteractionTarget(status) || !status.actor?.inboxUrl) return
 
+      const likeId = likeActivityId(currentActor.id, status.id)
       const activity: UndoLike = {
         '@context': ACTIVITY_STREAM_URL,
-        id: `${currentActor.id}/#likes/${statusIdHash(status.id)}/undo`,
+        id: `${likeId}/undo`,
         type: 'Undo',
         actor: currentActor.id,
         object: {
-          id: `${currentActor.id}/#likes/${statusIdHash(status.id)}`,
+          id: likeId,
           type: 'Like',
           actor: currentActor.id,
           object: status.id

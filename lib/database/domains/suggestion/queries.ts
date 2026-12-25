@@ -6,6 +6,7 @@ import type {
   GetFriendsOfFriendsSuggestionsParams
 } from '@/lib/database/domains/suggestion/types'
 import type { Db } from '@/lib/database/kysely'
+import { isActorDiscoverable } from '@/lib/database/kysely/visibility/discoverable'
 import { isActorListedInScope } from '@/lib/database/kysely/visibility/domainScope'
 import { FollowStatus } from '@/lib/types/domain/follow'
 
@@ -28,6 +29,14 @@ export const getFriendsOfFriendsSuggestions = async (
         .onRef('f2.actorId', '=', 'f1.targetActorId')
         .on('f2.status', '=', FollowStatus.enum.Accepted)
     )
+    // Left join so bare follow-graph fixtures without actor rows still match;
+    // actors.id is unique, so mutual counts are never multiplied.
+    .leftJoin(
+      'actors as candidate_actors',
+      'candidate_actors.id',
+      'f2.targetActorId'
+    )
+    .where(isActorDiscoverable(db, 'candidate_actors'))
     .where('f1.actorId', '=', actorId)
     .where('f1.status', '=', FollowStatus.enum.Accepted)
     .where('f2.targetActorId', '<>', actorId)

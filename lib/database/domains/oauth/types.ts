@@ -76,6 +76,10 @@ export type IsOAuthClientPKCERequiredParams = {
   clientId: string
 }
 
+export type GetOAuthClientTokenEndpointAuthMethodParams = {
+  clientId: string
+}
+
 export type CountRecentAppRegistrationsParams = {
   // `app-registration:<source key>`, the `oauthClient.referenceId` every
   // registration from that source carries.
@@ -123,6 +127,12 @@ export interface OAuthDatabase {
   isOAuthClientPKCERequired(
     params: IsOAuthClientPKCERequiredParams
   ): Promise<boolean>
+  // The client's registered token_endpoint_auth_method, null when unset
+  // (which better-auth treats as client_secret_basic), or undefined when no
+  // client row exists.
+  getOAuthClientTokenEndpointAuthMethod(
+    params: GetOAuthClientTokenEndpointAuthMethodParams
+  ): Promise<string | null | undefined>
   // How many applications one registration source registered since `since`.
   countRecentAppRegistrations(
     params: CountRecentAppRegistrationsParams
