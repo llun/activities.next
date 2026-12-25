@@ -373,7 +373,7 @@ describe('shared inbox relationship route behaviour', () => {
       type: 'Accept',
       actor: FEDIVERSE_ACTORS.gotosocial.id,
       object: {
-        id: `https://llun.test/follows/${followId}`,
+        id: `https://llun.test/${followId}`,
         type: 'Follow',
         actor: ACTOR1_ID,
         object: FEDIVERSE_ACTORS.pixelfed.id

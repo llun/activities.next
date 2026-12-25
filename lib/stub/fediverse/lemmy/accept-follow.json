@@ -8,7 +8,7 @@
   "actor": "https://lemmy.test/c/tenforward",
   "to": ["https://llun.test/users/test1"],
   "object": {
-    "id": "https://llun.test/follows/11111111-1111-4111-8111-111111111111",
+    "id": "https://llun.test/11111111-1111-4111-8111-111111111111",
     "type": "Follow",
     "actor": "https://llun.test/users/test1",
     "object": "https://lemmy.test/c/tenforward"
