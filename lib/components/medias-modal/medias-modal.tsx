@@ -575,7 +575,7 @@ export const MediasModal: FC<Props> = ({
             aria-hidden={hasOverlayContent ? undefined : true}
             tabIndex={hasOverlayContent ? undefined : -1}
             className={cn(
-              'text-white hover:bg-white/20 hover:text-white max-[359px]:px-2',
+              'text-white hover:bg-white/20 hover:text-white max-[359px]:has-[>svg]:px-2',
               !hasOverlayContent && 'invisible'
             )}
           >
@@ -613,7 +613,7 @@ export const MediasModal: FC<Props> = ({
                 e.stopPropagation()
                 onEdit(currentIndex)
               }}
-              className="text-white hover:bg-white/20 hover:text-white max-md:px-2.5"
+              className="text-white hover:bg-white/20 hover:text-white max-md:has-[>svg]:px-2.5"
             >
               <Pencil className="h-5 w-5" aria-hidden="true" />
               <span className="max-md:sr-only">Edit</span>
@@ -623,7 +623,7 @@ export const MediasModal: FC<Props> = ({
             <Button
               asChild
               variant="ghost"
-              className="text-white hover:bg-white/20 hover:text-white max-md:px-2.5"
+              className="text-white hover:bg-white/20 hover:text-white max-md:has-[>svg]:px-2.5"
             >
               <a
                 href={fullSizeUrl}

@@ -91,6 +91,17 @@ describe('MediasModal full size', () => {
     expect(fullSize()).not.toBeInTheDocument()
   })
 
+  it('is not offered for an audio file', () => {
+    renderModal([
+      buildAttachment('1', {
+        mediaType: 'audio/mpeg',
+        url: 'https://activities.local/media/1.mp3'
+      })
+    ])
+
+    expect(fullSize()).not.toBeInTheDocument()
+  })
+
   it.each(['javascript:alert(1)', 'data:text/html,hello', ''])(
     'never links a remote attachment to %j',
     (url) => {
