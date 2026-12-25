@@ -2133,7 +2133,8 @@ ActivityPub objects are **JSON-LD**, so the same logical object can arrive in ma
     `toActivityPubObject` for fetch — so the rule binds every note-carrying surface, quote post or
     not.
   - **Both emitters build `content` through `getStatusWireContent` (`lib/utils/getStatusWireContent.ts`),**
-    converting stored Markdown with `convertMarkdownText` for local statuses (`isLocalActor`) so
+    converting stored Markdown with `convertMarkdownText` for local statuses (`isLocalActor`), with links on the
+    author's own served domain and the relative links of older stored posts made absolute, so
     fetched and delivered local Notes and poll Questions carry the same rendered HTML `content` (and
     matching `contentMap`), while stored remote statuses (such as replies embedded in `/replies`)
     keep their stored HTML unchanged (never sanitized on write; it is sanitized when read for display, the API or email).
