@@ -15,7 +15,7 @@ const db = () => testDb.db
 
 const KEPT: Record<string, string> = {
   'accounts.defaultActorId':
-    'the account outlives the profile; readers skip a missing default',
+    'the account outlives the profile; readers ignore a missing default',
   'actor_handles.actorId':
     'retired, never deleted: a deleted handle must not be registered again',
   'actor_migrations.targetActorId':
