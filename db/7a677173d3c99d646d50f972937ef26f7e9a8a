@@ -1,0 +1,31 @@
+lib/database/domains/actor/types.ts
+  s_7afa1c263a492e::t_2cca549d6772c8 29-30
+docs/maintenance.md
+  s_7afa1c263a492e::t_e188168d4f3479 1465
+app/(nosidebar)/oauth/token/route.ts
+  s_7afa1c263a492e::t_61d56f150a0683 44
+lib/database/domains/actor/writes.ts
+  s_7afa1c263a492e::t_59523e12799480 95,131
+app/(nosidebar)/oauth/token/route.test.ts
+  s_7afa1c263a492e::t_83c10e8d674ea8 1139-1166
+lib/actions/utils.ts
+  s_7afa1c263a492e::t_76d49a22496d61 151-153
+lib/actions/utils.test.ts
+  s_7afa1c263a492e::t_916df293231cc6 440-474
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "db7a677173d3c99d646d50f972937ef26f7e9a8a",
+  "prompts": {},
+  "sessions": {
+    "s_7afa1c263a492e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3a82f5eb-b4a3-4ac5-823c-f1f25e70a8f9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
