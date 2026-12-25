@@ -556,11 +556,14 @@ describe('the account search document follows the actor row', () => {
         discoverable: true
       })
 
-      await database.scheduleActorDeletion({
-        actorId: id,
-        scheduledAt: new Date()
-      })
-      if (method === 'startActorDeletion') {
+      if (method === 'scheduleActorDeletion') {
+        await database.scheduleActorDeletion({
+          actorId: id,
+          scheduledAt: new Date()
+        })
+      } else {
+        // Written past the queries, so only the start can re-index it.
+        await patchActor(id, { deletionStatus: 'scheduled' })
         await database.startActorDeletion({ actorId: id })
       }
 
