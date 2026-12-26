@@ -59,6 +59,32 @@ describe('FollowedTagDatabase', () => {
     })
   })
 
+  it('unfollows a tag stored before its key folded compatibility forms', async () => {
+    const testDb = createTestDatabase()
+    await testDb.prepare()
+    try {
+      const { database, db } = testDb
+      await database.migrate()
+      const name = '\uff46\uff4f\uff4f'
+      await db
+        .insertInto('followed_tags')
+        .values({
+          id: 'old-row',
+          actorId: ACTOR_ID,
+          name,
+          nameNormalized: name,
+          createdAt: new Date()
+        })
+        .execute()
+
+      const removed = await database.unfollowTag({ actorId: ACTOR_ID, name })
+      expect(removed?.id).toBe('old-row')
+      expect(await database.getFollowedTags({ actorId: ACTOR_ID })).toEqual([])
+    } finally {
+      await testDb.destroy()
+    }
+  })
+
   it('pages the window immediately newer than min_id, newest first', async () => {
     await withFreshDatabase(async (database) => {
       for (const name of ['first', 'second', 'third', 'fourth']) {

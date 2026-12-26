@@ -55,7 +55,9 @@ export const toActivityPubObject = (status: Status): Note | Question => {
       .filter((attachment) => !isFitnessAttachment(attachment))
       .map((attachment) => getDocumentFromAttachment(attachment)),
     tag: originalStatus.tags
-      .map((tag) => getMentionFromTag(tag) ?? getEmojiFromTag(tag))
+      .map(
+        (tag) => getMentionFromTag(tag, originalStatus) ?? getEmojiFromTag(tag)
+      )
       .filter((tag) => tag !== null),
     // Mirrors getNoteFromStatus so a fetched note hides the same media as a
     // delivered one.

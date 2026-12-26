@@ -32,6 +32,7 @@ import {
 } from '@/lib/database/kysely/visibility/domainScope'
 import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/potentiallyReadable'
 import { StatusType } from '@/lib/types/domain/status'
+import { MAX_HASHTAG_NAME_LENGTH } from '@/lib/utils/text/mastodonHashtag'
 
 type HashtagSearchAggregate = {
   name: string
@@ -201,7 +202,13 @@ const reindexHashtagSearchDocuments = async (db: Db, hashtags: string[]) => {
   // Sorted so concurrent refreshes take the row locks in the same order.
   const names = [
     ...new Set(
-      hashtags.map(normalizeHashtagSearchName).filter((name) => name.length > 0)
+      hashtags
+        .map(normalizeHashtagSearchName)
+        // A name stored before keys were checked can fold to one too long for
+        // the index (`ﷺ` is 18 characters).
+        .filter(
+          (name) => name.length > 0 && name.length <= MAX_HASHTAG_NAME_LENGTH
+        )
     )
   ].sort()
   if (names.length === 0) return
@@ -297,9 +304,14 @@ export const searchHashtags = async (
   db: Db,
   { q, limit, offset = 0, scope }: SearchHashtagsParams
 ): Promise<SearchHashtag[]> => {
+  // The index holds keys, which leave out marks a typed name has (`हिन्दी`).
+  const keys = q
+    .split(/[^\p{L}\p{M}\p{N}_·・\u200c]+/u)
+    .map(normalizeHashtagSearchName)
+    .join(' ')
   const documents = await searchDocuments(
     db,
-    { entityType: 'hashtag', q, limit, offset },
+    { entityType: 'hashtag', q: keys, limit, offset },
     // The index counts a tag across every domain, so a scoped search asks
     // whether a post this domain may list carries it.
     scope

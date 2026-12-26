@@ -1,18 +1,16 @@
 // The one rule that turns a subject name into a hashtag. Pure (no server
 // imports) so the server, which appends the tags to a post, and the client,
 // which shows the same tags, can never disagree.
-import { HASHTAG_REGEX } from '@/lib/utils/text/getHashtags'
 
 // A hashtag longer than this is a sentence, not a tag.
 const MAX_HASHTAG_LENGTH = 100
 
 /**
  * "Common Kingfisher" -> "CommonKingfisher"; "Eurasian Eagle-Owl" ->
- * "EurasianEagleOwl"; "Côte d'Ivoire" -> "CoteDIvoire". Diacritics are
- * stripped because the hashtag grammar this server extracts
- * (`HASHTAG_REGEX`) is ASCII-only. Returns null for a name with no usable
- * letter in it (a name written in a script the grammar does not cover), which
- * gets no hashtag rather than a broken one.
+ * "EurasianEagleOwl"; "Côte d'Ivoire" -> "CoteDIvoire". The tag stays ASCII,
+ * although a typed hashtag may use any script: posts already carry these tags
+ * and the gallery pages link by them. Returns null for a name with no ASCII
+ * letter in it (one written in another script), which gets no hashtag.
  */
 export const toSubjectHashtag = (subjectName: string): string | null => {
   const words = subjectName
@@ -30,8 +28,7 @@ export const toSubjectHashtag = (subjectName: string): string | null => {
     .join('')
     .slice(0, MAX_HASHTAG_LENGTH)
 
-  // The same test the extractor applies: at least one letter or underscore.
-  return new RegExp(HASHTAG_REGEX.source).test(` #${tag}`) ? tag : null
+  return /[A-Za-z]/.test(tag) ? tag : null
 }
 
 /**

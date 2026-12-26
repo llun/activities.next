@@ -1,5 +1,6 @@
 import type { AppendStatusHistoryRevision } from '@/lib/database/domains/status/types'
 import { Database } from '@/lib/database/types'
+import { normalizeHashtagName } from '@/lib/jobs/noteTags'
 import { toArchiveLoggableError } from '@/lib/services/accountArchive/redact'
 import type {
   ImportedAttachment,
@@ -14,6 +15,10 @@ import type { Status } from '@/lib/types/domain/status'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
 import { logger } from '@/lib/utils/logger'
 import { generatePublicId } from '@/lib/utils/publicId'
+import {
+  isHashtagName,
+  normalizeHashtagSearchName
+} from '@/lib/utils/text/mastodonHashtag'
 
 const createStatusAttachment = async ({
   database,
@@ -148,6 +153,14 @@ const appendStatusHistory = async (
   await database.appendStatusHistory({ statusId, revisions })
 }
 
+// A name that already is a hashtag stays as it was typed, marks included
+// (`#हिन्दी`, as a post written here stores it). Any other name is held to the
+// same rules as a remote note's.
+const getImportedHashtagName = (name: string): string => {
+  const typed = name.trim().replace(/^#+/, '').normalize('NFC')
+  return isHashtagName(typed) ? `#${typed}` : normalizeHashtagName(name)
+}
+
 const addTags = async (
   database: Database,
   statusId: string,
@@ -175,14 +188,19 @@ const addTags = async (
         })
       ]
     }
-    const key = `${tag.type}:${tag.name.toLowerCase()}:${tag.value}`
+    const isHashtag = tag.type === 'hashtag'
+    const name = isHashtag ? getImportedHashtagName(tag.name) : tag.name
+    if (isHashtag && !name) return []
+    const key = isHashtag
+      ? `hashtag:${normalizeHashtagSearchName(name)}`
+      : `${tag.type}:${name.toLowerCase()}:${tag.value}`
     if (seen.has(key)) return []
     seen.add(key)
     return [
       database.createTag({
         statusId,
         type: tag.type,
-        name: tag.name,
+        name,
         value: tag.value
       })
     ]

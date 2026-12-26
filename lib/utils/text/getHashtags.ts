@@ -1,7 +1,10 @@
+import { readHashtags } from '@/lib/utils/text/convertMarkdownText'
+import {
+  MAX_HASHTAG_NAME_LENGTH,
+  getHashtagUrl,
+  normalizeHashtagSearchName
+} from '@/lib/utils/text/mastodonHashtag'
 import { withWebScheme } from '@/lib/utils/webScheme'
-
-export const HASHTAG_REGEX =
-  /(?:^|[\s>])#([a-zA-Z0-9_]*[a-zA-Z_][a-zA-Z0-9_]*)/g
 
 interface ExtractedHashtag {
   name: string
@@ -9,18 +12,21 @@ interface ExtractedHashtag {
 }
 
 export const getHashtags = (text: string, host: string): ExtractedHashtag[] => {
+  if (!text.includes('#')) return []
   const baseURL = withWebScheme(host)
-  const seen = new Set<string>()
-  const hashtags: ExtractedHashtag[] = []
-  for (const match of text.matchAll(HASHTAG_REGEX)) {
-    const tag = match[1]
-    const lower = tag.toLowerCase()
-    if (seen.has(lower)) continue
-    seen.add(lower)
-    hashtags.push({
-      name: `#${tag}`,
-      value: `${baseURL}/tags/${lower}`
+  const hashtags = new Map<string, ExtractedHashtag>()
+  for (const tag of readHashtags(text)) {
+    const key = normalizeHashtagSearchName(tag)
+    if (hashtags.has(key)) continue
+    const url = getHashtagUrl(baseURL, tag)
+    hashtags.set(key, {
+      name: `#${tag.normalize('NFC')}`,
+      // Percent-encoding makes one letter up to 12 characters, so a long name's
+      // address may not fit `tags.value`. It is stored without one, and the
+      // address is built from the name where it is needed (getMentionFromTag,
+      // getHashtagsFromTags).
+      value: url.length > MAX_HASHTAG_NAME_LENGTH ? '' : url
     })
   }
-  return hashtags
+  return [...hashtags.values()]
 }

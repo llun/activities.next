@@ -1508,7 +1508,7 @@ describe('proxy', () => {
       )
     })
 
-    it.each(['/@alice.rss@public.example.com', '/@..rss', '/tags/日本語.rss'])(
+    it.each(['/@alice.rss@public.example.com', '/@..rss', '/tags/123.rss'])(
       'does not treat %s as a feed',
       async (pathname) => {
         const response = await proxy(

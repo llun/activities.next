@@ -54,6 +54,15 @@ describe('FeaturedTagsBlock', () => {
     expect(cyclingChip).toHaveTextContent('74')
   })
 
+  it('links a tag in any script by its encoded address', () => {
+    render(<FeaturedTagsBlock tags={[buildTag({ name: 'ค่ำ' })]} />)
+
+    expect(screen.getByRole('link', { name: /#ค่ำ/ })).toHaveAttribute(
+      'href',
+      '/tags/%E0%B8%84%E0%B9%88%E0%B8%B3'
+    )
+  })
+
   it('renders a non-renderable tag name as a non-link chip', () => {
     // A name the /tags/<name> route can't render (all-numeric here) would 404,
     // so it shows as a plain chip instead of a broken link.

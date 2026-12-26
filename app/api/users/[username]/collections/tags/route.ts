@@ -2,6 +2,7 @@ import { OnlyLocalUserGuard } from '@/lib/services/guards/OnlyLocalUserGuard'
 import { activityPubResponse } from '@/lib/utils/activityPubContentNegotiation'
 import { getLocalActorFeaturedTagsCollectionId } from '@/lib/utils/activitypubId'
 import { ACTIVITY_STREAM_URL } from '@/lib/utils/activitystream'
+import { getHashtagUrl } from '@/lib/utils/text/mastodonHashtag'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 export const GET = traceApiRoute(
@@ -14,9 +15,7 @@ export const GET = traceApiRoute(
       // how it's fetched. https://docs.joinmastodon.org/spec/activitypub/#Hashtag
       const orderedItems = tags.map((tag) => ({
         type: 'Hashtag',
-        href: `https://${actor.domain}/tags/${encodeURIComponent(
-          tag.name.toLowerCase()
-        )}`,
+        href: getHashtagUrl(`https://${actor.domain}`, tag.name),
         name: `#${tag.name}`
       }))
 

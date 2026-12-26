@@ -3,6 +3,7 @@ import {
   MAX_SEARCH_QUERY_TOKENS,
   MAX_SEARCH_TOKEN_LENGTH
 } from '@/lib/utils/searchQueryLimits'
+import { normalizeHashtagSearchName } from '@/lib/utils/text/mastodonHashtag'
 
 // Pure helpers shared by the search queries, featured tags and trends.
 
@@ -37,10 +38,13 @@ export const normalizeSearchText = (value: string) =>
   foldSearchText(value).replace(/\s+/g, ' ').trim()
 
 // The folded words of `value` in order, repeats kept (a phrase needs them),
-// each cut to MAX_SEARCH_TOKEN_LENGTH characters.
+// each cut to MAX_SEARCH_TOKEN_LENGTH characters. A mark after a letter (a Thai
+// tone, a Hindi vowel) and a zero-width non-joiner between letters (Persian
+// `می‌خواهم`) are part of their word, as PostgreSQL's parser indexes them: split
+// there, the word finds nothing.
 export const getSearchWords = (value: string): string[] =>
   foldSearchText(value.trim())
-    .match(/[\p{L}\p{N}_]+/gu)
+    .match(/[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_]|\u200c(?=[\p{L}\p{N}_]))*/gu)
     ?.map((token) => token.slice(0, MAX_SEARCH_TOKEN_LENGTH)) ?? []
 
 // At most MAX_SEARCH_QUERY_TOKENS distinct tokens, each cut to
@@ -54,10 +58,8 @@ export const getSearchTokens = (value: string): string[] =>
 export const escapeLikePattern = (value: string) =>
   value.replace(/[\\%_]/g, '\\$&')
 
-// A hashtag's name as search, featured tags and trends key it: trimmed, without
-// its leading `#`s, lowercased.
-export const normalizeHashtagSearchName = (hashtag: string) =>
-  hashtag.trim().replace(/^#+/, '').toLowerCase()
+// A hashtag's name as search, featured tags and trends key it.
+export { normalizeHashtagSearchName }
 
 // tags.nameNormalized holds a hashtag as `#name` or, in older rows, `name`;
 // these are the values to look it up by.

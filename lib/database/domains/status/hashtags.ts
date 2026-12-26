@@ -344,7 +344,9 @@ export const createTag = async (
       name: data.name,
       value: data.value,
       ...(type === 'hashtag'
-        ? { nameNormalized: `#${normalizeHashtagSearchName(name)}` }
+        ? {
+            nameNormalized: `#${normalizeHashtagSearchName(name)}`
+          }
         : undefined),
       createdAt: currentTime,
       updatedAt: currentTime
