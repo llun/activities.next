@@ -1,0 +1,42 @@
+lib/database/domains/search/hashtags.ts
+  s_ffa688e856302e::t_62b14f93a85163 308-311
+lib/services/accountImport/createImportedStatus.test.ts
+  s_ffa688e856302e::t_054f8fe0389318 367-369,377-379
+lib/database/domains/search/rows.ts
+  s_ffa688e856302e::t_7065e54148e0f8 42-44
+docs/maintenance.md
+  s_ffa688e856302e::t_7065e54148e0f8 540
+lib/components/settings/profile/FeaturedTagsSection.tsx
+  s_ffa688e856302e::t_62b14f93a85163 211
+lib/database/domains/search/rows.test.ts
+  s_ffa688e856302e::t_7065e54148e0f8 64
+lib/database/kysely/dialect.ts
+  s_ffa688e856302e::t_7065e54148e0f8 209
+  s_ffa688e856302e::t_62b14f93a85163 210
+lib/database/domains/search/searchHashtags.test.ts
+  s_ffa688e856302e::t_7065e54148e0f8 50-59,61-78,80-83,85
+  s_ffa688e856302e::t_054f8fe0389318 60,79,84,86
+docs/mastodon-api-compatibility.md
+  s_ffa688e856302e::t_7065e54148e0f8 2408
+lib/actions/createNote.test.ts
+  s_ffa688e856302e::t_7065e54148e0f8 129
+  s_ffa688e856302e::t_4c0d107de8b806 128
+lib/services/accountImport/createImportedStatus.ts
+  s_ffa688e856302e::t_62b14f93a85163 18-21,156-162,191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "26052e8e6b7fe4691ebb162b44e0fccd01ba7de2",
+  "prompts": {},
+  "sessions": {
+    "s_ffa688e856302e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0a91ddbc-5c72-4db6-8211-97dcdec7bbab",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
