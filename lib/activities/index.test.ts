@@ -899,6 +899,34 @@ describe('activities', () => {
       expect(body.object.type).toEqual('Like')
     })
 
+    it('uses the exact Like activity id from sendLike for the Undo id and embedded object', async () => {
+      if (!actor1) fail('Actor1 is required')
+      const statusActor = {
+        id: 'https://somewhere.test/actors/author',
+        inboxUrl: 'https://somewhere.test/actors/author/inbox'
+      }
+      const status = {
+        id: 'https://somewhere.test/statuses/liked-and-unliked',
+        actor: statusActor
+      }
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await sendLike({ currentActor: actor1, status: status as any })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const likeBody = JSON.parse((fetchMock.mock.lastCall as any)[1].body)
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await sendUndoLike({ currentActor: actor1, status: status as any })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const undoBody = JSON.parse((fetchMock.mock.lastCall as any)[1].body)
+
+      expect(likeBody.id).toMatch(
+        new RegExp(`^${actor1.id}#likes/[0-9a-f]{32}$`)
+      )
+      expect(undoBody.object.id).toBe(likeBody.id)
+      expect(undoBody.id).toBe(`${likeBody.id}/undo`)
+    })
+
     it('does nothing when status has no actor', async () => {
       if (!actor1) fail('Actor1 is required')
       const status = {

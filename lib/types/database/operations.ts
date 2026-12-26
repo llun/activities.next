@@ -812,6 +812,7 @@ export type {
   ExtendOAuthAccessTokenParams,
   GetAccountConnectedAppsParams,
   GetOAuthAccessTokenByHashParams,
+  GetOAuthClientTokenEndpointAuthMethodParams,
   IsOAuthClientPKCERequiredParams,
   OAuthAccessTokenRecord,
   OAuthDatabase,

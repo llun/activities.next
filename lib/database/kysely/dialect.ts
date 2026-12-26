@@ -138,6 +138,18 @@ export const jsonFlagIsTrue = (db: Db, column: string, key: string) =>
     ? sql<SqlBool>`json_extract(${sql.ref(column)}, ${sql.lit(`$.${key}`)}) = 1`
     : sql<SqlBool>`(${sql.ref(column)}::jsonb ->> ${sql.lit(key)}) = 'true'`
 
+// Whether a boolean property of a JSON column is not explicitly `false` (so
+// `true`, missing, null, non-boolean, non-object, malformed JSON, or NULL
+// column all match). `json_valid` guards SQLite against malformed text so it
+// never throws, and `json_type` distinguishes JSON false from 0 or "false".
+// PostgreSQL's `jsonb -> key` returns NULL on non-objects and compares
+// strictly against `'false'::jsonb`. `key` is spliced in as a literal, so it
+// must be a fixed name.
+export const jsonFlagIsNotFalse = (db: Db, column: string, key: string) =>
+  getDialectName(db) === 'sqlite'
+    ? sql<SqlBool>`(case when json_valid(${sql.ref(column)}) = 1 then json_type(${sql.ref(column)}, ${sql.lit(`$.${key}`)}) is not 'false' else 1 end)`
+    : sql<SqlBool>`((${sql.ref(column)}::jsonb -> ${sql.lit(key)}) is distinct from 'false'::jsonb)`
+
 // The hashtag name in `column` (a qualified tags.nameNormalized reference)
 // with its leading `#`s stripped and lowercased, so a tag stored as `name` and
 // one stored as `#name` group and match as one: ltrim() on SQLite, trim(leading)

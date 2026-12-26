@@ -10,6 +10,7 @@ import {
   getDialectName,
   inIntegerList,
   inTextList,
+  jsonFlagIsNotFalse,
   jsonFlagIsTrue,
   jsonText,
   normalizedHashtagName,
@@ -183,6 +184,33 @@ describe('jsonFlagIsTrue', () => {
     expect(compiled.sql).toBe(item.sql)
     expect(compiled.parameters).toEqual([])
   })
+})
+
+describe('jsonFlagIsNotFalse', () => {
+  it.each([
+    {
+      name: 'sqlite',
+      instance: sqlite,
+      sql: `select "actors"."id" from "actors" where (case when json_valid("actors"."settings") = 1 then json_type("actors"."settings", '$.discoverable') is not 'false' else 1 end)`
+    },
+    {
+      name: 'postgres',
+      instance: postgres,
+      sql: `select "actors"."id" from "actors" where (("actors"."settings"::jsonb -> 'discoverable') is distinct from 'false'::jsonb)`
+    }
+  ])(
+    'matches when a JSON boolean flag is not explicitly false ($name)',
+    (item) => {
+      const db = item.instance
+      const compiled = db
+        .selectFrom('actors')
+        .select('actors.id')
+        .where(jsonFlagIsNotFalse(db, 'actors.settings', 'discoverable'))
+        .compile()
+      expect(compiled.sql).toBe(item.sql)
+      expect(compiled.parameters).toEqual([])
+    }
+  )
 })
 
 describe('inIntegerList', () => {

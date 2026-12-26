@@ -148,6 +148,9 @@ export const getPersistableProfile = (person: ActivityPubActor) => {
     ...(headerImageUrl ? { headerImageUrl } : {}),
     // ActivityStreams treats an absent flag as "does not require approval".
     manuallyApprovesFollowers: person.manuallyApprovesFollowers ?? false,
+    // Only an explicit `false` opts out, so an absent flag stays discoverable
+    // and a refresh that drops the flag opts the actor back in.
+    discoverable: person.discoverable !== false,
     // Mastodon's opt-in to full-text search of the actor's public posts; an
     // absent flag is "no", so a refresh that drops it opts the actor out.
     indexable: person.indexable === true,

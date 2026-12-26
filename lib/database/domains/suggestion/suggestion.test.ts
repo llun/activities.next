@@ -1,4 +1,8 @@
-import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { getDialectName } from '@/lib/database/kysely/dialect'
+import {
+  type TestDatabase,
+  createTestDatabase
+} from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import { FollowStatus } from '@/lib/types/domain/follow'
 
@@ -11,14 +15,14 @@ const ACTOR_E_ID = 'https://suggestions.test/users/actorE'
 const ACTOR_F_ID = 'https://suggestions.test/users/actorF'
 
 const withFreshDatabase = async (
-  test: (database: Database) => Promise<void>
+  test: (database: Database, db: TestDatabase['db']) => Promise<void>
 ) => {
   // Each test starts from an empty, migrated database.
   const testDb = createTestDatabase()
   await testDb.prepare()
   await testDb.database.migrate()
   try {
-    await test(testDb.database)
+    await test(testDb.database, testDb.db)
   } finally {
     await testDb.destroy()
   }
@@ -273,6 +277,183 @@ describe('getFriendsOfFriendsSuggestions', () => {
         limit: 1
       })
       expect(suggestions).toEqual([{ targetActorId: ACTOR_C_ID, mutuals: 2 }])
+    })
+  })
+
+  it('excludes local and remote candidates with discoverable=false while keeping true, unset, null, and non-false settings', async () => {
+    await withFreshDatabase(async (database, db) => {
+      const insertCandidate = async (
+        id: string,
+        {
+          domain,
+          privateKey,
+          settings
+        }: {
+          domain: string
+          privateKey: string | null
+          settings: string | null
+        }
+      ) => {
+        const username = id.split('/').pop()!
+        await db
+          .insertInto('actors')
+          .values({
+            id,
+            username,
+            domain,
+            publicKey: `pub-${username}`,
+            privateKey,
+            settings
+          })
+          .execute()
+        await createFollow(database, ACTOR_A_ID, id)
+      }
+
+      await createFollow(database, ACTOR1_ID, ACTOR_A_ID)
+
+      const localHidden = 'https://suggestions.test/users/local-hidden'
+      const localShown = 'https://suggestions.test/users/local-shown'
+      const localUnset = 'https://suggestions.test/users/local-unset'
+      const localNull = 'https://suggestions.test/users/local-null'
+      const remoteHidden = 'https://remote.test/users/remote-hidden'
+      const remoteShown = 'https://remote.test/users/remote-shown'
+      const remoteUnset = 'https://remote.test/users/remote-unset'
+      const remoteNull = 'https://remote.test/users/remote-null'
+      const remoteStringFalse = 'https://remote.test/users/remote-str-false'
+      const remoteZero = 'https://remote.test/users/remote-zero'
+      const remoteScalar = 'https://remote.test/users/remote-scalar'
+      const remoteMalformed = 'https://remote.test/users/remote-malformed'
+
+      await insertCandidate(localHidden, {
+        domain: 'suggestions.test',
+        privateKey: 'priv-local-hidden',
+        settings: JSON.stringify({ discoverable: false })
+      })
+      await insertCandidate(localShown, {
+        domain: 'suggestions.test',
+        privateKey: 'priv-local-shown',
+        settings: JSON.stringify({ discoverable: true })
+      })
+      await insertCandidate(localUnset, {
+        domain: 'suggestions.test',
+        privateKey: 'priv-local-unset',
+        settings: JSON.stringify({})
+      })
+      await insertCandidate(localNull, {
+        domain: 'suggestions.test',
+        privateKey: 'priv-local-null',
+        settings: null
+      })
+      await insertCandidate(remoteHidden, {
+        domain: 'remote.test',
+        privateKey: null,
+        settings: JSON.stringify({ discoverable: false })
+      })
+      await insertCandidate(remoteShown, {
+        domain: 'remote.test',
+        privateKey: null,
+        settings: JSON.stringify({ discoverable: true })
+      })
+      await insertCandidate(remoteUnset, {
+        domain: 'remote.test',
+        privateKey: null,
+        settings: JSON.stringify({})
+      })
+      await insertCandidate(remoteNull, {
+        domain: 'remote.test',
+        privateKey: null,
+        settings: null
+      })
+      await insertCandidate(remoteStringFalse, {
+        domain: 'remote.test',
+        privateKey: null,
+        settings: JSON.stringify({ discoverable: 'false' })
+      })
+      await insertCandidate(remoteZero, {
+        domain: 'remote.test',
+        privateKey: null,
+        settings: JSON.stringify({ discoverable: 0 })
+      })
+      await insertCandidate(remoteScalar, {
+        domain: 'remote.test',
+        privateKey: null,
+        settings: '123'
+      })
+      if (getDialectName(db) === 'sqlite') {
+        await insertCandidate(remoteMalformed, {
+          domain: 'remote.test',
+          privateKey: null,
+          settings: 'not-json'
+        })
+      }
+
+      const suggestions = await database.getFriendsOfFriendsSuggestions({
+        actorId: ACTOR1_ID,
+        limit: 20
+      })
+      const ids = suggestions.map((row) => row.targetActorId)
+      expect(ids).not.toContain(localHidden)
+      expect(ids).not.toContain(remoteHidden)
+      expect(ids).toEqual(
+        expect.arrayContaining([
+          localShown,
+          localUnset,
+          localNull,
+          remoteShown,
+          remoteUnset,
+          remoteNull,
+          remoteStringFalse,
+          remoteZero,
+          remoteScalar,
+          ...(getDialectName(db) === 'sqlite' ? [remoteMalformed] : [])
+        ])
+      )
+    })
+  })
+
+  it('returns a full page when non-discoverable accounts have more mutuals than visible ones', async () => {
+    await withFreshDatabase(async (database, db) => {
+      const friend1 = 'https://suggestions.test/users/f1'
+      const friend2 = 'https://suggestions.test/users/f2'
+      const friend3 = 'https://suggestions.test/users/f3'
+      const hiddenTop1 = 'https://suggestions.test/users/hidden-top-1'
+      const hiddenTop2 = 'https://suggestions.test/users/hidden-top-2'
+      const visible1 = 'https://suggestions.test/users/visible-1'
+      const visible2 = 'https://suggestions.test/users/visible-2'
+
+      for (const id of [hiddenTop1, hiddenTop2, visible1, visible2]) {
+        const username = id.split('/').pop()!
+        await db
+          .insertInto('actors')
+          .values({
+            id,
+            username,
+            domain: 'suggestions.test',
+            publicKey: `pub-${username}`,
+            settings: JSON.stringify({
+              discoverable: !username.startsWith('hidden')
+            })
+          })
+          .execute()
+      }
+
+      for (const friend of [friend1, friend2, friend3]) {
+        await createFollow(database, ACTOR1_ID, friend)
+        await createFollow(database, friend, hiddenTop1)
+        await createFollow(database, friend, hiddenTop2)
+      }
+      await createFollow(database, friend1, visible1)
+      await createFollow(database, friend2, visible1)
+      await createFollow(database, friend1, visible2)
+
+      const suggestions = await database.getFriendsOfFriendsSuggestions({
+        actorId: ACTOR1_ID,
+        limit: 2
+      })
+      expect(suggestions).toEqual([
+        { targetActorId: visible1, mutuals: 2 },
+        { targetActorId: visible2, mutuals: 1 }
+      ])
     })
   })
 })

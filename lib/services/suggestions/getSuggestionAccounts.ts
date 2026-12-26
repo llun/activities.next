@@ -25,10 +25,10 @@ interface GetSuggestionAccountsParams {
 
 /**
  * Resolve the ranked friends-of-friends follow suggestions for `actorId` into
- * Mastodon accounts. Block (either direction) and mute filtering is applied in
- * SQL by `getFriendsOfFriendsSuggestions`, so the candidate list already
- * excludes hidden accounts; this layer only hydrates the accounts and preserves
- * the candidate ranking.
+ * Mastodon accounts. Block (either direction), mute, and `discoverable: false`
+ * filtering is applied in SQL by `getFriendsOfFriendsSuggestions`, so the
+ * candidate list already excludes hidden accounts; this layer only hydrates
+ * the accounts and preserves the candidate ranking.
  */
 export const getSuggestionAccounts = async ({
   database,

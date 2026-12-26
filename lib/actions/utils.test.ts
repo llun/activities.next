@@ -437,6 +437,41 @@ describe('recordActorIfNeeded', () => {
     ).resolves.toMatchObject({ indexable: true })
   })
 
+  it('leaves a remote account that turned discovery off out of the directory', async () => {
+    const actorId = 'https://remote-discoverable.test/users/alice'
+    const isListed = async () =>
+      (
+        await database.getLocalMastodonActors({
+          localDomain: 'llun.test',
+          local: false,
+          limit: 200,
+          offset: 0,
+          order: 'new'
+        })
+      ).some(({ url }) => url.includes('remote-discoverable.test'))
+
+    mockGetActorPerson.mockResolvedValue(
+      mockPerson(actorId, { discoverable: false })
+    )
+    const created = await recordActorIfNeeded({ actorId, database })
+    expect(created).not.toBeNull()
+    await expect(database.getActorSettings({ actorId })).resolves.toMatchObject(
+      { discoverable: false }
+    )
+    await expect(isListed()).resolves.toBe(false)
+
+    // An absent flag counts as on.
+    mockGetActorPerson.mockResolvedValue(mockPerson(actorId))
+    await recordActorIfNeeded({ actorId, database, forceRefresh: true })
+    await expect(isListed()).resolves.toBe(true)
+
+    mockGetActorPerson.mockResolvedValue(
+      mockPerson(actorId, { discoverable: false })
+    )
+    await recordActorIfNeeded({ actorId, database, forceRefresh: true })
+    await expect(isListed()).resolves.toBe(false)
+  })
+
   it('does not store a followers URL from another origin', async () => {
     const actorId = 'https://remote-followers.test/users/alice'
     mockGetActorPerson.mockResolvedValue(

@@ -230,6 +230,51 @@ describe('isOAuthClientPKCERequired', () => {
   })
 })
 
+describe('getOAuthClientTokenEndpointAuthMethod', () => {
+  const setAuthMethod = (
+    clientId: string,
+    tokenEndpointAuthMethod: string | null
+  ) =>
+    db()
+      .updateTable('oauthClient')
+      .set({ tokenEndpointAuthMethod })
+      .where('clientId', '=', clientId)
+      .execute()
+
+  it('returns the stored auth method, null when unset, and undefined for an unknown client', async () => {
+    await setAuthMethod(CLIENT_ID, 'client_secret_post')
+    await setAuthMethod(OTHER_CLIENT_ID, null)
+
+    await expect(
+      database.getOAuthClientTokenEndpointAuthMethod({ clientId: CLIENT_ID })
+    ).resolves.toBe('client_secret_post')
+    await expect(
+      database.getOAuthClientTokenEndpointAuthMethod({
+        clientId: OTHER_CLIENT_ID
+      })
+    ).resolves.toBeNull()
+    await expect(
+      database.getOAuthClientTokenEndpointAuthMethod({
+        clientId: 'not-registered'
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  it('reads none and client_secret_basic without parsing client JSON columns', async () => {
+    await setAuthMethod(CLIENT_ID, 'client_secret_basic')
+    await setAuthMethod(OTHER_CLIENT_ID, 'none')
+
+    await expect(
+      database.getOAuthClientTokenEndpointAuthMethod({ clientId: CLIENT_ID })
+    ).resolves.toBe('client_secret_basic')
+    await expect(
+      database.getOAuthClientTokenEndpointAuthMethod({
+        clientId: OTHER_CLIENT_ID
+      })
+    ).resolves.toBe('none')
+  })
+})
+
 describe('countRecentAppRegistrations', () => {
   const REFERENCE = 'app-registration:203.0.113.7'
   const SINCE = Date.UTC(2026, 5, 7, 8, 0, 0)
