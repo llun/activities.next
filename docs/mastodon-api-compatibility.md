@@ -2405,7 +2405,7 @@ domain)` index and the ledger arm of `isUsernameExists` fold casing at every
     while a mark with no composed form goes, as in Mastodon's display name: `हिन्दी` becomes
     `हिनदी`, `foo-bar` becomes `foobar` and `x²` becomes `x`. What remains must be word characters
     and separators, with the same shape rule as Mastodon: `1_1` and `foo_` are valid, and only `·`,
-    `・` and ZWNJ cannot end a name (Persian `می‌خواهم` is accepted; `foo·` and `12_` are not). The
+    `・` and ZWNJ cannot end a name (Persian `می‌خواهم` is accepted; `foo·`, `12_` and `_` are not). The
     check runs as a single linear pass instead of Mastodon's backtracking regex, and like Mastodon it
     is applied to the name and to its folded form (NFKC plus lowercase of the raw name, with invalid
     characters stripped afterwards), so a name such as `abcŀ`, which folds to `abcl·`, is skipped.

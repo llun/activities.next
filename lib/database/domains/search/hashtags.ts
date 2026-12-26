@@ -305,7 +305,10 @@ export const searchHashtags = async (
   { q, limit, offset = 0, scope }: SearchHashtagsParams
 ): Promise<SearchHashtag[]> => {
   // The index holds keys, which leave out marks a typed name has (`हिन्दी`).
-  const keys = q.split(/\s+/).map(normalizeHashtagSearchName).join(' ')
+  const keys = q
+    .split(/[^\p{L}\p{M}\p{N}_·・\u200c]+/u)
+    .map(normalizeHashtagSearchName)
+    .join(' ')
   const documents = await searchDocuments(
     db,
     { entityType: 'hashtag', q: keys, limit, offset },

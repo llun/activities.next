@@ -208,7 +208,7 @@ export const FeaturedTagsSection: FC<{
     if (submitting) return
     const name = raw.trim().replace(/^#+/, '')
     if (!name) return
-    // The limit counts the `#` the name is stored with.
+    // A post stores the name behind its `#`, which takes one character.
     if (name.length >= MAX_HASHTAG_NAME_LENGTH) {
       setMessage({
         tone: 'error',

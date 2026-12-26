@@ -47,6 +47,43 @@ describe('SearchDatabase hashtags', () => {
     }
   })
 
+  it.each([
+    'caf\u00e9-bar',
+    'caf\u00e9, bar',
+    '#caf\u00e9 #bar',
+    'BAR caf\u00e9'
+  ])('finds a tag by the words of %s', async (q) => {
+    const testDb = createTestDatabase()
+    const { database } = testDb
+    const actorId = 'https://remote.test/users/alice'
+    const statusId = `${actorId}/statuses/words`
+
+    try {
+      await testDb.prepare()
+      await database.migrate()
+      await createSearchActor(database, { id: actorId, username: 'alice' })
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId,
+        to: [ACTIVITY_STREAM_PUBLIC_COMPACT],
+        cc: [],
+        text: 'Coffee'
+      })
+      await database.createTag({
+        statusId,
+        type: 'hashtag',
+        name: '#Caf\u00e9_Bar',
+        value: ''
+      })
+
+      const found = await database.searchHashtags({ q, limit: 5 })
+      expect(found.map(({ name }) => name)).toEqual(['caf\u00e9_bar'])
+    } finally {
+      await testDb.destroy()
+    }
+  })
+
   it('indexes public hashtags and returns Mastodon tag-shaped results', async () => {
     const testDb = createTestDatabase()
     const { database } = testDb

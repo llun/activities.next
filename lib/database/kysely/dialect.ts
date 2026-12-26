@@ -206,7 +206,8 @@ export const epochMilliseconds = (
 // What a full-text match asks of a document's text: every term as a word
 // prefix, every phrase as consecutive whole words, and none of the excluded
 // words or phrases. Every token must be non-empty and made of letters, marks,
-// digits and underscores (getSearchWords() and getSearchTokens() guarantee it):
+// digits, underscores and zero-width non-joiners (getSearchWords() and
+// getSearchTokens() guarantee it):
 // tokens are written into the match syntax, not escaped, and nothing else the
 // user typed ever is.
 export type FullTextQuery = {

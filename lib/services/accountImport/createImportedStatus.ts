@@ -15,7 +15,10 @@ import type { Status } from '@/lib/types/domain/status'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
 import { logger } from '@/lib/utils/logger'
 import { generatePublicId } from '@/lib/utils/publicId'
-import { normalizeHashtagSearchName } from '@/lib/utils/text/mastodonHashtag'
+import {
+  isHashtagName,
+  normalizeHashtagSearchName
+} from '@/lib/utils/text/mastodonHashtag'
 
 const createStatusAttachment = async ({
   database,
@@ -150,6 +153,13 @@ const appendStatusHistory = async (
   await database.appendStatusHistory({ statusId, revisions })
 }
 
+// This app's own export holds a hashtag as it was typed, marks included
+// (`#हिन्दी`). Any other name is held to the same rules as a remote note's.
+const getImportedHashtagName = (name: string): string => {
+  const typed = name.trim().replace(/^#+/, '').normalize('NFC')
+  return isHashtagName(typed) ? `#${typed}` : normalizeHashtagName(name)
+}
+
 const addTags = async (
   database: Database,
   statusId: string,
@@ -177,9 +187,8 @@ const addTags = async (
         })
       ]
     }
-    // An archive's hashtag is held to the same rules as a remote note's.
     const isHashtag = tag.type === 'hashtag'
-    const name = isHashtag ? normalizeHashtagName(tag.name) : tag.name
+    const name = isHashtag ? getImportedHashtagName(tag.name) : tag.name
     if (isHashtag && !name) return []
     const key = isHashtag
       ? `hashtag:${normalizeHashtagSearchName(name)}`

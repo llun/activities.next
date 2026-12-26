@@ -364,6 +364,9 @@ describe('createImportedStatus', () => {
         tags: [
           hashtag('#Kr\u00e4he'),
           hashtag('#kra\u0308he'),
+          // As this app exports it: the marks are part of the shown name.
+          hashtag('#हिन्दी'),
+          hashtag('#foo-bar'),
           // Fits the column, but its key is 18 times as long.
           hashtag(`#${'\ufdfa'.repeat(100)}`),
           hashtag('#123')
@@ -371,7 +374,9 @@ describe('createImportedStatus', () => {
       })
     )
     const tags = await database.getTags({ statusId: created.id })
-    expect(tags.map((tag) => tag.name)).toEqual(['#Kr\u00e4he'])
+    expect(tags.map((tag) => tag.name).sort()).toEqual(
+      ['#Kr\u00e4he', '#foobar', '#हिन्दी'].sort()
+    )
   })
 
   it('discards a status a crash left half-written and writes it again fully', async () => {
