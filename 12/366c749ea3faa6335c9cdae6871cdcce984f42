@@ -1,0 +1,19 @@
+lib/services/accountImport/createImportedStatus.ts
+  s_ffa688e856302e::t_3c0180d3e5b8ce 156-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "12366c749ea3faa6335c9cdae6871cdcce984f42",
+  "prompts": {},
+  "sessions": {
+    "s_ffa688e856302e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0a91ddbc-5c72-4db6-8211-97dcdec7bbab",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
