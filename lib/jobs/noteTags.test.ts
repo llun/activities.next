@@ -102,6 +102,24 @@ describe('planNoteTags', () => {
       ['#four', '']
     ])
   })
+
+  it('keeps one tag for every spelling the counters and pages count as one', () => {
+    const planned = planNoteTags(
+      note(
+        [
+          '#\uff46\uff4f\uff4f',
+          '#foo',
+          '#FOO',
+          '#Eisvögel',
+          '#eisvo\u0308gel'
+        ].map((name) => ({ type: 'Hashtag', name }))
+      )
+    )
+    expect(planned.map((tag) => tag.name)).toEqual([
+      '#\uff46\uff4f\uff4f',
+      '#Eisvögel'
+    ])
+  })
 })
 
 describe('storePlannedTags', () => {

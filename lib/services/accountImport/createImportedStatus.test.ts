@@ -351,6 +351,29 @@ describe('createImportedStatus', () => {
     expect(danglingTags).toHaveLength(0)
   })
 
+  it('stores each hashtag once and leaves out one no page could show', async () => {
+    const hashtag = (name: string) => ({
+      type: 'hashtag' as const,
+      name,
+      value: ''
+    })
+    const created = await createImportedStatus(
+      database,
+      actor,
+      makeInput('018d0000-0000-7000-8000-000000000015', {
+        tags: [
+          hashtag('#Kr\u00e4he'),
+          hashtag('#kra\u0308he'),
+          // Fits the column, but its key is 18 times as long.
+          hashtag(`#${'\ufdfa'.repeat(100)}`),
+          hashtag('#123')
+        ]
+      })
+    )
+    const tags = await database.getTags({ statusId: created.id })
+    expect(tags.map((tag) => tag.name)).toEqual(['#Kr\u00e4he'])
+  })
+
   it('discards a status a crash left half-written and writes it again fully', async () => {
     const publicId = '018d0000-0000-7000-8000-000000000006'
     const media = await database.createMedia({

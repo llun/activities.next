@@ -283,12 +283,12 @@ describe('FeaturedTagsSection', () => {
     await screen.findByText('No featured hashtags yet')
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Add a hashtag' }), {
-      target: { value: 'a'.repeat(256) }
+      target: { value: 'a'.repeat(255) }
     })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     expect(
-      screen.getByText('Hashtags can be up to 255 characters.')
+      screen.getByText('Hashtags can be up to 254 characters.')
     ).toBeInTheDocument()
     expect(mockAddFeaturedTag).not.toHaveBeenCalled()
   })

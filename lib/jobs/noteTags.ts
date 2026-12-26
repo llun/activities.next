@@ -5,7 +5,8 @@ import { logger } from '@/lib/utils/logger'
 import {
   HASHTAG_INVALID_CHARS_RE,
   isHashtagName,
-  matchesHashtagName
+  matchesHashtagName,
+  normalizeHashtagSearchName
 } from '@/lib/utils/text/mastodonHashtag'
 
 // Postgres `tags.name` and `tags.value` are varchar(255).
@@ -47,8 +48,8 @@ type PlannedTag = {
 /**
  * The tags a remote note carries, validated and de-duplicated, without touching
  * the database. Hashtags that Mastodon would not accept and any tag whose name
- * or value cannot be stored are left out; hashtags are de-duplicated
- * case-insensitively.
+ * or value cannot be stored are left out; hashtags are de-duplicated by the key
+ * they are stored and counted by.
  */
 export const planNoteTags = (note: BaseNote): PlannedTag[] => {
   const seenHashtags = new Set<string>()
@@ -60,7 +61,7 @@ export const planNoteTags = (note: BaseNote): PlannedTag[] => {
     } else if (item.type === 'Hashtag') {
       const name = normalizeHashtagName(item.name || '')
       if (!name) continue
-      const key = name.slice(1).toLowerCase()
+      const key = normalizeHashtagSearchName(name)
       if (seenHashtags.has(key)) continue
       seenHashtags.add(key)
       const href = (item.href || '').trim()
@@ -125,7 +126,7 @@ export const storePlannedTags = async ({
  * Stores the emoji, hashtag and mention tags a remote note carries. Invalid
  * hashtags are skipped and one tag that cannot be stored never fails the note
  * (`getTags` already drops tags that are not valid known kinds). Returns the
- * stored hashtag names (with `#`, de-duplicated case-insensitively) so callers
+ * stored hashtag names (with `#`, one per key) so callers
  * can move counters and refresh hashtag search once.
  */
 export const persistNoteTags = async ({

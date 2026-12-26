@@ -11,6 +11,42 @@ import {
 const normalizeSql = (sql: string) => sql.toLowerCase().replace(/[`"]/g, '')
 
 describe('SearchDatabase hashtags', () => {
+  it('indexes the other hashtags when one folds to more than the index holds', async () => {
+    const testDb = createTestDatabase()
+    const { database } = testDb
+    const actorId = 'https://remote.test/users/alice'
+    const statusId = `${actorId}/statuses/long-key`
+
+    try {
+      await testDb.prepare()
+      await database.migrate()
+      await createSearchActor(database, { id: actorId, username: 'alice' })
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId,
+        to: [ACTIVITY_STREAM_PUBLIC_COMPACT],
+        cc: [],
+        text: 'Trail day'
+      })
+      await database.createTag({
+        statusId,
+        type: 'hashtag',
+        name: '#trail',
+        value: '',
+        skipSearchIndex: true
+      })
+
+      await database.indexHashtagSearchDocuments({
+        hashtags: [`#${'\ufdfa'.repeat(100)}`, '#trail']
+      })
+      const found = await database.searchHashtags({ q: 'trail', limit: 5 })
+      expect(found.map(({ name }) => name)).toEqual(['trail'])
+    } finally {
+      await testDb.destroy()
+    }
+  })
+
   it('indexes public hashtags and returns Mastodon tag-shaped results', async () => {
     const testDb = createTestDatabase()
     const { database } = testDb

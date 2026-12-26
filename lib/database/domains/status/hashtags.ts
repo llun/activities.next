@@ -34,7 +34,6 @@ import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/pot
 import { CounterKey } from '@/lib/database/utils/counter'
 import { type Status, StatusType } from '@/lib/types/domain/status'
 import { Tag } from '@/lib/types/domain/tag'
-import { MAX_HASHTAG_NAME_LENGTH } from '@/lib/utils/text/mastodonHashtag'
 
 // A status's tags, the hashtag timeline, the admin hashtag page and the
 // hashtag counters: the reads, the tag writes and the counter adjustments.
@@ -346,12 +345,7 @@ export const createTag = async (
       value: data.value,
       ...(type === 'hashtag'
         ? {
-            // Folding can lengthen a name (`ﷺ` is 18 characters) past the
-            // column; an imported name was never checked against that.
-            nameNormalized: `#${normalizeHashtagSearchName(name)}`.slice(
-              0,
-              MAX_HASHTAG_NAME_LENGTH
-            )
+            nameNormalized: `#${normalizeHashtagSearchName(name)}`
           }
         : undefined),
       createdAt: currentTime,

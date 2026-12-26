@@ -61,6 +61,10 @@ describe('getSearchTokens', () => {
   it('keeps a mark inside its word, and starts no word with one', () => {
     expect(getSearchTokens('#ค่ำ ที่นี่ हिन्दी')).toEqual(['ค่ำ', 'ที่นี่', 'हिन्दी'])
     expect(getSearchTokens('\u2764\uFE0F \uFE0F')).toEqual([])
+    // A joiner only counts between two letters.
+    expect(getSearchTokens('\u200cمی\u200cخواهم\u200c')).toEqual([
+      'می\u200cخواهم'
+    ])
   })
 
   it('lowercases capitals that compatibility folding produces', () => {

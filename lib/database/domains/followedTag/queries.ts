@@ -68,15 +68,18 @@ export const unfollowTag = async (
   db: Db,
   { actorId, name }: UnfollowTagParams
 ): Promise<FollowedTag | null> => {
-  const existing = await findFollowedTag(
-    db,
-    actorId,
-    normalizeHashtagSearchName(name)
-  )
-  if (!existing) return null
-
-  await db.deleteFrom('followed_tags').where('id', '=', existing.id).execute()
-  return toFollowedTag(existing)
+  // A row stored before the key folded compatibility forms (`ｆｏｏ`) still has
+  // the lowercased name as its key.
+  const removed = await db
+    .deleteFrom('followed_tags')
+    .where('actorId', '=', actorId)
+    .where('nameNormalized', 'in', [
+      normalizeHashtagSearchName(name),
+      name.trim().replace(/^#+/, '').toLowerCase()
+    ])
+    .returning(COLUMNS)
+    .execute()
+  return removed.length > 0 ? toFollowedTag(removed[0]) : null
 }
 
 export const getFollowedTags = async (

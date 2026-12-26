@@ -208,10 +208,11 @@ export const FeaturedTagsSection: FC<{
     if (submitting) return
     const name = raw.trim().replace(/^#+/, '')
     if (!name) return
-    if (name.length > MAX_HASHTAG_NAME_LENGTH) {
+    // The limit counts the `#` the name is stored with.
+    if (name.length >= MAX_HASHTAG_NAME_LENGTH) {
       setMessage({
         tone: 'error',
-        text: `Hashtags can be up to ${MAX_HASHTAG_NAME_LENGTH} characters.`
+        text: `Hashtags can be up to ${MAX_HASHTAG_NAME_LENGTH - 1} characters.`
       })
       return
     }

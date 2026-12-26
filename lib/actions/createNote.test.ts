@@ -124,7 +124,13 @@ describe('Create note action', () => {
       { typed: '#ค่ำ', key: 'ค่ำ' },
       { typed: '#日本語', key: '日本語' },
       { typed: '#caf\u00e9', key: 'caf\u00e9' },
-      { typed: '#PlainTag', key: 'plaintag' }
+      { typed: '#PlainTag', key: 'plaintag' },
+      // Their key is not their lower case: full-width letters are folded, a
+      // Hindi vowel sign and virama are dropped, a joiner stays in the word.
+      { typed: '#\uff21\uff22\uff23', key: 'abc' },
+      { typed: '#हिन्दी', key: 'हिनदी' },
+      { typed: '#می\u200cخواهم', key: 'می\u200cخواهم' },
+      { typed: '#コード・ラボ', key: 'コード・ラボ' }
     ])('carries $typed whole everywhere a tag goes', async ({ typed, key }) => {
       const status = (await createNoteFromUserInput({
         text: `Seen today ${typed}, by the water`,

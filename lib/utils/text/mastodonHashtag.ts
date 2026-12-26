@@ -74,6 +74,18 @@ export const matchesHashtagName = (name: string): boolean => {
   return count >= 3 && firstIsWord && lastIsWord && innerAlphabeticOrSeparator
 }
 
+const foldHashtagName = (name: string): string =>
+  name
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(HASHTAG_INVALID_CHARS_RE, '')
+    // Stripping can leave two characters side by side that compose.
+    .normalize('NFKC')
+    // NFKC splits Thai and Lao SARA AM (ำ, ຳ) in two; put the vowel back whole,
+    // the way it is typed and already stored.
+    .replace(/\u0e4d\u0e32/g, '\u0e33')
+    .replace(/\u0ecd\u0eb2/g, '\u0eb3')
+
 /**
  * The key a hashtag is stored, counted, searched, followed and linked by, so
  * every spelling of it is one tag. Mastodon's HashtagNormalizer without its
@@ -84,18 +96,8 @@ export const normalizeHashtagSearchName = (hashtag: string): string => {
   const bare = hashtag.trim().replace(/^#+/, '')
   const lower = bare.toLowerCase()
   if (/^\p{ASCII}*$/u.test(bare)) return lower
-  const key = bare
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(HASHTAG_INVALID_CHARS_RE, '')
-    // Stripping can leave two characters side by side that compose.
-    .normalize('NFKC')
-    // NFKC splits Thai and Lao SARA AM (ำ, ຳ) in two; put the vowel back whole,
-    // the way it is typed and already stored.
-    .replace(/\u0e4d\u0e32/g, '\u0e33')
-    .replace(/\u0ecd\u0eb2/g, '\u0eb3')
   // An old row may hold a name with nothing valid in it, such as an emoji.
-  return key || lower
+  return foldHashtagName(bare) || lower
 }
 
 // The hashtag-name limit of the varchar(255) name columns (`tags`,
@@ -111,7 +113,7 @@ export const isHashtagName = (name: string): boolean => {
   // The stored name is composed, which makes a few letters two (`क़`).
   if (name.normalize('NFC').length >= MAX_HASHTAG_NAME_LENGTH) return false
   if (!matchesHashtagName(name)) return false
-  const key = normalizeHashtagSearchName(name)
+  const key = foldHashtagName(name)
   return key.length < MAX_HASHTAG_NAME_LENGTH && matchesHashtagName(key)
 }
 

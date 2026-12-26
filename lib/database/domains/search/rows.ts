@@ -39,11 +39,11 @@ export const normalizeSearchText = (value: string) =>
 
 // The folded words of `value` in order, repeats kept (a phrase needs them),
 // each cut to MAX_SEARCH_TOKEN_LENGTH characters. A mark after a letter (a Thai
-// tone, a Hindi vowel) is part of its word, as PostgreSQL's parser indexes it:
-// split there, `ค่ำ` finds nothing.
+// tone, a Hindi vowel) and a joiner inside a word (Persian `می‌خواهم`) are part of
+// their word, as PostgreSQL's parser indexes them: split there, it finds nothing.
 export const getSearchWords = (value: string): string[] =>
   foldSearchText(value.trim())
-    .match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu)
+    .match(/[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_]|\u200c(?=[\p{L}\p{N}_]))*/gu)
     ?.map((token) => token.slice(0, MAX_SEARCH_TOKEN_LENGTH)) ?? []
 
 // At most MAX_SEARCH_QUERY_TOKENS distinct tokens, each cut to

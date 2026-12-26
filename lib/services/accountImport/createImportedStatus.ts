@@ -1,5 +1,6 @@
 import type { AppendStatusHistoryRevision } from '@/lib/database/domains/status/types'
 import { Database } from '@/lib/database/types'
+import { normalizeHashtagName } from '@/lib/jobs/noteTags'
 import { toArchiveLoggableError } from '@/lib/services/accountArchive/redact'
 import type {
   ImportedAttachment,
@@ -14,6 +15,7 @@ import type { Status } from '@/lib/types/domain/status'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
 import { logger } from '@/lib/utils/logger'
 import { generatePublicId } from '@/lib/utils/publicId'
+import { normalizeHashtagSearchName } from '@/lib/utils/text/mastodonHashtag'
 
 const createStatusAttachment = async ({
   database,
@@ -175,14 +177,20 @@ const addTags = async (
         })
       ]
     }
-    const key = `${tag.type}:${tag.name.toLowerCase()}:${tag.value}`
+    // An archive's hashtag is held to the same rules as a remote note's.
+    const isHashtag = tag.type === 'hashtag'
+    const name = isHashtag ? normalizeHashtagName(tag.name) : tag.name
+    if (isHashtag && !name) return []
+    const key = isHashtag
+      ? `hashtag:${normalizeHashtagSearchName(name)}`
+      : `${tag.type}:${name.toLowerCase()}:${tag.value}`
     if (seen.has(key)) return []
     seen.add(key)
     return [
       database.createTag({
         statusId,
         type: tag.type,
-        name: tag.name,
+        name,
         value: tag.value
       })
     ]

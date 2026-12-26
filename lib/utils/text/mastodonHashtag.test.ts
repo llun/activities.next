@@ -145,6 +145,8 @@ describe('isHashtagName', () => {
     ['a'.repeat(254), true],
     // `#` and 255 characters do not fit the name column.
     ['a'.repeat(255), false],
+    // A half-width voicing mark alone: nothing is left of it once folded.
+    ['\uff9e', false],
     // One character that composes to two.
     ['\u0958'.repeat(127), true],
     ['\u0958'.repeat(128), false],
