@@ -26,6 +26,7 @@ const renderFooter = async (overrides: Partial<DomainIdentity>) => {
     domain: 'run.example',
     source: 'primary',
     name: 'Run Club',
+    shortName: '',
     description: '',
     contactEmail: '',
     emailFromAddress: null,

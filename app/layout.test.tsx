@@ -11,10 +11,11 @@ vi.mock('@/lib/services/domains/domainIdentity', () => ({
   getVisitedDomainIdentity: vi.fn()
 }))
 
-const anIdentity = (domain: string, name: string) => ({
+const anIdentity = (domain: string, name: string, shortName = '') => ({
   domain,
   source: 'database' as const,
   name,
+  shortName,
   description: '',
   contactEmail: '',
   emailFromAddress: null,
@@ -128,6 +129,30 @@ describe('generateMetadata', () => {
       'Timeline · 100%\u200Bs Club'
     )
     expect(title).toMatchObject({ default: '100%s Club' })
+  })
+
+  // iOS labels a home screen icon with the page title when this is missing.
+  it.each([
+    {
+      description: 'the shortened name',
+      identity: anIdentity('test.llun.dev', 'Activities.next'),
+      expected: 'Activities'
+    },
+    {
+      description: 'the short name an admin set',
+      identity: anIdentity('test.llun.dev', 'Activities.next', 'Llun'),
+      expected: 'Llun'
+    }
+  ])('labels the iOS icon with $description', async (testCase) => {
+    vi.mocked(getVisitedDomainIdentity).mockResolvedValue(testCase.identity)
+
+    const metadata = await generateMetadata()
+
+    expect(metadata.other).toEqual({
+      'apple-mobile-web-app-title': testCase.expected
+    })
+    // It would also emit a status bar tag, whatever its fields say.
+    expect(metadata.appleWebApp).toBeUndefined()
   })
 
   it('links the web app manifest', async () => {

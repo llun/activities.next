@@ -26,6 +26,7 @@ vi.mock('@/lib/components/page-header', () => ({
 const baseSettings: ResolvedServerSettings = {
   instance: {
     name: 'llun.social',
+    shortName: '',
     description: '',
     contactEmail: '',
     languages: ['en']

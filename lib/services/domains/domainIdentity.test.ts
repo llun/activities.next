@@ -83,6 +83,7 @@ describe('domainIdentity', () => {
         domain: 'social.example',
         source: 'primary',
         name: 'Activities.next',
+        shortName: '',
         description: 'Personal activity pub server with Next.js',
         contactEmail: '',
         emailFromAddress: null,
@@ -266,6 +267,34 @@ describe('domainIdentity', () => {
         privacyPolicy: null
       })
     })
+
+    // The label under an installed app's icon: the server's short name labels
+    // the server's name, never a domain's own.
+    it.each([
+      { description: 'its own name', name: 'Run Club', shortName: '' },
+      { description: 'the server’s name', name: null, shortName: 'Llun' }
+    ])(
+      'gives a domain with $description the short name "$shortName"',
+      async ({ name, shortName }) => {
+        await database.setServerSettings([
+          { key: 'instance.shortName', value: 'Llun' }
+        ])
+        invalidateServerSettingsCache(database)
+        await database.createServedDomain({
+          domain: 'run.example',
+          status: 'on',
+          name
+        })
+        setServedDomainsForTests(['run.example'])
+
+        await expect(
+          resolveDomainIdentity(database, 'run.example')
+        ).resolves.toMatchObject({ source: 'database', shortName })
+        await expect(
+          resolveDomainIdentity(database, 'social.example')
+        ).resolves.toMatchObject({ source: 'primary', shortName: 'Llun' })
+      }
+    )
 
     it('never gives a paid domain the server’s contact address', async () => {
       await database.setServerSettings([

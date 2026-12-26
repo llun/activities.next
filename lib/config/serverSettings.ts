@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { MAX_SHORT_NAME_LENGTH } from '@/lib/services/domains/domainDisplayName'
 import {
   DEFAULT_MAX_STATUS_CHARACTERS,
   MAX_POLL_EXPIRATION_SECONDS,
@@ -43,6 +44,8 @@ const DEFAULT_MAX_RESPONSE_SIZE_BYTES = 2 * 1024 * 1024
 export interface ResolvedServerSettings {
   instance: {
     name: string
+    // The label under the installed app's icon. '' shortens the name instead.
+    shortName: string
     description: string
     contactEmail: string
     languages: string[]
@@ -114,6 +117,7 @@ export interface ResolvedServerSettings {
 export const DEFAULT_SERVER_SETTINGS: ResolvedServerSettings = {
   instance: {
     name: 'Activities.next',
+    shortName: '',
     description: 'Personal activity pub server with Next.js',
     contactEmail: '',
     languages: ['en']
@@ -244,6 +248,7 @@ const field = <V>(def: {
 }): ServerSettingField => def as unknown as ServerSettingField
 
 const nameSchema = z.string().trim().max(255)
+const shortNameSchema = z.string().trim().max(MAX_SHORT_NAME_LENGTH)
 const descriptionSchema = z.string().trim().max(5000)
 const emailSchema = z.string().trim().max(255)
 const languagesSchema = z.array(z.string().trim().min(2).max(15)).max(100)
@@ -267,6 +272,17 @@ export const SERVER_SETTING_FIELDS: ServerSettingField[] = [
     get: (s) => s.instance.name,
     set: (s, v) => {
       s.instance.name = v
+    }
+  }),
+  field<string>({
+    key: 'instance.shortName',
+    group: 'instance',
+    // No env var: an empty value already follows ACTIVITIES_SERVICE_NAME.
+    schema: shortNameSchema,
+    readEnv: () => undefined,
+    get: (s) => s.instance.shortName,
+    set: (s, v) => {
+      s.instance.shortName = v
     }
   }),
   field<string>({

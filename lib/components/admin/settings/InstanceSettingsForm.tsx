@@ -13,6 +13,10 @@ import { Switch } from '@/lib/components/ui/switch'
 import { Textarea } from '@/lib/components/ui/textarea'
 import type { ResolvedServerSettings } from '@/lib/config/serverSettings'
 import {
+  MAX_SHORT_NAME_LENGTH,
+  getDomainShortName
+} from '@/lib/services/domains/domainDisplayName'
+import {
   NAV_FEATURE_KEYS,
   type NavFeatureKey
 } from '@/lib/services/navigation/navPreferences'
@@ -40,6 +44,7 @@ interface InstanceSettingsFormProps {
 
 const DETAILS_KEYS = [
   'instance.name',
+  'instance.shortName',
   'instance.description',
   'instance.contactEmail',
   'instance.languages'
@@ -110,6 +115,7 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
     useServerSettingsForm(
       {
         'instance.name': settings.instance.name,
+        'instance.shortName': settings.instance.shortName,
         'instance.description': settings.instance.description,
         'instance.contactEmail': settings.instance.contactEmail,
         'instance.languages': settings.instance.languages,
@@ -195,6 +201,27 @@ export const InstanceSettingsForm: FC<InstanceSettingsFormProps> = ({
               disabled={lock('instance.name').locked}
               onChange={(event) =>
                 setValue('instance.name', event.target.value)
+              }
+            />
+          </SettingsField>
+
+          <SettingsField
+            label="Short name"
+            htmlFor="instance-short-name"
+            help={`The label under the app's icon on a home screen, up to ${MAX_SHORT_NAME_LENGTH} characters. Leave empty to shorten the server name.`}
+          >
+            <Input
+              id="instance-short-name"
+              maxLength={MAX_SHORT_NAME_LENGTH}
+              // What an empty field gives, following the name being typed.
+              placeholder={getDomainShortName({
+                name: values['instance.name'] as string,
+                shortName: '',
+                domain: ''
+              })}
+              value={values['instance.shortName'] as string}
+              onChange={(event) =>
+                setValue('instance.shortName', event.target.value)
               }
             />
           </SettingsField>

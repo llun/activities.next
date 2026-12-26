@@ -56,6 +56,7 @@ const identityWith = (
   domain: 'llun.test',
   source: 'primary',
   name: 'Activities.next',
+  shortName: '',
   description: '',
   contactEmail: '',
   emailFromAddress: null,

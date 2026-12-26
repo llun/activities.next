@@ -86,6 +86,9 @@ Which settings can be set from the admin UI:
   synchronous upload path still reads a whole upload into memory, so the 1 GiB
   cap bounds that buffer; stored files are streamed when served, so the read
   path never refuses a size this accepts.
+- Short name, on **Admin → Server settings → Server details**, no environment
+  variable: `instance.shortName`, the label under the installed app's icon, up
+  to 15 characters. Empty (the default) shortens the server name.
 - Network switches, on **Admin → Network**, no environment variable:
   `network.linkPreviews`, `network.speciesLookups` (GBIF) and
   `network.placeLookups` (Nominatim), the latter two on by default. Turning

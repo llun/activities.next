@@ -33,6 +33,7 @@ const anIdentity = (name: string, domain = 'test.llun.dev') => ({
   domain,
   source: 'primary' as const,
   name,
+  shortName: '',
   description: '',
   contactEmail: '',
   emailFromAddress: null,
