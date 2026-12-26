@@ -83,6 +83,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@atproto-labs/did-resolver@npm:^0.4.1":
+  version: 0.4.1
+  resolution: "@atproto-labs/did-resolver@npm:0.4.1"
+  dependencies:
+    "@atproto-labs/fetch": "npm:^0.5.1"
+    "@atproto-labs/pipe": "npm:^0.2.5"
+    "@atproto-labs/simple-store": "npm:^0.5.2"
+    "@atproto-labs/simple-store-memory": "npm:^0.2.7"
+    "@atproto/did": "npm:^0.5.7"
+    zod: "npm:^3.23.8"
+  checksum: 10c0/7b3cf5c1775341503f280c316040941d727bc3b672a1b395741263cb311059193bbde4dd5739136b9fc26a321a90589faf88211659ece655519db6fd66c8f6b8
+  languageName: node
+  linkType: hard
+
 "@atproto-labs/fetch-node@npm:^0.6.0":
   version: 0.6.0
   resolution: "@atproto-labs/fetch-node@npm:0.6.0"
@@ -103,6 +117,15 @@ __metadata:
   dependencies:
     "@atproto-labs/pipe": "npm:^0.2.5"
   checksum: 10c0/b9339d2f6123f0f5808d471967aec27e25231f9308c51dcfbb11a46dfab222845e6ef49ce57eb5a295bdd2ae88a892a637834d198c5aad8d0e06b69b5b833eb5
+  languageName: node
+  linkType: hard
+
+"@atproto-labs/fetch@npm:^0.5.1":
+  version: 0.5.1
+  resolution: "@atproto-labs/fetch@npm:0.5.1"
+  dependencies:
+    "@atproto-labs/pipe": "npm:^0.2.5"
+  checksum: 10c0/d5fa4cc9f5184abf53a2e5054352950c5e3bee46a45955555770584e617cabd0c7b66d0309e4e9fc897b7a35de9ed7a18776e6b448d3f0f5e57fbf3b5b9df312
   languageName: node
   linkType: hard
 
@@ -136,6 +159,16 @@ __metadata:
     "@atproto-labs/did-resolver": "npm:^0.4.0"
     "@atproto-labs/handle-resolver": "npm:^0.4.12"
   checksum: 10c0/032e82b5c12df8d880c07c1f2d31143549022f904d9dad20d0ebaed3cd8d744f138b8f2a6a898700871fb3b314c0d5b035fe54b06fa026bd93c494691cd7bff1
+  languageName: node
+  linkType: hard
+
+"@atproto-labs/identity-resolver@npm:^0.5.1":
+  version: 0.5.1
+  resolution: "@atproto-labs/identity-resolver@npm:0.5.1"
+  dependencies:
+    "@atproto-labs/did-resolver": "npm:^0.4.1"
+    "@atproto-labs/handle-resolver": "npm:^0.4.12"
+  checksum: 10c0/7400b28e9c6c5f2767423d3126c36baa9e11a61d81cd507dc3057b4f5617f32028bb0a8f74c3a1afde00c55efca637926a8b2c825d68230b08ada3c11bbc6f1a
   languageName: node
   linkType: hard
 
@@ -4172,7 +4205,7 @@ __metadata:
   resolution: "activities.next@workspace:."
   dependencies:
     "@atproto-labs/did-resolver": "npm:^0.4.0"
-    "@atproto-labs/identity-resolver": "npm:^0.5.0"
+    "@atproto-labs/identity-resolver": "npm:^0.5.1"
     "@atproto/common": "npm:^0.8.16"
     "@atproto/crypto": "npm:^0.5.9"
     "@atproto/did": "npm:^0.5.7"
