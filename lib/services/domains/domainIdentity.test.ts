@@ -67,7 +67,7 @@ describe('domainIdentity', () => {
     vi.useRealTimers()
     vi.mocked(getConfig).mockReturnValue(baseConfig)
     resetServedDomainsForTests()
-    for (const key of POLICY_KEYS) {
+    for (const key of [...POLICY_KEYS, 'instance.shortName']) {
       await deleteServerSetting(testDb.db, { key })
     }
     await testDb.db.deleteFrom('domains').execute()
