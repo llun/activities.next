@@ -6,11 +6,7 @@ import { getFitnessFileBuffer } from '@/lib/services/fitness-files'
 import { generateMapImage } from '@/lib/services/fitness-files/generateMapImage'
 import type { FitnessActivityData } from '@/lib/services/fitness-files/parseFitnessFile'
 import { parseFitnessFile } from '@/lib/services/fitness-files/parseFitnessFile'
-import {
-  deleteMediaFile,
-  saveMedia,
-  saveMediaImageRendition
-} from '@/lib/services/medias'
+import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
 import { getQueue } from '@/lib/services/queue'
 import { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -26,8 +22,6 @@ export const mockGenerateMapImage = generateMapImage as jest.MockedFunction<
   typeof generateMapImage
 >
 export const mockSaveMedia = saveMedia as jest.MockedFunction<typeof saveMedia>
-export const mockSaveMediaImageRendition =
-  saveMediaImageRendition as jest.MockedFunction<typeof saveMediaImageRendition>
 export const mockDeleteMediaFile = deleteMediaFile as jest.MockedFunction<
   typeof deleteMediaFile
 >
@@ -192,12 +186,4 @@ export const resetProcessMocks = () => {
   })
 
   mockDeleteMediaFile.mockResolvedValue(true)
-
-  mockSaveMediaImageRendition.mockResolvedValue({
-    path: 'medias/route-map.jpg',
-    url: 'https://llun.test/api/v1/files/medias/route-map.jpg',
-    bytes: 51_895,
-    mimeType: 'image/jpeg',
-    metaData: { width: 800, height: 600 }
-  })
 }

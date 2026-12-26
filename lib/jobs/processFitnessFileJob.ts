@@ -42,16 +42,14 @@ import { normalizeActivityTypeToSportKey } from '@/lib/services/fitness-files/sp
 import { saveFitnessFileLoad } from '@/lib/services/fitness-files/trainingLoad'
 import { linkFitnessFileDeviceGear } from '@/lib/services/fitness-gears/resolveDeviceGear'
 import { evaluateGearServiceReminders } from '@/lib/services/fitness-gears/serviceReminders'
-import { saveMedia, saveMediaImageRendition } from '@/lib/services/medias'
+import { saveMedia } from '@/lib/services/medias'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { getActivityImportGroupKey } from '@/lib/services/notifications/activityImportGroupKey'
 import { createNotificationWithPolicy } from '@/lib/services/notifications/createNotificationWithPolicy'
-import { shouldSendEmailForNotification } from '@/lib/services/notifications/emailNotificationSettings'
 import { notifyPostAlert } from '@/lib/services/notifications/notifyPostAlert'
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { getQueue } from '@/lib/services/queue'
 import type { JobHandle } from '@/lib/services/queue/type'
-import { Actor } from '@/lib/types/domain/actor'
 import { EditableStatus, StatusType } from '@/lib/types/domain/status'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -86,117 +84,6 @@ const JobData = z.object({
   // so by the time this job reads the file its previous status is already gone.
   retryingMapFailure: z.boolean().optional().default(false)
 })
-
-/**
- * Whether this run will actually email the owner about the import.
- *
- * `notifyOnComplete` alone only says the run is an unattended first import; it
- * says nothing about whether an email can be delivered. Checked so a copy of the
- * map is not stored on instances that send no email at all, or for an owner who
- * turned activity-import emails off. The one case still not knowable here is the
- * notification policy filtering the event, which is decided after the map exists.
- */
-const willSendImportEmail = async ({
-  database,
-  actor,
-  notifyOnComplete
-}: {
-  database: Database
-  actor: Actor
-  notifyOnComplete: boolean
-}) => {
-  if (!notifyOnComplete) return false
-  if (!getConfig().email) return false
-  if (!actor.account) return false
-
-  try {
-    return await shouldSendEmailForNotification(
-      database,
-      actor.id,
-      'activity_import'
-    )
-  } catch (error) {
-    // Never let a settings read decide the fate of the map. This runs inside the
-    // map-generation try/catch, so a throw here would be logged as a map failure
-    // and would skip the assignment entirely — leaving the email with no image
-    // at all, not even the WebP fallback. Fail towards having the copy: the cost
-    // of a wrong guess is one small unused file, versus an Outlook recipient
-    // losing their route.
-    logger.warn({
-      message:
-        'Could not read email notification settings; storing the route map copy anyway',
-      actorId: actor.id,
-      error: toImportErrorMessage(error, 'Unknown settings read error'),
-      err: toLoggableError(error)
-    })
-    return true
-  }
-}
-
-/**
- * Store a JPEG copy of the route map, for the import email only.
- *
- * Every image the media storages write is WebP. Gmail, Apple Mail and new
- * Outlook decode it; Outlook desktop (which renders mail with the Word engine)
- * and Windows Mail do not, so those recipients got the `alt` text where their
- * route should have been. This copy is not attached to the status, never
- * federates, and is not what any web surface renders — it exists so the email
- * has an `<img src>` every mail client can display. Its path is recorded on the
- * fitness file so it stays tied to the map it was made from.
- *
- * Returns the URL to put in the email, or undefined when no copy could be
- * stored — the caller then falls back to the WebP, which is what every activity
- * imported before this column existed still uses.
- */
-const storeEmailMapImage = async ({
-  database,
-  actor,
-  statusId,
-  fitnessFileId,
-  mapImageFile
-}: {
-  database: Database
-  actor: Actor
-  statusId: string
-  fitnessFileId: string
-  mapImageFile: File
-}): Promise<string | undefined> => {
-  try {
-    const rendition = await saveMediaImageRendition(
-      database,
-      actor,
-      mapImageFile,
-      'jpeg'
-    )
-    if (!rendition) {
-      logger.warn({
-        message: 'Failed to store the route map copy for email',
-        actorId: actor.id,
-        statusId,
-        fitnessFileId
-      })
-      return undefined
-    }
-
-    await database.updateFitnessFileActivityData(fitnessFileId, {
-      mapImageEmailPath: rendition.path
-    })
-    return rendition.url
-  } catch (error) {
-    // Best-effort: the map is already stored and attached by the time this
-    // runs, so failing here costs Outlook recipients their image and nothing
-    // else. It must never fail the import.
-    logger.warn({
-      message: 'Failed to store the route map copy for email',
-      actorId: actor.id,
-      statusId,
-      fitnessFileId,
-      error: toImportErrorMessage(error, 'Unknown route map copy error'),
-      err: toLoggableError(error)
-    })
-    return undefined
-  }
-}
 
 /**
  * Tell the actor their activity arrived, once the post is actually complete.
@@ -762,7 +649,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
               file: mapImageFile,
               ...(description ? { description } : {})
             },
-            { skipUploadCheck: true }
+            { skipUploadCheck: true, jpegChromaSubsampling: '4:4:4' }
           )
 
           if (!storedMap) {
@@ -799,25 +686,10 @@ const processFitnessFileJobUnlocked = createJobHandle(
           // after the owner added a privacy location.
           await dropPreviousMap()
 
-          // The WebP is what the post and every web surface use; the email
-          // prefers a JPEG copy, because Outlook desktop cannot decode WebP.
-          // Only store one when an email is genuinely going out, otherwise it
-          // is storage spent on an image nobody will ever fetch: a direct
-          // upload notifies no one, an instance with no email configured sends
-          // nothing, and the owner may have turned activity-import emails off.
-          mapImageUrl = (await willSendImportEmail({
-            database,
-            actor,
-            notifyOnComplete
-          }))
-            ? ((await storeEmailMapImage({
-                database,
-                actor,
-                statusId,
-                fitnessFileId,
-                mapImageFile
-              })) ?? storedMap.url)
-            : storedMap.url
+          // The stored route map is already a baseline 4:4:4 JPEG, so every
+          // mail client (including Outlook desktop) can display it directly
+          // without storing a second copy in `mapImageEmailPath`.
+          mapImageUrl = storedMap.url
         } catch (error) {
           mapErrorMessage = toImportErrorMessage(
             error,

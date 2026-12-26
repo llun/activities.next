@@ -43,7 +43,6 @@ vi.mock('@/lib/services/fitness-files/generateMapImage', async () => ({
 
 vi.mock('@/lib/services/medias', async () => ({
   saveMedia: vi.fn(),
-  saveMediaImageRendition: vi.fn(),
   deleteMediaFile: vi.fn()
 }))
 

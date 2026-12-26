@@ -1195,11 +1195,11 @@ export const DELETE = traceApiRoute(
             ]
           : []
 
-      // The route map's JPEG copy for the import email has no `medias` row, so
+      // An older route map's JPEG copy for the import email has no `medias` row, so
       // it is not in `status.attachments` and the media-manager flow below
       // cannot reach it. Capture it while the fitness files are still linked to
       // this status — deleting the status only nulls their `statusId`. Without
-      // this, delete_media removes the WebP the post showed while the copy of
+      // this, delete_media removes the map the post showed while the copy of
       // the same map stays fetchable at its unchanged URL.
       const emailMapImagesToDelete = shouldDeleteMedia
         ? (await database.getFitnessFilesByStatus({ statusId }))

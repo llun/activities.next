@@ -259,7 +259,7 @@ export const regenerateFitnessMapsJob = createJobHandle(
                 ),
                 ...(description ? { description } : {})
               },
-              { skipUploadCheck: true }
+              { skipUploadCheck: true, jpegChromaSubsampling: '4:4:4' }
             )
 
             if (!storedMap) {

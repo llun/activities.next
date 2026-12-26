@@ -27,7 +27,6 @@ import {
   mockGetFitnessFileBuffer,
   mockParseFitnessFile,
   mockSaveMedia,
-  mockSaveMediaImageRendition,
   resetProcessMocks
 } from './processFitnessFileJob.testUtils'
 
@@ -64,7 +63,6 @@ vi.mock('@/lib/services/fitness-files/generateMapImage', async () => ({
 
 vi.mock('@/lib/services/medias', async () => ({
   saveMedia: vi.fn(),
-  saveMediaImageRendition: vi.fn(),
   deleteMediaFile: vi.fn()
 }))
 
@@ -351,8 +349,6 @@ describe('processFitnessFileJob', () => {
       const { html } =
         mockSendNotificationAlerts.mock.calls[0][0].events[0].emailContent
       expect(html).not.toContain('route-map')
-      // No map means nothing to make a JPEG copy of.
-      expect(mockSaveMediaImageRendition).not.toHaveBeenCalled()
     })
 
     it('clears the map failure when a retry succeeds', async () => {
@@ -1061,8 +1057,9 @@ describe('processFitnessFileJob', () => {
           expect.objectContaining({
             description: 'A scenic 5km loop around the waterfront.'
           }),
-          // The server drew it, so it is not looked up.
-          { skipUploadCheck: true }
+          // The server drew it, so it is not looked up, and its lines are
+          // kept crisp with 4:4:4 chroma.
+          { skipUploadCheck: true, jpegChromaSubsampling: '4:4:4' }
         )
 
         const attachments = await database.getAttachments({ statusId })

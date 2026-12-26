@@ -6,6 +6,7 @@ import {
   StorageFullError
 } from '@/lib/services/medias/errors'
 import { sanitizeStoredFileName } from '@/lib/services/medias/fileName'
+import type { JpegChromaSubsampling } from '@/lib/services/medias/imageOutputFormat'
 import { getOwnerMediaAttachment } from '@/lib/services/medias/mediaDetails'
 import {
   checkQuotaAvailable,
@@ -25,6 +26,8 @@ export interface SavedOriginalMedia {
   path: string
   /** The size of the bytes actually stored, not of the upload. */
   bytes: number
+  /** The MIME type of the bytes actually stored. */
+  contentType?: string
   metaData: {
     width?: number
     height?: number
@@ -56,7 +59,10 @@ export interface MediaSaveDriver {
   ): Promise<SavedOriginalMedia>
   saveImageFile(
     file: File,
-    options: { manualFocus?: { x: number; y: number } | null }
+    options: {
+      manualFocus?: { x: number; y: number } | null
+      jpegChromaSubsampling?: JpegChromaSubsampling
+    }
   ): Promise<SavedOriginalMedia>
   saveThumbnailBuffer(buffer: Buffer): Promise<SavedThumbnail>
   deleteFile(path: string): Promise<boolean>
@@ -74,6 +80,7 @@ export interface SaveMediaFileParams {
   // them, so they never join the gallery or create gear.
   withGalleryDetails?: boolean
   skipUploadCheck?: boolean
+  jpegChromaSubsampling?: JpegChromaSubsampling
 }
 
 export const reclaimStoredMedia = async (
@@ -95,7 +102,8 @@ export const saveMediaFile = async ({
   media,
   driver,
   withGalleryDetails = false,
-  skipUploadCheck = false
+  skipUploadCheck = false,
+  jpegChromaSubsampling
 }: SaveMediaFileParams): Promise<MediaStorageSaveFileOutput | null> => {
   const { file } = media
   if (!file.type.startsWith('image') && !file.type.startsWith('video')) {
@@ -119,13 +127,17 @@ export const saveMediaFile = async ({
   const {
     path,
     bytes: storedBytes,
+    contentType: storedContentType,
     metaData,
     previewImage,
     blurhash,
     focus
   } = file.type.startsWith('video')
     ? await driver.saveVideoFile(file, { manualFocus: media.focus })
-    : await driver.saveImageFile(file, { manualFocus: media.focus })
+    : await driver.saveImageFile(file, {
+        manualFocus: media.focus,
+        jpegChromaSubsampling
+      })
 
   const reclaim = (originalPath: string, thumbnailPath?: string) =>
     driver.reclaimStored
@@ -153,9 +165,10 @@ export const saveMediaFile = async ({
   }
 
   // The stored copy is what the account is metered for, and a re-encode can
-  // come out larger than the upload (a lossy JPEG becomes a near-lossless
-  // WebP). Refuse it the way the presigned path does, before the row is
-  // written, and reclaim what this attempt stored. The early `file.size` check
+  // come out larger than the upload (a transparent image re-encoded as PNG, or
+  // a heavily compressed JPEG re-encoded at quality 90). Refuse it the way the
+  // presigned path does, before the row is written, and reclaim what this
+  // attempt stored. The early `file.size` check
   // above stays as the first gate; this one sees the encoded bytes.
   const maxFileSize = await getMaxMediaUploadSize(
     database,
@@ -200,7 +213,7 @@ export const saveMediaFile = async ({
       original: {
         path,
         bytes: storedBytes,
-        mimeType: file.type,
+        mimeType: storedContentType ?? file.type,
         metaData: {
           width: metaData.autoOrient?.width ?? metaData.width ?? 0,
           height: metaData.autoOrient?.height ?? metaData.height ?? 0,

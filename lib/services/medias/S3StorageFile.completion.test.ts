@@ -252,8 +252,11 @@ describe('S3FileStorage presigned upload completion', () => {
       gallery.getGalleryGearNamesByIds = vi.fn()
     })
 
+    // A presigned upload is not exempt from the stored-format rule: the client's
+    // object is re-encoded, so a still WebP, GIF or AVIF without transparency
+    // lands as JPEG.
     it.each(['webp', 'gif', 'avif'] as const)(
-      'completes a real %s upload as WebP',
+      'completes a real %s upload as JPEG',
       async (format) => {
         const puts = await completeUpload(
           await uploadImageFixture(format),
@@ -261,14 +264,20 @@ describe('S3FileStorage presigned upload completion', () => {
           `photo.${format}`
         )
         expect(await sharp(puts[0]).metadata()).toMatchObject({
-          format: 'webp',
+          format: 'jpeg',
           width: 8,
           height: 6
         })
         expect(vi.mocked(PutObjectCommand).mock.calls[0][0]).toMatchObject({
-          ContentType: 'image/webp',
-          Key: expect.stringMatching(/\.webp$/)
+          ContentType: 'image/jpeg',
+          Key: expect.stringMatching(/\.jpg$/)
         })
+        expect(database.markMediaUploadVerified).toHaveBeenCalledWith(
+          expect.objectContaining({
+            originalMimeType: 'image/jpeg',
+            originalPath: expect.stringMatching(/\.jpg$/)
+          })
+        )
       }
     )
 
@@ -650,7 +659,7 @@ describe('S3FileStorage presigned upload completion', () => {
       const qualities = toBuffer.mock.calls.map(
         ([options]) => (options as { quality?: number } | undefined)?.quality
       )
-      expect(qualities).toEqual(expect.arrayContaining([95, 85]))
+      expect(qualities).toEqual(expect.arrayContaining([90, 85]))
       toBuffer.mockRestore()
     })
 

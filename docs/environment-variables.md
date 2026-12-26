@@ -448,8 +448,9 @@ S3 credentials are not `ACTIVITIES_*` variables: the AWS SDK resolves them from 
 storage will be disabled`) name the variable — grep for `is set but empty`
 > after upgrading. To recover, set a real path and
 > move the loose stored files into it — they sit in the directory the app was
-> started from, named `<16 hex characters><extension>`: images (`.webp`),
-> thumbnails (`-thumbnail.webp`), email JPEGs (`.jpg`), videos
+> started from, named `<16 hex characters><extension>`: images (`.webp` on an
+> instance that old, `.jpg` and `.png` today), thumbnails (`-thumbnail.<ext>`,
+> including the `.jpg` email copies), videos
 > (`.mp4`/`.webm`), plus
 > `./uploads/fitness/` into `<new path>/fitness/` (fitness files were not
 > loose — the fallback defaulted the empty path to `uploads`, and skipping the

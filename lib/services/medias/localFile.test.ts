@@ -265,8 +265,10 @@ describe('LocalFileStorage image output format', () => {
   const readStoredFormat = async (storedPath: string) =>
     (await readStored(storedPath)).format
 
+  // Every still image without real transparency is stored as JPEG, whatever it
+  // was uploaded as. Only the accepted INPUT types are unchanged.
   it.each(['webp', 'gif', 'avif'] as const)(
-    'accepts and stores %s uploads',
+    'accepts %s uploads and stores them as JPEG',
     async (format) => {
       const bytes = await uploadImageFixture(format)
       const media = MediaSchema.parse({
@@ -277,12 +279,14 @@ describe('LocalFileStorage image output format', () => {
       const result = await createStorage().saveFile(actor, media)
       const stored = database.createMedia.mock.calls[0][0]
       expect(result?.type).toBe('image')
-      expect(await readStoredFormat(stored.original.path)).toBe('webp')
+      expect(result?.mime_type).toBe('image/jpeg')
+      expect(stored.original.path).toMatch(/\.jpg$/)
+      expect(await readStoredFormat(stored.original.path)).toBe('jpeg')
     }
   )
 
   it.each(['gif', 'webp'] as const)(
-    'keeps %s frames, with a static preview and JPEG rendition',
+    'keeps %s frames, with a still JPEG preview',
     async (format) => {
       const bytes = await uploadImageFixture(format, { animated: true })
       const file = new File([new Uint8Array(bytes)], `animation.${format}`, {
@@ -290,20 +294,18 @@ describe('LocalFileStorage image output format', () => {
       })
       await createStorage().saveFile(actor, { file })
       const stored = database.createMedia.mock.calls[0][0]
-      expect((await readStored(stored.original.path)).pages).toBe(2)
+      const original = await readStored(stored.original.path)
+      expect(original.format).toBe('webp')
+      expect(original.pages).toBe(2)
+      expect(stored.original.path).toMatch(/\.webp$/)
+      expect(stored.original.mimeType).toBe('image/webp')
       expect(stored.original.metaData).toMatchObject({
         width: 8,
         height: 6,
         pages: 2
       })
       expect(stored.thumbnail).toBeDefined()
-      expect((await readStored(stored.thumbnail!.path)).pages ?? 1).toBe(1)
-      const rendition = await createStorage().saveImageRendition(
-        actor,
-        file,
-        'jpeg'
-      )
-      expect(await readStored(rendition!.path)).toMatchObject({
+      expect(await readStored(stored.thumbnail!.path)).toMatchObject({
         format: 'jpeg',
         width: 8,
         height: 6
@@ -434,67 +436,17 @@ describe('LocalFileStorage image output format', () => {
     }
   )
 
-  it('stores uploads as webp by default', async () => {
+  it('stores an opaque PNG upload as JPEG', async () => {
     const stored = await createStorage().saveFile(actor, {
       file: await createPngFile()
     })
 
-    const storedPath = vi.mocked(database.createMedia).mock.calls[0][0].original
-      .path
-    expect(storedPath).toMatch(/\.webp$/)
-    expect(await readStoredFormat(storedPath)).toBe('webp')
-    expect(stored?.url).toBe(`https://llun.test/api/v1/files/${storedPath}`)
-  })
-
-  it('stores a jpeg rendition without creating a media row', async () => {
-    const rendition = await createStorage().saveImageRendition(
-      actor,
-      await createPngFile(),
-      'jpeg'
-    )
-
-    expect(rendition?.mimeType).toBe('image/jpeg')
-    expect(rendition?.path).toMatch(/\.jpg$/)
-    expect(rendition?.url).toBe(
-      `https://llun.test/api/v1/files/${rendition?.path}`
-    )
-    expect(await readStoredFormat(rendition!.path)).toBe('jpeg')
-    expect(database.createMedia).not.toHaveBeenCalled()
-
-    // The reported size and dimensions describe the file that was WRITTEN, not
-    // the image that came in — the same reason saveThumbnail reads outputInfo.
-    const stored = await readStored(rendition!.path)
-    expect(rendition?.bytes).toBe(
-      (await fs.stat(path.join(mediaRoot, rendition!.path))).size
-    )
-    expect(rendition?.metaData).toEqual({
-      width: stored.width,
-      height: stored.height
-    })
-  })
-
-  it('stores a webp rendition when webp is requested', async () => {
-    const rendition = await createStorage().saveImageRendition(
-      actor,
-      await createPngFile(),
-      'webp'
-    )
-
-    expect(rendition?.mimeType).toBe('image/webp')
-    expect(rendition?.path).toMatch(/\.webp$/)
-    expect(await readStoredFormat(rendition!.path)).toBe('webp')
-  })
-
-  it('returns null when the rendition input is not an image', async () => {
-    const rendition = await createStorage().saveImageRendition(
-      actor,
-      new File(['not-an-image'], 'route.tcx', {
-        type: 'application/vnd.garmin.tcx+xml'
-      }),
-      'jpeg'
-    )
-
-    expect(rendition).toBeNull()
+    const original = vi.mocked(database.createMedia).mock.calls[0][0].original
+    expect(original.path).toMatch(/\.jpg$/)
+    expect(original.mimeType).toBe('image/jpeg')
+    expect(await readStoredFormat(original.path)).toBe('jpeg')
+    expect(stored?.mime_type).toBe('image/jpeg')
+    expect(stored?.url).toBe(`https://llun.test/api/v1/files/${original.path}`)
   })
 
   // Regression (F100): the encode kept the upload's EXIF, so a phone photo
@@ -546,7 +498,7 @@ describe('LocalFileStorage image output format', () => {
     expect(exif.longitude).toBeNull()
   })
 
-  it('stores a photo edit render as webp with no EXIF and no media row', async () => {
+  it('stores a photo edit render as JPEG with no EXIF and no media row', async () => {
     const jpeg = await sharp({
       create: { width: 40, height: 30, channels: 3, background: '#336699' }
     })
@@ -561,9 +513,9 @@ describe('LocalFileStorage image output format', () => {
     })
 
     expect(render).toEqual({
-      path: expect.stringMatching(/^[^/]+\.webp$/),
+      path: expect.stringMatching(/^[^/]+\.jpg$/),
       bytes: (await fs.stat(path.join(mediaRoot, render.path))).size,
-      mimeType: 'image/webp',
+      mimeType: 'image/jpeg',
       width: 40,
       height: 30,
       blurhash: expect.any(String),
@@ -571,7 +523,7 @@ describe('LocalFileStorage image output format', () => {
     })
     const storedBytes = await fs.readFile(path.join(mediaRoot, render.path))
     const stored = await sharp(storedBytes).metadata()
-    expect(stored.format).toBe('webp')
+    expect(stored.format).toBe('jpeg')
     expect(stored.exif).toBeUndefined()
     expect(storedBytes.includes('LeakyCam')).toBe(false)
     expect(database.createMedia).not.toHaveBeenCalled()
@@ -618,17 +570,6 @@ describe('LocalFileStorage image output format', () => {
       expect(database.createMedia).not.toHaveBeenCalled()
     }
   )
-
-  it('rejects a rendition that would exceed the account quota', async () => {
-    database.getStorageUsageForAccount.mockResolvedValue(
-      Number.MAX_SAFE_INTEGER
-    )
-
-    await expect(
-      createStorage().saveImageRendition(actor, await createPngFile(), 'jpeg')
-    ).rejects.toThrow(MediaValidationError)
-    expect(await fs.readdir(mediaRoot)).toEqual([])
-  })
 })
 
 describe('LocalFileStorage.saveFile image sizing', () => {
@@ -688,12 +629,13 @@ describe('LocalFileStorage.saveFile image sizing', () => {
     })
   }
 
-  // Thumbnails are written alongside the original as `<prefix>-thumbnail.webp`,
-  // so each helper has to pick out the file it means.
+  // Thumbnails are written alongside the original as
+  // `<prefix>-thumbnail.<ext>`, so each helper has to pick out the file it
+  // means.
   const readStored = async (kind: 'original' | 'thumbnail') => {
     const files = await fs.readdir(mediaRoot)
     const match = files.find(
-      (file) => file.endsWith('-thumbnail.webp') === (kind === 'thumbnail')
+      (file) => file.includes('-thumbnail.') === (kind === 'thumbnail')
     )
     if (!match) throw new Error(`No stored ${kind} in [${files.join(', ')}]`)
     return sharp(await fs.readFile(path.join(mediaRoot, match))).metadata()
@@ -832,7 +774,7 @@ describe('LocalFileStorage.saveFile with a video', () => {
 
   const readStoredThumbnail = async () => {
     const files = await fs.readdir(mediaRoot)
-    const match = files.find((file) => file.endsWith('-thumbnail.webp'))
+    const match = files.find((file) => file.includes('-thumbnail.'))
     if (!match) throw new Error(`No stored thumbnail in [${files.join(', ')}]`)
     return sharp(await fs.readFile(path.join(mediaRoot, match))).metadata()
   }

@@ -201,8 +201,8 @@ interface EditSource {
 
 /**
  * Reads the source and decodes its pixel size. `medias.original.metaData`
- * cannot be trusted for this: it describes the file as it was uploaded, before
- * the stored rendition was fitted inside 4000 px. Null when the file is
+ * cannot be trusted for this: on older rows it describes the file as it was
+ * uploaded, before the stored rendition was fitted inside 4000 px. Null when the file is
  * missing, too large (in bytes, or over `MAX_SOURCE_PIXELS` decoded) or not
  * an image.
  */

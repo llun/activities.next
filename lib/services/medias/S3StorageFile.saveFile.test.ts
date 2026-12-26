@@ -475,8 +475,7 @@ describe('S3FileStorage saveFile with a caller-supplied thumbnail', () => {
   // `-thumbnail`, so each helper has to pick out the object it means.
   const uploaded = (kind: 'original' | 'thumbnail') => {
     const match = uploads.find(
-      (upload) =>
-        upload.key.endsWith('-thumbnail.webp') === (kind === 'thumbnail')
+      (upload) => upload.key.includes('-thumbnail.') === (kind === 'thumbnail')
     )
     if (!match) {
       throw new Error(
@@ -512,12 +511,12 @@ describe('S3FileStorage saveFile with a caller-supplied thumbnail', () => {
     expect(uploads).toHaveLength(2)
     await expect(
       sharp(uploaded('thumbnail').body).metadata()
-    ).resolves.toMatchObject({ width: 400, height: 300, format: 'webp' })
+    ).resolves.toMatchObject({ width: 400, height: 300, format: 'jpeg' })
   })
 
   // `thumbnail.bytes` is metered: `createMedia` adds it to the account's usage
-  // counter, so it has to describe the stored WebP (`outputInfo`) rather than
-  // the uploaded PNG.
+  // counter, so it has to describe the stored encoding (`outputInfo`) rather
+  // than the uploaded PNG.
   it('records the stored thumbnail on the media row', async () => {
     await createStorage().saveFile(actor, {
       file: await createPngFile(800, 600),
@@ -530,7 +529,7 @@ describe('S3FileStorage saveFile with a caller-supplied thumbnail', () => {
         thumbnail: {
           path: thumbnail.key,
           bytes: thumbnail.body.length,
-          mimeType: 'image/webp',
+          mimeType: 'image/jpeg',
           metaData: { width: 400, height: 300 }
         }
       })
@@ -906,10 +905,9 @@ describe('S3FileStorage image output format', () => {
       ContentType: string
     }
 
-  // This block is the only cover `saveImageRendition` has, and it is the third
-  // caller of `_uploadImageBufferToS3`. Capturing the body rather than
-  // discarding it puts the rendition path behind the same buffer guard as the
-  // other two, and gives `rendition.bytes` something real to be checked against.
+  // Capturing the body rather than discarding it puts every upload behind the
+  // in-memory buffer guard `readUploadBody` enforces, and gives the recorded
+  // sizes something real to be checked against.
   let uploadedBodies: Buffer[]
 
   beforeEach(() => {
@@ -936,8 +934,10 @@ describe('S3FileStorage image output format', () => {
     })) as never)
   })
 
+  // The accepted INPUT types are unchanged; what is stored is not. A still
+  // image without real transparency is always JPEG.
   it.each(['webp', 'gif', 'avif'] as const)(
-    'accepts and stores %s synchronously',
+    'accepts %s synchronously and stores it as JPEG',
     async (format) => {
       const bytes = await uploadImageFixture(format)
       await new S3FileStorage(storageConfig, 'llun.test', database).saveFile(
@@ -948,7 +948,14 @@ describe('S3FileStorage image output format', () => {
           })
         })
       )
-      expect((await sharp(uploadedBodies[0]).metadata()).format).toBe('webp')
+      expect((await sharp(uploadedBodies[0]).metadata()).format).toBe('jpeg')
+      expect(putObjectInput()).toMatchObject({ ContentType: 'image/jpeg' })
+      expect(putObjectInput().Key).toMatch(
+        /^medias\/\d{4}-\d{2}-\d{2}\/\w+\.jpg$/
+      )
+      expect(database.createMedia.mock.calls[0][0].original.mimeType).toBe(
+        'image/jpeg'
+      )
     }
   )
 
@@ -970,12 +977,7 @@ describe('S3FileStorage image output format', () => {
         height: 6,
         pages: 2
       })
-      await new S3FileStorage(
-        storageConfig,
-        'llun.test',
-        database
-      ).saveImageRendition(actor, file, 'jpeg')
-      expect(await sharp(uploadedBodies[2]).metadata()).toMatchObject({
+      expect(await sharp(uploadedBodies[1]).metadata()).toMatchObject({
         format: 'jpeg',
         width: 8,
         height: 6
@@ -1028,46 +1030,18 @@ describe('S3FileStorage image output format', () => {
     }
   )
 
-  it('uploads images as webp by default', async () => {
+  it('uploads an opaque PNG as JPEG', async () => {
     const storage = new S3FileStorage(storageConfig, 'llun.test', database)
 
     await storage.saveFile(actor, { file: await createPngFile() })
-
-    expect(putObjectInput()).toMatchObject({ ContentType: 'image/webp' })
-    expect(putObjectInput().Key).toMatch(
-      /^medias\/\d{4}-\d{2}-\d{2}\/\w+\.webp$/
-    )
-  })
-
-  it('uploads a jpeg rendition without creating a media row', async () => {
-    const storage = new S3FileStorage(storageConfig, 'llun.test', database)
-
-    const rendition = await storage.saveImageRendition(
-      actor,
-      await createPngFile(),
-      'jpeg'
-    )
 
     expect(putObjectInput()).toMatchObject({ ContentType: 'image/jpeg' })
     expect(putObjectInput().Key).toMatch(
       /^medias\/\d{4}-\d{2}-\d{2}\/\w+\.jpg$/
     )
-    expect(rendition).toMatchObject({
-      path: putObjectInput().Key,
-      mimeType: 'image/jpeg',
-      url: `https://llun.test/api/v1/files/${putObjectInput().Key}`
-    })
-    // `bytes` and `metaData` come from the encode's `OutputInfo`. They are not
-    // what catches a return to the temp file — `readUploadBody` throws upstream,
-    // before this line ever runs. What they catch is the other way `OutputInfo`
-    // goes wrong: reporting the INPUT image's size and dimensions instead,
-    // which uploads a perfectly valid Buffer and so slips past every type
-    // guard. Tying `bytes` to the bytes actually uploaded is what makes that
-    // visible. The 40x30 source is under the cap, so the stored image keeps its
-    // dimensions.
-    expect(rendition?.bytes).toBe(uploadedBodies[0].length)
-    expect(rendition?.metaData).toEqual({ width: 40, height: 30 })
-    expect(database.createMedia).not.toHaveBeenCalled()
+    expect(database.createMedia.mock.calls[0][0].original.mimeType).toBe(
+      'image/jpeg'
+    )
   })
 
   // Regression (F100): the encode kept the upload's EXIF, so a phone photo
@@ -1118,7 +1092,7 @@ describe('S3FileStorage image output format', () => {
     expect(exif.longitude).toBeNull()
   })
 
-  it('uploads a photo edit render as webp with no EXIF and no media row', async () => {
+  it('uploads a photo edit render as JPEG with no EXIF and no media row', async () => {
     const jpeg = await sharp({
       create: { width: 40, height: 30, channels: 3, background: '#336699' }
     })
@@ -1133,22 +1107,22 @@ describe('S3FileStorage image output format', () => {
       manualFocus: { x: 0.5, y: -0.25 }
     })
 
-    expect(putObjectInput()).toMatchObject({ ContentType: 'image/webp' })
+    expect(putObjectInput()).toMatchObject({ ContentType: 'image/jpeg' })
     expect(putObjectInput().Key).toMatch(
-      /^medias\/\d{4}-\d{2}-\d{2}\/\w+\.webp$/
+      /^medias\/\d{4}-\d{2}-\d{2}\/\w+\.jpg$/
     )
     // The same shape the local driver answers.
     expect(render).toEqual({
       path: putObjectInput().Key,
       bytes: uploadedBodies[0].length,
-      mimeType: 'image/webp',
+      mimeType: 'image/jpeg',
       width: 40,
       height: 30,
       blurhash: expect.any(String),
       focus: { x: 0.5, y: -0.25 }
     })
     const stored = await sharp(uploadedBodies[0]).metadata()
-    expect(stored.format).toBe('webp')
+    expect(stored.format).toBe('jpeg')
     expect(stored.exif).toBeUndefined()
     expect(uploadedBodies[0].includes('LeakyCam')).toBe(false)
     expect(database.createMedia).not.toHaveBeenCalled()
