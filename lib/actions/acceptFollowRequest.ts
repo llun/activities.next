@@ -37,6 +37,14 @@ export const acceptFollowRequest = async ({
     recipientActorId
   })
   if (!follow) return null
+  // A row is kept after an unfollow or a refusal, and its id stays known to the
+  // other side, whose Accept must not bring the follow back.
+  if (
+    follow.status !== FollowStatus.enum.Requested &&
+    follow.status !== FollowStatus.enum.Accepted
+  ) {
+    return null
+  }
 
   if (
     await database.isEitherBlocking({
