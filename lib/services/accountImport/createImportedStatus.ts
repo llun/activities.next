@@ -153,8 +153,9 @@ const appendStatusHistory = async (
   await database.appendStatusHistory({ statusId, revisions })
 }
 
-// This app's own export holds a hashtag as it was typed, marks included
-// (`#हिन्दी`). Any other name is held to the same rules as a remote note's.
+// A name that already is a hashtag stays as it was typed, marks included
+// (`#हिन्दी`, as a post written here stores it). Any other name is held to the
+// same rules as a remote note's.
 const getImportedHashtagName = (name: string): string => {
   const typed = name.trim().replace(/^#+/, '').normalize('NFC')
   return isHashtagName(typed) ? `#${typed}` : normalizeHashtagName(name)
