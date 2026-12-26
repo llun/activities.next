@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import type { FeaturedTag } from '@/lib/types/mastodon/featuredTag'
-import { isRenderableHashtagName } from '@/lib/utils/text/isRenderableHashtagName'
+import { isHashtagName } from '@/lib/utils/text/mastodonHashtag'
 
 interface Props {
   tags: FeaturedTag[]
@@ -38,10 +38,10 @@ export const FeaturedTagsBlock: FC<Props> = ({ tags }) => {
           // `/@acct/tagged/<name>` URL, which this app does not serve. Link to
           // the in-app hashtag timeline (`/tags/<name>`) instead — the same path
           // every in-post hashtag uses — so the chip navigates client-side. A
-          // tag whose name the /tags route can't render (e.g. an all-numeric or
-          // Unicode name created via the raw Mastodon API) would 404, so render
-          // it as a non-link chip rather than a broken link.
-          return isRenderableHashtagName(tag.name) ? (
+          // tag whose name the /tags route can't render (e.g. an all-numeric name
+          // created via the raw Mastodon API) would 404, so render it as a
+          // non-link chip rather than a broken link.
+          return isHashtagName(tag.name) ? (
             <Link
               key={tag.id}
               href={`/tags/${encodeURIComponent(tag.name)}`}

@@ -27,14 +27,14 @@ const guardOptions = { errorResponse: corsErrorResponse(CORS_HEADERS) }
 
 export const OPTIONS = defaultOptions(CORS_HEADERS)
 
-// Mastodon hashtag names are word characters only. Strip a single leading `#`
-// and any surrounding whitespace before validating the bare name.
+// Strip the leading `#` and any surrounding whitespace before validating the
+// bare name.
 const CreateFeaturedTagRequest = z.object({
   name: z
     .string()
     .trim()
     .max(255)
-    .transform((value) => value.replace(/^#+/, ''))
+    .transform((value) => value.replace(/^#+/, '').normalize('NFC'))
     .refine((value) => isMastodonHashtagName(value), {
       message: 'Invalid hashtag name'
     }),

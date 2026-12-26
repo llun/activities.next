@@ -9,6 +9,7 @@ import {
 } from '@/lib/services/gallery/subjectHashtags'
 import { seedDatabase } from '@/lib/stub/database'
 import { DatabaseSeed } from '@/lib/stub/scenarios/database'
+import { getHashtags } from '@/lib/utils/text/getHashtags'
 
 describe('toSubjectHashtag', () => {
   it.each([
@@ -26,7 +27,7 @@ describe('toSubjectHashtag', () => {
 
   it.each([
     ['', 'an empty name'],
-    ['カワセミ', 'a name the hashtag grammar cannot hold'],
+    ['カワセミ', 'a name with no ASCII letter'],
     ['1234', 'digits only (a hashtag needs a letter)'],
     ['---', 'punctuation only']
   ])('returns null for %j (%s)', (name) => {
@@ -37,6 +38,25 @@ describe('toSubjectHashtag', () => {
     expect(toSubjectHashtag('word '.repeat(100))?.length).toBeLessThanOrEqual(
       100
     )
+  })
+})
+
+// Gallery pages link by these tags, so they stay ASCII and must be read back
+// from the post exactly as they were made.
+describe('subject hashtags in a post', () => {
+  it.each([
+    [toSubjectHashtag('Côte d’Azur Gull'), 'CoteDAzurGull'],
+    [toSubjectHashtag('Rüppell’s Vulture'), 'RuppellSVulture'],
+    [toSubjectHashtag('Eurasian Eagle-Owl'), 'EurasianEagleOwl'],
+    [toScientificHashtag('Alcedo atthis'), 'AlcedoAtthis']
+  ])('%s', (tag, expected) => {
+    expect(tag).toBe(expected)
+    expect(getHashtags(`Photo\n\n#${tag}`, 'llun.test')).toEqual([
+      {
+        name: `#${expected}`,
+        value: `https://llun.test/tags/${expected.toLowerCase()}`
+      }
+    ])
   })
 })
 

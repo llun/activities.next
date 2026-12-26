@@ -178,7 +178,10 @@ product or security decision, not a gap to be closed.
   row but keep their recipient row as silent recipients (access is not revoked
   by an edit, matching Mastodon). A stored mention tag whose account the new
   text still names is kept even when its webfinger lookup fails, so a transient
-  resolution error does not drop it. Hashtag counters move by the multiset diff
+  resolution error does not drop it. The same step gives a post stored when
+  hashtags were ASCII only its whole tag: until its text is edited, a cut tag
+  (`#Eisv` for `#Eisvögel`) stays stored, although the shown text links the whole
+  one. Hashtag counters move by the multiset diff
   only when the status is publicly addressed (`isPubliclyAddressed`, the same
   rule Create, Update and Delete use), the union of old and new hashtag names is
   reindexed in hashtag search, and local eligible accounts newly mentioned by
@@ -2395,22 +2398,38 @@ domain)` index and the ledger arm of `isUsernameExists` fold casing at every
   `#`, and the `href` is stored only when it is an http(s) URL, otherwise empty. An `Emoji` need not
   carry `updated`.
   - Hashtag names are normalised and validated like Mastodon (`HashtagNormalizer` and
-    `Tag::HASHTAG_NAME_RE`, ported in `lib/jobs/noteTags.ts`): leading `#` characters are stripped,
-    and so is every character that is not alphabetic, a decimal digit, a Thai mark (U+0E47–U+0E4E)
-    or a separator (`_`, `·`, `・`, ZWNJ). That strips most combining marks too, so a decomposed
-    `café` becomes `cafe` and `हिन्दी` becomes `हिनदी`, as in Mastodon's display name, and `foo-bar`
-    becomes `foobar` and `x²` becomes `x`. What remains must be word characters and separators, with
-    the same shape rule as Mastodon: `1_1` and `foo_` are valid, and only `·`, `・` and ZWNJ cannot
-    end a name (Persian `می‌خواهم` is accepted; `foo·` and `12_` are not). The check runs as a
-    single linear pass instead of Mastodon's backtracking regex, and like Mastodon it is applied to
-    the name and to its folded form (NFKC plus lowercase of the raw name, with invalid characters
-    stripped afterwards), so a name such as `abcŀ`, which folds to `abcl·`, is skipped. The
-    equivalence with Mastodon holds per Unicode version: Node's Unicode tables may be newer than
+    `Tag::HASHTAG_NAME_RE`, ported in `lib/utils/text/mastodonHashtag.ts`, the one grammar every
+    reader of a hashtag uses): leading `#` characters are stripped, the name is composed (NFC), and
+    every character that is not alphabetic, a decimal digit, a Thai mark (U+0E47–U+0E4E) or a
+    separator (`_`, `·`, `・`, ZWNJ) is removed. A decomposed `café` is therefore stored as `café`,
+    while a mark with no composed form goes, as in Mastodon's display name: `हिन्दी` becomes
+    `हिनदी`, `foo-bar` becomes `foobar` and `x²` becomes `x`. What remains must be word characters
+    and separators, with the same shape rule as Mastodon: `1_1` and `foo_` are valid, and only `·`,
+    `・` and ZWNJ cannot end a name (Persian `می‌خواهم` is accepted; `foo·`, `12_` and `_` are not). The
+    check runs as a single linear pass instead of Mastodon's backtracking regex, and like Mastodon it
+    is applied to the name and to its folded form (NFKC plus lowercase of the raw name, with invalid
+    characters stripped afterwards), so a name such as `abcŀ`, which folds to `abcl·`, is skipped.
+    The equivalence with Mastodon holds per Unicode version: Node's Unicode tables may be newer than
     those of Mastodon's Ruby, so a character that is newly assigned or newly alphabetic can be
     accepted here before Mastodon accepts it.
-  - **Deliberate divergence:** this project's tag key only lowercases. Unlike Mastodon there is no
-    NFKC or ASCII folding, so `Café` and `cafe`, or `ｆｏｏ` and `foo`, stay distinct tags, and `x²`
-    becomes `x` rather than Mastodon's `x2`.
+  - **A hashtag typed here follows the same grammar.** `getHashtags` takes a post's hashtags from
+    the Markdown renderer (`readHashtags` in `convertMarkdownText.ts`), so the stored tags are the
+    ones the text links: none in code, in a link's label or in a URL's fragment. A tag starts a run
+    of text or follows whitespace, `>` or a link, which is narrower than Mastodon (it also takes
+    `(#tag)` and a tag after an emoji). It ends where the grammar does: before punctuation, an emoji
+    or `。`. The name is stored composed and otherwise as typed, so `#हिन्दी` keeps its marks.
+  - **One key per hashtag** (`normalizeHashtagSearchName`): NFKC and lowercase, then the invalid
+    characters removed. Tag rows (`tags.nameNormalized`), counters, search, trends, followed and
+    featured tags and the tag page all use it, so `Eisvögel` typed composed, decomposed or in
+    capitals is one tag, and so are `ｆｏｏ` and `foo`. An ASCII name is only lowercased. A row stored
+    before the key folded a name (full-width letters, half-width kana, `İ`) keeps the key it has
+    until its post is stored again, so the folded name's page, counter and search do not include it.
+  - **Deliberate divergence:** unlike Mastodon the key has no ASCII folding, so `Café` and `cafe`
+    stay distinct tags, and `x²` becomes `x` rather than Mastodon's `x2`.
+  - **Tag addresses are percent-encoded** (`getHashtagUrl`), in the stored `value`, the rendered
+    link and the ActivityPub `Hashtag` `href`. An address longer than the column (255 characters,
+    about 25 Thai or Japanese letters) is stored empty and built from the name where it is
+    needed: `getMentionFromTag` for a local post, on that post's own domain, and the API's `tags[].url`.
   - A name that fails this is skipped, as is any tag whose name or value exceeds 255 characters (the
     Postgres column width). Each tag is stored on its own, so one that fails is logged and skipped.
   - Create(Note), Update(Note) and Create(Question) share this code and the same counter rule,
@@ -3436,7 +3455,7 @@ Post media layout rules (strip, grid, crops, captions, composer tiles) live in [
 - **The RSS feeds serve exactly what a signed-out visitor may read, and read no session.** `/@user.rss` (and `/users/user.rss`), `/@user/fitness.rss` and `/tags/tag.rss` are rewritten by the proxy to `app/api/rss/` and built in `lib/services/rss/`.
   - A profile feed exists only for an actor `hasPublicFeeds` (`lib/services/rss/feedActor.ts`) accepts: a local account's ActivityPub actor resolved by username on the requested domain (`headerHost`), not the federation signing actor or a reserved name, not suspended or on a disabled account, not unconfirmed, not scheduled for or in deletion and not moved away. Anything else is a 404; so is the fitness feed of a profile whose owner hides the Fitness tab. The page's `<link rel="alternate">` and the header's RSS button use the same test (`getProfileFeedUrl`), so they never point at a 404.
   - Profile and fitness items come from `getActorStatuses({ publicOnly: true, excludeReblogs: true })` (the profile feed also `excludeReplies`, Mastodon's rule that keeps a reply in the actor's own thread; the fitness feed `onlyFitness`), each re-checked with `isStatusPubliclyReadable`: public and unlisted, never followers-only, direct, Bluesky or a boost.
-  - The tag feed is Mastodon's tag RSS: `getStatusesByHashtag({ local: true, listedOnly: true })` — local authors, addressed `to` the public collection (never unlisted) — without silenced authors or any author `hasPublicFeeds` refuses (one batched `getActorsFromIds` per page), so a post never reaches it from an account whose own feed is a 404, for a name the tag page renders (`isRenderableHashtagName`).
+  - The tag feed is Mastodon's tag RSS: `getStatusesByHashtag({ local: true, listedOnly: true })` — local authors, addressed `to` the public collection (never unlisted) — without silenced authors or any author `hasPublicFeeds` refuses (one batched `getActorsFromIds` per page), so a post never reaches it from an account whose own feed is a 404, for a name the tag page renders (`getHashtagPageName`, any script).
   - A post with a content warning shows only the warning (a fitness item is also titled with it, without the activity summary); content goes through the status sanitizer (`processStatusTextContent`) and is wrapped in CDATA with `]]>` split; every other value is XML-escaped. Links are absolute on the actor's own domain (`buildBaseURL`), including each relative `href`/`src` in an item's description (`absolutizeRelativeUrls`; `convertMarkdownText` links hashtags absolutely on the author's own domain, as `getStatusWireContent` does, and an older stored post can still carry a relative one).
   - A local username may contain dots, so a profile feed address is also an actor address: the proxy serves `/@river.rss` and `/users/river.rss` as the feed of `river` unless the `Accept` asks for ActivityPub or JSON, which gets the actor `river.rss` (a legacy row; `localUsernameSchema` refuses new names ending in `.rss`). A browser on `/@river.rss` gets the feed of `river`, or a 404 when there is no such feed, never the profile of `river.rss`. Responses are `application/rss+xml; charset=utf-8` with `Cache-Control: public, max-age=60, s-maxage=60` and `Vary` on the host headers, like the outbox root.
 

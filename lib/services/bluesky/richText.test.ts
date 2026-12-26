@@ -3,6 +3,7 @@ import {
   buildBlueskyFacets,
   normalizeBlueskyMentions
 } from '@/lib/services/bluesky/richText'
+import { readHashtags } from '@/lib/utils/text/convertMarkdownText'
 
 vi.mock('@/lib/services/bluesky/appview', () => ({
   getPublicProfiles: vi.fn()
@@ -124,6 +125,27 @@ describe('buildBlueskyFacets', () => {
       { $type: 'app.bsky.richtext.facet#tag', tag: 'one' },
       { $type: 'app.bsky.richtext.facet#tag', tag: 'two' }
     ])
+  })
+
+  it('cuts no hashtag that is whole on this server', async () => {
+    const tags = [
+      'Eisvögel',
+      'Eisvo\u0308gel',
+      'นก',
+      'ค่ำ',
+      '日本語',
+      'हिन्दी',
+      'コード・ラボ',
+      'می\u200Cخواهم',
+      '1_1'
+    ]
+    const text = tags.map((tag) => `#${tag}`).join(' ')
+    expect(readHashtags(text)).toEqual(tags)
+
+    const facets = await buildBlueskyFacets(text)
+    expect(
+      facets.map((facet) => (facet.features[0] as { tag: string }).tag)
+    ).toEqual(tags)
   })
 
   it('does not treat Fediverse double-@ mentions as Bluesky handle mentions', async () => {

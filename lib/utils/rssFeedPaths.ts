@@ -1,5 +1,5 @@
-// No imports: proxy.ts (Edge runtime) imports this, so nothing Node-only may
-// come with it.
+// proxy.ts (Edge runtime) imports this, so nothing Node-only may come with it.
+import { getHashtagPageName } from '@/lib/utils/text/mastodonHashtag'
 
 // The public RSS addresses, Mastodon's own spellings: a local profile at
 // `/@<username>.rss` (and `/users/<username>.rss`), its fitness activities at
@@ -13,13 +13,10 @@ export const RSS_CONTENT_TYPE = 'application/rss+xml; charset=utf-8'
 // use (legacy usernames may start with `.` or `-`). The dot segments `.` and
 // `..` are refused: `/api/rss/users/.` would collapse onto `/api/rss/users`.
 const USERNAME = '[a-zA-Z0-9._-]+'
-// The names the tag page renders (isRenderableHashtagName): anything else is a
-// 404 there, so it is not a feed either and the path is left alone.
-const TAG = '[0-9]*[a-zA-Z_][a-zA-Z0-9_]*'
 
 const PROFILE_FEED = new RegExp(`^/(?:@|users/)(?<username>${USERNAME})\\.rss$`)
 const FITNESS_FEED = new RegExp(`^/@(?<username>${USERNAME})/fitness\\.rss$`)
-const TAG_FEED = new RegExp(`^/tags/(?<tag>${TAG})\\.rss$`)
+const TAG_FEED = /^\/tags\/(?<tag>[^/]+)\.rss$/
 
 const isDotSegment = (value: string) => value === '.' || value === '..'
 
@@ -49,8 +46,16 @@ export const getRssFeedRewrite = (pathname: string): RssFeedRewrite | null => {
   if (profile && !isDotSegment(profile)) {
     return { path: `/api/rss/users/${profile}`, collidesWithActor: true }
   }
-  const tag = pathname.match(TAG_FEED)?.groups?.tag
-  if (tag) return { path: `/api/rss/tags/${tag}`, collidesWithActor: false }
+  // The pathname is still percent-encoded. A name the tag page does not render
+  // is a 404 there, so it is not a feed either and the path is left alone.
+  const encodedTag = pathname.match(TAG_FEED)?.groups?.tag
+  const tag = encodedTag ? getHashtagPageName(encodedTag) : null
+  if (tag) {
+    return {
+      path: `/api/rss/tags/${encodeURIComponent(tag)}`,
+      collidesWithActor: false
+    }
+  }
   return null
 }
 

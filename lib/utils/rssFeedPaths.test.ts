@@ -13,7 +13,15 @@ describe('getRssFeedRewrite', () => {
     ['/users/alice.rss', '/api/rss/users/alice'],
     ['/@alice/fitness.rss', '/api/rss/users/alice/fitness'],
     ['/tags/birds.rss', '/api/rss/tags/birds'],
-    ['/tags/2026_rides.rss', '/api/rss/tags/2026_rides']
+    ['/tags/2026_rides.rss', '/api/rss/tags/2026_rides'],
+    // The pathname the proxy sees is percent-encoded.
+    ['/tags/eisv%C3%B6gel.rss', '/api/rss/tags/eisv%C3%B6gel'],
+    ['/tags/eisvo%CC%88gel.rss', '/api/rss/tags/eisv%C3%B6gel'],
+    [
+      '/tags/%E0%B8%84%E0%B9%88%E0%B8%B3.rss',
+      '/api/rss/tags/%E0%B8%84%E0%B9%88%E0%B8%B3'
+    ],
+    ['/tags/日本語.rss', '/api/rss/tags/%E6%97%A5%E6%9C%AC%E8%AA%9E']
   ])('rewrites %s to %s', (pathname, expected) => {
     expect(getRssFeedRewrite(pathname)?.path).toBe(expected)
   })
@@ -31,7 +39,10 @@ describe('getRssFeedRewrite', () => {
     '/@alice%2Fbob.rss',
     '/tags/birds',
     '/tags/123.rss',
-    '/tags/日本語.rss',
+    '/tags/a%2Fb.rss',
+    '/tags/%2E%2E.rss',
+    '/tags/%zz.rss',
+    '/tags/%F0%9F%8E%89.rss',
     '/tags/a/b.rss',
     '/api/rss/users/alice'
   ])('leaves %s alone', (pathname) => {
@@ -60,6 +71,7 @@ describe('feed path builders', () => {
     expect(getProfileRssPath('alice')).toBe('/@alice.rss')
     expect(getProfileFitnessRssPath('alice')).toBe('/@alice/fitness.rss')
     expect(getTagRssPath('birds')).toBe('/tags/birds.rss')
+    expect(getTagRssPath('นก')).toBe('/tags/%E0%B8%99%E0%B8%81.rss')
   })
 
   it('round-trips through the rewrite', () => {

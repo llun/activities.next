@@ -613,6 +613,53 @@ describe('Update note action', () => {
         ).toEqual([])
       })
 
+      it('gives a post stored with a cut tag its whole tag on the next edit', async () => {
+        if (!actor1) fail('Actor1 is required')
+
+        const created = (await createNoteFromUserInput({
+          text: 'Untagged at first',
+          currentActor: actor1,
+          database
+        })) as StatusNote
+        // What posting `#Zaunkönig` stored before hashtags took every script.
+        await database.createTag({
+          statusId: created.id,
+          name: '#Zaunk',
+          value: 'https://llun.test/tags/zaunk',
+          type: 'hashtag'
+        })
+        await database.increaseHashtagCounter({ hashtag: '#Zaunk' })
+
+        const edited = (await updateNoteFromUserInput({
+          statusId: created.id,
+          currentActor: actor1,
+          database,
+          text: 'Seen a #Zaunkönig'
+        })) as StatusNote
+
+        expect(edited.tags).toEqual([
+          expect.objectContaining({
+            name: '#Zaunkönig',
+            value: 'https://llun.test/tags/zaunk%C3%B6nig'
+          })
+        ])
+        expect(await database.getHashtagCounter({ hashtag: 'zaunk' })).toBe(0)
+        expect(await database.getHashtagCounter({ hashtag: 'zaunkönig' })).toBe(
+          1
+        )
+
+        // The other way to type the same letter is no change of tag.
+        await updateNoteFromUserInput({
+          statusId: created.id,
+          currentActor: actor1,
+          database,
+          text: 'Seen one more #Zaunko\u0308nig'
+        })
+        expect(await database.getHashtagCounter({ hashtag: 'zaunkönig' })).toBe(
+          1
+        )
+      })
+
       it('moves no hashtag counter when editing a followers-only or direct status', async () => {
         if (!actor1) fail('Actor1 is required')
 

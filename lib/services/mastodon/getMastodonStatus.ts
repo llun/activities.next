@@ -30,6 +30,7 @@ import { getStatusVisibility } from '@/lib/utils/getVisibility'
 import { logger } from '@/lib/utils/logger'
 import { getClientActorId, getClientStatusId } from '@/lib/utils/publicId'
 import { toEmojiShortcodeToken } from '@/lib/utils/text/getEmojiTags'
+import { getHashtagUrl } from '@/lib/utils/text/mastodonHashtag'
 import { processStatusText } from '@/lib/utils/text/processStatusText'
 import { idToUrl, urlToId } from '@/lib/utils/urlToId'
 
@@ -213,7 +214,7 @@ const getHashtagsFromTags = (tags: Tag[], host: string): MastodonTag[] => {
       const name = tag.name.startsWith('#') ? tag.name.slice(1) : tag.name
       return {
         name,
-        url: tag.value || `https://${host}/tags/${name}`
+        url: tag.value || getHashtagUrl(`https://${host}`, name)
       }
     })
 }

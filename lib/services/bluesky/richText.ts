@@ -237,7 +237,10 @@ export const findBlueskyHandles = (text: string): string[] => [
   ...new Set(findMentions(text, findLinks(text)).map(({ handle }) => handle))
 ]
 
-const TAG_REGEX = /(^|[^\p{L}\p{M}\p{N}_#])(#([\p{L}\p{M}\p{N}_]+))/gu
+// Mastodon's separators (middle dots and ZWNJ) belong to a tag inside it, so a
+// tag of the post is whole on Bluesky too.
+const TAG_REGEX =
+  /(^|[^\p{L}\p{M}\p{N}_#])(#([\p{L}\p{M}\p{N}_]+(?:[\u00B7\u30FB\u200C]+[\p{L}\p{M}\p{N}_]+)*))/gu
 
 const findTags = (text: string, occupied: RawSpan[]): TagCandidate[] => {
   const tags: TagCandidate[] = []

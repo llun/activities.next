@@ -2,6 +2,7 @@ import { Database } from '@/lib/database/types'
 import { getGallerySettingsOrDefaults } from '@/lib/services/gallery/uploadMediaDetails'
 import { logger } from '@/lib/utils/logger'
 import { getHashtags } from '@/lib/utils/text/getHashtags'
+import { normalizeHashtagSearchName } from '@/lib/utils/text/mastodonHashtag'
 import {
   toScientificHashtag,
   toSubjectHashtag
@@ -70,7 +71,7 @@ export const appendSubjectHashtags = async ({
 
     const present = new Set(
       getHashtags(text, 'unused').map((hashtag) =>
-        hashtag.name.slice(1).toLowerCase()
+        normalizeHashtagSearchName(hashtag.name)
       )
     )
     const additions: string[] = []

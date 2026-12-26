@@ -2,8 +2,6 @@ import { BaseNote } from '@/lib/activities/note'
 import { Database } from '@/lib/database/types'
 
 import {
-  isValidHashtagName,
-  matchesHashtagName,
   normalizeHashtagName,
   planNoteTags,
   storePlannedTags
@@ -47,7 +45,6 @@ describe('normalizeHashtagName', () => {
     // Marks other than the Thai ones are stripped (virama, combining acute and
     // enclosing circle), and so is connector punctuation that is not `_`.
     expect(normalizeHashtagName('हिन्दी')).toEqual('#हिनदी')
-    expect(normalizeHashtagName('cafe\u0301')).toEqual('#cafe')
     expect(normalizeHashtagName('a‿b')).toEqual('#ab')
     expect(normalizeHashtagName('x\u20DD')).toEqual('#x')
     // Only the separators `·`, `・` and ZWNJ cannot end a name.
@@ -56,51 +53,11 @@ describe('normalizeHashtagName', () => {
     expect(normalizeHashtagName('foo·')).toEqual('')
   })
 
-  it("agrees with Mastodon's regex on worst-case shaped names", () => {
-    // The reference is the regex the scan replaces, which is only affordable on
-    // names this short.
-    const W = '\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}'
-    const S = '_\\u00B7\\u30FB\\u200C'
-    const reference = new RegExp(
-      `^(?:[${W}][${W}${S}]*[\\p{Alphabetic}${S}][${W}${S}]*[${W}]|[${W}]*[\\p{Alphabetic}][${W}]*)$`,
-      'u'
-    )
-    const names: string[] = []
-    const patterns = ['1·_··_··_', '1_', '_·', '1·', 'a_', '_1·_']
-    for (const pattern of patterns) {
-      for (let offset = 0; offset < 9; offset++) {
-        const body = pattern.repeat(Math.ceil(60 / pattern.length) + 1)
-        for (const tail of ['', '·', '\u200C', '_·\u200C', 'a']) {
-          names.push(body.slice(offset, offset + 60 - tail.length) + tail)
-        }
-      }
-    }
-    for (let n = 1; n <= 30; n++) names.push('1_'.repeat(n) + '\u200C')
-    expect(names.length).toBeGreaterThan(100)
-    for (const name of names) {
-      expect(matchesHashtagName(name)).toBe(reference.test(name))
-    }
-  })
-
-  it('scans worst-case names of 100k+ characters in linear time', () => {
-    // Digits and separators only, so no character has a letter to stop a
-    // backtracking regex early. The quadratic regex needs about 8 seconds at
-    // 100k characters; the scan needs a few milliseconds. The budget is far
-    // above that so a slow or busy machine does not fail the test.
-    const size = 100_000
-    const half = size / 2
-    const names = [
-      `1${'_·'.repeat(half)}·`,
-      `${'1_'.repeat(half)}·`,
-      `1${'_'.repeat(size)}·`,
-      // Valid: starts and ends with a digit, with separators inside.
-      `1${'_·'.repeat(half)}1`
-    ]
-    const expected = names.map((_, index) => index === names.length - 1)
-    const started = performance.now()
-    const results = names.map((name) => matchesHashtagName(name))
-    expect(performance.now() - started).toBeLessThan(2000)
-    expect(results).toEqual(expected)
+  it('composes a decomposed name, so it is the tag its composed form is', () => {
+    expect(normalizeHashtagName('cafe\u0301')).toEqual('#caf\u00e9')
+    expect(normalizeHashtagName('Eisvo\u0308gel')).toEqual('#Eisv\u00f6gel')
+    // No composed form exists, so the mark is stripped as Mastodon does.
+    expect(normalizeHashtagName('q\u0301a')).toEqual('#qa')
   })
 
   it('stays fast on very long and adversarial names', () => {
@@ -109,13 +66,12 @@ describe('normalizeHashtagName', () => {
     expect(normalizeHashtagName('1'.repeat(1_000_000))).toEqual('')
     expect(normalizeHashtagName('-'.repeat(1_000_000))).toEqual('')
     expect(normalizeHashtagName(`${'_'.repeat(250)}·`)).toEqual('')
-    expect(isValidHashtagName(`1${'_·'.repeat(120)}·`)).toBe(false)
+    expect(normalizeHashtagName(`1${'_·'.repeat(120)}·`)).toEqual('')
     expect(performance.now() - started).toBeLessThan(5000)
   })
 
   it('also validates the folded name, as Mastodon does', () => {
     // "ŀ" (U+0140) is alphabetic, but folds to "l·", which ends in a separator.
-    expect(isValidHashtagName('abcŀ')).toBe(true)
     expect(normalizeHashtagName('abcŀ')).toEqual('')
     expect(normalizeHashtagName('#fooŀ')).toEqual('')
     expect(normalizeHashtagName('ŀabc')).toEqual('#ŀabc')
@@ -144,6 +100,24 @@ describe('planNoteTags', () => {
       ['#two', ''],
       ['#three', ''],
       ['#four', '']
+    ])
+  })
+
+  it('keeps one tag for every spelling the counters and pages count as one', () => {
+    const planned = planNoteTags(
+      note(
+        [
+          '#\uff46\uff4f\uff4f',
+          '#foo',
+          '#FOO',
+          '#Eisvögel',
+          '#eisvo\u0308gel'
+        ].map((name) => ({ type: 'Hashtag', name }))
+      )
+    )
+    expect(planned.map((tag) => tag.name)).toEqual([
+      '#\uff46\uff4f\uff4f',
+      '#Eisvögel'
     ])
   })
 })

@@ -13,7 +13,7 @@ import { getActorProfile } from '@/lib/types/domain/actor'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { getTagRssPath } from '@/lib/utils/rssFeedPaths'
-import { isRenderableHashtagName } from '@/lib/utils/text/isRenderableHashtagName'
+import { getHashtagPageName } from '@/lib/utils/text/mastodonHashtag'
 
 import { HashtagTimeline } from './HashtagTimeline'
 
@@ -26,8 +26,8 @@ interface PageProps {
 export const generateMetadata = async ({
   params
 }: PageProps): Promise<Metadata> => {
-  const { tag } = await params
-  if (!isRenderableHashtagName(tag)) return { title: 'Not found' }
+  const tag = getHashtagPageName((await params).tag)
+  if (!tag) return { title: 'Not found' }
   // The tag's feed (local public posts), on the domain the page was asked on.
   const feedUrl = `${buildBaseURL(headerHost(await headers()))}${getTagRssPath(tag)}`
   return {
@@ -41,8 +41,8 @@ export const generateMetadata = async ({
 }
 
 const Page = async ({ params }: PageProps) => {
-  const { tag } = await params
-  if (!isRenderableHashtagName(tag)) return notFound()
+  const tag = getHashtagPageName((await params).tag)
+  if (!tag) return notFound()
   const { host, mediaStorage } = getConfig()
   const database = getDatabase()
   if (!database) {

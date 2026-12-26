@@ -10,6 +10,7 @@ import type {
 } from '@/lib/database/domains/followedTag/types'
 import type { Db } from '@/lib/database/kysely'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
+import { normalizeHashtagSearchName } from '@/lib/utils/text/mastodonHashtag'
 
 const COLUMNS = ['id', 'actorId', 'name', 'createdAt'] as const
 
@@ -20,11 +21,6 @@ type Row = {
   // Nullable in the schema, but every writer sets it.
   createdAt: number | null
 }
-
-// Mirrors normalizeHashtagSearchName from the search layer so followed-tag
-// matching stays consistent with hashtag indexing.
-const normalizeTagName = (name: string) =>
-  name.trim().replace(/^#+/, '').toLowerCase()
 
 const toFollowedTag = (row: Row): FollowedTag => ({
   id: row.id,
@@ -47,7 +43,7 @@ export const followTag = async (
   { actorId, name }: FollowTagParams
 ): Promise<FollowedTag> => {
   const displayName = name.trim().replace(/^#+/, '')
-  const nameNormalized = normalizeTagName(name)
+  const nameNormalized = normalizeHashtagSearchName(name)
   const existing = await findFollowedTag(db, actorId, nameNormalized)
   if (existing) return toFollowedTag(existing)
 
@@ -72,11 +68,18 @@ export const unfollowTag = async (
   db: Db,
   { actorId, name }: UnfollowTagParams
 ): Promise<FollowedTag | null> => {
-  const existing = await findFollowedTag(db, actorId, normalizeTagName(name))
-  if (!existing) return null
-
-  await db.deleteFrom('followed_tags').where('id', '=', existing.id).execute()
-  return toFollowedTag(existing)
+  // A row stored before the key folded compatibility forms (`ｆｏｏ`) still has
+  // the lowercased name as its key.
+  const removed = await db
+    .deleteFrom('followed_tags')
+    .where('actorId', '=', actorId)
+    .where('nameNormalized', 'in', [
+      normalizeHashtagSearchName(name),
+      name.trim().replace(/^#+/, '').toLowerCase()
+    ])
+    .returning(COLUMNS)
+    .execute()
+  return removed.length > 0 ? toFollowedTag(removed[0]) : null
 }
 
 export const getFollowedTags = async (
@@ -138,7 +141,7 @@ export const isFollowingTag = async (
   db: Db,
   { actorId, name }: IsFollowingTagParams
 ): Promise<boolean> =>
-  Boolean(await findFollowedTag(db, actorId, normalizeTagName(name)))
+  Boolean(await findFollowedTag(db, actorId, normalizeHashtagSearchName(name)))
 
 export const followedTagQueries = {
   followTag,

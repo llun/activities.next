@@ -78,6 +78,21 @@ describe('GET /api/rss/tags/[tag] (/tags/tag.rss)', () => {
       slug: 'public',
       createdAt: at(1)
     })
+    const kingfisherId = `https://${DOMAIN}/users/river/statuses/kingfisher`
+    await database.createNote({
+      id: kingfisherId,
+      url: `https://${DOMAIN}/@river/kingfisher`,
+      actorId: river.id,
+      text: 'Blau #Eisvögel',
+      createdAt: at(1),
+      ...getAddressing(river, 'public')
+    })
+    await database.createTag({
+      statusId: kingfisherId,
+      name: '#Eisvögel',
+      type: 'hashtag',
+      value: `https://${DOMAIN}/tags/eisv%C3%B6gel`
+    })
     await tagged(database, river, {
       slug: 'unlisted',
       audience: 'unlisted',
@@ -212,6 +227,19 @@ describe('GET /api/rss/tags/[tag] (/tags/tag.rss)', () => {
     expect(feed.items[0].description).not.toContain('href="/')
   })
 
+  it.each(['Eisvögel', 'eisvo\u0308gel'])(
+    'serves a tag in any script, however it is typed: %s',
+    async (tag) => {
+      const response = await getFeed(encodeURIComponent(tag))
+      expect(response.status).toBe(200)
+      const feed = parseFeed(await response.text())
+      expect(feed.guids).toEqual([`https://${DOMAIN}/@river/kingfisher`])
+      expect(feed.channel.link?.toLowerCase()).toBe(
+        `https://${DOMAIN}/tags/eisv%c3%b6gel`
+      )
+    }
+  )
+
   it('matches the tag case-insensitively', async () => {
     const feed = parseFeed(await (await getFeed('BIRDS')).text())
     expect(feed.guids).toHaveLength(3)
@@ -223,7 +251,7 @@ describe('GET /api/rss/tags/[tag] (/tags/tag.rss)', () => {
     expect(parseFeed(await response.text()).guids).toEqual([])
   })
 
-  it.each(['日本語', 'a-b', '123', 'x'.repeat(300)])(
+  it.each(['🎉', 'a-b', '123', 'x'.repeat(300)])(
     'answers 404 for a name the tag page cannot render: %s',
     async (tag) => {
       expect((await getFeed(encodeURIComponent(tag))).status).toBe(404)

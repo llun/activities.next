@@ -42,26 +42,60 @@ describe('getEmojiFromTag', () => {
   })
 })
 
+const localStatus = {
+  id: 'https://second.example/users/a/statuses/1',
+  isLocalActor: true
+}
+
 describe('getMentionFromTag', () => {
+  it.each([
+    {
+      description: 'a local post gets its address on the domain of the post',
+      status: localStatus,
+      href: 'https://second.example/tags/eisv%C3%B6gel'
+    },
+    {
+      description: 'a remote post stays without one',
+      status: { ...localStatus, isLocalActor: false },
+      href: undefined
+    }
+  ])(
+    'a hashtag stored without an address: $description',
+    ({ status, href }) => {
+      expect(
+        getMentionFromTag(
+          { ...baseTag, type: 'hashtag', name: '#Eisvögel', value: '' },
+          status
+        )
+      ).toEqual(href ? { type: 'Hashtag', name: '#Eisvögel', href } : null)
+    }
+  )
+
   it('returns null for an emoji tag so it is not mis-serialized as a Mention', () => {
     expect(
-      getMentionFromTag({
-        ...baseTag,
-        type: 'emoji',
-        name: ':blobcat:',
-        value: 'https://example.com/blobcat.png'
-      })
+      getMentionFromTag(
+        {
+          ...baseTag,
+          type: 'emoji',
+          name: ':blobcat:',
+          value: 'https://example.com/blobcat.png'
+        },
+        localStatus
+      )
     ).toBeNull()
   })
 
   it('converts a hashtag tag, prefixing the name with #', () => {
     expect(
-      getMentionFromTag({
-        ...baseTag,
-        type: 'hashtag',
-        name: 'cats',
-        value: 'https://example.com/tags/cats'
-      })
+      getMentionFromTag(
+        {
+          ...baseTag,
+          type: 'hashtag',
+          name: 'cats',
+          value: 'https://example.com/tags/cats'
+        },
+        localStatus
+      )
     ).toEqual({
       type: 'Hashtag',
       name: '#cats',
@@ -71,12 +105,15 @@ describe('getMentionFromTag', () => {
 
   it('converts a mention tag', () => {
     expect(
-      getMentionFromTag({
-        ...baseTag,
-        type: 'mention',
-        name: '@user@example.com',
-        value: 'https://example.com/users/user'
-      })
+      getMentionFromTag(
+        {
+          ...baseTag,
+          type: 'mention',
+          name: '@user@example.com',
+          value: 'https://example.com/users/user'
+        },
+        localStatus
+      )
     ).toEqual({
       type: 'Mention',
       name: '@user@example.com',

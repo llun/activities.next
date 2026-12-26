@@ -70,7 +70,9 @@ export const getNoteFromStatus = (
       .filter((attachment) => !isFitnessAttachment(attachment))
       .map((attachment) => getDocumentFromAttachment(attachment)),
     tag: actualStatus.tags
-      .map((tag) => getMentionFromTag(tag) ?? getEmojiFromTag(tag))
+      .map(
+        (tag) => getMentionFromTag(tag, actualStatus) ?? getEmojiFromTag(tag)
+      )
       .filter((tag) => tag !== null),
     // Always a boolean, as Mastodon sends it: a receiver shows media marked
     // sensitive unblurred without it, and an edit that drops the key would

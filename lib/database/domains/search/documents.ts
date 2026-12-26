@@ -11,6 +11,7 @@ import {
 import {
   getSearchDocumentId,
   getSearchTokens,
+  normalizeHashtagSearchName,
   normalizeSearchText
 } from '@/lib/database/domains/search/rows'
 import type {
@@ -134,7 +135,7 @@ const orderDocuments = <O>(
   entityType: SearchDocumentEntityType | undefined,
   q: string
 ) => {
-  const normalizedQuery = q.trim().replace(/^[@#]/, '').toLowerCase()
+  const normalizedQuery = normalizeHashtagSearchName(q.trim().replace(/^@/, ''))
   const entityId = sql.ref('search_documents.entityId')
 
   return (

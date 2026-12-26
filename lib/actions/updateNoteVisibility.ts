@@ -185,7 +185,7 @@ export const updateNoteVisibilityFromUserInput = async ({
 
       const mentions = status.tags
         .filter((tag) => tag.type === 'mention')
-        .map((tag) => getMentionFromTag(tag))
+        .map((tag) => getMentionFromTag(tag, status))
         .filter((tag): tag is Mention => tag !== null)
 
       const replyStatus = status.reply

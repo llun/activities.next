@@ -7,6 +7,11 @@ import {
 } from 'marked'
 
 import { escapeHtml } from '@/lib/utils/text/escapeHtml'
+import {
+  HASHTAG_START_REGEX,
+  getHashtagUrl,
+  readHashtagName
+} from '@/lib/utils/text/mastodonHashtag'
 import { withWebScheme } from '@/lib/utils/webScheme'
 
 export type MentionMatchGroup = { username: string; domain: string | null }
@@ -63,33 +68,36 @@ export const MENTION_GLOBAL_REGEX = new RegExp(
 // text before it.
 const MENTION_START_REGEX = new RegExp(`(?<!${NOT_BEFORE_MENTION})@`, 'u')
 const NOT_BEFORE_MENTION_REGEX = new RegExp(`${NOT_BEFORE_MENTION}$`, 'u')
-export const HASHTAG_TOKENIZER_REGEX = /^#([a-zA-Z0-9_]*[a-zA-Z_][a-zA-Z0-9_]*)/
+// A hashtag starts a run of text or follows whitespace, `>` or a link. Mastodon
+// also allows other characters before it, such as `(` or an emoji.
+const BEFORE_HASHTAG_REGEX = /[\s>]$/
 
 export const LINK_BODY_LIMIT = 30
 
-const hashtag: (baseURL: string) => TokenizerAndRendererExtension = (
-  baseURL
-) => ({
+const hashtag = (
+  baseURL: string,
+  onHashtag?: (name: string) => void
+): TokenizerAndRendererExtension => ({
   name: 'hashtag',
   level: 'inline',
   start(src) {
-    const match = src.match(/(^|\s+)#[a-zA-Z0-9_]/)
-    if (!match) return
-    return (match.index ?? 0) + match[1].length
+    return HASHTAG_START_REGEX.exec(src)?.index
   },
-  tokenizer(src) {
-    const match = HASHTAG_TOKENIZER_REGEX.exec(src)
-    if (match) {
-      return {
-        type: 'hashtag',
-        raw: match[0],
-        tag: match[1]
-      }
+  tokenizer(src, tokens) {
+    const before = tokens.at(-1)
+    if (
+      before &&
+      before.type !== 'link' &&
+      !BEFORE_HASHTAG_REGEX.test(before.raw)
+    ) {
+      return
     }
+    const tag = readHashtagName(src)
+    return tag ? { type: 'hashtag', raw: `#${tag}`, tag } : undefined
   },
   renderer(token) {
-    const tagLower = token.tag.toLowerCase()
-    return `<a href="${baseURL}/tags/${tagLower}" class="hashtag" rel="tag">#<span>${token.tag}</span></a>`
+    onHashtag?.(token.tag)
+    return `<a href="${getHashtagUrl(baseURL, token.tag)}" class="hashtag" rel="tag">#<span>${token.tag}</span></a>`
   }
 })
 
@@ -176,13 +184,16 @@ const SHARED_TOKENIZER: TokenizerObject = {
 // are absolute on the author's own domain: a root-relative `/tags/x` is dead on
 // another server, and the ActivityPub tag href stored beside the text is
 // absolute too.
-const createStatusMarked = (host: string) => {
+const createStatusMarked = (
+  host: string,
+  onHashtag?: (name: string) => void
+) => {
   const baseURL = escapeHtml(withWebScheme(host))
   return new Marked({
     gfm: true,
     breaks: true,
     async: false,
-    extensions: [mention(baseURL), hashtag(baseURL)],
+    extensions: [mention(baseURL), hashtag(baseURL, onHashtag)],
     renderer: SHARED_RENDERER,
     tokenizer: SHARED_TOKENIZER
   })
@@ -190,3 +201,13 @@ const createStatusMarked = (host: string) => {
 
 export const convertMarkdownText = (host: string) => (text: string) =>
   (createStatusMarked(host).parse(text) as string).trim()
+
+/**
+ * The hashtags of a local post as typed, in order. They are the ones its
+ * rendered text links, because rendering is what finds them.
+ */
+export const readHashtags = (text: string): string[] => {
+  const names: string[] = []
+  createStatusMarked('', (name) => names.push(name)).parse(text)
+  return names
+}

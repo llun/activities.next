@@ -118,6 +118,119 @@ describe('Create note action', () => {
       ).toBe(1)
     })
 
+    it.each([
+      { typed: '#Eisvögel', key: 'eisvögel' },
+      { typed: '#นก', key: 'นก' },
+      { typed: '#ค่ำ', key: 'ค่ำ' },
+      { typed: '#日本語', key: '日本語' },
+      { typed: '#caf\u00e9', key: 'caf\u00e9' },
+      { typed: '#PlainTag', key: 'plaintag' },
+      // Their key is not their lower case: full-width letters are folded and a
+      // Hindi virama is dropped. A zero-width non-joiner stays in the word.
+      { typed: '#\uff21\uff22\uff23', key: 'abc' },
+      { typed: '#हिन्दी', key: 'हिनदी' },
+      { typed: '#می\u200cخواهم', key: 'می\u200cخواهم' },
+      { typed: '#コード・ラボ', key: 'コード・ラボ' }
+    ])('carries $typed whole everywhere a tag goes', async ({ typed, key }) => {
+      const status = (await createNoteFromUserInput({
+        text: `Seen today ${typed}, by the water`,
+        currentActor: actor1,
+        database
+      })) as StatusNote
+      const href = `https://${actor1.domain}/tags/${encodeURIComponent(key)}`
+      const name = typed.slice(1)
+
+      const stored = (await database.getStatus({
+        statusId: status.id
+      })) as StatusNote
+      expect(stored.tags).toEqual([
+        expect.objectContaining({ type: 'hashtag', name: typed, value: href })
+      ])
+      const note = getNoteFromStatus(stored)
+      expect(note?.tag).toEqual([{ type: 'Hashtag', name: typed, href }])
+      expect(note?.content).toContain(`/tags/${encodeURIComponent(key)}"`)
+      expect(new URL(href).href).toBe(href)
+
+      // Any spelling of the name finds it: decomposed, upper case.
+      for (const spelling of [key, name.normalize('NFD'), name.toUpperCase()]) {
+        const listed = await database.getStatusesByHashtag({
+          hashtag: spelling
+        })
+        expect(listed.map(({ id }) => id)).toEqual([status.id])
+        expect(await database.getHashtagCounter({ hashtag: spelling })).toBe(1)
+        const found = await database.searchHashtags({ q: spelling, limit: 5 })
+        expect(found[0]).toMatchObject({ name: key, postCount: 1 })
+      }
+
+      const trends = await database.getTrendingTags({
+        days: 7,
+        limit: 100,
+        offset: 0
+      })
+      expect(trends).toContainEqual({ name: key, uses: 1, accounts: 1 })
+
+      await database.followTag({ actorId: actor2.id, name })
+      expect(
+        await database.isFollowingTag({
+          actorId: actor2.id,
+          name: name.normalize('NFD')
+        })
+      ).toBe(true)
+      const featured = await database.createFeaturedTag({
+        actorId: actor1.id,
+        name
+      })
+      expect(featured).toMatchObject({ name, statusesCount: 1 })
+    })
+
+    it('counts the two ways to type an accent as one tag', async () => {
+      const composed = (await createNoteFromUserInput({
+        text: 'One #Kra\u0308he and again #Kr\u00e4he',
+        currentActor: actor1,
+        database
+      })) as StatusNote
+      const decomposed = (await createNoteFromUserInput({
+        text: 'Two #Kra\u0308he',
+        currentActor: actor1,
+        database
+      })) as StatusNote
+
+      expect(composed.tags).toHaveLength(1)
+      expect(await database.getHashtagCounter({ hashtag: 'kr\u00e4he' })).toBe(
+        2
+      )
+      const listed = await database.getStatusesByHashtag({
+        hashtag: 'kra\u0308he'
+      })
+      expect(listed.map(({ id }) => id).sort()).toEqual(
+        [composed.id, decomposed.id].sort()
+      )
+    })
+
+    it('stores and federates a tag whose encoded address does not fit the column', async () => {
+      const name = '鳥'.repeat(254)
+      const status = (await createNoteFromUserInput({
+        text: `Long #${name} and too long #${name}鳥`,
+        currentActor: actor1,
+        database
+      })) as StatusNote
+
+      const stored = (await database.getStatus({
+        statusId: status.id
+      })) as StatusNote
+      expect(stored.tags).toEqual([
+        expect.objectContaining({ name: `#${name}`, value: '' })
+      ])
+      expect(getNoteFromStatus(stored)?.tag).toEqual([
+        {
+          type: 'Hashtag',
+          name: `#${name}`,
+          href: `https://${actor1.domain}/tags/${encodeURIComponent(name)}`
+        }
+      ])
+      expect(await database.getHashtagCounter({ hashtag: name })).toBe(1)
+    })
+
     it('mints the new status URI tail from a v7 publicId', async () => {
       const status = (await createNoteFromUserInput({
         text: 'New status URI tail',

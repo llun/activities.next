@@ -1,7 +1,7 @@
 import { Fragment, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { TAG_REGEX, cleanClassName, extractTagFromHref } from './cleanClassName'
+import { cleanClassName, extractTagFromHref } from './cleanClassName'
 
 describe('extractTagFromHref', () => {
   it('extracts tag from absolute remote URL', () => {
@@ -24,8 +24,15 @@ describe('extractTagFromHref', () => {
     expect(extractTagFromHref('/tags/hello%5Fworld')).toBe('hello_world')
   })
 
-  it('returns undefined for non-ASCII tags unsupported by local routes', () => {
-    expect(extractTagFromHref('/tags/caf%C3%A9')).toBeUndefined()
+  it.each([
+    ['caf%C3%A9', 'café'],
+    ['Cafe%CC%81', 'café'],
+    ['Eisvögel', 'eisvögel'],
+    ['%E0%B8%84%E0%B9%88%E0%B8%B3', 'ค่ำ'],
+    ['%E6%97%A5%E6%9C%AC%E8%AA%9E', '日本語']
+  ])('reads the tag of %s in any script', (segment, tag) => {
+    expect(extractTagFromHref(`/tags/${segment}`)).toBe(tag)
+    expect(extractTagFromHref(`https://a.example/tags/${segment}`)).toBe(tag)
   })
 
   it('returns undefined for non-tag URLs', () => {
@@ -53,56 +60,14 @@ describe('extractTagFromHref', () => {
   })
 
   describe('tag name check', () => {
-    // The previous, quadratic form of the check. The current one must accept
-    // exactly the same names.
-    const PREVIOUS_TAG_REGEX = /^[a-zA-Z0-9_]*[a-zA-Z_][a-zA-Z0-9_]*$/
-    const previous = (name: string) => {
-      const tag = name.toLowerCase()
-      return PREVIOUS_TAG_REGEX.test(tag) ? tag : undefined
-    }
-
-    it.each([
-      'a',
-      '_',
-      '1a',
-      'a1',
-      '123abc',
-      'abc123',
-      '1_2',
-      '__',
-      '9z9',
-      'Hello_World',
-      '0',
-      '42',
-      'a-b',
-      'a!',
-      '1!',
-      'abc def',
-      'a.b',
-      '1a!'
-    ])('treats %j as the previous check did', (name) => {
-      expect(extractTagFromHref(`/tags/${encodeURIComponent(name)}`)).toBe(
-        previous(name)
-      )
-    })
-
-    it('agrees with the previous check on random names', () => {
-      const alphabet = 'aZ_09-!.~'
-      // A fixed linear congruential generator, so a failure reproduces.
-      let seed = 12345
-      const next = () => {
-        seed = (seed * 1103515245 + 12345) % 2147483648
-        return seed
+    it.each(['0', '42', 'a-b', 'a!', 'abc def', 'a.b', '1a!', '_', '__'])(
+      'refuses %j',
+      (name) => {
+        expect(
+          extractTagFromHref(`/tags/${encodeURIComponent(name)}`)
+        ).toBeUndefined()
       }
-      for (let run = 0; run < 5000; run++) {
-        const length = 1 + (next() % 12)
-        let name = ''
-        for (let index = 0; index < length; index++) {
-          name += alphabet[next() % alphabet.length]
-        }
-        expect(extractTagFromHref(`/tags/${name}`)).toBe(previous(name))
-      }
-    })
+    )
 
     it.each([40_000, 200_000])(
       'returns quickly for a %d-character name that is not a tag',
@@ -114,17 +79,11 @@ describe('extractTagFromHref', () => {
       }
     )
 
-    it('runs the tag regex itself in linear time on a long non-matching name', () => {
-      const start = performance.now()
-      expect(TAG_REGEX.test(`${'a'.repeat(200_000)}!`)).toBe(false)
-      expect(performance.now() - start).toBeLessThan(500)
-    })
-
     it('accepts a name at the hashtag length limit and refuses a longer one', () => {
-      expect(extractTagFromHref(`/tags/${'a'.repeat(255)}`)).toBe(
-        'a'.repeat(255)
+      expect(extractTagFromHref(`/tags/${'a'.repeat(254)}`)).toBe(
+        'a'.repeat(254)
       )
-      expect(extractTagFromHref(`/tags/${'a'.repeat(256)}`)).toBeUndefined()
+      expect(extractTagFromHref(`/tags/${'a'.repeat(255)}`)).toBeUndefined()
     })
   })
 })
@@ -184,11 +143,21 @@ describe('cleanClassName', () => {
       expect(output).not.toContain('target="_blank"')
     })
 
-    it('preserves remote href with target="_blank" for unsupported non-ASCII tags', () => {
+    it.each(['caf%C3%A9', 'café', 'Cafe%CC%81'])(
+      'rewrites a tag in any script (%s) to an encoded local path',
+      (segment) => {
+        const html = `<a href="https://mastodon.social/tags/${segment}" class="hashtag" rel="tag">#<span>café</span></a>`
+        const output = renderToHtml(html)
+        expect(output).toContain('href="/tags/caf%C3%A9"')
+        expect(output).not.toContain('target="_blank"')
+      }
+    )
+
+    it('keeps the remote link of a tag this app has no page for', () => {
       const html =
-        '<a href="https://mastodon.social/tags/caf%C3%A9" class="hashtag" rel="tag">#<span>café</span></a>'
+        '<a href="https://mastodon.social/tags/2024" class="hashtag" rel="tag">#<span>2024</span></a>'
       const output = renderToHtml(html)
-      expect(output).toContain('href="https://mastodon.social/tags/caf%C3%A9"')
+      expect(output).toContain('href="https://mastodon.social/tags/2024"')
       expect(output).toContain('target="_blank"')
       expect(output).toContain('noopener')
     })
