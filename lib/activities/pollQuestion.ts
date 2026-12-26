@@ -57,7 +57,7 @@ export const getPollQuestion = (
       .filter((attachment) => !isFitnessAttachment(attachment))
       .map(getDocumentFromAttachment),
     tag: status.tags
-      .map((tag) => getMentionFromTag(tag) ?? getEmojiFromTag(tag))
+      .map((tag) => getMentionFromTag(tag, status) ?? getEmojiFromTag(tag))
       .filter((tag) => tag !== null),
     sensitive: Boolean(status.sensitive),
     ...(status.pollType === 'anyOf' ? { anyOf: choices } : { oneOf: choices }),

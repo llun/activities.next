@@ -1,3 +1,4 @@
+import { convertMarkdownText } from './convertMarkdownText'
 import { getHashtags } from './getHashtags'
 
 describe('getHashtags', () => {
@@ -94,4 +95,83 @@ describe('getHashtags', () => {
       { name: '#world', value: 'https://other.example/tags/world' }
     ])
   })
+
+  it.each([
+    ['Ein #Eisvögel am See', ['#Eisvögel']],
+    ['Ein #Eisvo\u0308gel am See', ['#Eisvögel']],
+    ['#นก บิน', ['#นก']],
+    ['ยาม #ค่ำ', ['#ค่ำ']],
+    ['#日本語。#次', ['#日本語']],
+    ['#日本語 #次', ['#日本語', '#次']],
+    ['#café #CAFE\u0301', ['#café']],
+    ['#हिन्दी', ['#हिन्दी']],
+    ['#می\u200Cخواهم', ['#می\u200Cخواهم']],
+    ['#コード・ラボ', ['#コード・ラボ']],
+    // Before punctuation, an emoji and CJK punctuation.
+    ['#Vögel, #Bäume. #Käfer! (#Öl)', ['#Vögel', '#Bäume', '#Käfer']],
+    ['#Vögel🐦 #鳥、', ['#Vögel', '#鳥']],
+    ['quote >#Vögel', ['#Vögel']],
+    ['> #Vögel', ['#Vögel']],
+    ['- #Vögel\n- #Bäume', ['#Vögel', '#Bäume']],
+    ['**#Vögel** and _#Bäume_', ['#Vögel', '#Bäume']],
+    ['[link](https://x.test/a)#Vögel', ['#Vögel']],
+    // Mastodon's rule: a letter, or a separator inside.
+    ['#1 #42 #_ #__', []],
+    ['#___ #1_1', ['#___', '#1_1']],
+    // Not tags.
+    ['https://x.test/y#ä https://x.test/#ä', []],
+    ['[ä](https://x.test/y#ä)', []],
+    ['[#ä](https://x.test/y)', []],
+    ['# Überschrift', []],
+    ['## Überschrift', []],
+    ['##ä', []],
+    ['wort#ä ä#ä', []],
+    ['`#ä`', []],
+    ['```\n#ä\n```', []],
+    ['\\#ä', []],
+    ['#️⃣', []]
+  ])(
+    'reads %j as %j, and the rendered text links the same tags',
+    (text, names) => {
+      const hashtags = getHashtags(text, host)
+      expect(hashtags.map(({ name }) => name)).toEqual(names)
+      const hrefs = [
+        ...convertMarkdownText(host)(text).matchAll(
+          /<a href="([^"]+)" class="hashtag" rel="tag">/g
+        )
+      ].map((match) => match[1])
+      expect([...new Set(hrefs)]).toEqual(hashtags.map(({ value }) => value))
+      for (const href of hrefs) expect(new URL(href).href).toBe(href)
+    }
+  )
+
+  it('stores a tag whose encoded address is too long without one', () => {
+    const name = '鳥'.repeat(100)
+    expect(getHashtags(`#${name}`, host)).toEqual([
+      { name: `#${name}`, value: '' }
+    ])
+  })
+
+  it('leaves out a name too long for the database', () => {
+    expect(getHashtags(`#${'ä'.repeat(254)}`, host)).toHaveLength(1)
+    expect(getHashtags(`#${'ä'.repeat(255)}`, host)).toEqual([])
+  })
+
+  it.each([
+    { shape: 'hashes', unit: '#' },
+    { shape: 'one endless name', unit: 'ä', prefix: '#' },
+    { shape: 'digits', unit: '1', prefix: '#' },
+    { shape: 'trailing separators', unit: '·', prefix: '#1' },
+    { shape: 'hashes inside a word', unit: 'ä#' },
+    { shape: 'hashes that start no name', unit: '#· ' }
+  ])(
+    'reads 100,000 characters of $shape in linear time',
+    ({ unit, prefix = '' }) => {
+      const text = prefix + unit.repeat(100_000 / unit.length)
+      const started = performance.now()
+      getHashtags(text, host)
+      // A few milliseconds in one pass; a quadratic scan needs many seconds.
+      expect(performance.now() - started).toBeLessThan(1500)
+    }
+  )
 })

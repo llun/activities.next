@@ -10,7 +10,10 @@ import React from 'react'
 import type { Tag } from '@/lib/types/domain/tag'
 
 import { extractProfileHref } from './extractProfileHref'
-import { MAX_HASHTAG_NAME_LENGTH } from './mastodonHashtag'
+import {
+  getHashtagPageName,
+  normalizeHashtagSearchName
+} from './mastodonHashtag'
 import {
   hasToken,
   isEllipsisClass,
@@ -25,15 +28,7 @@ interface replacingNode {
   }
 }
 
-// An ASCII word with at least one letter or underscore. Written with a
-// digits-only prefix rather than `[a-zA-Z0-9_]*[a-zA-Z_][a-zA-Z0-9_]*`: the two
-// accept exactly the same strings, but the overlapping classes made the old
-// form backtrack quadratically on a long non-matching name (a remote hashtag
-// href with a 40k-character path took 1.7 s), and this runs while rendering
-// remote bios, posts and profile fields. A name longer than the stored
-// hashtag limit is not a tag either, and is refused before the regex runs.
-export const TAG_REGEX = /^[0-9]*[a-zA-Z_][a-zA-Z0-9_]*$/
-
+/** The key of the tag page a hashtag link leads to, when this app has one. */
 export const extractTagFromHref = (
   href: string | undefined
 ): string | undefined => {
@@ -42,9 +37,8 @@ export const extractTagFromHref = (
     const pathname = href.startsWith('http') ? new URL(href).pathname : href
     const match = pathname.match(/\/tags\/([^/?#]+)/)
     if (!match) return undefined
-    const tag = decodeURIComponent(match[1]).toLowerCase()
-    if (tag.length > MAX_HASHTAG_NAME_LENGTH) return undefined
-    return TAG_REGEX.test(tag) ? tag : undefined
+    const tag = getHashtagPageName(match[1])
+    return tag ? normalizeHashtagSearchName(tag) : undefined
   } catch {
     return undefined
   }
@@ -123,7 +117,7 @@ export const cleanClassName = (
             : undefined
 
         if (tagName) {
-          replacingNode.attribs.href = `/tags/${tagName}`
+          replacingNode.attribs.href = `/tags/${encodeURIComponent(tagName)}`
           delete replacingNode.attribs.target
           delete replacingNode.attribs.rel
         } else if (profileHref) {

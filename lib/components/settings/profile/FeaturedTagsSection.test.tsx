@@ -231,10 +231,31 @@ describe('FeaturedTagsSection', () => {
     ).toBeInTheDocument()
   })
 
+  it('adds a tag in any script, and knows it when it is typed again', async () => {
+    mockAddFeaturedTag.mockResolvedValue({
+      tag: buildTag({ id: 't9', name: 'Eisvögel' })
+    })
+    render(
+      <FeaturedTagsSection actorId="actor-1" onActorChanged={onActorChanged} />
+    )
+    await screen.findByText('No featured hashtags yet')
+    const input = screen.getByRole('textbox', { name: 'Add a hashtag' })
+
+    fireEvent.change(input, { target: { value: '#Eisvögel' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText('#Eisvögel')).toBeInTheDocument()
+    expect(mockAddFeaturedTag).toHaveBeenCalledWith('Eisvögel', 'actor-1')
+
+    fireEvent.change(input, { target: { value: 'eisvo\u0308gel' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText(/is already featured/)).toBeInTheDocument()
+    expect(mockAddFeaturedTag).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     { description: 'a name with spaces or symbols', value: 'no spaces' },
-    // All-numeric / Unicode names pass the server regex but can't be rendered
-    // by the app's ASCII-only /tags/<name> route, so the editor rejects them.
+    // An all-numeric name passes the server check but has no /tags/<name> page,
+    // so the editor rejects it.
     { description: 'an all-numeric name', value: '2024' }
   ])('rejects $description without calling the API', async ({ value }) => {
     render(

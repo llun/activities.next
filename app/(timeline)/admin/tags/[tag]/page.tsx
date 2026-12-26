@@ -25,9 +25,19 @@ interface Props {
   searchParams: Promise<Record<string, string | undefined>>
 }
 
+const decodeTagParam = (param: string): string | null => {
+  try {
+    return decodeURIComponent(param)
+  } catch {
+    return null
+  }
+}
+
 const Page = async ({ params, searchParams }: Props) => {
-  const { tag } = await params
-  if (!tag || tag.length === 0) return notFound()
+  // Any stored name opens here, also one that is not a hashtag today, so it is
+  // decoded and not checked.
+  const tag = decodeTagParam((await params).tag)
+  if (!tag) return notFound()
 
   const database = getDatabase()
   if (!database) throw new Error('Failed to load database')

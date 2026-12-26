@@ -91,6 +91,40 @@ describe('/admin/tags/[tag]', () => {
     )
   })
 
+  it('decodes the name once, for the title, the query and the page links', async () => {
+    getHashtagStatusesPage.mockResolvedValue({
+      statuses: [{ id: 's1' }],
+      total: 45
+    })
+
+    render(
+      await Page({
+        params: Promise.resolve({ tag: '%E0%B8%84%E0%B9%88%E0%B8%B3' }),
+        searchParams: Promise.resolve({})
+      })
+    )
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: '#ค่ำ' })
+    ).toBeInTheDocument()
+    expect(getHashtagStatusesPage).toHaveBeenCalledWith(
+      expect.objectContaining({ hashtag: 'ค่ำ' })
+    )
+    expect(screen.getByRole('link', { name: /Next/ })).toHaveAttribute(
+      'href',
+      '/admin/tags/%E0%B8%84%E0%B9%88%E0%B8%B3?page=2'
+    )
+  })
+
+  it('is not found when the name cannot be decoded', async () => {
+    await expect(
+      Page({
+        params: Promise.resolve({ tag: '%zz' }),
+        searchParams: Promise.resolve({})
+      })
+    ).rejects.toThrow('Unexpected notFound')
+  })
+
   it('opens with the key facts: how many posts, which ones and the latest', async () => {
     getHashtagStatusesPage.mockResolvedValue({
       statuses: [

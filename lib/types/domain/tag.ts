@@ -7,6 +7,7 @@ import {
   Mention
 } from '@/lib/types/activitypub/objects'
 import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
+import { getHashtagUrl } from '@/lib/utils/text/mastodonHashtag'
 
 export const TagType = z.enum(['emoji', 'mention', 'hashtag'])
 export type TagType = z.infer<typeof TagType>
@@ -28,16 +29,28 @@ export type Tag = z.infer<typeof Tag>
 // objects. Emoji tags are handled by `getEmojiFromTag` and return `null` here so
 // they are not mis-serialized as `Mention` objects (a `Mention.safeParse` of an
 // emoji tag would otherwise succeed because both have string `name`/`href`).
-export const getMentionFromTag = (tag: Tag): ActivityPubTag | null => {
+//
+// `status` is the post the tag belongs to: a hashtag of a local post is stored
+// without its address when that is too long, and gets it here, on the post's own
+// domain.
+export const getMentionFromTag = (
+  tag: Tag,
+  status: { id: string; isLocalActor?: boolean }
+): ActivityPubTag | null => {
   if (tag.type === 'emoji') return null
   if (tag.type === 'hashtag') {
-    // A stored hashtag may lack an href (peers that omit it); an outgoing
+    // A remote hashtag may lack an href too (peers that omit it); an outgoing
     // Hashtag without one is not useful, so it is not re-serialised.
-    if (!tag.value) return null
+    const href =
+      tag.value ||
+      (status.isLocalActor && URL.canParse(status.id)
+        ? getHashtagUrl(new URL(status.id).origin, tag.name)
+        : null)
+    if (!href) return null
     const result = HashTag.safeParse({
       type: 'Hashtag',
       name: tag.name.startsWith('#') ? tag.name : `#${tag.name}`,
-      href: tag.value
+      href
     })
     return result.success ? result.data : null
   }

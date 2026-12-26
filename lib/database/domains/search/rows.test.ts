@@ -58,6 +58,11 @@ describe('getSearchTokens', () => {
     expect(getSearchTokens('คำ')).toEqual(['คำ'])
   })
 
+  it('keeps a mark inside its word, and starts no word with one', () => {
+    expect(getSearchTokens('#ค่ำ ที่นี่ हिन्दी')).toEqual(['ค่ำ', 'ที่นี่', 'हिन्दी'])
+    expect(getSearchTokens('\u2764\uFE0F \uFE0F')).toEqual([])
+  })
+
   it('lowercases capitals that compatibility folding produces', () => {
     expect(getSearchTokens('𝐍𝐎𝐓 𝐀𝐍𝐃 ᴼᴿ Brand™')).toEqual([
       'not',

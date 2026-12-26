@@ -21,8 +21,11 @@ import type { FeaturedTag } from '@/lib/types/mastodon/featuredTag'
 import type { Tag } from '@/lib/types/mastodon/tag'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/utils/formatDate'
-import { isRenderableHashtagName } from '@/lib/utils/text/isRenderableHashtagName'
-import { MAX_HASHTAG_NAME_LENGTH } from '@/lib/utils/text/mastodonHashtag'
+import {
+  MAX_HASHTAG_NAME_LENGTH,
+  isHashtagName,
+  normalizeHashtagSearchName
+} from '@/lib/utils/text/mastodonHashtag'
 
 // Mastodon caps featured tags per account at FeaturedTag::LIMIT = 10.
 const FEATURED_TAGS_LIMIT = 10
@@ -42,9 +45,6 @@ const lastPostLabel = (dateStr: string | null): string => {
   if (!year || !month || !day) return 'no posts yet'
   return `last posted on ${formatDate(Date.UTC(year, month - 1, day), { timeZone: 'UTC' })}`
 }
-
-const normalizeName = (raw: string): string =>
-  raw.trim().replace(/^#+/, '').toLowerCase()
 
 const HashTile: FC = () => (
   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
@@ -188,11 +188,18 @@ export const FeaturedTagsSection: FC<{
   }, [])
 
   const atLimit = tags.length >= FEATURED_TAGS_LIMIT
-  const featuredNames = new Set(tags.map((tag) => tag.name.toLowerCase()))
-  const query = normalizeName(value)
+  const featuredNames = new Set(
+    tags.map((tag) => normalizeHashtagSearchName(tag.name))
+  )
+  const query = normalizeHashtagSearchName(value)
   const visibleSuggestions = suggestions
-    .filter((suggestion) => !featuredNames.has(suggestion.name.toLowerCase()))
-    .filter((suggestion) => suggestion.name.toLowerCase().includes(query))
+    .filter(
+      (suggestion) =>
+        !featuredNames.has(normalizeHashtagSearchName(suggestion.name))
+    )
+    .filter((suggestion) =>
+      normalizeHashtagSearchName(suggestion.name).includes(query)
+    )
     .slice(0, 6)
 
   const commit = async (raw: string) => {
@@ -208,14 +215,14 @@ export const FeaturedTagsSection: FC<{
       })
       return
     }
-    if (!isRenderableHashtagName(name)) {
+    if (!isHashtagName(name)) {
       setMessage({
         tone: 'error',
         text: 'Use letters, numbers, and underscores, and include at least one letter.'
       })
       return
     }
-    if (featuredNames.has(name.toLowerCase())) {
+    if (featuredNames.has(normalizeHashtagSearchName(name))) {
       setMessage({ tone: 'error', text: `#${name} is already featured.` })
       return
     }
@@ -247,7 +254,8 @@ export const FeaturedTagsSection: FC<{
     setSuggestions((current) =>
       current.filter(
         (suggestion) =>
-          suggestion.name.toLowerCase() !== created.name.toLowerCase()
+          normalizeHashtagSearchName(suggestion.name) !==
+          normalizeHashtagSearchName(created.name)
       )
     )
     setValue('')
