@@ -16,7 +16,10 @@ import {
   THEME_INIT_SCRIPT
 } from '@/lib/components/theme/theme-core'
 import { WebVitals } from '@/lib/components/web-vitals/WebVitals'
-import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import {
+  getDomainDisplayName,
+  getDomainShortName
+} from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { withVersion } from '@/lib/utils/version'
 
@@ -73,14 +76,18 @@ const icons: Metadata['icons'] = {
 const escapeTitleTemplate = (name: string) => name.replace(/%s/g, '%\u200Bs')
 
 export const generateMetadata = async (): Promise<Metadata> => {
-  const name = getDomainDisplayName(await getVisitedDomainIdentity())
+  const identity = await getVisitedDomainIdentity()
+  const name = getDomainDisplayName(identity)
   return {
     title: {
       default: name,
       template: `%s · ${escapeTitleTemplate(name)}`
     },
     manifest: '/manifest.webmanifest',
-    icons
+    icons,
+    // iOS labels a home screen icon with this, else with the page title. Not
+    // `appleWebApp`, which also emits a status bar tag.
+    other: { 'apple-mobile-web-app-title': getDomainShortName(identity) }
   }
 }
 

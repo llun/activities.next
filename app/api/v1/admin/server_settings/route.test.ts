@@ -119,6 +119,32 @@ describe('/api/v1/admin/server_settings', () => {
     ).toBeUndefined()
   })
 
+  it('saves a 15 character short name, clears it, and rejects 16', async () => {
+    const patchShortName = async (value: string) => {
+      const response = await PATCH(
+        patchRequest({ 'instance.shortName': value }),
+        { params: Promise.resolve({}) }
+      )
+      return { status: response.status, data: await response.json() }
+    }
+
+    const saved = await patchShortName(` ${'a'.repeat(15)} `)
+    expect(saved.status).toBe(200)
+    expect(saved.data.settings.instance.shortName).toBe('a'.repeat(15))
+    expect(saved.data.locks['instance.shortName']).toEqual({ locked: false })
+
+    const tooLong = await patchShortName('a'.repeat(16))
+    expect(tooLong.status).toBe(422)
+    expect(tooLong.data.rejected).toContainEqual({
+      key: 'instance.shortName',
+      reason: 'invalid'
+    })
+
+    const cleared = await patchShortName('')
+    expect(cleared.status).toBe(200)
+    expect(cleared.data.settings.instance.shortName).toBe('')
+  })
+
   it('rejects writes to an env-locked field with 422', async () => {
     process.env.ACTIVITIES_SERVICE_NAME = 'Env Name'
     invalidateServerSettingsCache(holder.db)

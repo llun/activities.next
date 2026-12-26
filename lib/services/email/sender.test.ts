@@ -34,6 +34,7 @@ const identity = (overrides: Partial<DomainIdentity>): DomainIdentity => ({
   domain: 'acme.example',
   source: 'database',
   name: 'Acme',
+  shortName: '',
   description: '',
   contactEmail: '',
   emailFromAddress: null,

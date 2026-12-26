@@ -8,10 +8,11 @@ vi.mock('@/lib/services/domains/domainIdentity', () => ({
   getVisitedDomainIdentity: vi.fn()
 }))
 
-const anIdentity = (domain: string, name: string) => ({
+const anIdentity = (domain: string, name: string, shortName = '') => ({
   domain,
   source: 'database' as const,
   name,
+  shortName,
   description: '',
   contactEmail: '',
   emailFromAddress: null,
@@ -124,24 +125,36 @@ describe('manifest', () => {
     {
       description: 'the primary',
       identity: anIdentity('test.llun.dev', 'Activities.next'),
-      expected: 'Activities.next'
+      expected: 'Activities.next',
+      label: 'Activities'
+    },
+    {
+      description: 'the primary, with the short name an admin set',
+      identity: anIdentity('test.llun.dev', 'Activities.next', 'Llun'),
+      expected: 'Activities.next',
+      label: 'Llun'
     },
     {
       description: 'a served domain with its own name',
       identity: anIdentity('run.example', 'Run Club'),
-      expected: 'Run Club'
+      expected: 'Run Club',
+      label: 'Run Club'
     },
     {
       description: 'a domain with a blank name, after the domain',
       identity: anIdentity('run.example', ''),
-      expected: 'run.example'
+      expected: 'run.example',
+      label: 'run.example'
     }
-  ])('names the app after $description', async ({ identity, expected }) => {
-    vi.mocked(getVisitedDomainIdentity).mockResolvedValue(identity)
+  ])(
+    'names the app after $description',
+    async ({ identity, expected, label }) => {
+      vi.mocked(getVisitedDomainIdentity).mockResolvedValue(identity)
 
-    const m = await manifest()
+      const m = await manifest()
 
-    expect(m.name).toBe(expected)
-    expect(m.short_name).toBe(expected)
-  })
+      expect(m.name).toBe(expected)
+      expect(m.short_name).toBe(label)
+    }
+  )
 })

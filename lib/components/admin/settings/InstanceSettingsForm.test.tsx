@@ -31,6 +31,7 @@ vi.mock('@/lib/components/page-header', () => ({
 const baseSettings: ResolvedServerSettings = {
   instance: {
     name: 'llun.social',
+    shortName: '',
     description: 'A friendly place.',
     contactEmail: 'admin@llun.social',
     languages: ['en', 'th']
@@ -162,6 +163,42 @@ describe('InstanceSettingsForm', () => {
     // Registration keys are not part of the details patch.
     const patch = mockUpdate.mock.calls[0][0]
     expect(patch).not.toHaveProperty('registrations.open')
+  })
+
+  describe('short name', () => {
+    it('offers the shortened server name while empty, as it is typed', () => {
+      renderForm()
+      const shortName = screen.getByLabelText('Short name')
+      expect(shortName).toHaveValue('')
+      expect(shortName).toHaveAttribute('maxlength', '15')
+      expect(shortName).toHaveAttribute('placeholder', 'llun.social')
+      expect(shortName).toHaveAccessibleDescription(
+        "The label under the app's icon on a home screen, up to 15 characters. Leave empty to shorten the server name."
+      )
+
+      fireEvent.change(screen.getByLabelText('Server name'), {
+        target: { value: 'Activities.next' }
+      })
+      expect(shortName).toHaveAttribute('placeholder', 'Activities')
+    })
+
+    it('saves with the server details', async () => {
+      renderForm()
+      fireEvent.change(screen.getByLabelText('Short name'), {
+        target: { value: 'Llun' }
+      })
+      fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith({
+          'instance.name': 'llun.social',
+          'instance.shortName': 'Llun',
+          'instance.description': 'A friendly place.',
+          'instance.contactEmail': 'admin@llun.social',
+          'instance.languages': ['en', 'th']
+        })
+      )
+    })
   })
 
   it('disables an env-locked field and shows the badge', () => {

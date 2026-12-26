@@ -44,6 +44,7 @@ const identity = (overrides: Partial<DomainIdentity> = {}): DomainIdentity => ({
   domain: 'run.example',
   source: 'primary',
   name: 'Run Club',
+  shortName: '',
   description: '',
   contactEmail: 'hello@run.example',
   emailFromAddress: null,

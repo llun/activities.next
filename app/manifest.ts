@@ -1,7 +1,10 @@
 import type { MetadataRoute } from 'next'
 
 import { NEW_POST_SHORTCUT_URL } from '@/lib/components/new-post/newPostShortcut'
-import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import {
+  getDomainDisplayName,
+  getDomainShortName
+} from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { withVersion } from '@/lib/utils/version'
 
@@ -26,10 +29,10 @@ const SHARE_TARGET_FILE_ACCEPT = [
 // served domain carries that domain's name. Reading the request (through
 // `headers()`) keeps the route from being prerendered once with one name.
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
-  const name = getDomainDisplayName(await getVisitedDomainIdentity())
+  const identity = await getVisitedDomainIdentity()
   return {
-    name,
-    short_name: name,
+    name: getDomainDisplayName(identity),
+    short_name: getDomainShortName(identity),
     start_url: '/app',
     scope: '/',
     display: 'standalone',

@@ -10,6 +10,7 @@ const anIdentity = (domain: string, name: string) => ({
   domain,
   source: 'database' as const,
   name,
+  shortName: '',
   description: '',
   contactEmail: '',
   emailFromAddress: null,

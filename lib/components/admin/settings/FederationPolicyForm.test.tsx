@@ -21,6 +21,7 @@ const settingsWith = (
 ): ResolvedServerSettings => ({
   instance: {
     name: 'llun.social',
+    shortName: '',
     description: '',
     contactEmail: '',
     languages: ['en']

@@ -46,6 +46,9 @@ export type DomainIdentity = {
   domain: string
   source: 'primary' | 'env' | 'database' | 'other'
   name: string
+  // The server's own label for the installed app's icon; '' when there is none
+  // or the domain has its own name (see `getDomainShortName`).
+  shortName: string
   description: string
   // '' when there is none.
   contactEmail: string
@@ -83,6 +86,7 @@ const serverIdentity = (
   domain,
   source,
   name: view.settings.instance.name,
+  shortName: view.settings.instance.shortName,
   description: view.settings.instance.description,
   contactEmail: view.settings.instance.contactEmail,
   emailFromAddress: null,
@@ -115,6 +119,8 @@ const applyOverrides = (
 ): DomainIdentity => ({
   ...identity,
   name: overrides.name || identity.name,
+  // The server's short name labels the server's name, never another one.
+  shortName: overrides.name ? '' : identity.shortName,
   description: overrides.description || identity.description,
   contactEmail:
     overrides.contactEmail ||
