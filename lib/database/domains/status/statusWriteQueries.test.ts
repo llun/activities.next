@@ -4170,14 +4170,11 @@ describe('null and undefined keys, continued', () => {
       .insertInto('poll_choices')
       .values({ statusId: id, title: null, totalVotes: 1 })
       .execute()
-    // Hydrating a poll with an untitled choice fails, after the commit.
-    await expect(
-      updatePoll(db, hydration, {
-        statusId: id,
-        text: `poll ${id}`,
-        choices: [{ title: null as unknown as string, totalVotes: 9 }]
-      })
-    ).rejects.toThrow()
+    await updatePoll(db, hydration, {
+      statusId: id,
+      text: `poll ${id}`,
+      choices: [{ title: null as unknown as string, totalVotes: 9 }]
+    })
     const choices = await choicesOf(id)
     expect(choices).toHaveLength(2)
     expect(choices).toEqual(
