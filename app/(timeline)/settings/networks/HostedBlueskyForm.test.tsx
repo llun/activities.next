@@ -578,7 +578,8 @@ describe('HostedBlueskyForm', () => {
     const field = screen.getByLabelText('Your password here')
     await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'))
     expect(field).toHaveAccessibleDescription(/Current password is incorrect/)
-    expect(field).toHaveFocus()
+    // An effect moves the focus, which can run after the error is on the page.
+    await waitFor(() => expect(field).toHaveFocus())
     // One announcement, on the field: no second alert above the form.
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByRole('alert')).toHaveTextContent(
