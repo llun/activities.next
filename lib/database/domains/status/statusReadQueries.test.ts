@@ -1405,6 +1405,36 @@ describe('hydrateStatusRow', () => {
     })
   })
 
+  it('reads a poll option stored with no title as a blank one', async () => {
+    const prefix = nextPrefix()
+    const author = await seedActor(actorIn(prefix, 'author'))
+    const pollId = await seedStatus({
+      id: `${author}/statuses/poll`,
+      actorId: author,
+      type: StatusType.enum.Poll,
+      createdAt: BASE,
+      content: { text: '<p>Pick</p>', endAt: BASE + 1_000 }
+    })
+    for (const totalVotes of [25, 73]) {
+      await db
+        .insertInto('poll_choices')
+        .values({ statusId: pollId, title: null, totalVotes })
+        .execute()
+    }
+    const choices = [
+      expect.objectContaining({ title: '', totalVotes: 25 }),
+      expect.objectContaining({ title: '', totalVotes: 73 })
+    ]
+
+    // One status at a time (a post page) and batched (a feed, a thread).
+    await expect(getStatus(db, { statusId: pollId })).resolves.toMatchObject({
+      choices
+    })
+    await expect(
+      getStatusesByIds(db, { statusIds: [pollId] })
+    ).resolves.toMatchObject([{ choices }])
+  })
+
   it('falls back to the creation time for a poll end that is not a time', async () => {
     const prefix = nextPrefix()
     const author = await seedActor(actorIn(prefix, 'author'))

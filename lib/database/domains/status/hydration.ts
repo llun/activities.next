@@ -1,3 +1,5 @@
+import type { Selectable } from 'kysely'
+
 import { isBlueskyEditSendingEnabled } from '@/lib/config/bluesky'
 import {
   getActorFromId,
@@ -67,6 +69,7 @@ import {
   getCounterValue,
   getCounterValues
 } from '@/lib/database/kysely/counter'
+import type { PollChoices } from '@/lib/database/kysely/db'
 import {
   chunkArray,
   getWhereInBatchSize,
@@ -600,6 +603,18 @@ const getStatusInteractionCounters = async (
   return { totalLikesByStatusId, totalSharesByStatusId }
 }
 
+const toPollChoice = (row: Selectable<PollChoices>): PollChoice =>
+  PollChoice.parse({
+    ...row,
+    // The column is nullable, and an inbound poll stored before options were
+    // validated can have no title. It reads as blank: throwing would take down
+    // every page and feed that shows the poll or a post in its thread.
+    title: row.title ?? '',
+    // A NULL timestamp throws here (getCompatibleTime(null)).
+    createdAt: getCompatibleTime(row.createdAt as number),
+    updatedAt: getCompatibleTime(row.updatedAt as number)
+  })
+
 const getPollChoicesForStatuses = async (
   db: Db,
   statusIds: string[]
@@ -620,14 +635,7 @@ const getPollChoicesForStatuses = async (
   )
   for (const data of rows) {
     if (!data.statusId) continue
-    choicesByStatusId.get(data.statusId)?.push(
-      PollChoice.parse({
-        ...data,
-        // A NULL timestamp throws here (getCompatibleTime(null)).
-        createdAt: getCompatibleTime(data.createdAt as number),
-        updatedAt: getCompatibleTime(data.updatedAt as number)
-      })
-    )
+    choicesByStatusId.get(data.statusId)?.push(toPollChoice(data))
   }
   return choicesByStatusId
 }
@@ -838,14 +846,7 @@ const getPollChoices = async (db: Db, statusId: string) => {
     .where('statusId', '=', statusId)
     .orderBy('choiceId', 'asc')
     .execute()
-  return rows.map((data) =>
-    PollChoice.parse({
-      ...data,
-      // A NULL timestamp throws here (getCompatibleTime(null)).
-      createdAt: getCompatibleTime(data.createdAt as number),
-      updatedAt: getCompatibleTime(data.updatedAt as number)
-    })
-  )
+  return rows.map(toPollChoice)
 }
 
 const getPollVotersCount = async (
