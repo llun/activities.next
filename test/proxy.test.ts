@@ -618,7 +618,10 @@ describe('proxy', () => {
   it.each([
     '/api/v1/files/medias/2026-07-30/a1b2c3d4e5f60718.png',
     '/api/v1/%66iles/medias/a.png',
-    '/api/v1//files/medias/a.png'
+    '/api/v1//files/medias/a.png',
+    // Re-encoded upload bytes, served by the status link-preview image route.
+    '/api/v1/statuses/01955555-5555-7555-8555-000000000000/preview-image/abc',
+    '/api/v1//statuses/01955555-5555-7555-8555-000000000000/preview-image/abc'
   ])('sets the sandboxed media CSP on %s', async (pathname: string) => {
     const request = new NextRequest(`https://llun.social${pathname}`, {
       method: 'GET'

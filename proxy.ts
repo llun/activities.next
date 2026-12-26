@@ -78,6 +78,8 @@ export const config = {
 }
 
 const MEDIA_FILE_ROUTE_PREFIX = '/api/v1/files/'
+const PREVIEW_IMAGE_ROUTE_PATTERN =
+  /^\/api\/v1\/statuses\/[^/]+\/preview-image\/[^/]+\/?$/
 
 // The request header Next reads the nonce from, and the one the app reads it
 // from (see app/layout.tsx and the status page). Next parses the request's
@@ -99,8 +101,8 @@ const generateNonce = (): string => {
 }
 
 // Compared on a decoded, slash-collapsed form so an escaped or doubled
-// separator cannot reach the files route while dodging its policy. Erring
-// toward the sandboxed policy costs nothing on any other path.
+// separator cannot reach the files or preview-image routes while dodging their
+// policy. Erring toward the sandboxed policy costs nothing on any other path.
 const isMediaFileRoutePath = (pathname: string): boolean => {
   let decoded = pathname
   try {
@@ -108,9 +110,13 @@ const isMediaFileRoutePath = (pathname: string): boolean => {
   } catch {
     // Keep the raw form; it is still compared below.
   }
-  return [pathname, decoded].some((value) =>
-    value.replace(/\/{2,}/g, '/').startsWith(MEDIA_FILE_ROUTE_PREFIX)
-  )
+  return [pathname, decoded].some((value) => {
+    const collapsed = value.replace(/\/{2,}/g, '/')
+    return (
+      collapsed.startsWith(MEDIA_FILE_ROUTE_PREFIX) ||
+      PREVIEW_IMAGE_ROUTE_PATTERN.test(collapsed)
+    )
+  })
 }
 
 const proxyHeaderHost = (headers: Headers): string => {

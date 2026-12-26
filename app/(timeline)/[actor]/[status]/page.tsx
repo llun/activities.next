@@ -60,6 +60,13 @@ import {
   prepareStatusesForWeb
 } from '@/lib/services/statuses/prepareWebStatuses'
 import {
+  buildLocalStatusPreviewMetadata,
+  getAttachmentPreviewSourceUrl,
+  getLocalAttachmentMediaPath,
+  getPublicLocalStatusPreviewContext,
+  selectPreviewAttachment
+} from '@/lib/services/statuses/statusPreview'
+import {
   THREAD_INITIAL_ANCESTORS_LIMIT,
   THREAD_INITIAL_DESCENDANTS_LIMIT
 } from '@/lib/services/statuses/threadPageLimits'
@@ -185,9 +192,9 @@ const getAuthorCanonicalUrl = (
   return `${getAuthorBaseUrl(actualStatus, baseUrl)}/${getActorMentionPathSegment(actualStatus.actor)}`
 }
 
-// The `fediverse:creator` meta of a publicly readable post whose author (the
-// boosted author, on a boost's page) is a profile this server hosts.
-const getStatusCreatorMetadata = async (
+// The `fediverse:creator` meta of another server's boost of a post by a profile
+// this server hosts.
+const getBoostedCreatorMetadata = async (
   database: NonNullable<ReturnType<typeof getDatabase>>,
   status: Status
 ): Promise<Pick<Metadata, 'other'>> => {
@@ -229,6 +236,7 @@ export const generateMetadata = async ({
   )
 
   const siteName = getDomainDisplayName(identity)
+  const title = `${decodedActor} post`
   let description = `View ${decodedActor}'s post on ${siteName}`
   let canonicalUrl: string | undefined = isRemoteActorHandle
     ? undefined
@@ -238,6 +246,10 @@ export const generateMetadata = async ({
   // embeds one, and a copy must not be unfurled as if it were the original.
   let offersOEmbed = true
   let creatorMetadata: Pick<Metadata, 'other'> = {}
+  let previewCard: Pick<
+    Metadata,
+    'description' | 'openGraph' | 'twitter'
+  > | null = null
   const database = getDatabase()
   let shouldNotFound = false
   if (database) {
@@ -271,23 +283,117 @@ export const generateMetadata = async ({
         offersOEmbed = false
       } else if (
         resolved?.status &&
-        isStatusPubliclyReadable(resolved.status) &&
-        !isStatusStrictlyPublic(resolved.status)
+        isStatusPubliclyReadable(resolved.status)
       ) {
-        // Unlisted: readable by anyone who has the link, never indexed.
-        canonicalUrl = undefined
-        shouldNoIndex = true
-        creatorMetadata = await getStatusCreatorMetadata(
-          database,
-          resolved.status
-        )
-      } else if (resolved?.status && isStatusStrictlyPublic(resolved.status)) {
-        creatorMetadata = await getStatusCreatorMetadata(
-          database,
-          resolved.status
-        )
         const actualStatus = getOriginalStatus(resolved.status)
-        if (actualStatus) {
+        const isLocalPost = Boolean(
+          resolved.status.isLocalActor && actualStatus?.isLocalActor
+        )
+
+        if (isLocalPost) {
+          const preview = await getPublicLocalStatusPreviewContext(
+            database,
+            resolved.status
+          )
+          if (!preview) {
+            // Suspended/deleting/disabled/unconfirmed/unapproved author
+            // or server-filtered-out post: answer identically to an unknown or
+            // private post, so no tag discloses it.
+            canonicalUrl = undefined
+            shouldNoIndex = true
+          } else {
+            creatorMetadata = getFediverseCreatorMetadata(preview.author)
+            const resolvedCanonical = getCanonicalStatusUrl(
+              preview.actualStatus,
+              pageUrl,
+              baseUrl
+            )
+            if (isStatusStrictlyPublic(resolved.status)) {
+              canonicalUrl = resolvedCanonical.canonicalUrl
+              shouldNoIndex = resolvedCanonical.isRemote
+            } else {
+              // Unlisted: same link preview as public, still never indexed.
+              canonicalUrl = undefined
+              shouldNoIndex = true
+            }
+
+            const selectedAttachment =
+              preview.hasContentWarning || preview.isSensitive
+                ? null
+                : selectPreviewAttachment(preview.actualStatus)
+            const hasLocalPreviewMedia = Boolean(
+              selectedAttachment &&
+              getLocalAttachmentMediaPath(
+                getAttachmentPreviewSourceUrl(selectedAttachment.attachment)
+              )
+            )
+
+            let thumbnailDimensions: { width: number; height: number } | null =
+              null
+            if (
+              hasLocalPreviewMedia &&
+              selectedAttachment?.kind === 'video-thumbnail' &&
+              selectedAttachment.attachment.mediaId
+            ) {
+              try {
+                const mediaRecord =
+                  await database.getMediaWithAttachedStatusIds({
+                    mediaId: selectedAttachment.attachment.mediaId
+                  })
+                const thumbMeta = mediaRecord?.media.thumbnail?.metaData
+                if (thumbMeta && thumbMeta.width > 0 && thumbMeta.height > 0) {
+                  thumbnailDimensions = {
+                    width: thumbMeta.width,
+                    height: thumbMeta.height
+                  }
+                }
+              } catch {
+                // Best-effort dimensions only
+              }
+            }
+
+            let avatarDescription: string | null = null
+            if (
+              !preview.hasContentWarning &&
+              !hasLocalPreviewMedia &&
+              preview.author.iconUrl
+            ) {
+              try {
+                avatarDescription =
+                  (
+                    await database.getActorSettings({
+                      actorId: preview.author.id
+                    })
+                  )?.avatarDescription ?? null
+              } catch {
+                // Best-effort avatar alt text only
+              }
+            }
+
+            previewCard = buildLocalStatusPreviewMetadata({
+              context: preview,
+              siteName,
+              baseUrl,
+              pageUrl: resolvedCanonical.canonicalUrl,
+              host: baseHost || preview.author.domain,
+              fallbackDescription: description,
+              selectedAttachment,
+              thumbnailDimensions,
+              avatarDescription
+            })
+          }
+        } else if (!isStatusStrictlyPublic(resolved.status)) {
+          canonicalUrl = undefined
+          shouldNoIndex = true
+          creatorMetadata = await getBoostedCreatorMetadata(
+            database,
+            resolved.status
+          )
+        } else if (actualStatus) {
+          creatorMetadata = await getBoostedCreatorMetadata(
+            database,
+            resolved.status
+          )
           const resolvedCanonical = getCanonicalStatusUrl(
             actualStatus,
             pageUrl,
@@ -317,8 +423,9 @@ export const generateMetadata = async ({
   if (shouldNotFound) notFound()
 
   return {
-    title: `${decodedActor} post`,
+    title,
     description,
+    ...previewCard,
     ...creatorMetadata,
     ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
     alternates: {

@@ -61,6 +61,19 @@ vi.mock('./resolveStatusFromPath', () => ({
 }))
 
 describe('generateMetadata', () => {
+  // The local link-preview branch reads the author row and the instance's
+  // server filters; these fixtures stub only what it needs.
+  const previewDatabase = (actor: { username: string; domain: string }) =>
+    ({
+      getActiveServerFilters: async () => [],
+      getActorFromId: async () => ({
+        id: `https://${actor.domain}/users/${actor.username}`,
+        username: actor.username,
+        domain: actor.domain,
+        account: { id: 'account-1' }
+      })
+    }) as never
+
   it('emits the canonical URL, description and oEmbed discovery link for the status page', async () => {
     const metadata = await generateMetadata({
       params: Promise.resolve({
@@ -83,7 +96,9 @@ describe('generateMetadata', () => {
   it('derives description from status text with decoded HTML entities and canonical local path', async () => {
     const { getDatabase } = await import('@/lib/database')
     const { resolveStatusFromPath } = await import('./resolveStatusFromPath')
-    vi.mocked(getDatabase).mockReturnValueOnce({} as never)
+    vi.mocked(getDatabase).mockReturnValueOnce(
+      previewDatabase({ username: 'test1', domain: 'llun.test' })
+    )
     vi.mocked(resolveStatusFromPath).mockResolvedValueOnce({
       pathActor: { username: 'test1', domain: 'llun.test' },
       status: {
@@ -138,7 +153,9 @@ describe('generateMetadata', () => {
         domain: 'paid.example',
         isPaid: true
       } as never)
-      vi.mocked(getDatabase).mockReturnValueOnce({} as never)
+      vi.mocked(getDatabase).mockReturnValueOnce(
+        previewDatabase({ username: 'ivy', domain })
+      )
       vi.mocked(resolveStatusFromPath).mockResolvedValueOnce({
         pathActor: { username: 'ivy', domain },
         status: {
@@ -178,7 +195,9 @@ describe('generateMetadata', () => {
       host: 'localhost:3000',
       allowActorDomains: ['second.example']
     } as never)
-    vi.mocked(getDatabase).mockReturnValueOnce({} as never)
+    vi.mocked(getDatabase).mockReturnValueOnce(
+      previewDatabase({ username: 'test1', domain: 'second.example' })
+    )
     vi.mocked(resolveStatusFromPath).mockResolvedValueOnce({
       pathActor: { username: 'test1', domain: 'second.example' },
       status: {
@@ -512,7 +531,10 @@ describe('generateMetadata', () => {
       const { getDatabase } = await import('@/lib/database')
       const { resolveStatusFromPath } = await import('./resolveStatusFromPath')
       const getActorFromId = vi.fn().mockResolvedValue(authorRow)
-      vi.mocked(getDatabase).mockReturnValueOnce({ getActorFromId } as never)
+      vi.mocked(getDatabase).mockReturnValueOnce({
+        getActorFromId,
+        getActiveServerFilters: async () => []
+      } as never)
       vi.mocked(resolveStatusFromPath).mockResolvedValueOnce({
         pathActor: { username: 'test1', domain: 'llun.test' },
         status: {
@@ -561,6 +583,47 @@ describe('generateMetadata', () => {
       })
       expect(metadata.robots).toEqual({ index: false, follow: false })
     })
+
+    it.each([
+      {
+        audience: 'public',
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: []
+      },
+      {
+        audience: 'unlisted',
+        to: ['https://llun.test/users/test1/followers'],
+        cc: ['https://www.w3.org/ns/activitystreams#Public']
+      }
+    ])(
+      "credits the local author on another server's $audience boost",
+      async ({ to, cc }) => {
+        const metadata = await resolveNote(
+          {
+            type: 'Announce',
+            isLocalActor: false,
+            to,
+            cc,
+            originalStatus: {
+              id: 'https://llun.test/users/test1/statuses/original',
+              actorId: 'https://llun.test/users/test1',
+              url: 'https://llun.test/@test1/original',
+              actor: { username: 'test1', domain: 'llun.test' },
+              isLocalActor: true,
+              type: 'Note',
+              text: '<p>Original</p>',
+              summary: '',
+              to: ['https://www.w3.org/ns/activitystreams#Public'],
+              cc: []
+            }
+          },
+          author()
+        )
+        expect(metadata.other).toEqual({
+          'fediverse:creator': '@test1@llun.test'
+        })
+      }
+    )
 
     it.each([
       {
