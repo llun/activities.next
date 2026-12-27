@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react'
 import type { MockInstance } from 'vitest'
 
+import { PRICES_NEED } from '@/lib/services/billing/priceTerms'
 import type { PaidSignUpSetup } from '@/lib/services/billing/setup'
 import type {
   AdminDomainDetail,
@@ -828,7 +829,7 @@ describe('DomainSettings', () => {
           .map((item) => item.textContent)
       ).toEqual([
         'Stripe keyACTIVITIES_BILLING_STRIPE_SECRET_KEYDone',
-        'Monthly and yearly priceACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR, both active in StripeMissing',
+        `Monthly and yearly priceACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR, both active in Stripe${PRICES_NEED}Missing`,
         'Its own terms of serviceTerms and privacy, on this pageMissing',
         'Sender addressPaid plan, on this pageDone'
       ])
