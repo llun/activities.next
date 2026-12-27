@@ -135,7 +135,9 @@ const SubscriptionAnswer = z.looseObject({
     .looseObject({ hosted_invoice_url: z.url().nullish() })
     .nullish(),
   items: z.object({
-    data: z.array(SubscriptionItem.extend({ price: MemberPrice })).min(1)
+    data: z
+      .array(SubscriptionItem.extend({ price: MemberPrice }).loose())
+      .min(1)
   })
 })
 

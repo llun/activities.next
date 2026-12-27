@@ -39,7 +39,7 @@ export const createCheckout = async (
   database: Database,
   actor: Actor,
   interval: BillingInterval,
-  choice: CheckoutChoice = {}
+  choice?: CheckoutChoice
 ): Promise<CheckoutResult> => {
   const account = actor.account!
   const row = await database.getBillingSubscription({ accountId: account.id })
@@ -65,13 +65,14 @@ export const createCheckout = async (
     accountId: account.id,
     plan: row.plan
   }
+  const { subscription_data: extra, ...added } = getCheckoutParams(choice)
   const params: StripeParams = {
-    ...getCheckoutParams(choice),
+    ...added,
     mode: 'subscription',
     line_items: [{ price, quantity: 1 }],
     client_reference_id: account.id,
     metadata,
-    subscription_data: { metadata },
+    subscription_data: { ...(extra as StripeParams), metadata },
     success_url: `${returnUrl}?checkout={CHECKOUT_SESSION_ID}`,
     cancel_url: returnUrl,
     expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SECONDS,

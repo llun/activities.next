@@ -6,8 +6,7 @@ import { render, screen } from '@testing-library/react'
 
 import { SignUpForm } from '@/app/(nosidebar)/auth/signup/SignUpForm'
 import { PayCard } from '@/app/(timeline)/account/billing/PayCard'
-
-import { PlanPriceLine } from './PlanPriceLine'
+import { LandingAuthPanel } from '@/app/(timeline)/landing/LandingAuthPanel'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() })
@@ -45,8 +44,10 @@ describe("the server's own price terms on the pages", () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('are in the line of the start page', () => {
-    const { container } = render(<PlanPriceLine prices={prices} />)
+  it('are on the start page', () => {
+    const { container } = render(
+      <LandingAuthPanel serviceName="Paid" prices={prices} />
+    )
     expect(container).toHaveTextContent(
       '€4 a month or €48 a year, with extras.'
     )

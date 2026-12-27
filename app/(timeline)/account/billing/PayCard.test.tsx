@@ -33,7 +33,7 @@ const renderCard = (props: Partial<ComponentProps<typeof PayCard>> = {}) =>
         month: { amount: 300, currency: 'USD' },
         year: { amount: 3600, currency: 'USD' }
       }}
-      included={['1 profile, with 5 GB for photos and videos']}
+      included={['1 profile, with 4 GB for photos and videos']}
       keptUntil={Date.UTC(2027, 0, 3, 12)}
       statementName={null}
       checkoutId={null}

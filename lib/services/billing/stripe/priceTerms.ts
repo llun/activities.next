@@ -34,4 +34,6 @@ export const CheckoutChoiceRequest: z.ZodType<CheckoutChoice> = z
   .transform(() => ({}))
 
 /** What the choice adds to the checkout at Stripe. */
-export const getCheckoutParams = (_choice: CheckoutChoice): StripeParams => ({})
+export const getCheckoutParams = (
+  _choice?: CheckoutChoice
+): StripeParams => ({})

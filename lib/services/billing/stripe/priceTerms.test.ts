@@ -1,5 +1,6 @@
 import type { Database } from '@/lib/database/types'
 import type { PlanPrice } from '@/lib/services/billing/plans'
+import type { CheckoutChoice } from '@/lib/services/billing/priceTerms'
 import type { Actor } from '@/lib/types/domain/actor'
 import { safeRemoteFetch } from '@/lib/utils/safeRemoteFetch'
 
@@ -91,7 +92,13 @@ describe("the server's own price terms", () => {
       latest_invoice: latestInvoice,
       items: {
         data: [
-          { id: 'si_1', quantity: 1, current_period_end: 1800000000, price }
+          {
+            id: 'si_1',
+            quantity: 1,
+            current_period_end: 1800000000,
+            price,
+            tax_rates: [21]
+          }
         ]
       }
     }))
@@ -106,17 +113,22 @@ describe("the server's own price terms", () => {
         price: expect.objectContaining({ nickname: 'P' }),
         subscription: expect.objectContaining({
           currency: 'eur',
-          latest_invoice: latestInvoice
+          latest_invoice: latestInvoice,
+          items: {
+            data: [expect.objectContaining({ tax_rates: [21] })]
+          }
         })
       }
     )
     expect(getExpanded()).toEqual([['latest_invoice', 'customer']])
   })
+
   it('add to the checkout, but never change what is paid for', async () => {
     stripeAnswers(() => ({ url: 'https://pay.example/1' }))
     vi.mocked(terms.getCheckoutParams).mockReturnValue({
       locale: 'nl',
-      mode: 'payment'
+      mode: 'payment',
+      subscription_data: { trial_period_days: 7, metadata: {} }
     })
     const database = {
       getBillingSubscription: async () => ({ plan: 'shared' }),
@@ -126,12 +138,18 @@ describe("the server's own price terms", () => {
       domain: 'llun.test',
       account: { id: 'a1', email: 'mira@mail.example' }
     } as Actor
-    const choice = {}
+    const choice = {} as CheckoutChoice
     await createCheckout(database, actor, 'year', choice)
     expect(vi.mocked(terms.getCheckoutParams).mock.calls[0][0]).toBe(choice)
     const [{ body }] = vi.mocked(safeRemoteFetch).mock.calls[0]
     expect(Object.fromEntries(new URLSearchParams(String(body)))).toMatchObject(
-      { locale: 'nl', mode: 'subscription', 'line_items[0][price]': 'year' }
+      {
+        locale: 'nl',
+        mode: 'subscription',
+        'line_items[0][price]': 'year',
+        'subscription_data[trial_period_days]': '7',
+        'subscription_data[metadata][accountId]': 'a1'
+      }
     )
   })
 })

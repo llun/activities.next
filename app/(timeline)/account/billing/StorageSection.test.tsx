@@ -20,7 +20,7 @@ const END = Date.UTC(2027, 0, 23, 12)
 
 const renderSection = (
   extra: Partial<ExtraStorage> | null = {},
-  { used = 2, limit = 5 } = {}
+  { used = 2, limit = 4 } = {}
 ) =>
   render(
     <StorageSection
@@ -30,7 +30,7 @@ const renderSection = (
         extra && {
           now: 0,
           next: 0,
-          stepBytes: 5 * GIGABYTE,
+          stepBytes: 4 * GIGABYTE,
           interval: 'month',
           price: { amount: 300, currency: 'USD' },
           periodEnd: END,
@@ -71,10 +71,10 @@ describe('StorageSection', () => {
 
   it('says how full it is, and nothing about more where none is sold', () => {
     renderSection(null)
-    expect(screen.getByText('2 GB of 5 GB')).toBeInTheDocument()
+    expect(screen.getByText('2 GB of 4 GB')).toBeInTheDocument()
     expect(
       screen.getByRole('progressbar', { name: 'Storage used' })
-    ).toHaveAttribute('aria-valuenow', '40')
+    ).toHaveAttribute('aria-valuenow', '50')
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByText(/extra/i)).not.toBeInTheDocument()
   })
@@ -87,7 +87,7 @@ describe('StorageSection', () => {
     expect(
       screen.getByText(/^You pay \$4\.50 for the time until/)
     ).toHaveTextContent(
-      'You pay $4.50 for the time until 23 Jan 2027, and then $6 a month for 10 GB, together with your plan.'
+      'You pay $4.50 for the time until 23 Jan 2027, and then $6 a month for 8 GB, together with your plan.'
     )
     await press('Pay $4.50')
     expect(changeExtraStorage).toHaveBeenCalledWith({
@@ -96,7 +96,7 @@ describe('StorageSection', () => {
       quotedAt: 1_800_000_000
     })
     expect(
-      screen.getByText('You have 10 GB of extra storage now.')
+      screen.getByText('You have 8 GB of extra storage now.')
     ).toBeInTheDocument()
     expect(refresh).toHaveBeenCalled()
   })
@@ -113,11 +113,11 @@ describe('StorageSection', () => {
   })
 
   it('takes less without a payment and says what that means', async () => {
-    renderSection({ now: 2, next: 2 }, { limit: 15 })
+    renderSection({ now: 2, next: 2 }, { limit: 12 })
     await choose(0)
     expect(quoteExtraStorage).not.toHaveBeenCalled()
     expect(screen.getByText(/^Nothing to pay now/)).toHaveTextContent(
-      'You keep 10 GB until 23 Jan 2027, and then have no extra storage. Your files stay, but nothing new can be uploaded while they take more than 5 GB.'
+      'You keep 8 GB until 23 Jan 2027, and then have no extra storage. Your files stay, but nothing new can be uploaded while they take more than 4 GB.'
     )
     await press('Change')
     expect(changeExtraStorage).toHaveBeenCalledWith({
@@ -128,9 +128,9 @@ describe('StorageSection', () => {
   })
 
   it('says that less was chosen before', () => {
-    renderSection({ now: 3, next: 1 }, { limit: 20 })
-    expect(screen.getByText(/^You have 15 GB until/)).toHaveTextContent(
-      'You have 15 GB until 23 Jan 2027, and then 5 GB, $3 a month. To have more than 15 GB, first change it back to that.'
+    renderSection({ now: 3, next: 1 }, { limit: 16 })
+    expect(screen.getByText(/^You have 12 GB until/)).toHaveTextContent(
+      'You have 12 GB until 23 Jan 2027, and then 4 GB, $3 a month. To have more than 12 GB, first change it back to that.'
     )
     expect(screen.getAllByRole('option')).toHaveLength(4)
   })
@@ -161,7 +161,7 @@ describe('StorageSection', () => {
       pending: { steps: 3, url: 'https://pay.example/in_1' }
     })
     expect(
-      screen.getByText('10 GB more storage waits for your payment')
+      screen.getByText('8 GB more storage waits for your payment')
     ).toBeInTheDocument()
     expect(screen.getByLabelText(/Extra storage/)).toBeDisabled()
     expect(screen.getByRole('link', { name: 'Pay' })).toHaveAttribute(
@@ -173,16 +173,16 @@ describe('StorageSection', () => {
   it('says that a payment is open even without a page to pay it on', () => {
     renderSection({ now: 1, next: 1, pending: { steps: 2, url: null } })
     expect(
-      screen.getByText('5 GB more storage waits for your payment')
+      screen.getByText('4 GB more storage waits for your payment')
     ).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Pay' })).not.toBeInTheDocument()
   })
 
   it('offers only less once it is not sold any more', () => {
-    renderSection({ now: 2, next: 2, isSold: false }, { used: 20, limit: 15 })
+    renderSection({ now: 2, next: 2, isSold: false }, { used: 20, limit: 12 })
     expect(
       screen.getAllByRole('option').map((option) => option.textContent)
-    ).toEqual(['None', '5 GB, $3 a month', '10 GB, $6 a month'])
+    ).toEqual(['None', '4 GB, $3 a month', '8 GB, $6 a month'])
     expect(screen.getByText('Your storage is full')).toBeInTheDocument()
     expect(
       screen.getByText(

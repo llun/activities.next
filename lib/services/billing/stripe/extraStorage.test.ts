@@ -37,8 +37,8 @@ describe('extra storage', () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR', 'price_sy')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
-    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', `${5 * GIGABYTE}`)
-    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', `${5 * GIGABYTE}`)
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', `${4 * GIGABYTE}`)
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', `${4 * GIGABYTE}`)
   })
   afterEach(() => {
     vi.unstubAllEnvs()
@@ -94,13 +94,13 @@ describe('extra storage', () => {
 
   it('charges what was shown and gives the storage at once', async () => {
     const { accountId } = await join()
-    await expect(getStorage(accountId)).resolves.toBe(5)
+    await expect(getStorage(accountId)).resolves.toBe(4)
     await expect(buy(accountId, 2, 0)).resolves.toEqual({
       due: 100,
       payUrl: null
     })
     expect(getCharges()).toEqual([100])
-    await expect(getStorage(accountId)).resolves.toBe(15)
+    await expect(getStorage(accountId)).resolves.toBe(12)
 
     const { params, headers } = fake.calls.find(
       ({ method, path }) =>
@@ -143,7 +143,7 @@ describe('extra storage', () => {
     await buy(accountId, 1, 0)
     await expect(buy(accountId, 3, 1)).resolves.toMatchObject({ due: 100 })
     expect(getCharges()).toEqual([50, 100])
-    await expect(getStorage(accountId)).resolves.toBe(20)
+    await expect(getStorage(accountId)).resolves.toBe(16)
   })
 
   it('takes less from the next period on, without a charge', async () => {
@@ -157,13 +157,13 @@ describe('extra storage', () => {
       extraStorage: 3,
       nextExtraStorage: 1
     })
-    await expect(getStorage(accountId)).resolves.toBe(20)
+    await expect(getStorage(accountId)).resolves.toBe(16)
     await renew(subscription)
-    await expect(getStorage(accountId)).resolves.toBe(10)
+    await expect(getStorage(accountId)).resolves.toBe(8)
     await buy(accountId, 0, 1)
-    await expect(getStorage(accountId)).resolves.toBe(10)
+    await expect(getStorage(accountId)).resolves.toBe(8)
     await renew(subscription)
-    await expect(getStorage(accountId)).resolves.toBe(5)
+    await expect(getStorage(accountId)).resolves.toBe(4)
     expect(getCharges()).toEqual([150])
   })
 
@@ -210,7 +210,7 @@ describe('extra storage', () => {
       from: 0,
       quotedAt: (quote as { quotedAt: number }).quotedAt
     })
-    await expect(getStorage(accountId)).resolves.toBe(10)
+    await expect(getStorage(accountId)).resolves.toBe(8)
   })
 
   it('gives nothing until a payment that needs the member went through', async () => {
@@ -219,7 +219,7 @@ describe('extra storage', () => {
     await expect(buy(accountId, 1, 0)).resolves.toMatchObject({
       payUrl: expect.stringContaining('https://pay.example/in_')
     })
-    await expect(getStorage(accountId)).resolves.toBe(5)
+    await expect(getStorage(accountId)).resolves.toBe(4)
     // One at a time: a second invoice could be paid as well.
     const waiting = { refused: 'waiting' }
     await expect(quoteExtraStorage(database, accountId, 2)).resolves.toEqual(
@@ -235,7 +235,7 @@ describe('extra storage', () => {
     expect(getCharges()).toHaveLength(1)
     fake.payHeld(subscription)
     await syncStripeSubscription(database, subscription.id)
-    await expect(getStorage(accountId)).resolves.toBe(10)
+    await expect(getStorage(accountId)).resolves.toBe(8)
     await expect(getRow(accountId)).resolves.toMatchObject({ paidPeriods: 1 })
   })
 

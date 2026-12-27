@@ -33,7 +33,7 @@ export const POST = traceApiRoute(
     if (!parsed.success) {
       return refuseBilling(
         HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        'interval must be month or year'
+        'interval must be month or year, and choice must be valid'
       )
     }
     const result = await createCheckout(

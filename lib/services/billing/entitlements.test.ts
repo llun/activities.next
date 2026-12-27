@@ -78,4 +78,15 @@ describe('getAccountEntitlements', () => {
       extraStorageBytes: 6000
     })
   })
+
+  it('has no size of its own for a plan or a step', async () => {
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '')
+    const { limits } = await getAccountEntitlements(
+      databaseWith({ plan: 'shared', status: 'active', extraStorage: 3 }),
+      'account',
+      NOW
+    )
+    expect(limits).toMatchObject({ storageBytes: null, extraStorageBytes: 0 })
+  })
 })
