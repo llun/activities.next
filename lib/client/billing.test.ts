@@ -27,7 +27,7 @@ describe('billing client', () => {
     expect(sent(fetchSpy)).toEqual({
       url: '/api/v1/billing/checkout',
       method: 'POST',
-      body: { interval: 'year' }
+      body: { interval: 'year', choice: {} }
     })
   })
 
@@ -52,7 +52,7 @@ describe('billing client', () => {
   })
 
   it('asks what more storage costs, and buys it at that price', async () => {
-    const due = { amount: 150, currency: 'USD' }
+    const due = { amount: 450, currency: 'USD' }
     const quoting = answer({ due, quoted_at: 1_800_000_000 })
     await expect(quoteExtraStorage(2)).resolves.toEqual({
       due,

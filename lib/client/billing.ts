@@ -1,5 +1,6 @@
 import type { BillingAccess } from '@/lib/services/billing/access'
 import type { BillingInterval, PlanPrice } from '@/lib/services/billing/plans'
+import { getCheckoutChoice } from '@/lib/services/billing/priceTerms'
 
 import { throwApiError } from './http'
 
@@ -17,7 +18,13 @@ const post = async (path: string, body: object, fallback: string) => {
 export const createBillingCheckout = async (
   interval: BillingInterval
 ): Promise<string> =>
-  (await post('checkout', { interval }, "Couldn't open the payment page")).url
+  (
+    await post(
+      'checkout',
+      { interval, choice: getCheckoutChoice() },
+      "Couldn't open the payment page"
+    )
+  ).url
 
 /** The address of the page to change the card, see invoices or cancel on. */
 export const createBillingPortal = async (): Promise<string> =>

@@ -776,13 +776,13 @@ describe('DomainSettings', () => {
           scope={SCOPE}
           pdsHostname={null}
           planPrices={{
-            month: { amount: 100, currency: 'USD' },
-            year: { amount: 1200, currency: 'USD' }
+            month: { amount: 300, currency: 'USD' },
+            year: { amount: 3600, currency: 'USD' }
           }}
         />
       )
       expect(
-        screen.getByText(/Prices come from Stripe: \$1 a month, \$12 a year\./)
+        screen.getByText(/Prices come from Stripe: \$3 a month, \$36 a year\./)
       ).toBeInTheDocument()
       expect(
         screen.getByText(
@@ -800,14 +800,14 @@ describe('DomainSettings', () => {
           scope={SCOPE}
           pdsHostname={null}
           storagePrices={{
-            month: { amount: 100, currency: 'USD' },
-            year: { amount: 1200, currency: 'USD' }
+            month: { amount: 300, currency: 'USD' },
+            year: { amount: 3600, currency: 'USD' }
           }}
         />
       )
       expect(
         screen.getByText(
-          'Members can add storage, for every 5 GB: $1 a month, $12 a year.'
+          'Members can add storage, for every 5 GB: $3 a month, $36 a year.'
         )
       ).toBeInTheDocument()
     })

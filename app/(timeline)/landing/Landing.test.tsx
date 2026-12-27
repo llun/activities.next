@@ -209,8 +209,8 @@ describe('Landing', () => {
           statuses={[]}
           serviceName="Paid"
           prices={{
-            month: { amount: 100, currency: 'USD' },
-            year: { amount: 1200, currency: 'USD' }
+            month: { amount: 300, currency: 'USD' },
+            year: { amount: 3600, currency: 'USD' }
           }}
           paidDomain={{ description: 'A calm place for photos.' }}
           {...props}
@@ -220,7 +220,7 @@ describe('Landing', () => {
     it("names the price, and is nobody's own server", () => {
       renderPaid()
       expect(
-        screen.getByText('$1 a month or $12 a year. No ads, cancel any time.')
+        screen.getByText('$3 a month or $36 a year. No ads, cancel any time.')
       ).toBeInTheDocument()
       expect(screen.getByText('A calm place for photos.')).toBeInTheDocument()
       expect(screen.queryByText('Self-hosted')).toBeNull()

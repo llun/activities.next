@@ -5,6 +5,7 @@ import { Alert } from '@/lib/components/surface/Alert'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { Section } from '@/lib/components/surface/Section'
 import { PAID_SIGN_UP_ENV } from '@/lib/config/environmentTemplates'
+import { PRICES_NEED } from '@/lib/services/billing/priceTerms'
 import type {
   PaidSignUpRequirement,
   PaidSignUpSetup
@@ -24,7 +25,7 @@ const PARTS: Record<PaidSignUpRequirement, { name: string; where: string }> = {
   },
   prices: {
     name: 'Monthly and yearly price',
-    where: `${PAID_SIGN_UP_ENV.prices}, both active in Stripe`
+    where: `${PAID_SIGN_UP_ENV.prices}, both active in Stripe${PRICES_NEED}`
   },
   'file-check': {
     name: 'Known illegal file check',

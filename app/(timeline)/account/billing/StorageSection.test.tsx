@@ -31,7 +31,7 @@ const renderSection = (
           now: 0,
           next: 0,
           interval: 'month',
-          price: { amount: 100, currency: 'USD' },
+          price: { amount: 300, currency: 'USD' },
           periodEnd: END,
           pending: null,
           isSold: true,
@@ -59,7 +59,7 @@ describe('StorageSection', () => {
     vi.mocked(quoteExtraStorage)
       .mockReset()
       .mockResolvedValue({
-        due: { amount: 150, currency: 'USD' },
+        due: { amount: 450, currency: 'USD' },
         quotedAt: 1_800_000_000
       })
     refresh.mockReset()
@@ -84,11 +84,11 @@ describe('StorageSection', () => {
     await choose(2)
     expect(quoteExtraStorage).toHaveBeenCalledWith(2)
     expect(
-      screen.getByText(/^You pay \$1\.50 for the time until/)
+      screen.getByText(/^You pay \$4\.50 for the time until/)
     ).toHaveTextContent(
-      'You pay $1.50 for the time until 23 Jan 2027, and then $2 a month for 10 GB, together with your plan.'
+      'You pay $4.50 for the time until 23 Jan 2027, and then $6 a month for 10 GB, together with your plan.'
     )
-    await press('Pay $1.50')
+    await press('Pay $4.50')
     expect(changeExtraStorage).toHaveBeenCalledWith({
       steps: 2,
       from: 0,
@@ -129,7 +129,7 @@ describe('StorageSection', () => {
   it('says that less was chosen before', () => {
     renderSection({ now: 3, next: 1 }, { limit: 20 })
     expect(screen.getByText(/^You have 15 GB until/)).toHaveTextContent(
-      'You have 15 GB until 23 Jan 2027, and then 5 GB, $1 a month. To have more than 15 GB, first change it back to that.'
+      'You have 15 GB until 23 Jan 2027, and then 5 GB, $3 a month. To have more than 15 GB, first change it back to that.'
     )
     expect(screen.getAllByRole('option')).toHaveLength(4)
   })
@@ -138,7 +138,7 @@ describe('StorageSection', () => {
     vi.mocked(changeExtraStorage).mockRejectedValue(new Error('Reload first.'))
     renderSection()
     await choose(1)
-    await press('Pay $1.50')
+    await press('Pay $4.50')
     expect(screen.getByRole('alert')).toHaveTextContent('Reload first.')
     expect(screen.getByLabelText(/Extra storage/)).toHaveValue('0')
     expect(refresh).not.toHaveBeenCalled()
@@ -181,7 +181,7 @@ describe('StorageSection', () => {
     renderSection({ now: 2, next: 2, isSold: false }, { used: 20, limit: 15 })
     expect(
       screen.getAllByRole('option').map((option) => option.textContent)
-    ).toEqual(['None', '5 GB, $1 a month', '10 GB, $2 a month'])
+    ).toEqual(['None', '5 GB, $3 a month', '10 GB, $6 a month'])
     expect(screen.getByText('Your storage is full')).toBeInTheDocument()
     expect(
       screen.getByText(

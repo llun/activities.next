@@ -26,6 +26,7 @@ import {
   MAX_EXTRA_STORAGE_STEPS,
   type PlanPrice
 } from '@/lib/services/billing/plans'
+import { addPrices } from '@/lib/services/billing/priceTerms'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 // A keyboard walks through the choices one by one, and each price is asked
@@ -145,9 +146,7 @@ const ExtraStorageItem: FC<ItemProps> = ({ extra, includedBytes, onError }) => {
   }
 
   const costOf = (count: number) =>
-    price
-      ? describePlanPrice({ ...price, amount: price.amount * count }, interval)
-      : null
+    price ? describePlanPrice(addPrices(price, count), interval) : null
   const end = <FormattedTime value={periodEnd} />
   const extraOf = (count: number) =>
     count === 0

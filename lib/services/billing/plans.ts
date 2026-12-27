@@ -1,3 +1,5 @@
+import type { PriceTerms } from './priceTerms'
+
 // The plans paid hosting sells. Pure data: client components may import it.
 
 /** `shared`: a profile on a shared domain. `domain`: the member's own domain. */
@@ -11,10 +13,11 @@ export type BillingInterval = (typeof BILLING_INTERVALS)[number]
 export const BILLING_PATH = '/account/billing'
 
 export type PlanPrice = {
-  // In the smallest unit of the currency, as Stripe counts (100 is $1.00).
+  // In the smallest unit of the currency, as Stripe counts (300 is $3.00).
   amount: number
   // ISO 4217, in capitals.
   currency: string
+  terms?: PriceTerms
 }
 export type PlanPrices = Record<BillingInterval, PlanPrice>
 

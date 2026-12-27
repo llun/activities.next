@@ -72,8 +72,8 @@ describe('signing up on a domain that sells a plan', () => {
     })
     setup.mockResolvedValue({ requirements: [], ready: true })
     vi.mocked(getPlanPrices).mockResolvedValue({
-      month: { amount: 100, currency: 'USD' },
-      year: { amount: 1200, currency: 'USD' }
+      month: { amount: 300, currency: 'USD' },
+      year: { amount: 3600, currency: 'USD' }
     })
     await testDb.db.deleteFrom('domains').execute()
     await testDb.db

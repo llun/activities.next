@@ -13,6 +13,7 @@ import { canChangeExtraStorage } from '@/lib/services/billing/access'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { UNPAID_SIGN_UP_MS } from '@/lib/services/billing/lapse'
 import { PLAN_LIMITS, type PlanPrice } from '@/lib/services/billing/plans'
+import { addPrices, getPriceForMember } from '@/lib/services/billing/priceTerms'
 import {
   type MemberCharges,
   getMemberCharges,
@@ -45,9 +46,8 @@ const getNextPayment = (
 ): PlanPrice | null => {
   if (!charges) return null
   const { plan, storageStep } = charges
-  if (extraSteps === 0) return plan
-  if (storageStep?.currency !== plan.currency) return null
-  return { ...plan, amount: plan.amount + storageStep.amount * extraSteps }
+  if (extraSteps > 0 && !storageStep) return null
+  return addPrices(plan, 1, storageStep, extraSteps)
 }
 
 /**
@@ -111,10 +111,10 @@ const Page = async ({ searchParams }: Props) => {
   // Who has some may pay the price of before. Without Stripe's answer none is
   // named, rather than one that may not be theirs.
   const isNewPrice = charges !== null || !hasExtraStorage
+  const newPrice = isNewPrice && interval ? storagePrices?.[interval] : null
   const storagePrice =
     charges?.storageStep ??
-    (isNewPrice && interval ? storagePrices?.[interval] : null) ??
-    null
+    (newPrice ? getPriceForMember(newPrice, charges?.plan ?? null) : null)
   const extraStorage: ExtraStorage | null =
     interval &&
     plan.currentPeriodEnd !== null &&

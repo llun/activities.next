@@ -11,6 +11,7 @@ import {
 import { createBillingCheckout } from '@/lib/client'
 import { PlanIntervalField } from '@/lib/components/billing/PlanIntervalField'
 import { useBillingRedirect } from '@/lib/components/billing/useBillingRedirect'
+import { usePriceTerms } from '@/lib/components/billing/usePriceTerms'
 import { FormattedTime } from '@/lib/components/formatted-time'
 import { SignOutDialog } from '@/lib/components/sign-out/SignOutDialog'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -48,6 +49,7 @@ export const PayCard: FC<Props> = ({
   statementName,
   checkoutId
 }) => {
+  const terms = usePriceTerms(prices)
   const [interval, setBillingInterval] = useState(chosen ?? 'year')
   const [isSigningOut, setIsSigningOut] = useState(false)
   const { open, isOpening, error } = useBillingRedirect(() =>
@@ -70,14 +72,24 @@ export const PayCard: FC<Props> = ({
         {checkoutId ? <CheckoutReturn checkoutId={checkoutId} isNew /> : null}
         {error ? <Alert title={error} /> : null}
         {chosen ? (
-          <p className="text-center text-2xl font-semibold tracking-tight">
-            {describePlanPrice(prices?.[chosen], chosen)}
-          </p>
+          <>
+            {terms.field}
+            <div className="space-y-1 text-center">
+              <p className="text-2xl font-semibold tracking-tight">
+                {describePlanPrice(terms.prices?.[chosen], chosen)}
+              </p>
+              {terms.hints[chosen] ? (
+                <p className="text-muted-foreground text-xs">
+                  {terms.hints[chosen]}
+                </p>
+              ) : null}
+            </div>
+          </>
         ) : (
           <PlanIntervalField
             value={interval}
             onChange={setBillingInterval}
-            prices={prices}
+            terms={terms}
           />
         )}
         <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm">

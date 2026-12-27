@@ -11,6 +11,12 @@ import {
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
+import {
+  PRICE_EXPAND,
+  SUBSCRIPTION_EXPAND,
+  getPaidPrice,
+  withPriceTerms
+} from './priceTerms'
 import { requestStripe } from './request'
 import {
   SubscriptionItem,
@@ -18,7 +24,8 @@ import {
   splitSubscriptionItems
 } from './subscriptionItems'
 
-const PriceAnswer = z.object({
+// Loose, so that the server's own price terms can read more of the answer.
+const PriceAnswer = z.looseObject({
   active: z.boolean(),
   unit_amount: z.number().int().nonnegative(),
   currency: z.string().length(3),
@@ -27,6 +34,14 @@ const PriceAnswer = z.object({
     interval_count: z.literal(1)
   })
 })
+
+const toPlanPrice = ({
+  unit_amount: amount,
+  currency
+}: {
+  unit_amount: number
+  currency: string
+}): PlanPrice => ({ amount, currency: currency.toUpperCase() })
 
 const CACHE_MS = 10 * 60 * 1000
 // So that a page does not wait for Stripe on every view while it is down.
@@ -44,7 +59,8 @@ const readPrice = async (
   const price = await requestStripe(
     'GET',
     `prices/${encodeURIComponent(id)}`,
-    PriceAnswer
+    PriceAnswer,
+    { expand: PRICE_EXPAND }
   )
   // What the page says a member pays has to be what Stripe then charges.
   if (!price.active || price.recurring.interval !== interval) {
@@ -52,10 +68,7 @@ const readPrice = async (
       `The Stripe price set for a ${interval} is not an active price per ${interval}`
     )
   }
-  return {
-    amount: price.unit_amount,
-    currency: price.currency.toUpperCase()
-  }
+  return withPriceTerms(toPlanPrice(price), price)
 }
 
 const getPrices = (
@@ -103,20 +116,22 @@ export const getPlanPrices = (plan: BillingPlan): Promise<PlanPrices | null> =>
 export const getStoragePrices = (): Promise<PlanPrices | null> =>
   getPrices('storage', getBillingConfig().storagePrices)
 
-const MemberPrice = z.object({
+const MemberPrice = z.looseObject({
   id: z.string(),
   unit_amount: z.number().int().nonnegative(),
   currency: z.string().length(3)
 })
 
-const SubscriptionAnswer = z.object({
+const SubscriptionAnswer = z.looseObject({
   metadata: z.record(z.string(), z.string()).nullish(),
   pending_update: z
     .object({
       subscription_items: z.array(SubscriptionItem.omit({ id: true })).nullish()
     })
     .nullish(),
-  latest_invoice: z.object({ hosted_invoice_url: z.url().nullish() }).nullish(),
+  latest_invoice: z
+    .looseObject({ hosted_invoice_url: z.url().nullish() })
+    .nullish(),
   items: z.object({
     data: z.array(SubscriptionItem.extend({ price: MemberPrice })).min(1)
   })
@@ -130,14 +145,6 @@ export type MemberCharges = {
   pendingStorage: { steps: number; url: string | null } | null
 }
 
-const toPlanPrice = ({
-  unit_amount: amount,
-  currency
-}: z.infer<typeof MemberPrice>): PlanPrice => ({
-  amount,
-  currency: currency.toUpperCase()
-})
-
 /**
  * What a member pays, which stays the price of the day they bought it when it
  * costs something else now. Null when Stripe does not say.
@@ -150,7 +157,7 @@ export const getMemberCharges = async (
       'GET',
       `subscriptions/${encodeURIComponent(subscriptionId)}`,
       SubscriptionAnswer,
-      { expand: ['latest_invoice'] }
+      { expand: ['latest_invoice', ...SUBSCRIPTION_EXPAND] }
     )
     const { items, metadata, pending_update: pending } = answer
     const { plan, storage } = splitSubscriptionItems(items.data, metadata)
@@ -159,9 +166,11 @@ export const getMemberCharges = async (
     // Stripe does not say whether these are all items or only the changed ones.
     const waiting = pending?.subscription_items ?? []
     const steps = readExtraStorage([...waiting, ...items.data], metadata).next
+    const getPaid = (price: z.infer<typeof MemberPrice>) =>
+      getPaidPrice(toPlanPrice(price), { price, subscription: answer })
     return {
-      plan: toPlanPrice(plan.price),
-      storageStep: storage && toPlanPrice(storage.price),
+      plan: getPaid(plan.price),
+      storageStep: storage && getPaid(storage.price),
       pendingStorage: steps > now ? { steps, url } : null
     }
   } catch (error) {

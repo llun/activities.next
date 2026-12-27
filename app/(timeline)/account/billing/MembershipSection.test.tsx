@@ -35,7 +35,7 @@ const renderSection = (
         lapsedAt: null,
         ...plan
       }}
-      price={{ amount: 1200, currency: 'USD' }}
+      price={{ amount: 3600, currency: 'USD' }}
       nextPayment={null}
       hasPaymentPage
       {...props}
@@ -50,17 +50,17 @@ describe('MembershipSection', () => {
 
   it('shows what is paid and when the next payment is', () => {
     renderSection()
-    expect(screen.getByText('paid.example, $12 a year')).toBeInTheDocument()
+    expect(screen.getByText('paid.example, $36 a year')).toBeInTheDocument()
     expect(screen.getByText('Paid')).toBeInTheDocument()
     expect(screen.getByText('Next payment')).toBeInTheDocument()
     expect(screen.getByText('23 Jan 2027')).toBeInTheDocument()
   })
 
   it('says what the next payment is, which can be more than the plan', () => {
-    renderSection({}, { nextPayment: { amount: 3600, currency: 'USD' } })
-    expect(screen.getByText('paid.example, $12 a year')).toBeInTheDocument()
+    renderSection({}, { nextPayment: { amount: 10800, currency: 'USD' } })
+    expect(screen.getByText('paid.example, $36 a year')).toBeInTheDocument()
     expect(screen.getByText('Next payment').parentElement).toHaveTextContent(
-      /23 Jan 2027.*\$36/
+      /23 Jan 2027.*\$108/
     )
   })
 

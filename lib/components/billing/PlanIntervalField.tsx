@@ -8,13 +8,15 @@ import {
   describePlanPrice,
   describeYearlySaving
 } from '@/lib/services/billing/planPrice'
-import type { BillingInterval, PlanPrices } from '@/lib/services/billing/plans'
+import type { BillingInterval } from '@/lib/services/billing/plans'
+
+import type { PriceTermsView } from './usePriceTerms'
 
 interface Props {
   value: BillingInterval
   onChange: (interval: BillingInterval) => void
-  /** Null while Stripe does not say; its page names the amount either way. */
-  prices: PlanPrices | null
+  /** Without prices while Stripe does not say; its page names the amount. */
+  terms: PriceTermsView
   /** Posts the choice with the form around it. */
   name?: string
 }
@@ -23,33 +25,36 @@ interface Props {
 export const PlanIntervalField: FC<Props> = ({
   value,
   onChange,
-  prices,
+  terms: { prices, hints, field },
   name
 }) => {
   const labelId = useId()
   return (
-    <div className="space-y-2">
-      <p id={labelId} className="text-sm font-medium">
-        How to pay
-      </p>
-      <RadioGroup
-        aria-labelledby={labelId}
-        name={name}
-        value={value}
-        onValueChange={(interval) => onChange(interval as BillingInterval)}
-        className="gap-2"
-      >
-        <RadioCard
-          value="month"
-          title={describePlanPrice(prices?.month, 'month')}
-          hint="Charged every month."
-        />
-        <RadioCard
-          value="year"
-          title={describePlanPrice(prices?.year, 'year')}
-          hint={describeYearlySaving(prices)}
-        />
-      </RadioGroup>
-    </div>
+    <>
+      {field}
+      <div className="space-y-2">
+        <p id={labelId} className="text-sm font-medium">
+          How to pay
+        </p>
+        <RadioGroup
+          aria-labelledby={labelId}
+          name={name}
+          value={value}
+          onValueChange={(interval) => onChange(interval as BillingInterval)}
+          className="gap-2"
+        >
+          <RadioCard
+            value="month"
+            title={describePlanPrice(prices?.month, 'month')}
+            hint={hints.month ?? 'Charged every month.'}
+          />
+          <RadioCard
+            value="year"
+            title={describePlanPrice(prices?.year, 'year')}
+            hint={hints.year ?? describeYearlySaving(prices)}
+          />
+        </RadioGroup>
+      </div>
+    </>
   )
 }

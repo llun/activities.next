@@ -12,6 +12,7 @@ import {
 } from '@/app/(nosidebar)/AuthCard'
 import { SignUpField, signUp } from '@/lib/client'
 import { PlanIntervalField } from '@/lib/components/billing/PlanIntervalField'
+import { usePriceTerms } from '@/lib/components/billing/usePriceTerms'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
@@ -85,6 +86,7 @@ export const SignUpForm: FC<Props> = ({
   payment = null
 }) => {
   const router = useRouter()
+  const terms = usePriceTerms(payment?.prices ?? null)
   const formRef = useRef<HTMLFormElement>(null)
   const [username, setUsername] = useState('')
   const [fieldErrors, setFieldErrors] = useState<
@@ -201,7 +203,7 @@ export const SignUpForm: FC<Props> = ({
             name="billing_interval"
             value={interval}
             onChange={setBillingInterval}
-            prices={payment.prices}
+            terms={terms}
           />
         ) : null}
         {textField(
@@ -283,8 +285,8 @@ export const SignUpForm: FC<Props> = ({
         {payment ? (
           <p className="text-muted-foreground text-center text-xs">
             You pay
-            {payment.prices
-              ? ` ${formatPlanPrice(payment.prices[interval])}`
+            {terms.prices
+              ? ` ${formatPlanPrice(terms.prices[interval])}${terms.suffix}`
               : ''}{' '}
             on the next page, after you confirm your email.
           </p>

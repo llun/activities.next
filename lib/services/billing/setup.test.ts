@@ -16,7 +16,7 @@ const answerPrices = (change: object = {}) =>
         statusCode: 200,
         body: JSON.stringify({
           active: true,
-          unit_amount: 100,
+          unit_amount: 300,
           currency: 'usd',
           recurring: {
             interval: String(url).endsWith('price_y') ? 'year' : 'month',

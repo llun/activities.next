@@ -9,11 +9,11 @@ import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
 import { EXTRA_STORAGE_PRICES_ENV } from '@/lib/config/environmentTemplates'
-import { describePlanPrice } from '@/lib/services/billing/planPrice'
 import {
   EXTRA_STORAGE_STEP_BYTES,
   type PlanPrices
 } from '@/lib/services/billing/plans'
+import { describePriceList } from '@/lib/services/billing/priceTerms'
 import {
   ADMIN_DOMAIN_FIELD_LIMITS,
   type AdminDomainDetail
@@ -133,12 +133,12 @@ export const DomainPaidPlanBox: FC<Props> = ({
         help={
           <>
             {prices
-              ? `What people pay for when they sign up here. Prices come from Stripe: ${describePlanPrice(prices.month, 'month')}, ${describePlanPrice(prices.year, 'year')}.`
+              ? `What people pay for when they sign up here. Prices come from Stripe: ${describePriceList(prices)}.`
               : 'What people pay for when they sign up here. Prices come from Stripe.'}
             {isPaid ? (
               <span className="mt-1 block wrap-anywhere">
                 {storagePrices
-                  ? `Members can add storage, for every ${formatFileSize(EXTRA_STORAGE_STEP_BYTES)}: ${describePlanPrice(storagePrices.month, 'month')}, ${describePlanPrice(storagePrices.year, 'year')}.`
+                  ? `Members can add storage, for every ${formatFileSize(EXTRA_STORAGE_STEP_BYTES)}: ${describePriceList(storagePrices)}.`
                   : `Members cannot buy more storage until ${EXTRA_STORAGE_PRICES_ENV} are set, both active in Stripe.`}
               </span>
             ) : null}

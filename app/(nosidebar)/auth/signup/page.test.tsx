@@ -150,13 +150,13 @@ describe('sign-up page', () => {
       displayName: 'Paid'
     } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
     vi.mocked(getPlanPrices).mockResolvedValue({
-      month: { amount: 100, currency: 'USD' },
-      year: { amount: 1200, currency: 'USD' }
+      month: { amount: 300, currency: 'USD' },
+      year: { amount: 3600, currency: 'USD' }
     })
     await renderPage()
 
     expect(getPlanPrices).toHaveBeenCalledWith('shared')
-    expect(screen.getByRole('radio', { name: /\$12 a year/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /\$36 a year/ })).toBeChecked()
   })
 
   it('has no form while nobody could pay for the plan', async () => {

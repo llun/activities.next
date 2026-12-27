@@ -30,8 +30,8 @@ const renderCard = (props: Partial<ComponentProps<typeof PayCard>> = {}) =>
       handle="@mira@paid.example"
       interval="month"
       prices={{
-        month: { amount: 100, currency: 'USD' },
-        year: { amount: 1200, currency: 'USD' }
+        month: { amount: 300, currency: 'USD' },
+        year: { amount: 3600, currency: 'USD' }
       }}
       included={['1 profile, with 5 GB for photos and videos']}
       keptUntil={Date.UTC(2027, 0, 3, 12)}
@@ -53,7 +53,7 @@ describe('PayCard', () => {
   it('names what was chosen at sign-up and goes to pay that', async () => {
     vi.mocked(createBillingCheckout).mockResolvedValue('https://pay.example/1')
     renderCard()
-    expect(screen.getByText('$1 a month')).toBeInTheDocument()
+    expect(screen.getByText('$3 a month')).toBeInTheDocument()
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.getByText('@mira@paid.example')).toBeInTheDocument()
 
@@ -80,8 +80,8 @@ describe('PayCard', () => {
   it('asks when the sign-up did not, with a year chosen', async () => {
     vi.mocked(createBillingCheckout).mockRejectedValue(new Error('No luck'))
     renderCard({ interval: null })
-    expect(screen.getByRole('radio', { name: /\$12 a year/ })).toBeChecked()
-    fireEvent.click(screen.getByRole('radio', { name: /\$1 a month/ }))
+    expect(screen.getByRole('radio', { name: /\$36 a year/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('radio', { name: /\$3 a month/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue to payment' }))
     expect(await screen.findByText('No luck')).toBeInTheDocument()
     expect(createBillingCheckout).toHaveBeenCalledWith('month')
