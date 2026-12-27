@@ -552,10 +552,12 @@ html:has([data-gallery-wide]) {
   initial-value: 0;
 }
 
-/* The clock of a page settling in, see `[data-page-slot]` below. */
+/* The clock of a page settling in, see `[data-page-slot]` below. Inherited:
+   with `inherits: false`, Safari never repaints an element that reads it
+   through `inherit`, so the page stayed at its first, dimmed frame. */
 @property --page-settle {
   syntax: '<number>';
-  inherits: false;
+  inherits: true;
   initial-value: 1;
 }
 
@@ -823,6 +825,16 @@ html:has([data-gallery-wide]) {
     opacity: var(--page-settle);
   }
 
+  /* The clock stops at the content that reads it. Further down, every element
+     of a long page would restyle on each of its frames. */
+  :where(
+    [data-page-slot] > * > *,
+    [data-page-slot] > * > [data-page-chrome] ~ * > *
+  ) {
+    --page-settle: 1;
+  }
+
+  /* After the rule above, which matches these too. */
   :where([data-page-slot] > :not([data-page-slot]) > [data-page-chrome] ~ *) {
     --page-settle: inherit;
   }
