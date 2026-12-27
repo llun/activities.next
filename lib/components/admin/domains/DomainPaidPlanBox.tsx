@@ -10,7 +10,10 @@ import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
 import { EXTRA_STORAGE_ENV } from '@/lib/config/environmentTemplates'
 import type { PlanPrices } from '@/lib/services/billing/plans'
-import { describePriceList } from '@/lib/services/billing/priceTerms'
+import {
+  PRICES_NEED,
+  describePriceList
+} from '@/lib/services/billing/priceTerms'
 import {
   ADMIN_DOMAIN_FIELD_LIMITS,
   type AdminDomainDetail
@@ -139,7 +142,7 @@ export const DomainPaidPlanBox: FC<Props> = ({
               <span className="mt-1 block wrap-anywhere">
                 {storagePrices && storageStepBytes
                   ? `Members can add storage, for every ${formatFileSize(storageStepBytes)}: ${describePriceList(storagePrices)}.`
-                  : `Members cannot buy more storage until ${EXTRA_STORAGE_ENV} are set, both prices active in Stripe.`}
+                  : `Members cannot buy more storage until ${EXTRA_STORAGE_ENV} are set, both prices active in Stripe${PRICES_NEED}.`}
               </span>
             ) : null}
           </>
