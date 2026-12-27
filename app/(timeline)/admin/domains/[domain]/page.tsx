@@ -6,6 +6,7 @@ import {
   DomainSettings
 } from '@/lib/components/admin/domains/DomainSettings'
 import { getPdsConfig } from '@/lib/config'
+import { getBillingConfig } from '@/lib/config/billing'
 import { getDatabase } from '@/lib/database'
 import { getAdminAnnouncement } from '@/lib/services/announcements/adminAnnouncement'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
@@ -137,6 +138,7 @@ const Page = async ({ params }: Props) => {
       pdsClientSignIn={pdsEntry?.clientSignIn ?? false}
       planPrices={planPrices}
       storagePrices={storagePrices}
+      storageStepBytes={getBillingConfig().extraStorageStepBytes}
     />
   )
 }

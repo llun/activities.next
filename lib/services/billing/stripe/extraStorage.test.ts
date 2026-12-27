@@ -1,6 +1,6 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { DAY_MS } from '@/lib/services/billing/access'
-import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
+import { getQuotaLimit } from '@/lib/services/medias/quota'
 
 import { changeExtraStorage, quoteExtraStorage } from './extraStorage'
 import { createFakeStripe } from './fakeStripe.testUtils'
@@ -37,6 +37,8 @@ describe('extra storage', () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR', 'price_sy')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', `${5 * GIGABYTE}`)
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', `${5 * GIGABYTE}`)
   })
   afterEach(() => {
     vi.unstubAllEnvs()
@@ -66,8 +68,7 @@ describe('extra storage', () => {
   const getRow = (accountId: string) =>
     database.getBillingSubscription({ accountId })
   const getStorage = async (accountId: string) =>
-    (await getAccountEntitlements(database, accountId)).limits!.storageBytes /
-    GIGABYTE
+    (await getQuotaLimit(database, accountId)) / GIGABYTE
   const getCharges = () =>
     [...fake.invoices.values()]
       .filter(({ reason }) => reason === 'subscription_update')

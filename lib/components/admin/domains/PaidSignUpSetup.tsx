@@ -27,6 +27,10 @@ const PARTS: Record<PaidSignUpRequirement, { name: string; where: string }> = {
     name: 'Monthly and yearly price',
     where: `${PAID_SIGN_UP_ENV.prices}, both active in Stripe${PRICES_NEED}`
   },
+  storage: {
+    name: 'Storage of the plan',
+    where: PAID_SIGN_UP_ENV.storage
+  },
   'file-check': {
     name: 'Known illegal file check',
     where: PAID_SIGN_UP_ENV['file-check']

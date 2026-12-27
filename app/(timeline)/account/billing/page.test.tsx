@@ -56,7 +56,8 @@ vi.mock('@/lib/services/medias/quota', () => ({
     available: true,
     used: 2 * 1024 ** 3,
     limit: 5 * 1024 ** 3
-  })
+  }),
+  getQuotaLimit: async () => 5 * 1024 ** 3
 }))
 
 const NOW = Date.UTC(2027, 0, 1, 12)
@@ -90,6 +91,10 @@ const renderPage = async (checkout?: string | string[]) =>
 describe('Plan & payment page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv(
+      'ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES',
+      `${5 * 1024 ** 3}`
+    )
     vi.mocked(getPayingActorFromSession).mockResolvedValue({
       id: 'https://paid.example/users/mira',
       username: 'mira',
@@ -107,6 +112,8 @@ describe('Plan & payment page', () => {
       pendingStorage: null
     })
   })
+
+  afterEach(() => vi.unstubAllEnvs())
 
   it('sends somebody who is signed out to sign in', async () => {
     vi.mocked(getPayingActorFromSession).mockResolvedValue(null)

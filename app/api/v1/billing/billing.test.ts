@@ -166,6 +166,7 @@ describe('billing routes', () => {
   it('sells extra storage at the price that was shown', async () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '2000')
     await expect(call(quote, { steps: 1 })).resolves.toMatchObject({
       status: 409
     })

@@ -104,6 +104,7 @@ describe('getStoragePrices', () => {
     clearPlanPrices()
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_secret')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'gm')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '2000')
     await expect(getStoragePrices()).resolves.toBeNull()
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'gy')
     stripeHas({ gm: price('month', 300), gy: price('year', 3600) })

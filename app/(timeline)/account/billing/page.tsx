@@ -20,7 +20,7 @@ import {
   getPlanPrices,
   getStoragePrices
 } from '@/lib/services/billing/stripe/prices'
-import { checkQuotaAvailable } from '@/lib/services/medias/quota'
+import { checkQuotaAvailable, getQuotaLimit } from '@/lib/services/medias/quota'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { getPayingActorFromSession } from '@/lib/utils/getActorFromSession'
 
@@ -68,6 +68,7 @@ const Page = async ({ searchParams }: Props) => {
 
   const { checkout } = await searchParams
   const checkoutId = typeof checkout === 'string' && checkout ? checkout : null
+  const { extraStorageStepBytes } = getBillingConfig()
   const limits = PLAN_LIMITS[plan.plan]
   const profiles = `${limits.maxProfiles} ${limits.maxProfiles === 1 ? 'profile' : 'profiles'}`
 
@@ -83,7 +84,7 @@ const Page = async ({ searchParams }: Props) => {
           interval={plan.billingInterval}
           prices={await getPlanPrices(plan.plan)}
           included={[
-            `${profiles}, with ${formatFileSize(limits.storageBytes)} for photos and videos`,
+            `${profiles}, with ${formatFileSize(await getQuotaLimit(database, account.id))} for photos and videos`,
             ...(plan.plan === 'shared'
               ? ['Public posts are checked before they go out']
               : []),
@@ -117,12 +118,14 @@ const Page = async ({ searchParams }: Props) => {
     (newPrice ? getPriceForMember(newPrice, charges?.plan ?? null) : null)
   const extraStorage: ExtraStorage | null =
     interval &&
+    extraStorageStepBytes !== null &&
     plan.currentPeriodEnd !== null &&
     canChangeExtraStorage(plan) &&
     (storagePrices || hasExtraStorage)
       ? {
           now: plan.extraStorage,
           next: plan.nextExtraStorage,
+          stepBytes: extraStorageStepBytes,
           interval,
           price: storagePrice,
           periodEnd: plan.currentPeriodEnd,

@@ -30,6 +30,7 @@ const renderSection = (
         extra && {
           now: 0,
           next: 0,
+          stepBytes: 5 * GIGABYTE,
           interval: 'month',
           price: { amount: 300, currency: 'USD' },
           periodEnd: END,

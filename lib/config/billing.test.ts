@@ -1,4 +1,4 @@
-import { getBillingConfig } from './billing'
+import { getBillingConfig, isExtraStorageSold } from './billing'
 
 describe('getBillingConfig', () => {
   afterEach(() => {
@@ -14,7 +14,9 @@ describe('getBillingConfig', () => {
         shared: { month: null, year: null },
         domain: { month: null, year: null }
       },
-      storagePrices: { month: null, year: null }
+      storagePrices: { month: null, year: null },
+      storageBytes: { shared: null, domain: null },
+      extraStorageStepBytes: null
     })
   })
 
@@ -27,6 +29,9 @@ describe('getBillingConfig', () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_DOMAIN_YEAR', 'price_dy')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '3000')
+    vi.stubEnv('ACTIVITIES_BILLING_DOMAIN_STORAGE_BYTES', ' 7000 ')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '2000')
 
     expect(getBillingConfig()).toEqual({
       secretKey: 'sk_test_1',
@@ -36,8 +41,31 @@ describe('getBillingConfig', () => {
         shared: { month: 'price_sm', year: 'price_sy' },
         domain: { month: 'price_dm', year: 'price_dy' }
       },
-      storagePrices: { month: 'price_gm', year: 'price_gy' }
+      storagePrices: { month: 'price_gm', year: 'price_gy' },
+      storageBytes: { shared: 3000, domain: 7000 },
+      extraStorageStepBytes: 2000
     })
+  })
+
+  it.each(['', '0', '-5', '5GB', '1.5', '1e9', '99999999999999999'])(
+    'takes %j as no size',
+    (value) => {
+      vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', value)
+      expect(getBillingConfig().storageBytes.shared).toBeNull()
+    }
+  )
+
+  it('sells extra storage once both prices and the size are set', () => {
+    const variables = [
+      'ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH',
+      'ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR',
+      'ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES'
+    ]
+    for (const variable of variables) {
+      expect(isExtraStorageSold()).toBe(false)
+      vi.stubEnv(variable, '2000')
+    }
+    expect(isExtraStorageSold()).toBe(true)
   })
 
   it.each([

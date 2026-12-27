@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { getBillingConfig } from '@/lib/config/billing'
+import { getBillingConfig, isExtraStorageSold } from '@/lib/config/billing'
 import {
   BILLING_INTERVALS,
   type BillingInterval,
@@ -112,9 +112,11 @@ const getPrices = (
 export const getPlanPrices = (plan: BillingPlan): Promise<PlanPrices | null> =>
   getPrices(plan, getBillingConfig().prices[plan])
 
-/** The same for one step of extra storage. */
-export const getStoragePrices = (): Promise<PlanPrices | null> =>
-  getPrices('storage', getBillingConfig().storagePrices)
+/** The same for one step of extra storage; null while its size is not set. */
+export const getStoragePrices = async (): Promise<PlanPrices | null> =>
+  isExtraStorageSold()
+    ? getPrices('storage', getBillingConfig().storagePrices)
+    : null
 
 const MemberPrice = z.looseObject({
   id: z.string(),

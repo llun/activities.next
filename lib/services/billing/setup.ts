@@ -15,6 +15,7 @@ export type PaidSignUpRequirement =
   | 'secret-key'
   | 'webhook-secret'
   | 'prices'
+  | 'storage'
   | 'file-check'
   | 'text-check'
   | 'image-check'
@@ -58,6 +59,10 @@ export const getPaidSignUpSetup = async (
     // Only that they are set: this runs for pages and sessions that must not
     // wait for Stripe. `checkPaidSignUpSetup` asks it.
     { key: 'prices', done: Boolean(prices?.month && prices.year) },
+    {
+      key: 'storage',
+      done: Boolean(row?.signupPlan && billing.storageBytes[row.signupPlan])
+    },
     // Every file is looked up; what is posted on a shared domain is read too.
     { key: 'file-check', done: Boolean(checks.hash) },
     ...(row?.signupPlan === 'shared'
