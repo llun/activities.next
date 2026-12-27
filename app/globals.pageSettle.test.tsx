@@ -65,6 +65,7 @@ describe('Page settle', () => {
     const slot = document.createElement('div')
     slot.innerHTML = page
     expect(slot.querySelector('#composer')?.matches(INHERITS)).toBe(true)
+    expect(slot.querySelector('#feed')?.matches(INHERITS)).toBe(true)
     expect(slot.querySelector('#page')?.matches(INHERITS)).toBe(false)
   })
 
@@ -113,10 +114,12 @@ describe('Page settle', () => {
     expect(css).toMatch(
       /@property --page-settle \{\s*syntax: '<number>';\s*inherits: true;\s*initial-value: 1;/
     )
-    // Both weigh nothing, so the later one wins on the content itself.
-    expect(css.indexOf('--page-settle: 1;')).toBeLessThan(
-      css.indexOf('--page-settle: inherit;')
-    )
+    // One rule of each, neither with any weight, so the later one wins on the
+    // content itself.
+    expect(css.match(/--page-settle: (?:1|inherit);/g)).toEqual([
+      '--page-settle: 1;',
+      '--page-settle: inherit;'
+    ])
     const slot = document.createElement('div')
     slot.innerHTML = `<div data-page-slot>
       <div id="page">
