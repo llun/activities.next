@@ -800,7 +800,7 @@ describe('DomainSettings', () => {
           server={SERVER}
           scope={SCOPE}
           pdsHostname={null}
-          storageStepBytes={5 * 1024 ** 3}
+          storageStepBytes={4 * 1024 ** 3}
           storagePrices={{
             month: { amount: 300, currency: 'USD' },
             year: { amount: 3600, currency: 'USD' }
@@ -809,7 +809,7 @@ describe('DomainSettings', () => {
       )
       expect(
         screen.getByText(
-          'Members can add storage, for every 5 GB: $3 a month, $36 a year.'
+          'Members can add storage, for every 4 GB: $3 a month, $36 a year.'
         )
       ).toBeInTheDocument()
     })

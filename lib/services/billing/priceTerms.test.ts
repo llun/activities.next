@@ -1,4 +1,5 @@
-import { addPrices, describePriceList } from './priceTerms'
+import { addPrices, describePriceList, getCheckoutChoice } from './priceTerms'
+import { CheckoutChoiceRequest } from './stripe/priceTerms'
 
 const price = (amount: number, currency = 'USD') => ({ amount, currency })
 
@@ -11,6 +12,11 @@ describe('price terms', () => {
 
   it('names no total of two currencies', () => {
     expect(addPrices(price(700), 1, price(300, 'EUR'), 2)).toBeNull()
+  })
+
+  it('takes at the checkout what the pages send along', () => {
+    const choice = getCheckoutChoice()
+    expect(CheckoutChoiceRequest.parse(choice)).toEqual(choice)
   })
 
   it('lists the prices of a plan for an admin', () => {
