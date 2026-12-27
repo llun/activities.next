@@ -20,7 +20,7 @@ const price = (interval: string, amount: number, more: object = {}) => ({
 
 const stripeHas = (prices: Record<string, object>) =>
   vi.mocked(safeRemoteFetch).mockImplementation(async ({ url }) => {
-    const found = prices[String(url).split('/prices/')[1]]
+    const found = prices[new URL(String(url)).pathname.split('/prices/')[1]]
     return {
       statusCode: found ? 200 : 404,
       body: JSON.stringify(found ?? { error: { code: 'resource_missing' } })

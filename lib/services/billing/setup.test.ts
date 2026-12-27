@@ -19,7 +19,7 @@ const answerPrices = (change: object = {}) =>
           unit_amount: 300,
           currency: 'usd',
           recurring: {
-            interval: String(url).endsWith('price_y') ? 'year' : 'month',
+            interval: String(url).includes('price_y') ? 'year' : 'month',
             interval_count: 1
           },
           ...change
