@@ -787,7 +787,7 @@ describe('DomainSettings', () => {
       ).toBeInTheDocument()
       expect(
         screen.getByText(
-          /^Members cannot buy more storage until ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES, ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR are set/
+          `Members cannot buy more storage until ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES, ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR are set, both prices active in Stripe${PRICES_NEED}.`
         )
       ).toBeInTheDocument()
     })

@@ -190,4 +190,27 @@ describe('StorageSection', () => {
       )
     ).toBeInTheDocument()
   })
+
+  it('gives back all of it while it is sold', () => {
+    renderSection({ now: 2, next: 0 }, { limit: 12 })
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+    expect(screen.getByLabelText(/Extra storage/)).toBeEnabled()
+  })
+
+  it.each([
+    ['some of it is left', 1, ['None', '4 GB, $3 a month', '8 GB, $6 a month']],
+    ['nothing is left, which would take a new price', 0, ['None']]
+  ])(
+    'gives back what is not sold any more only while %s',
+    (_, next, options) => {
+      renderSection({ now: 2, next, isSold: false }, { limit: 12 })
+      expect(
+        screen.getAllByRole('option').map((option) => option.textContent)
+      ).toEqual(options)
+      expect(screen.getByText(/^You have 8 GB until/)).toBeInTheDocument()
+      const list = screen.getByLabelText(/Extra storage/)
+      if (next === 0) expect(list).toBeDisabled()
+      else expect(list).toBeEnabled()
+    }
+  )
 })

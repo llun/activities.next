@@ -193,7 +193,9 @@ const ExtraStorageItem: FC<ItemProps> = ({ extra, includedBytes, onError }) => {
   }
 
   const due = quote?.due
-  const most = canAdd(extra) ? MAX_EXTRA_STORAGE_STEPS : now
+  // Who gave up all of it would need the price again to have it back.
+  const canKeep = isSold || next > 0
+  const most = canAdd(extra) ? MAX_EXTRA_STORAGE_STEPS : canKeep ? now : 0
   return (
     <FramedListItem className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-3">
@@ -210,7 +212,9 @@ const ExtraStorageItem: FC<ItemProps> = ({ extra, includedBytes, onError }) => {
             id="extra-storage"
             className="sm:w-48"
             value={steps}
-            disabled={isSaving || pending !== null}
+            disabled={
+              isSaving || pending !== null || (most === 0 && next === 0)
+            }
             onChange={(event) => choose(Number(event.target.value))}
           >
             {Array.from({ length: Math.max(most, next) + 1 }, (_, count) => (
