@@ -19,6 +19,7 @@ const selectorOf = (declaration: string) => {
 }
 const DIMS = selectorOf('opacity: var(--page-settle);')
 const INHERITS = selectorOf('--page-settle: inherit;')
+const STOPS = selectorOf('--page-settle: 1;')
 
 const dimmed = (html: string) => {
   const page = document.createElement('div')
@@ -64,6 +65,7 @@ describe('Page settle', () => {
     const slot = document.createElement('div')
     slot.innerHTML = page
     expect(slot.querySelector('#composer')?.matches(INHERITS)).toBe(true)
+    expect(slot.querySelector('#feed')?.matches(INHERITS)).toBe(true)
     expect(slot.querySelector('#page')?.matches(INHERITS)).toBe(false)
   })
 
@@ -102,10 +104,38 @@ describe('Page settle', () => {
     expect(css).toMatch(
       /@keyframes page-settle \{\s*from \{\s*--page-settle: 0\.35;\s*\}\s*\}/
     )
-    // Inherited, every element of the page would restyle on each frame.
+  })
+
+  // Safari never restyles what reads a property registered with `inherits:
+  // false` through `inherit`: the page stayed dimmed. jsdom runs no animation,
+  // so check a change here in WebKit, reading the computed opacity (taking a
+  // screenshot first hides the bug).
+  it('hands the clock down by inheritance, and no further than the content', () => {
     expect(css).toMatch(
-      /@property --page-settle \{\s*syntax: '<number>';\s*inherits: false;\s*initial-value: 1;/
+      /@property --page-settle \{\s*syntax: '<number>';\s*inherits: true;\s*initial-value: 1;/
     )
+    // One rule of each, neither with any weight, so the later one wins on the
+    // content itself.
+    expect(css.match(/--page-settle: (?:1|inherit);/g)).toEqual([
+      '--page-settle: 1;',
+      '--page-settle: inherit;'
+    ])
+    for (const selector of [STOPS, INHERITS]) {
+      expect(selector).toMatch(/^:where\([^]*\)$/)
+    }
+    const slot = document.createElement('div')
+    slot.innerHTML = `<div data-page-slot>
+      <div id="page">
+        <div id="header" data-page-chrome><h1 id="title"></h1></div>
+        <div id="feed"><article id="post"><p id="text"></p></article></div>
+      </div>
+    </div>
+    <div data-page-slot="whole"><div id="whole"><p id="part"></p></div></div>`
+    const running = [...slot.querySelectorAll('[id]')]
+      .filter((element) => element.matches(INHERITS) || !element.matches(STOPS))
+      .map((element) => element.id)
+    // What is left over (`title`, `text`) inherits 1 from a stopped parent.
+    expect(running).toEqual(['page', 'title', 'feed', 'text', 'whole'])
   })
 
   // `''` where a page brings its own chrome, `whole` where it has none.
