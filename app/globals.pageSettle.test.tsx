@@ -120,6 +120,9 @@ describe('Page settle', () => {
       '--page-settle: 1;',
       '--page-settle: inherit;'
     ])
+    for (const selector of [STOPS, INHERITS]) {
+      expect(selector).toMatch(/^:where\([^]*\)$/)
+    }
     const slot = document.createElement('div')
     slot.innerHTML = `<div data-page-slot>
       <div id="page">
