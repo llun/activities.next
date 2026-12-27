@@ -14,6 +14,13 @@ const databaseWith = (subscription: Partial<BillingSubscription> | null) => ({
 })
 
 describe('getAccountEntitlements', () => {
+  beforeEach(() => {
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '3000')
+    vi.stubEnv('ACTIVITIES_BILLING_DOMAIN_STORAGE_BYTES', '7000')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '2000')
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
   it('leaves an account without a plan on the server limits', async () => {
     await expect(
       getAccountEntitlements(databaseWith(null), 'account', NOW)
@@ -29,7 +36,11 @@ describe('getAccountEntitlements', () => {
       )
     ).resolves.toEqual({
       plan: 'domain',
-      limits: PLAN_LIMITS.domain,
+      limits: {
+        ...PLAN_LIMITS.domain,
+        storageBytes: 7000,
+        extraStorageBytes: 0
+      },
       access: 'full'
     })
   })
@@ -47,7 +58,11 @@ describe('getAccountEntitlements', () => {
       )
     ).resolves.toEqual({
       plan: 'shared',
-      limits: PLAN_LIMITS.shared,
+      limits: {
+        ...PLAN_LIMITS.shared,
+        storageBytes: 3000,
+        extraStorageBytes: 0
+      },
       access: 'read_only'
     })
   })
@@ -58,9 +73,20 @@ describe('getAccountEntitlements', () => {
       'account',
       NOW
     )
-    expect(limits).toEqual({
-      ...PLAN_LIMITS.shared,
-      storageBytes: PLAN_LIMITS.shared.storageBytes + 15 * 1024 ** 3
+    expect(limits).toMatchObject({
+      storageBytes: 3000,
+      extraStorageBytes: 6000
     })
+  })
+
+  it('has no size of its own for a plan or a step', async () => {
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '')
+    const { limits } = await getAccountEntitlements(
+      databaseWith({ plan: 'shared', status: 'active', extraStorage: 3 }),
+      'account',
+      NOW
+    )
+    expect(limits).toMatchObject({ storageBytes: null, extraStorageBytes: 0 })
   })
 })

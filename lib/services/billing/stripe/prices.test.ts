@@ -20,7 +20,7 @@ const price = (interval: string, amount: number, more: object = {}) => ({
 
 const stripeHas = (prices: Record<string, object>) =>
   vi.mocked(safeRemoteFetch).mockImplementation(async ({ url }) => {
-    const found = prices[String(url).split('/prices/')[1]]
+    const found = prices[new URL(String(url)).pathname.split('/prices/')[1]]
     return {
       statusCode: found ? 200 : 404,
       body: JSON.stringify(found ?? { error: { code: 'resource_missing' } })
@@ -42,19 +42,19 @@ describe('getPlanPrices', () => {
   })
 
   it('reads both amounts from Stripe and keeps them for ten minutes', async () => {
-    stripeHas({ pm: price('month', 100), py: price('year', 1200) })
+    stripeHas({ pm: price('month', 300), py: price('year', 3600) })
     const expected = {
-      month: { amount: 100, currency: 'USD' },
-      year: { amount: 1200, currency: 'USD' }
+      month: { amount: 300, currency: 'USD' },
+      year: { amount: 3600, currency: 'USD' }
     }
     await expect(getPlanPrices('shared')).resolves.toEqual(expected)
     await expect(getPlanPrices('shared')).resolves.toEqual(expected)
     expect(safeRemoteFetch).toHaveBeenCalledTimes(2)
 
-    stripeHas({ pm: price('month', 200), py: price('year', 2400) })
+    stripeHas({ pm: price('month', 600), py: price('year', 7200) })
     vi.advanceTimersByTime(10 * 60 * 1000)
     await expect(getPlanPrices('shared')).resolves.toMatchObject({
-      month: { amount: 200 }
+      month: { amount: 600 }
     })
   })
 
@@ -66,22 +66,22 @@ describe('getPlanPrices', () => {
   })
 
   it.each([
-    ['Stripe does not know a price', { pm: price('month', 100) }],
+    ['Stripe does not know a price', { pm: price('month', 300) }],
     [
       'the two prices are swapped',
-      { pm: price('year', 1200), py: price('month', 100) }
+      { pm: price('year', 3600), py: price('month', 300) }
     ],
     [
       'a price is archived',
-      { pm: price('month', 100, { active: false }), py: price('year', 1200) }
+      { pm: price('month', 300, { active: false }), py: price('year', 3600) }
     ],
     [
       'a price is charged every third month',
       {
-        pm: price('month', 100, {
+        pm: price('month', 300, {
           recurring: { interval: 'month', interval_count: 3 }
         }),
-        py: price('year', 1200)
+        py: price('year', 3600)
       }
     ]
   ])(
@@ -89,7 +89,7 @@ describe('getPlanPrices', () => {
     async (_, prices) => {
       stripeHas(prices)
       await expect(getPlanPrices('shared')).resolves.toBeNull()
-      stripeHas({ pm: price('month', 100), py: price('year', 1200) })
+      stripeHas({ pm: price('month', 300), py: price('year', 3600) })
       await expect(getPlanPrices('shared')).resolves.toBeNull()
       vi.advanceTimersByTime(60 * 1000)
       await expect(getPlanPrices('shared')).resolves.not.toBeNull()
@@ -104,12 +104,13 @@ describe('getStoragePrices', () => {
     clearPlanPrices()
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_SECRET_KEY', 'sk_test_secret')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'gm')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '2000')
     await expect(getStoragePrices()).resolves.toBeNull()
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'gy')
-    stripeHas({ gm: price('month', 100), gy: price('year', 1200) })
+    stripeHas({ gm: price('month', 300), gy: price('year', 3600) })
     await expect(getStoragePrices()).resolves.toMatchObject({
-      month: { amount: 100 },
-      year: { amount: 1200 }
+      month: { amount: 300 },
+      year: { amount: 3600 }
     })
   })
 })
@@ -151,7 +152,7 @@ describe('getMemberCharges', () => {
 
   it('reads what extra storage costs, and more of it that waits to be paid', async () => {
     const hosted = { hosted_invoice_url: 'https://pay.example/in_1' }
-    const plan = item('price_plan', 100, 1)
+    const plan = item('price_plan', 300, 1)
     stripeAnswers(200, {
       id: 'sub_1',
       metadata: { storage_price: 'price_old' },
@@ -159,7 +160,7 @@ describe('getMemberCharges', () => {
       items: { data: [item('price_old', 80, 2), plan] }
     })
     const charges = {
-      plan: { amount: 100, currency: 'USD' },
+      plan: { amount: 300, currency: 'USD' },
       storageStep: { amount: 80, currency: 'USD' },
       pendingStorage: null
     }

@@ -7,6 +7,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { refreshBilling } from '@/lib/client'
 import type { BillingSubscription } from '@/lib/database/domains/billing/types'
 import { DAY_MS } from '@/lib/services/billing/access'
+import { getPriceForMember } from '@/lib/services/billing/priceTerms'
 import {
   getMemberCharges,
   getPlanPrices,
@@ -46,6 +47,11 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 vi.mock('@/lib/utils/getActorFromSession', () => ({
   getPayingActorFromSession: vi.fn()
 }))
+vi.mock('@/lib/services/billing/priceTerms', async (importOriginal) => {
+  const terms =
+    await importOriginal<typeof import('@/lib/services/billing/priceTerms')>()
+  return { ...terms, getPriceForMember: vi.fn(terms.getPriceForMember) }
+})
 vi.mock('@/lib/services/billing/stripe/prices', () => ({
   getMemberCharges: vi.fn(),
   getPlanPrices: vi.fn(),
@@ -55,8 +61,9 @@ vi.mock('@/lib/services/medias/quota', () => ({
   checkQuotaAvailable: async () => ({
     available: true,
     used: 2 * 1024 ** 3,
-    limit: 5 * 1024 ** 3
-  })
+    limit: 4 * 1024 ** 3
+  }),
+  getQuotaLimit: async () => 4 * 1024 ** 3
 }))
 
 const NOW = Date.UTC(2027, 0, 1, 12)
@@ -90,6 +97,10 @@ const renderPage = async (checkout?: string | string[]) =>
 describe('Plan & payment page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv(
+      'ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES',
+      `${4 * 1024 ** 3}`
+    )
     vi.mocked(getPayingActorFromSession).mockResolvedValue({
       id: 'https://paid.example/users/mira',
       username: 'mira',
@@ -97,8 +108,8 @@ describe('Plan & payment page', () => {
       account: { id: 'account', createdAt: NOW }
     } as Awaited<ReturnType<typeof getPayingActorFromSession>>)
     vi.mocked(getPlanPrices).mockResolvedValue({
-      month: { amount: 100, currency: 'USD' },
-      year: { amount: 1200, currency: 'USD' }
+      month: { amount: 300, currency: 'USD' },
+      year: { amount: 3600, currency: 'USD' }
     })
     vi.mocked(getStoragePrices).mockResolvedValue(null)
     vi.mocked(getMemberCharges).mockResolvedValue({
@@ -107,6 +118,8 @@ describe('Plan & payment page', () => {
       pendingStorage: null
     })
   })
+
+  afterEach(() => vi.unstubAllEnvs())
 
   it('sends somebody who is signed out to sign in', async () => {
     vi.mocked(getPayingActorFromSession).mockResolvedValue(null)
@@ -124,9 +137,9 @@ describe('Plan & payment page', () => {
     expect(
       screen.getByRole('heading', { name: 'Pay to open your profile' })
     ).toBeInTheDocument()
-    expect(screen.getByText('$12 a year')).toBeInTheDocument()
+    expect(screen.getByText('$36 a year')).toBeInTheDocument()
     expect(
-      screen.getByText('1 profile, with 5 GB for photos and videos')
+      screen.getByText('1 profile, with 4 GB for photos and videos')
     ).toBeInTheDocument()
     expect(
       screen.getByText('Public posts are checked before they go out')
@@ -141,7 +154,7 @@ describe('Plan & payment page', () => {
     await renderPage()
     expect(getMemberCharges).toHaveBeenCalledWith('sub_1')
     expect(screen.getByText('paid.example, $9 a year')).toBeInTheDocument()
-    expect(screen.getByText('2 GB of 5 GB')).toBeInTheDocument()
+    expect(screen.getByText('2 GB of 4 GB')).toBeInTheDocument()
     expect(screen.getByText('1 of 1')).toBeInTheDocument()
     expect(screen.getByText('16 MB, 40 MB')).toBeInTheDocument()
     // Its prices are not set up, so there is no word of extra storage.
@@ -178,13 +191,42 @@ describe('Plan & payment page', () => {
 
   it('sells extra storage once it has prices', async () => {
     vi.mocked(getStoragePrices).mockResolvedValue({
-      month: { amount: 100, currency: 'USD' },
-      year: { amount: 1200, currency: 'USD' }
+      month: { amount: 300, currency: 'USD' },
+      year: { amount: 3600, currency: 'USD' }
     })
     hasPlan({})
     await renderPage()
     expect(screen.getByLabelText(/Extra storage/)).toHaveValue('0')
-    expect(screen.getByText('$12 a year for every 5 GB')).toBeInTheDocument()
+    expect(screen.getByText('$36 a year for every 4 GB')).toBeInTheDocument()
+  })
+
+  it("asks the server's own price terms what storage costs a member", async () => {
+    const year = { amount: 3600, currency: 'USD' }
+    vi.mocked(getStoragePrices).mockResolvedValue({ month: year, year })
+    vi.mocked(getPriceForMember).mockReturnValueOnce({
+      amount: 4400,
+      currency: 'EUR'
+    })
+    hasPlan({})
+    await renderPage()
+    expect(screen.getByText('€44 a year for every 4 GB')).toBeInTheDocument()
+    expect(getPriceForMember).toHaveBeenCalledWith(year, {
+      amount: 900,
+      currency: 'USD'
+    })
+  })
+
+  it('names no next payment in two currencies', async () => {
+    vi.mocked(getMemberCharges).mockResolvedValue({
+      plan: { amount: 900, currency: 'USD' },
+      storageStep: { amount: 1000, currency: 'EUR' },
+      pendingStorage: null
+    })
+    hasPlan({ extraStorage: 1, nextExtraStorage: 1 })
+    await renderPage()
+    expect(
+      screen.getByText('Next payment').parentElement
+    ).not.toHaveTextContent(/[$€]/)
   })
 
   it("goes by the member's own price for storage, and adds it up", async () => {
@@ -195,7 +237,7 @@ describe('Plan & payment page', () => {
     })
     hasPlan({ extraStorage: 3, nextExtraStorage: 2 })
     await renderPage()
-    expect(screen.getByText('$10 a year for every 5 GB')).toBeInTheDocument()
+    expect(screen.getByText('$10 a year for every 4 GB')).toBeInTheDocument()
     expect(screen.getByText('Next payment').parentElement).toHaveTextContent(
       '$29'
     )
@@ -203,13 +245,13 @@ describe('Plan & payment page', () => {
 
   it('names no price that may not be the one the member pays', async () => {
     vi.mocked(getStoragePrices).mockResolvedValue({
-      month: { amount: 200, currency: 'USD' },
-      year: { amount: 2400, currency: 'USD' }
+      month: { amount: 600, currency: 'USD' },
+      year: { amount: 7200, currency: 'USD' }
     })
     vi.mocked(getMemberCharges).mockResolvedValue(null)
     hasPlan({ extraStorage: 1, nextExtraStorage: 1 })
     await renderPage()
-    expect(screen.getByText('In steps of 5 GB')).toBeInTheDocument()
+    expect(screen.getByText('In steps of 4 GB')).toBeInTheDocument()
   })
 
   it('only takes less from a member once storage is not sold any more', async () => {
@@ -220,8 +262,8 @@ describe('Plan & payment page', () => {
 
   it('offers no storage to a member whose plan ends', async () => {
     vi.mocked(getStoragePrices).mockResolvedValue({
-      month: { amount: 100, currency: 'USD' },
-      year: { amount: 1200, currency: 'USD' }
+      month: { amount: 300, currency: 'USD' },
+      year: { amount: 3600, currency: 'USD' }
     })
     hasPlan({ cancelAtPeriodEnd: true, extraStorage: 1, nextExtraStorage: 1 })
     await renderPage()

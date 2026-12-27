@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react'
 import type { MockInstance } from 'vitest'
 
+import { PRICES_NEED } from '@/lib/services/billing/priceTerms'
 import type { PaidSignUpSetup } from '@/lib/services/billing/setup'
 import type {
   AdminDomainDetail,
@@ -776,17 +777,17 @@ describe('DomainSettings', () => {
           scope={SCOPE}
           pdsHostname={null}
           planPrices={{
-            month: { amount: 100, currency: 'USD' },
-            year: { amount: 1200, currency: 'USD' }
+            month: { amount: 300, currency: 'USD' },
+            year: { amount: 3600, currency: 'USD' }
           }}
         />
       )
       expect(
-        screen.getByText(/Prices come from Stripe: \$1 a month, \$12 a year\./)
+        screen.getByText(/Prices come from Stripe: \$3 a month, \$36 a year\./)
       ).toBeInTheDocument()
       expect(
         screen.getByText(
-          /^Members cannot buy more storage until ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR are set/
+          /^Members cannot buy more storage until ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES, ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR are set/
         )
       ).toBeInTheDocument()
     })
@@ -799,15 +800,16 @@ describe('DomainSettings', () => {
           server={SERVER}
           scope={SCOPE}
           pdsHostname={null}
+          storageStepBytes={4 * 1024 ** 3}
           storagePrices={{
-            month: { amount: 100, currency: 'USD' },
-            year: { amount: 1200, currency: 'USD' }
+            month: { amount: 300, currency: 'USD' },
+            year: { amount: 3600, currency: 'USD' }
           }}
         />
       )
       expect(
         screen.getByText(
-          'Members can add storage, for every 5 GB: $1 a month, $12 a year.'
+          'Members can add storage, for every 4 GB: $3 a month, $36 a year.'
         )
       ).toBeInTheDocument()
     })
@@ -827,7 +829,7 @@ describe('DomainSettings', () => {
           .map((item) => item.textContent)
       ).toEqual([
         'Stripe keyACTIVITIES_BILLING_STRIPE_SECRET_KEYDone',
-        'Monthly and yearly priceACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR, both active in StripeMissing',
+        `Monthly and yearly priceACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH and ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR, both active in Stripe${PRICES_NEED}Missing`,
         'Its own terms of serviceTerms and privacy, on this pageMissing',
         'Sender addressPaid plan, on this pageDone'
       ])

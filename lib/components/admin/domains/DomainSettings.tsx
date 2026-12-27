@@ -91,6 +91,7 @@ interface Props {
   /** What the shared plan costs; null while Stripe does not say. */
   planPrices?: PlanPrices | null
   storagePrices?: PlanPrices | null
+  storageStepBytes?: number | null
 }
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -855,7 +856,8 @@ export const DomainSettings: FC<Props> = ({
   pdsHostname,
   pdsClientSignIn = false,
   planPrices = null,
-  storagePrices = null
+  storagePrices = null,
+  storageStepBytes = null
 }) => {
   const [domain, setDomain] = useState(initial)
   const checkBadge = getDomainCheckBadge(domain)
@@ -975,6 +977,7 @@ export const DomainSettings: FC<Props> = ({
                 domain={domain}
                 prices={planPrices}
                 storagePrices={storagePrices}
+                storageStepBytes={storageStepBytes}
                 onSaved={setDomain}
               />
             </Section>

@@ -8,12 +8,9 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Input } from '@/lib/components/ui/input'
 import { Select } from '@/lib/components/ui/select'
-import { EXTRA_STORAGE_PRICES_ENV } from '@/lib/config/environmentTemplates'
-import { describePlanPrice } from '@/lib/services/billing/planPrice'
-import {
-  EXTRA_STORAGE_STEP_BYTES,
-  type PlanPrices
-} from '@/lib/services/billing/plans'
+import { EXTRA_STORAGE_ENV } from '@/lib/config/environmentTemplates'
+import type { PlanPrices } from '@/lib/services/billing/plans'
+import { describePriceList } from '@/lib/services/billing/priceTerms'
 import {
   ADMIN_DOMAIN_FIELD_LIMITS,
   type AdminDomainDetail
@@ -29,6 +26,8 @@ interface Props {
   prices: PlanPrices | null
   /** One step of extra storage; null while none is sold. */
   storagePrices: PlanPrices | null
+  /** How much one step is. */
+  storageStepBytes: number | null
   onSaved: (domain: AdminDomainDetail) => void
 }
 
@@ -50,6 +49,7 @@ export const DomainPaidPlanBox: FC<Props> = ({
   domain,
   prices,
   storagePrices,
+  storageStepBytes,
   onSaved
 }) => {
   const [values, setValues] = useState(() => pickValues(domain))
@@ -133,13 +133,13 @@ export const DomainPaidPlanBox: FC<Props> = ({
         help={
           <>
             {prices
-              ? `What people pay for when they sign up here. Prices come from Stripe: ${describePlanPrice(prices.month, 'month')}, ${describePlanPrice(prices.year, 'year')}.`
+              ? `What people pay for when they sign up here. Prices come from Stripe: ${describePriceList(prices)}.`
               : 'What people pay for when they sign up here. Prices come from Stripe.'}
             {isPaid ? (
               <span className="mt-1 block wrap-anywhere">
-                {storagePrices
-                  ? `Members can add storage, for every ${formatFileSize(EXTRA_STORAGE_STEP_BYTES)}: ${describePlanPrice(storagePrices.month, 'month')}, ${describePlanPrice(storagePrices.year, 'year')}.`
-                  : `Members cannot buy more storage until ${EXTRA_STORAGE_PRICES_ENV} are set, both active in Stripe.`}
+                {storagePrices && storageStepBytes
+                  ? `Members can add storage, for every ${formatFileSize(storageStepBytes)}: ${describePriceList(storagePrices)}.`
+                  : `Members cannot buy more storage until ${EXTRA_STORAGE_ENV} are set, both prices active in Stripe.`}
               </span>
             ) : null}
           </>

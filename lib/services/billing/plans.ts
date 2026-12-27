@@ -1,3 +1,5 @@
+import type { PriceTerms } from './priceTerms'
+
 // The plans paid hosting sells. Pure data: client components may import it.
 
 /** `shared`: a profile on a shared domain. `domain`: the member's own domain. */
@@ -11,18 +13,17 @@ export type BillingInterval = (typeof BILLING_INTERVALS)[number]
 export const BILLING_PATH = '/account/billing'
 
 export type PlanPrice = {
-  // In the smallest unit of the currency, as Stripe counts (100 is $1.00).
+  // In the smallest unit of the currency, as Stripe counts (300 is $3.00).
   amount: number
   // ISO 4217, in capitals.
   currency: string
+  terms?: PriceTerms
 }
 export type PlanPrices = Record<BillingInterval, PlanPrice>
 
 const MEGABYTE = 1024 * 1024
-const GIGABYTE = 1024 * MEGABYTE
 
 export type PlanLimits = {
-  storageBytes: number
   maxImageBytes: number
   maxVideoBytes: number
   maxProfiles: number
@@ -30,20 +31,18 @@ export type PlanLimits = {
 
 /**
  * Extra storage is sold in steps on top of any plan, billed with it. Its price
- * in Stripe is for one step.
+ * in Stripe is for one step, whose size is a setting (`getBillingConfig`).
  */
-export const EXTRA_STORAGE_STEP_BYTES = 5 * GIGABYTE
 export const MAX_EXTRA_STORAGE_STEPS = 20
 
+/** What a plan allows. How much it stores is a setting (`getBillingConfig`). */
 export const PLAN_LIMITS: Record<BillingPlan, PlanLimits> = {
   shared: {
-    storageBytes: 5 * GIGABYTE,
     maxImageBytes: 16 * MEGABYTE,
     maxVideoBytes: 40 * MEGABYTE,
     maxProfiles: 1
   },
   domain: {
-    storageBytes: 10 * GIGABYTE,
     maxImageBytes: 16 * MEGABYTE,
     maxVideoBytes: 200 * MEGABYTE,
     maxProfiles: 3

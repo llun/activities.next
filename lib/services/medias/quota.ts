@@ -1,5 +1,5 @@
 import { getConfig } from '@/lib/config'
-import { getBillingConfig } from '@/lib/config/billing'
+import { isExtraStorageSold } from '@/lib/config/billing'
 import { Database } from '@/lib/database/types'
 import { canChangeExtraStorage } from '@/lib/services/billing/access'
 import { getAccountEntitlements } from '@/lib/services/billing/entitlements'
@@ -13,15 +13,17 @@ import type { MediaSchema } from './types'
 
 /**
  * How many bytes the account may store: its plan's, or the server's quota for
- * an account without one.
+ * an account without one, and what it bought on top.
  */
 export const getQuotaLimit = async (
   database: Pick<Database, 'getBillingSubscription'>,
   accountId: string
 ): Promise<number> => {
   const { limits } = await getAccountEntitlements(database, accountId)
-  if (limits) return limits.storageBytes
-  return getServerQuotaLimit()
+  return (
+    (limits?.storageBytes ?? getServerQuotaLimit()) +
+    (limits?.extraStorageBytes ?? 0)
+  )
 }
 
 export const getServerQuotaLimit = (): number => {
@@ -66,11 +68,9 @@ export const describeStorageFull = async (
   database: Pick<Database, 'getBillingSubscription' | 'getActorFromId'>,
   actor: Pick<Actor, 'id'>
 ): Promise<string> => {
-  const { month, year } = getBillingConfig().storagePrices
-  const accountId =
-    month && year
-      ? (await database.getActorFromId({ id: actor.id }))?.account?.id
-      : null
+  const accountId = isExtraStorageSold()
+    ? (await database.getActorFromId({ id: actor.id }))?.account?.id
+    : null
   const subscription = accountId
     ? await database.getBillingSubscription({ accountId })
     : null

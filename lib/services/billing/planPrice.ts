@@ -2,7 +2,7 @@ import type { BillingInterval, PlanPrice, PlanPrices } from './plans'
 
 // Client components print prices too, so nothing here may need the server.
 
-/** "$12", "€1.50", "¥150". */
+/** "$36", "€4.50", "¥450". */
 export const formatPlanPrice = ({ amount, currency }: PlanPrice): string => {
   const format = new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -13,7 +13,7 @@ export const formatPlanPrice = ({ amount, currency }: PlanPrice): string => {
   return format.format(amount / 10 ** digits)
 }
 
-/** "$12 a year", or "Every year" while the price is not known. */
+/** "$36 a year", or "Every year" while the price is not known. */
 export const describePlanPrice = (
   price: PlanPrice | null | undefined,
   interval: BillingInterval

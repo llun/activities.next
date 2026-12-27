@@ -201,8 +201,8 @@ describe('SignUpForm', () => {
           payment={{
             prices: hasPrices
               ? {
-                  month: { amount: 100, currency: 'USD' },
-                  year: { amount: 1200, currency: 'USD' }
+                  month: { amount: 300, currency: 'USD' },
+                  year: { amount: 3600, currency: 'USD' }
                 }
               : null
           }}
@@ -212,11 +212,11 @@ describe('SignUpForm', () => {
     it('sends how to pay and says what the next page asks for', async () => {
       vi.mocked(signUp).mockResolvedValue({ type: 'created', next: '/next' })
       renderPaidForm()
-      expect(screen.getByRole('radio', { name: /\$12 a year/ })).toBeChecked()
-      expect(screen.getByText(/You pay \$12 on the next page/)).toBeVisible()
+      expect(screen.getByRole('radio', { name: /\$36 a year/ })).toBeChecked()
+      expect(screen.getByText(/You pay \$36 on the next page/)).toBeVisible()
 
-      fireEvent.click(screen.getByRole('radio', { name: /\$1 a month/ }))
-      expect(screen.getByText(/You pay \$1 on the next page/)).toBeVisible()
+      fireEvent.click(screen.getByRole('radio', { name: /\$3 a month/ }))
+      expect(screen.getByText(/You pay \$3 on the next page/)).toBeVisible()
       submit()
       await waitFor(() => expect(push).toHaveBeenCalledWith('/next'))
       const sent = vi.mocked(signUp).mock.calls[0][0]

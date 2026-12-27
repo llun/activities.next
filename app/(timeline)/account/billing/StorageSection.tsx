@@ -22,10 +22,10 @@ import {
 } from '@/lib/services/billing/planPrice'
 import {
   type BillingInterval,
-  EXTRA_STORAGE_STEP_BYTES,
   MAX_EXTRA_STORAGE_STEPS,
   type PlanPrice
 } from '@/lib/services/billing/plans'
+import { addPrices } from '@/lib/services/billing/priceTerms'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 // A keyboard walks through the choices one by one, and each price is asked
@@ -37,6 +37,8 @@ export interface ExtraStorage {
   now: number
   /** The steps the next period is paid for. */
   next: number
+  /** How much one step is. */
+  stepBytes: number
   interval: BillingInterval
   /** What one step costs; null when Stripe does not say. */
   price: PlanPrice | null
@@ -58,9 +60,6 @@ interface Props {
 const canAdd = ({ now, next, isSold }: ExtraStorage) =>
   isSold && next >= now && now < MAX_EXTRA_STORAGE_STEPS
 
-const sizeOf = (steps: number) =>
-  formatFileSize(steps * EXTRA_STORAGE_STEP_BYTES)
-
 interface ItemProps {
   extra: ExtraStorage
   /** What the plan has without any extra. */
@@ -70,7 +69,9 @@ interface ItemProps {
 
 /** The storage bought on top of the plan, and the way to have more or less. */
 const ExtraStorageItem: FC<ItemProps> = ({ extra, includedBytes, onError }) => {
-  const { now, next, interval, price, periodEnd, pending, isSold } = extra
+  const { now, next, stepBytes, interval, price, periodEnd, pending, isSold } =
+    extra
+  const sizeOf = (count: number) => formatFileSize(count * stepBytes)
   const router = useRouter()
   const [choice, setChoice] = useState<number | null>(null)
   const [quote, setQuote] = useState<StorageQuote | null>(null)
@@ -145,9 +146,7 @@ const ExtraStorageItem: FC<ItemProps> = ({ extra, includedBytes, onError }) => {
   }
 
   const costOf = (count: number) =>
-    price
-      ? describePlanPrice({ ...price, amount: price.amount * count }, interval)
-      : null
+    price ? describePlanPrice(addPrices(price, count), interval) : null
   const end = <FormattedTime value={periodEnd} />
   const extraOf = (count: number) =>
     count === 0
@@ -178,7 +177,7 @@ const ExtraStorageItem: FC<ItemProps> = ({ extra, includedBytes, onError }) => {
         Nothing to pay now. You keep {sizeOf(now)} until {end}, and then have{' '}
         {extraOf(steps)}.
         {steps < now
-          ? ` Your files stay, but nothing new can be uploaded while they take more than ${formatFileSize(includedBytes + steps * EXTRA_STORAGE_STEP_BYTES)}.`
+          ? ` Your files stay, but nothing new can be uploaded while they take more than ${formatFileSize(includedBytes + steps * stepBytes)}.`
           : ''}
       </>
     )
@@ -262,7 +261,7 @@ export const StorageSection: FC<Props> = ({ usedBytes, limitBytes, extra }) => {
         <Alert
           tone="warning"
           live={false}
-          title={`${sizeOf(pending.steps - extra.now)} more storage waits for your payment`}
+          title={`${formatFileSize((pending.steps - extra.now) * extra.stepBytes)} more storage waits for your payment`}
           action={
             pending.url ? (
               <Button asChild size="sm" variant="outline">
@@ -302,7 +301,7 @@ export const StorageSection: FC<Props> = ({ usedBytes, limitBytes, extra }) => {
           {extra ? (
             <ExtraStorageItem
               extra={extra}
-              includedBytes={limitBytes - extra.now * EXTRA_STORAGE_STEP_BYTES}
+              includedBytes={limitBytes - extra.now * extra.stepBytes}
               onError={setError}
             />
           ) : null}

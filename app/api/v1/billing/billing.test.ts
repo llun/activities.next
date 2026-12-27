@@ -1,9 +1,11 @@
 import { NextRequest } from 'next/server'
+import { z } from 'zod'
 
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { resetRouteRateLimitsForTests } from '@/lib/services/auth/routeRateLimits'
 import { createFakeStripe } from '@/lib/services/billing/stripe/fakeStripe.testUtils'
+import { getCheckoutParams } from '@/lib/services/billing/stripe/priceTerms'
 
 import { POST as checkout } from './checkout/route'
 import { POST as portal } from './portal/route'
@@ -18,6 +20,12 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/utils/safeRemoteFetch', () => ({
   safeRemoteFetch: (options: never) => mocks.stripe!.fetch(options)
+}))
+// A server with price terms of its own, which are told a country.
+vi.mock('@/lib/services/billing/stripe/priceTerms', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  CheckoutChoiceRequest: z.object({ country: z.string() }),
+  getCheckoutParams: vi.fn(() => ({}))
 }))
 vi.mock('@/lib/database', () => ({ getDatabase: () => mocks.database }))
 vi.mock('@/lib/services/auth/getSession', () => ({
@@ -105,6 +113,18 @@ describe('billing routes', () => {
     })
   })
 
+  it("hands what was chosen to the server's own price terms", async () => {
+    await lapse(1)
+    const choice = { country: 'NL' }
+    await expect(
+      call(checkout, { interval: 'month', choice })
+    ).resolves.toMatchObject({ status: 200 })
+    expect(getCheckoutParams).toHaveBeenLastCalledWith(choice)
+    await expect(
+      call(checkout, { interval: 'month', choice: {} })
+    ).resolves.toMatchObject({ status: 422 })
+  })
+
   it('says why there is nothing to pay', async () => {
     const pay = async (interval: string) =>
       (await call(checkout, { interval })).status
@@ -166,6 +186,7 @@ describe('billing routes', () => {
   it('sells extra storage at the price that was shown', async () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'price_gm')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'price_gy')
+    vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '2000')
     await expect(call(quote, { steps: 1 })).resolves.toMatchObject({
       status: 409
     })

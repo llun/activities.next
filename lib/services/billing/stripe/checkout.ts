@@ -7,10 +7,12 @@ import {
   BILLING_PATH,
   type BillingInterval
 } from '@/lib/services/billing/plans'
+import type { CheckoutChoice } from '@/lib/services/billing/priceTerms'
 import { getServedLinkDomain } from '@/lib/services/domains/localDomains'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import type { Actor } from '@/lib/types/domain/actor'
 
+import { getCheckoutParams } from './priceTerms'
 import { StripeError, type StripeParams, requestStripe } from './request'
 
 // Stripe allows 30 minutes to a day.
@@ -36,7 +38,8 @@ export type CheckoutResult =
 export const createCheckout = async (
   database: Database,
   actor: Actor,
-  interval: BillingInterval
+  interval: BillingInterval,
+  choice?: CheckoutChoice
 ): Promise<CheckoutResult> => {
   const account = actor.account!
   const row = await database.getBillingSubscription({ accountId: account.id })
@@ -62,12 +65,14 @@ export const createCheckout = async (
     accountId: account.id,
     plan: row.plan
   }
+  const { subscription_data: extra, ...added } = getCheckoutParams(choice)
   const params: StripeParams = {
+    ...added,
     mode: 'subscription',
     line_items: [{ price, quantity: 1 }],
     client_reference_id: account.id,
     metadata,
-    subscription_data: { metadata },
+    subscription_data: { ...(extra as StripeParams), metadata },
     success_url: `${returnUrl}?checkout={CHECKOUT_SESSION_ID}`,
     cancel_url: returnUrl,
     expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SECONDS,

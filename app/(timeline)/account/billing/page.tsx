@@ -13,13 +13,14 @@ import { canChangeExtraStorage } from '@/lib/services/billing/access'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { UNPAID_SIGN_UP_MS } from '@/lib/services/billing/lapse'
 import { PLAN_LIMITS, type PlanPrice } from '@/lib/services/billing/plans'
+import { addPrices, getPriceForMember } from '@/lib/services/billing/priceTerms'
 import {
   type MemberCharges,
   getMemberCharges,
   getPlanPrices,
   getStoragePrices
 } from '@/lib/services/billing/stripe/prices'
-import { checkQuotaAvailable } from '@/lib/services/medias/quota'
+import { checkQuotaAvailable, getQuotaLimit } from '@/lib/services/medias/quota'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { getPayingActorFromSession } from '@/lib/utils/getActorFromSession'
 
@@ -45,9 +46,8 @@ const getNextPayment = (
 ): PlanPrice | null => {
   if (!charges) return null
   const { plan, storageStep } = charges
-  if (extraSteps === 0) return plan
-  if (storageStep?.currency !== plan.currency) return null
-  return { ...plan, amount: plan.amount + storageStep.amount * extraSteps }
+  if (extraSteps > 0 && !storageStep) return null
+  return addPrices(plan, 1, storageStep, extraSteps)
 }
 
 /**
@@ -68,6 +68,7 @@ const Page = async ({ searchParams }: Props) => {
 
   const { checkout } = await searchParams
   const checkoutId = typeof checkout === 'string' && checkout ? checkout : null
+  const { extraStorageStepBytes } = getBillingConfig()
   const limits = PLAN_LIMITS[plan.plan]
   const profiles = `${limits.maxProfiles} ${limits.maxProfiles === 1 ? 'profile' : 'profiles'}`
 
@@ -83,7 +84,7 @@ const Page = async ({ searchParams }: Props) => {
           interval={plan.billingInterval}
           prices={await getPlanPrices(plan.plan)}
           included={[
-            `${profiles}, with ${formatFileSize(limits.storageBytes)} for photos and videos`,
+            `${profiles}, with ${formatFileSize(await getQuotaLimit(database, account.id))} for photos and videos`,
             ...(plan.plan === 'shared'
               ? ['Public posts are checked before they go out']
               : []),
@@ -111,18 +112,20 @@ const Page = async ({ searchParams }: Props) => {
   // Who has some may pay the price of before. Without Stripe's answer none is
   // named, rather than one that may not be theirs.
   const isNewPrice = charges !== null || !hasExtraStorage
+  const newPrice = isNewPrice && interval ? storagePrices?.[interval] : null
   const storagePrice =
     charges?.storageStep ??
-    (isNewPrice && interval ? storagePrices?.[interval] : null) ??
-    null
+    (newPrice ? getPriceForMember(newPrice, charges?.plan ?? null) : null)
   const extraStorage: ExtraStorage | null =
     interval &&
+    extraStorageStepBytes !== null &&
     plan.currentPeriodEnd !== null &&
     canChangeExtraStorage(plan) &&
     (storagePrices || hasExtraStorage)
       ? {
           now: plan.extraStorage,
           next: plan.nextExtraStorage,
+          stepBytes: extraStorageStepBytes,
           interval,
           price: storagePrice,
           periodEnd: plan.currentPeriodEnd,

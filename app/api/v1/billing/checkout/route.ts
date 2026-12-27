@@ -6,10 +6,14 @@ import {
 } from '@/lib/services/billing/billingRoute'
 import { BILLING_INTERVALS } from '@/lib/services/billing/plans'
 import { createCheckout } from '@/lib/services/billing/stripe/checkout'
+import { CheckoutChoiceRequest } from '@/lib/services/billing/stripe/priceTerms'
 import { HTTP_STATUS } from '@/lib/utils/response'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
-const CheckoutRequest = z.object({ interval: z.enum(BILLING_INTERVALS) })
+const CheckoutRequest = z.object({
+  interval: z.enum(BILLING_INTERVALS),
+  choice: CheckoutChoiceRequest.optional()
+})
 
 const REFUSALS = {
   'no-plan': [HTTP_STATUS.NOT_FOUND, 'This account has no plan to pay for.'],
@@ -29,13 +33,14 @@ export const POST = traceApiRoute(
     if (!parsed.success) {
       return refuseBilling(
         HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        'interval must be month or year'
+        'interval must be month or year, and choice must be valid'
       )
     }
     const result = await createCheckout(
       database,
       currentActor,
-      parsed.data.interval
+      parsed.data.interval,
+      parsed.data.choice
     )
     if ('url' in result) return { data: { url: result.url } }
     const [status, error] = REFUSALS[result.refused]

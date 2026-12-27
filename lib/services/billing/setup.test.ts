@@ -16,10 +16,10 @@ const answerPrices = (change: object = {}) =>
         statusCode: 200,
         body: JSON.stringify({
           active: true,
-          unit_amount: 100,
+          unit_amount: 300,
           currency: 'usd',
           recurring: {
-            interval: String(url).endsWith('price_y') ? 'year' : 'month',
+            interval: String(url).includes('price_y') ? 'year' : 'month',
             interval_count: 1
           },
           ...change
@@ -86,6 +86,7 @@ describe('getPaidSignUpSetup', () => {
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET', 'whsec_1')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH', 'price_m')
     vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR', 'price_y')
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '3000')
     vi.stubEnv('ACTIVITIES_CONTENT_CHECK_TEXT_API_KEY', 'text')
     vi.stubEnv('ACTIVITIES_CONTENT_CHECK_IMAGE_ENDPOINT', 'https://image.test')
     vi.stubEnv('ACTIVITIES_CONTENT_CHECK_IMAGE_API_KEY', 'image')
@@ -141,6 +142,7 @@ describe('getPaidSignUpSetup', () => {
     ['webhook-secret', 'ACTIVITIES_BILLING_STRIPE_WEBHOOK_SECRET'],
     ['prices', 'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_MONTH'],
     ['prices', 'ACTIVITIES_BILLING_STRIPE_PRICE_SHARED_YEAR'],
+    ['storage', 'ACTIVITIES_BILLING_SHARED_STORAGE_BYTES'],
     ['text-check', 'ACTIVITIES_CONTENT_CHECK_TEXT_API_KEY'],
     ['image-check', 'ACTIVITIES_CONTENT_CHECK_IMAGE_ENDPOINT'],
     ['image-check', 'ACTIVITIES_CONTENT_CHECK_IMAGE_API_KEY'],
@@ -159,8 +161,9 @@ describe('getPaidSignUpSetup', () => {
     ['contact-email', { contactEmail: null }],
     ['contact-profile', { contactActorId: null }],
     ['email-sender', { emailFromAddress: null }],
-    // The other plan's prices are not set.
-    ['prices', { signupPlan: 'domain' as const }]
+    // The other plan's prices and size are not set.
+    ['prices', { signupPlan: 'domain' as const }],
+    ['storage', { signupPlan: 'domain' as const }]
   ])('misses %s when the domain has none', async (key, change) => {
     expect(await missing({ ...completeRow, ...change })).toContain(key)
   })
@@ -209,6 +212,7 @@ describe('getPaidSignUpSetup', () => {
   it('misses everything the domain provides without a row', async () => {
     expect(await missing(null)).toEqual([
       'prices',
+      'storage',
       'domain-check',
       'terms-of-service',
       'privacy-policy',

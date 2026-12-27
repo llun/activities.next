@@ -1,12 +1,15 @@
+import { getBillingConfig } from '@/lib/config/billing'
 import type { Database } from '@/lib/database/types'
 
 import { type BillingAccess, getBillingAccess } from './access'
-import {
-  type BillingPlan,
-  EXTRA_STORAGE_STEP_BYTES,
-  PLAN_LIMITS,
-  type PlanLimits
-} from './plans'
+import { type BillingPlan, PLAN_LIMITS, type PlanLimits } from './plans'
+
+export type AccountLimits = PlanLimits & {
+  /** Null while the plan's storage is not set: the server's quota applies. */
+  storageBytes: number | null
+  /** What was bought on top of it. */
+  extraStorageBytes: number
+}
 
 /**
  * What an account's plan gives it. An account with no plan (every account on
@@ -15,7 +18,7 @@ import {
  */
 export type AccountEntitlements =
   | { plan: null; limits: null; access: 'full' }
-  | { plan: BillingPlan; limits: PlanLimits; access: BillingAccess }
+  | { plan: BillingPlan; limits: AccountLimits; access: BillingAccess }
 
 export const getAccountEntitlements = async (
   database: Pick<Database, 'getBillingSubscription'>,
@@ -24,14 +27,14 @@ export const getAccountEntitlements = async (
 ): Promise<AccountEntitlements> => {
   const subscription = await database.getBillingSubscription({ accountId })
   if (!subscription) return { plan: null, limits: null, access: 'full' }
-  const limits = PLAN_LIMITS[subscription.plan]
+  const { storageBytes, extraStorageStepBytes } = getBillingConfig()
   return {
     plan: subscription.plan,
     limits: {
-      ...limits,
-      storageBytes:
-        limits.storageBytes +
-        subscription.extraStorage * EXTRA_STORAGE_STEP_BYTES
+      ...PLAN_LIMITS[subscription.plan],
+      storageBytes: storageBytes[subscription.plan],
+      extraStorageBytes:
+        subscription.extraStorage * (extraStorageStepBytes ?? 0)
     },
     access: getBillingAccess(subscription, now)
   }

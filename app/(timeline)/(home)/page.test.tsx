@@ -465,8 +465,8 @@ describe('(timeline)/(home) page', () => {
 
     it('tells the start page of a paid domain what it costs', async () => {
       const prices = {
-        month: { amount: 100, currency: 'USD' },
-        year: { amount: 1200, currency: 'USD' }
+        month: { amount: 300, currency: 'USD' },
+        year: { amount: 3600, currency: 'USD' }
       }
       vi.mocked(getPlanPrices).mockResolvedValue(prices)
       vi.mocked(getVisitedSignUpDomain).mockResolvedValueOnce({

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { getBillingConfig } from '@/lib/config/billing'
+import { getBillingConfig, isExtraStorageSold } from '@/lib/config/billing'
 import type { Database } from '@/lib/database/types'
 import { canChangeExtraStorage } from '@/lib/services/billing/access'
 import { withBillingLock } from '@/lib/services/billing/lock'
@@ -42,7 +42,7 @@ const Preview = z.object({
 export type ExtraStorageRefusal =
   // Not on a plan that is paid right now, or it is about to end.
   | 'not-paid'
-  // Nobody can buy it: its prices are not set up.
+  // Nobody can buy it: its prices or its size are not set up.
   | 'not-sold'
   // Changed or paid for somewhere else since the price was shown.
   | 'outdated'
@@ -107,8 +107,7 @@ const getRefusal = (
   if (pending) return 'waiting'
   const { now, next } = readExtraStorage(items.data, metadata)
   if (steps <= now) return null
-  const { month, year } = getBillingConfig().storagePrices
-  if (!month || !year) return 'not-sold'
+  if (!isExtraStorageSold()) return 'not-sold'
   return next < now || steps > MAX_EXTRA_STORAGE_STEPS ? 'outdated' : null
 }
 

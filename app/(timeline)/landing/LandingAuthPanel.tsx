@@ -2,8 +2,8 @@ import { Fingerprint, Lock } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { PlanPriceLine } from '@/lib/components/billing/PlanPriceLine'
 import { Button } from '@/lib/components/ui/button'
-import { describePlanPrice } from '@/lib/services/billing/planPrice'
 import type { PlanPrices } from '@/lib/services/billing/plans'
 
 interface LandingAuthPanelProps {
@@ -97,9 +97,13 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
           Join {serviceName}
         </h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          {prices
-            ? `${describePlanPrice(prices.month, 'month')} or ${describePlanPrice(prices.year, 'year')}. No ads, cancel any time.`
-            : 'Create an account or sign in to continue.'}
+          {prices ? (
+            <>
+              <PlanPriceLine prices={prices} /> No ads, cancel any time.
+            </>
+          ) : (
+            'Create an account or sign in to continue.'
+          )}
         </p>
 
         <div className="mt-7 flex flex-col gap-2.5">

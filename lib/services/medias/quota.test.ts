@@ -3,10 +3,7 @@ import {
   databaseBeforeAll,
   getTestDatabaseTable
 } from '@/lib/database/testUtils'
-import {
-  MAX_EXTRA_STORAGE_STEPS,
-  PLAN_LIMITS
-} from '@/lib/services/billing/plans'
+import { MAX_EXTRA_STORAGE_STEPS } from '@/lib/services/billing/plans'
 import { seedDatabase } from '@/lib/stub/database'
 import { DatabaseSeed } from '@/lib/stub/scenarios/database'
 
@@ -124,6 +121,8 @@ describe('Quota Service', () => {
         mockGetConfig.mockReturnValue({
           mediaStorage: { quotaPerAccount: 10_000 }
         } as unknown as ReturnType<typeof getConfig>)
+        vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '30000')
+        vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '4000')
         const actor = actors.followRequester
         const { account } = (await database.getActorFromId({ id: actor.id }))!
         await database.saveBillingSubscription({
@@ -136,7 +135,25 @@ describe('Quota Service', () => {
         const result = await checkQuotaAvailable(database, actor, 20_000)
 
         expect(result.available).toBe(true)
-        expect(result.limit).toBe(PLAN_LIMITS.shared.storageBytes)
+        expect(result.limit).toBe(30_000)
+
+        await database.saveBillingSubscription({
+          accountId: account!.id,
+          plan: 'shared',
+          status: 'active',
+          provider: 'manual',
+          extraStorage: 2,
+          nextExtraStorage: 2
+        })
+        await expect(
+          checkQuotaAvailable(database, actor, 0)
+        ).resolves.toMatchObject({ limit: 38_000 })
+        // A plan whose size is not set never locks anyone out.
+        vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '')
+        await expect(
+          checkQuotaAvailable(database, actor, 0)
+        ).resolves.toMatchObject({ limit: 18_000 })
+        vi.unstubAllEnvs()
       })
 
       it('tells only who can buy more storage where to get it', async () => {
@@ -162,10 +179,13 @@ describe('Quota Service', () => {
         await expect(describeStorageFull(database, actor)).resolves.toBe(full)
         vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_MONTH', 'pm')
         vi.stubEnv('ACTIVITIES_BILLING_STRIPE_PRICE_STORAGE_YEAR', 'py')
+        await expect(describeStorageFull(database, actor)).resolves.toBe(full)
+        vi.stubEnv('ACTIVITIES_BILLING_EXTRA_STORAGE_STEP_BYTES', '4000')
+        vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', '30000')
         await expect(describeStorageFull(database, actor)).resolves.toBe(more)
-        await expect(
-          requireQuota(database, actor, PLAN_LIMITS.shared.storageBytes + 1)
-        ).rejects.toThrow(new StorageFullError(more))
+        await expect(requireQuota(database, actor, 30_001)).rejects.toThrow(
+          new StorageFullError(more)
+        )
         await expect(requireQuota(database, actor, 1)).resolves.toBeUndefined()
         // Nor can who has all there is to buy.
         await database.saveBillingSubscription({
