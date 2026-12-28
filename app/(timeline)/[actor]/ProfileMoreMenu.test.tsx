@@ -50,6 +50,25 @@ vi.mock('@/lib/components/posts/actions/report-dialog', () => ({
     ) : null
 }))
 
+vi.mock('./AddToFeedDialog', () => ({
+  AddToFeedDialog: ({
+    open,
+    actorName,
+    accountId,
+    followState
+  }: {
+    open: boolean
+    actorName: string
+    accountId: string
+    followState: string
+  }) =>
+    open ? (
+      <div role="dialog">
+        Feeds for {actorName}: {accountId}, {followState}
+      </div>
+    ) : null
+}))
+
 const targetActorId = 'https://remote.example/users/mira'
 
 const relationship = (
@@ -80,6 +99,7 @@ const renderMenu = (
   const onChange = vi.fn()
   const onError = vi.fn()
   const onReported = vi.fn()
+  const onFeedsSaved = vi.fn()
   render(
     <ProfileMoreMenu
       targetActorId={targetActorId}
@@ -87,9 +107,11 @@ const renderMenu = (
       relationship={relationship()}
       feedUrl="https://remote.example/@mira.rss"
       canHideReposts
+      canAddToFeed
       onChange={onChange}
       onError={onError}
       onReported={onReported}
+      onFeedsSaved={onFeedsSaved}
       {...props}
     />
   )
@@ -121,6 +143,7 @@ describe('ProfileMoreMenu', () => {
     const menu = await openMenu()
     expect(itemNames(menu)).toEqual([
       'Hide reposts from Mira OkaforPosts Mira Okafor writes still show in Timeline',
+      'Add to custom feed',
       'RSS feed',
       'Mute Mira Okafor',
       'Block Mira Okafor',
@@ -141,7 +164,7 @@ describe('ProfileMoreMenu', () => {
     const fitnessFeedUrl = 'https://remote.example/@mira/fitness.rss'
     renderMenu({ fitnessFeedUrl })
     const menu = await openMenu()
-    expect(itemNames(menu).slice(1, 3)).toEqual([
+    expect(itemNames(menu).slice(2, 4)).toEqual([
       'RSS feed',
       'Fitness RSS feed'
     ])
@@ -224,6 +247,24 @@ describe('ProfileMoreMenu', () => {
     )
   })
 
+  it.each([
+    { state: 'following', overrides: {} },
+    { state: 'requested', overrides: { following: false, requested: true } },
+    { state: 'none', overrides: { following: false } }
+  ])(
+    'opens Add to custom feed for the account, follow state $state',
+    async ({ state, overrides }) => {
+      renderMenu({ relationship: relationship(overrides) })
+      const menu = await openMenu()
+      fireEvent.click(
+        within(menu).getByRole('menuitem', { name: 'Add to custom feed' })
+      )
+      expect(await screen.findByRole('dialog')).toHaveTextContent(
+        `Feeds for Mira Okafor: mira, ${state}`
+      )
+    }
+  )
+
   it('unmutes straight from the menu, and puts a refusal under the row', async () => {
     vi.mocked(unmute).mockRejectedValue(new Error('network'))
     const { onError } = renderMenu({
@@ -246,8 +287,8 @@ describe('ProfileMoreMenu', () => {
     expect(itemNames(menu)).toEqual(['RSS feed', 'Report Mira Okafor'])
   })
 
-  it('offers Report but no repost setting when told not to (Bluesky)', async () => {
-    renderMenu({ canHideReposts: false, feedUrl: null })
+  it('offers Report but no repost setting or custom feed when told not to (Bluesky)', async () => {
+    renderMenu({ canHideReposts: false, canAddToFeed: false, feedUrl: null })
     const menu = await openMenu()
     expect(itemNames(menu)).toEqual([
       'Mute Mira Okafor',

@@ -83,8 +83,8 @@ const FollowTurnedOff: FC = () => (
 const FOLLOW_UNAVAILABLE_REASON_ID = 'follow-unavailable-reason'
 
 // The controls on someone else's profile: Follow (or Following), the post
-// alerts bell while following, and a ⋯ menu with Hide reposts, the RSS feed,
-// Mute, Block and Report. One line at every width, so a phone never wraps it.
+// alerts bell while following, and a ⋯ menu with Hide reposts, Add to custom
+// feed, the RSS feeds, Mute, Block and Report. One line at every width, so a phone never wraps it.
 export const ProfileRelationshipActions: FC<
   ProfileRelationshipActionsProps
 > = ({
@@ -245,11 +245,16 @@ export const ProfileRelationshipActions: FC<
           feedUrl={feedUrl}
           fitnessFeedUrl={fitnessFeedUrl}
           canHideReposts={!bluesky}
+          // A Bluesky account's posts are synced into Timeline alone.
+          canAddToFeed={!bluesky}
           reportForwardDomain={reportForwardDomain}
           viewerActorId={viewerActorId}
           blueskyHandle={blueskyHandle}
           onChange={setRelationship}
           onError={showError}
+          onFeedsSaved={() =>
+            setNotice({ tone: 'success', title: 'Custom feeds saved.' })
+          }
           onReported={({ forwarded, toBluesky }) =>
             setNotice({
               tone: 'success',

@@ -2,6 +2,7 @@
 
 import {
   Ban,
+  ListPlus,
   MoreHorizontal,
   Repeat2,
   Rss,
@@ -36,6 +37,12 @@ const ReportDialog = dynamic(
   { ssr: false }
 )
 
+// Loaded the first time someone opens it: most visits never do.
+const AddToFeedDialog = dynamic(
+  () => import('./AddToFeedDialog').then((module) => module.AddToFeedDialog),
+  { ssr: false }
+)
+
 interface Props {
   targetActorId: string
   /** The profile's name, in every item and in the dialogs' titles. */
@@ -47,6 +54,8 @@ interface Props {
   fitnessFeedUrl?: string | null
   /** Hide/Show reposts: only for a follow this server keeps the setting of. */
   canHideReposts: boolean
+  /** Add to custom feed: only for an account whose new posts reach one. */
+  canAddToFeed: boolean
   /** The account's own server, when another one: the report offers a copy. */
   reportForwardDomain?: string
   /** The signed-in actor: says what of a Bluesky account's dialogs reaches Bluesky. */
@@ -56,14 +65,16 @@ interface Props {
   onChange: (relationship: MastodonRelationship) => void
   onError: (message: string | null) => void
   onReported: (sent: { forwarded: boolean; toBluesky: boolean }) => void
+  onFeedsSaved: () => void
 }
 
-type ActiveDialog = 'mute' | 'block' | 'report' | null
+type ActiveDialog = 'feeds' | 'mute' | 'block' | 'report' | null
 
 // The ⋯ beside Follow on someone else's profile: what you can do about the
-// account beyond following it. Hide/Show reposts and the RSS feed first, then
-// Mute and Block, then Report in red. Mute, Block and Report open the dialogs
-// a post's menu uses, so each reads the same wherever it starts.
+// account beyond following it. Hide/Show reposts, Add to custom feed and the
+// RSS feeds first, then Mute and Block, then Report in red. Mute, Block and
+// Report open the dialogs a post's menu uses, so each reads the same wherever it
+// starts.
 export const ProfileMoreMenu: FC<Props> = ({
   targetActorId,
   targetName,
@@ -71,18 +82,21 @@ export const ProfileMoreMenu: FC<Props> = ({
   feedUrl,
   fitnessFeedUrl,
   canHideReposts,
+  canAddToFeed,
   reportForwardDomain,
   viewerActorId,
   blueskyHandle,
   onChange,
   onError,
-  onReported
+  onReported,
+  onFeedsSaved
 }) => {
   const router = useRouter()
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [dialog, setDialog] = useState<ActiveDialog>(null)
   // Mounted from the first report on, so it can animate closed.
   const [reportMounted, setReportMounted] = useState(false)
+  const [feedsMounted, setFeedsMounted] = useState(false)
   const [saving, setSaving] = useState(false)
   const hintId = useId()
 
@@ -129,6 +143,7 @@ export const ProfileMoreMenu: FC<Props> = ({
   }
 
   const showReposts = canHideReposts && relationship.following && !blocked
+  const showAddToFeed = canAddToFeed && !blocked
   return (
     <>
       <DropdownMenu>
@@ -168,6 +183,17 @@ export const ProfileMoreMenu: FC<Props> = ({
               </span>
             </DropdownMenuItem>
           ) : null}
+          {showAddToFeed ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                setFeedsMounted(true)
+                setDialog('feeds')
+              }}
+            >
+              <ListPlus className="size-4" />
+              Add to custom feed
+            </DropdownMenuItem>
+          ) : null}
           {feedUrl ? (
             <DropdownMenuItem asChild>
               <a href={feedUrl} type="application/rss+xml">
@@ -184,7 +210,7 @@ export const ProfileMoreMenu: FC<Props> = ({
               </a>
             </DropdownMenuItem>
           ) : null}
-          {showReposts || feedUrl || fitnessFeedUrl ? (
+          {showReposts || showAddToFeed || feedUrl || fitnessFeedUrl ? (
             <DropdownMenuSeparator />
           ) : null}
           {blocked ? null : relationship.muting ? (
@@ -218,6 +244,23 @@ export const ProfileMoreMenu: FC<Props> = ({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {feedsMounted ? (
+        <AddToFeedDialog
+          open={dialog === 'feeds'}
+          onOpenChange={(open) => setDialog(open ? 'feeds' : null)}
+          accountId={relationship.id}
+          actorName={targetName}
+          followState={
+            relationship.following
+              ? 'following'
+              : relationship.requested
+                ? 'requested'
+                : 'none'
+          }
+          onSaved={onFeedsSaved}
+          returnFocusRef={triggerRef}
+        />
+      ) : null}
       <MuteDialog
         open={dialog === 'mute'}
         onOpenChange={(open) => setDialog(open ? 'mute' : null)}
