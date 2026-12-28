@@ -441,6 +441,29 @@ describe('StatusReplyBox offline hand-off', () => {
       expect(uploadAttachment).not.toHaveBeenCalled()
     })
 
+    it('waits for a photo still being prepared', async () => {
+      const resize = createDeferred<File>()
+      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+      const onCancel = vi.fn()
+      render(box(replyStatus, onCancel))
+      await goOffline()
+      await typeAndWaitForSave('Reply with a photo')
+      attachPhoto('a.png')
+      fireEvent.click(queueButton())
+      await settleReal(50)
+      expect(onCancel).not.toHaveBeenCalled()
+
+      await act(async () =>
+        resize.resolve(new File(['a'], 'a.png', { type: 'image/png' }))
+      )
+      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1))
+      const [draft] = await stored()
+      expect(draft.queue).toBeDefined()
+      expect(draft.attachments).toEqual([
+        expect.objectContaining({ hasBlob: true })
+      ])
+    })
+
     it('keeps the text and says so when the draft cannot be stored', async () => {
       const onCancel = vi.fn()
       render(box(replyStatus, onCancel))

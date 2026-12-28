@@ -34,7 +34,13 @@ const owls = [
 
 const onKeyDown = vi.fn()
 
-const Composer = ({ initial = '' }: { initial?: string }) => {
+const Composer = ({
+  initial = '',
+  isVisible
+}: {
+  initial?: string
+  isVisible?: boolean
+}) => {
   const ref = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(initial)
   return (
@@ -49,6 +55,7 @@ const Composer = ({ initial = '' }: { initial?: string }) => {
       <LazyMentionSuggestions
         textareaRef={ref}
         authorDomain={window.location.host}
+        isVisible={isVisible}
       />
       <button type="button">Elsewhere</button>
     </>
@@ -171,14 +178,15 @@ describe('MentionSuggestions', () => {
     expect(options().join()).not.toContain('Heron')
   })
 
-  it('is a combobox while open, and a plain text box otherwise', async () => {
+  it('names the list and the chosen person while open, and stays a text box', async () => {
     render(<Composer />)
     expect(box()).not.toHaveAttribute('role')
     await openList()
 
     const list = screen.getByRole('listbox', { name: 'People' })
-    expect(box()).toHaveAttribute('role', 'combobox')
-    expect(box()).toHaveAttribute('aria-expanded', 'true')
+    // A combobox is one line, and a textarea may not take the role.
+    expect(box()).not.toHaveAttribute('role')
+    expect(box()).toHaveAttribute('aria-autocomplete', 'list')
     expect(box()).toHaveAttribute('aria-controls', list.id)
     expect(active()).toHaveTextContent('Owl One')
     expect(active()).toHaveAttribute('aria-selected', 'true')
@@ -188,7 +196,7 @@ describe('MentionSuggestions', () => {
     await waitFor(() =>
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     )
-    expect(box()).not.toHaveAttribute('role')
+    expect(box()).not.toHaveAttribute('aria-controls')
     expect(box()).not.toHaveAttribute('aria-activedescendant')
   })
 
@@ -287,6 +295,18 @@ describe('MentionSuggestions', () => {
     await waitFor(() =>
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     )
+  })
+
+  it('closes when the composer goes out of sight without a blur', async () => {
+    const { rerender } = render(<Composer isVisible />)
+    await openList()
+    rerender(<Composer isVisible={false} />)
+    await waitFor(() =>
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    )
+    expect(box()).not.toHaveAttribute('aria-controls')
+    // Escape is the page's again.
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
   })
 
   it('leaves an input method alone until it is done', async () => {

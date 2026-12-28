@@ -37,6 +37,7 @@ import { createDeferred } from '@/lib/testing/deferred'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 import { findSendAlert } from '@/lib/testing/sendAlerts'
 import { Status, StatusType } from '@/lib/types/domain/status'
+import { resizeImage } from '@/lib/utils/resizeImage'
 
 import { PostBox } from './post-box'
 import {
@@ -375,6 +376,28 @@ describe('PostBox offline hand-off', () => {
       expect(deleteAccountMedia).not.toHaveBeenCalled()
       expect(createNoteMock).not.toHaveBeenCalled()
       expect(await storedDrafts()).toHaveLength(1)
+    })
+
+    it('waits for a photo still being prepared', async () => {
+      const resize = createDeferred<File>()
+      const onHandedOff = vi.fn()
+      render(composer({ onHandedOff }))
+      await goOffline()
+      await typeAndWaitForSave('with a photo')
+      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+      attach('a.png')
+      fireEvent.click(queueButton())
+      await advanceTimersByTimeAsync(50)
+      expect(onHandedOff).not.toHaveBeenCalled()
+
+      await act(async () =>
+        resize.resolve(new File(['a'], 'a.png', { type: 'image/png' }))
+      )
+      await waitFor(() => expect(onHandedOff).toHaveBeenCalledTimes(1))
+      expect((await storedDrafts())[0]).toMatchObject({
+        queue: { state: 'waiting' },
+        attachments: [expect.objectContaining({ hasBlob: true })]
+      })
     })
 
     it('queues a post whose defaults never loaded without an audience or a quote policy', async () => {

@@ -35,14 +35,12 @@ const MAX_SUGGESTIONS = 5
 // word, which are left out.
 const SEARCH_LIMIT = 15
 
-// What the textarea says while the list is open. Closed, it is a plain text box
-// again.
+// What the textarea says while the list is open; closed, it is a plain text box
+// again. It stays a (multi-line) text box throughout: a combobox is one line,
+// and a textarea may not be one.
 const LIST_ATTRIBUTES = [
-  'role',
-  'aria-multiline',
   'aria-autocomplete',
   'aria-haspopup',
-  'aria-expanded',
   'aria-controls',
   'aria-activedescendant'
 ]
@@ -63,6 +61,8 @@ export interface MentionSuggestionsProps {
   textareaRef: RefObject<HTMLTextAreaElement | null>
   /** The author's own host: `@name` alone means somebody there. */
   authorDomain: string
+  /** False while the composer is kept mounted out of sight. */
+  isVisible?: boolean
 }
 
 /**
@@ -72,7 +72,8 @@ export interface MentionSuggestionsProps {
  */
 export const MentionSuggestions: FC<MentionSuggestionsProps> = ({
   textareaRef,
-  authorDomain
+  authorDomain,
+  isVisible = true
 }) => {
   const listId = useId()
   const [list, setList] = useState<OpenList | null>(null)
@@ -245,16 +246,19 @@ export const MentionSuggestions: FC<MentionSuggestionsProps> = ({
     }
   }, [textareaRef])
 
+  // Not every browser takes focus (and so blurs) with a dialog that goes away,
+  // and an open list would keep Escape from the page.
+  useEffect(() => {
+    if (!isVisible) live.current.close()
+  }, [isVisible])
+
   const isOpen = list !== null
   useEffect(() => {
     const textarea = textareaRef.current
     if (!textarea || !isOpen) return
     const values = {
-      role: 'combobox',
-      'aria-multiline': 'true',
       'aria-autocomplete': 'list',
       'aria-haspopup': 'listbox',
-      'aria-expanded': 'true',
       'aria-controls': listId,
       'aria-activedescendant': `${listId}-${activeIndex}`
     }

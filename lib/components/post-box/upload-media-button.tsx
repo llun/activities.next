@@ -38,11 +38,17 @@ interface Props {
    * names of files already picked can only be matched from here.
    */
   fileNames?: Record<string, string>
-  onAddAttachment: (attachment: PostBoxAttachment) => void
+  /** Says whether the composer took it: another batch may have filled it. */
+  onAddAttachment: (attachment: PostBoxAttachment) => boolean
   onDuplicateError: () => void
   /** Reports every file rejected before upload (currently: over the size cap). */
   onFilesRejected?: (message: string) => void
   onUploadStart: () => void
+  /**
+   * Gets each batch that is being prepared, settled once its files are in the
+   * composer: a send must wait for it.
+   */
+  onPreparing?: (work: Promise<void>) => void
   /**
    * Overrides the picker's slot cap. The composer passes
    * `maxMediaAttachments - 1` while a workout file is attached, because the
@@ -64,11 +70,15 @@ export const UploadMediaButton: FC<Props> = ({
   onDuplicateError,
   onFilesRejected,
   onUploadStart,
+  onPreparing,
   maxAttachments,
   imagesOnly = false
 }) => {
   const { maxMediaFileSize, maxMediaAttachments } = useInstanceLimits()
   const attachmentCap = maxAttachments ?? maxMediaAttachments
+  // A batch may end after a workout took a slot.
+  const attachmentCapRef = useRef(attachmentCap)
+  attachmentCapRef.current = attachmentCap
   const fileInputRef = useRef<HTMLInputElement>(null)
   const onOpenFile = () => {
     const input = fileInputRef.current
@@ -76,7 +86,7 @@ export const UploadMediaButton: FC<Props> = ({
     input.click()
   }
   const isDisabled = disabled || Boolean(disabledReason)
-  const addFiles = async (pickedFiles: File[], notice?: string) => {
+  const addFiles = (pickedFiles: File[], notice?: string) => {
     // No button, nothing to add files with.
     if (!isMediaUploadEnabled || isDisabled) return
     const notImageNames = imagesOnly
@@ -132,39 +142,48 @@ export const UploadMediaButton: FC<Props> = ({
       onDuplicateError()
     }
 
-    const {
-      attachments: processedAttachments,
-      oversizeFileNames,
-      unsupportedFileNames,
-      overLimitFileNames
-    } = await prepareComposerMediaFiles(filteredFiles, {
-      maxMediaFileSize,
-      maxAttachments: availableSlots
-    })
+    const prepareAndAdd = async () => {
+      const {
+        attachments: processedAttachments,
+        oversizeFileNames,
+        unsupportedFileNames,
+        overLimitFileNames,
+        failedFileNames
+      } = await prepareComposerMediaFiles(filteredFiles, {
+        maxMediaFileSize,
+        maxAttachments: availableSlots
+      })
+      for (const attachment of processedAttachments) {
+        if (!onAddAttachment(attachment)) {
+          overLimitFileNames.push(attachment.file?.name ?? 'A file')
+        }
+      }
 
-    const rejected: string[] = notImageMessage ? [notImageMessage] : []
-    if (oversizeFileNames.length > 0) {
-      rejected.push(
-        `${oversizeFileNames.join(', ')} ${oversizeFileNames.length === 1 ? 'is' : 'are'} larger than the ${formatFileSize(maxMediaFileSize)} upload limit`
-      )
+      const rejected: string[] = notImageMessage ? [notImageMessage] : []
+      if (oversizeFileNames.length > 0) {
+        rejected.push(
+          `${oversizeFileNames.join(', ')} ${oversizeFileNames.length === 1 ? 'is' : 'are'} larger than the ${formatFileSize(maxMediaFileSize)} upload limit`
+        )
+      }
+      if (unsupportedFileNames.length > 0) {
+        rejected.push(
+          `${unsupportedFileNames.join(', ')} ${unsupportedFileNames.length === 1 ? 'is not a supported type' : 'are not supported types'}`
+        )
+      }
+      if (failedFileNames.length > 0) {
+        rejected.push(`${failedFileNames.join(', ')} could not be read`)
+      }
+      if (overLimitFileNames.length > 0) {
+        const cap = attachmentCapRef.current
+        rejected.push(
+          `${overLimitFileNames.join(', ')} ${overLimitFileNames.length === 1 ? 'was' : 'were'} left out: there is room for ${cap} ${cap === 1 ? 'attachment' : 'attachments'}`
+        )
+      }
+      report(rejected)
     }
-    if (unsupportedFileNames.length > 0) {
-      rejected.push(
-        `${unsupportedFileNames.join(', ')} ${unsupportedFileNames.length === 1 ? 'is not a supported type' : 'are not supported types'}`
-      )
-    }
-    if (overLimitFileNames.length > 0) {
-      rejected.push(
-        `${overLimitFileNames.join(', ')} ${overLimitFileNames.length === 1 ? 'was' : 'were'} left out: there is room for ${attachmentCap} ${attachmentCap === 1 ? 'attachment' : 'attachments'}`
-      )
-    }
-    report(rejected)
 
-    if (!processedAttachments.length) return
-
-    processedAttachments.forEach((attachment) => {
-      onAddAttachment(attachment)
-    })
+    const work = prepareAndAdd()
+    onPreparing?.(work)
   }
 
   const onSelectFile = (event: SyntheticEvent<HTMLInputElement, Event>) => {
@@ -173,12 +192,10 @@ export const UploadMediaButton: FC<Props> = ({
     const input = event.currentTarget
     const pickedFiles = input.files ? Array.from(input.files) : []
     input.value = ''
-    void addFiles(pickedFiles)
+    addFiles(pickedFiles)
   }
 
-  useImperativeHandle(ref, () => ({
-    addFiles: (files, notice) => void addFiles(files, notice)
-  }))
+  useImperativeHandle(ref, () => ({ addFiles }))
 
   if (!isMediaUploadEnabled) {
     return null

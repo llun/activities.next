@@ -216,6 +216,7 @@ import {
   useComposerDraft
 } from './useComposerDraft'
 import { ComposerDropOverlay, useComposerFiles } from './useComposerFiles'
+import { useSendAfterMedia } from './useSendAfterMedia'
 import { VisibilitySelector } from './visibility-selector'
 
 // Only shown once a media's details are opened, so keep it (and its gallery
@@ -1644,6 +1645,21 @@ export const PostBox: FC<Props> = ({
     else void composerDraft.keep().then(moveOn, moveOn)
   }
 
+  const { trackPreparing, holdSend, isHoldingSend, cancelHeldSend } =
+    useSendAfterMedia({
+      // Media replaces a poll: that is not the post its author sent.
+      target: JSON.stringify([
+        replyStatus?.id,
+        quotedStatus?.id,
+        editStatus?.id,
+        profile.id,
+        postExtension.poll.showing
+      ]),
+      isHeld: settingsLoading,
+      run: (send) =>
+        void (send === 'post' ? onPost() : onHandOff(send === 'queue'))
+    })
+
   // Offline: keep the post as a draft, or queue it to send when back online.
   // Runs under the same guards as `onPost`.
   const onHandOff = async (queue: boolean) => {
@@ -1656,6 +1672,7 @@ export const PostBox: FC<Props> = ({
     ) {
       return
     }
+    if (holdSend(queue ? 'queue' : 'save')) return
     // Nothing worth keeping (an untouched composer): no empty record.
     if (getDraftContent() === null) return
     if (queue) {
@@ -1741,6 +1758,7 @@ export const PostBox: FC<Props> = ({
     ) {
       return
     }
+    if (holdSend('post')) return
     submitInFlightRef.current = true
     // Set once the post went out: a re-target waiting for it then just moves on.
     let sent = false
@@ -2343,10 +2361,9 @@ export const PostBox: FC<Props> = ({
   // Adds one prepared attachment to the composer. Shared by the media picker
   // and the Web Share Target seed so both take the same path (upload, draft
   // blob, cap).
-  const addAttachmentToComposer = (attachment: PostBoxAttachment) => {
-    // A picker batch that resolves after submit began must not change what is
-    // being posted: the submit already captured the attachments, and a late
-    // one would upload for nothing.
+  const addAttachmentToComposer = (attachment: PostBoxAttachment): boolean => {
+    // A send waits for the batches being prepared (`useSendAfterMedia`), so
+    // this is only a guard: a late one must not change what is being posted.
     if (
       (isBlueskyOnly && !isBlueskyReplyAttachment(attachment)) ||
       submitInFlightRef.current ||
@@ -2358,7 +2375,7 @@ export const PostBox: FC<Props> = ({
       if (attachment.posterUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(attachment.posterUrl)
       }
-      return
+      return false
     }
     // Bounds postExtensionRef, not postExtension: this callback writes the ref
     // synchronously below, before dispatch, so the reducer's own addAttachment
@@ -2381,7 +2398,7 @@ export const PostBox: FC<Props> = ({
       if (attachment.posterUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(attachment.posterUrl)
       }
-      return
+      return false
     }
     // Pending from the start: the upload begins right below.
     const pendingAttachment = attachment.file
@@ -2406,12 +2423,15 @@ export const PostBox: FC<Props> = ({
     }
     if (editStatus) {
       setAllowPost(isEditSubmittable(textRef.current, nextExtension))
-      return
+      return true
     }
     setAllowPost(
       hasNewPostContent(textRef.current, nextExtension, maxStatusCharacters)
     )
+    return true
   }
+
+  const isSending = isPosting || isHoldingSend
 
   // Pasted and dropped files go in through the same two entries as picked ones:
   // the media button and the Fitness file item, each only where it is offered.
@@ -2866,7 +2886,7 @@ export const PostBox: FC<Props> = ({
     // The intake already skips media (with a notice) when uploads are off;
     // this keeps the composer from ever uploading behind that setting.
     if (!initialFiles?.length || !isMediaUploadEnabled) return
-    void (async () => {
+    const seedFiles = async () => {
       const { attachments } = await prepareComposerMediaFiles(initialFiles, {
         maxMediaFileSize,
         maxAttachments: getMediaAttachmentCap(
@@ -2875,7 +2895,8 @@ export const PostBox: FC<Props> = ({
         )
       })
       attachments.forEach(addAttachmentToComposer)
-    })()
+    }
+    trackPreparing(seedFiles())
     // The seed is taken once; the handlers are recreated every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFiles, initialFitnessFile, initialText])
@@ -3079,6 +3100,7 @@ export const PostBox: FC<Props> = ({
                 <LazyMentionSuggestions
                   textareaRef={postBoxRef}
                   authorDomain={profile.domain}
+                  isVisible={isVisible}
                 />
               </div>
             </div>
@@ -3160,7 +3182,11 @@ export const PostBox: FC<Props> = ({
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')
                 }
-                onFilesRejected={(message) => setWarningMsg(message)}
+                onFilesRejected={(message) => {
+                  cancelHeldSend()
+                  setWarningMsg(message)
+                }}
+                onPreparing={trackPreparing}
                 onUploadStart={() => setWarningMsg(null)}
               />
             )}
@@ -3321,7 +3347,7 @@ export const PostBox: FC<Props> = ({
             {offlineSplit ? (
               <OfflineSubmitButtons
                 disabled={
-                  !allowPost || isPosting || (isBlueskyOnly && draftLocked)
+                  !allowPost || isSending || (isBlueskyOnly && draftLocked)
                 }
                 queueDisabledReason={queueDisabledReason}
                 reasonId={reasonId}
@@ -3332,7 +3358,7 @@ export const PostBox: FC<Props> = ({
               <Button
                 disabled={
                   !allowPost ||
-                  isPosting ||
+                  isSending ||
                   missingDescription ||
                   settingsLoading ||
                   hasBlueskyAttachments ||
@@ -3342,10 +3368,10 @@ export const PostBox: FC<Props> = ({
                 size="sm"
               >
                 {editStatus
-                  ? isPosting
+                  ? isSending
                     ? 'Updating…'
                     : 'Update'
-                  : isPosting
+                  : isSending
                     ? 'Posting…'
                     : 'Post'}
               </Button>

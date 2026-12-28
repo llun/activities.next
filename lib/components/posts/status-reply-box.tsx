@@ -74,6 +74,7 @@ import {
   ComposerDropOverlay,
   useComposerFiles
 } from '@/lib/components/post-box/useComposerFiles'
+import { useSendAfterMedia } from '@/lib/components/post-box/useSendAfterMedia'
 import { ActorInfo } from '@/lib/components/posts/actor'
 import { ReplyTargetContent } from '@/lib/components/posts/reply-target-content'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
@@ -581,6 +582,14 @@ export const StatusReplyBox: FC<Props> = ({
     else void composerDraft.keep().then(moveOn, moveOn)
   }
 
+  const { trackPreparing, holdSend, isHoldingSend, cancelHeldSend } =
+    useSendAfterMedia({
+      target: replyStatus.id,
+      run: (send) =>
+        void (send === 'post' ? onPost() : onHandOff(send === 'queue'))
+    })
+  const isSending = isPosting || isHoldingSend
+
   // Offline: keep the reply as a draft, or queue it to send when back online.
   // Runs under the same guards as `onPost`.
   const onHandOff = async (queue: boolean) => {
@@ -592,6 +601,7 @@ export const StatusReplyBox: FC<Props> = ({
     ) {
       return
     }
+    if (holdSend(queue ? 'queue' : 'save')) return
     // Nothing worth keeping (only the mention pre-fill): no empty record.
     if (getDraftContent() === null) return
     if (queue && (!allowPost || isBlueskyReply)) return
@@ -638,6 +648,9 @@ export const StatusReplyBox: FC<Props> = ({
     dispatch(updateAttachment(id, next))
   }
 
+  const holdsAttachment = (id: string) =>
+    postExtensionRef.current.attachments.some((item) => item.id === id)
+
   /** The attachment as the server has it, uploading its file if it must. */
   const uploadMedia = (
     attachment: PostBoxAttachment
@@ -660,6 +673,15 @@ export const StatusReplyBox: FC<Props> = ({
         }
         if (attachment.posterUrl?.startsWith('blob:')) {
           URL.revokeObjectURL(attachment.posterUrl)
+        }
+        // Removed, or the reply was closed: nothing uses this upload. One that
+        // is being sent goes out all the same.
+        if (
+          !holdsAttachment(id) ||
+          (!mountedRef.current && !isSubmittingRef.current)
+        ) {
+          deleteUnpostedMedia(uploaded.id).catch(() => undefined)
+          return { ...attachment, ...uploaded, file: undefined }
         }
 
         localIdByIdRef.current.set(
@@ -695,9 +717,6 @@ export const StatusReplyBox: FC<Props> = ({
     return upload
   }
 
-  const holdsAttachment = (id: string) =>
-    postExtensionRef.current.attachments.some((item) => item.id === id)
-
   const onDescribe = async (attachment: PostBoxAttachment) => {
     const busy = () => isSubmittingRef.current || draftLockedRef.current
     if (busy() || attachment.isLoading) return
@@ -715,13 +734,8 @@ export const StatusReplyBox: FC<Props> = ({
       }
       return
     }
-    // Sent meanwhile: the reply has it, described or not.
-    if (busy()) return
-    if (!mountedRef.current || !holdsAttachment(media.id)) {
-      // Removed, or the reply was closed: nothing uses this upload.
-      if (attachment.file) deleteUnpostedMedia(media.id).catch(() => undefined)
-      return
-    }
+    // Sent meanwhile (the reply has it, described or not), removed or closed.
+    if (busy() || !mountedRef.current || !holdsAttachment(media.id)) return
     // Not over the one open for another photo: its text may not be saved yet.
     setDescribingId((open) => open ?? media.id)
   }
@@ -786,6 +800,7 @@ export const StatusReplyBox: FC<Props> = ({
     ) {
       return
     }
+    if (holdSend('post')) return
     isSubmittingRef.current = true
     // Set once the reply went out: a re-target waiting for it then just moves on.
     let sent = false
@@ -945,6 +960,7 @@ export const StatusReplyBox: FC<Props> = ({
   const onCancelReply = () => {
     // A submit in flight owns the key: closing now would lose its result.
     if (isSubmittingRef.current) return
+    cancelHeldSend()
     // Text worth keeping stays in Drafts (and says so); a locked or empty
     // reply is dropped.
     if (!draftLocked && getDraftContent() !== null) {
@@ -1018,9 +1034,10 @@ export const StatusReplyBox: FC<Props> = ({
     dispatch(setAttachments(nextAttachments))
   }
 
-  const onAddAttachment = (attachment: PostBoxAttachment) => {
-    // A batch that settles after submit began or the draft
-    // locked would change the retried payload, and its key.
+  const onAddAttachment = (attachment: PostBoxAttachment): boolean => {
+    // Another batch may have filled the reply meanwhile. A send waits for the
+    // batches being prepared (`useSendAfterMedia`), so the rest is only a
+    // guard: a late one would change the retried payload, and its key.
     if (
       (isBlueskyReply && !isBlueskyReplyAttachment(attachment)) ||
       isSubmittingRef.current ||
@@ -1033,7 +1050,7 @@ export const StatusReplyBox: FC<Props> = ({
       if (attachment.posterUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(attachment.posterUrl)
       }
-      return
+      return false
     }
     postExtensionRef.current = {
       ...postExtensionRef.current,
@@ -1047,6 +1064,7 @@ export const StatusReplyBox: FC<Props> = ({
         attachment.posterFile
       )
     }
+    return true
   }
 
   const uploadMediaRef = useRef<UploadMediaButtonHandle>(null)
@@ -1396,7 +1414,11 @@ export const StatusReplyBox: FC<Props> = ({
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')
                 }
-                onFilesRejected={(message) => setWarningMsg(message)}
+                onFilesRejected={(message) => {
+                  cancelHeldSend()
+                  setWarningMsg(message)
+                }}
+                onPreparing={trackPreparing}
                 onUploadStart={() => setWarningMsg(null)}
               />
               {crosspostAccount ? (
@@ -1462,7 +1484,7 @@ export const StatusReplyBox: FC<Props> = ({
                 </Button>
                 {offlineSplit ? (
                   <OfflineSubmitButtons
-                    disabled={!allowPost || isPosting}
+                    disabled={!allowPost || isSending}
                     queueDisabledReason={queueDisabledReason}
                     reasonId={reasonId}
                     onSaveDraft={() => void onHandOff(false)}
@@ -1470,11 +1492,11 @@ export const StatusReplyBox: FC<Props> = ({
                   />
                 ) : (
                   <Button
-                    disabled={!allowPost || isPosting || hasBlueskyAttachments}
+                    disabled={!allowPost || isSending || hasBlueskyAttachments}
                     type="submit"
                     size="sm"
                   >
-                    {isPosting ? 'Posting…' : 'Post'}
+                    {isSending ? 'Posting…' : 'Post'}
                   </Button>
                 )}
               </div>

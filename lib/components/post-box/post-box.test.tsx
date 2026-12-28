@@ -917,10 +917,6 @@ describe('PostBox automatic vertical growth', () => {
   })
 })
 
-const flushMicrotasks = async () => {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve()
-}
-
 describe('PostBox idempotency key', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -1375,41 +1371,7 @@ describe('PostBox idempotency key', () => {
     )
   })
 
-  it('drops a media batch that settles in the same tick the draft locks', async () => {
-    const resized = createDeferred<File>()
-    resizeImageMock.mockReturnValueOnce(resized.promise)
-    const pending = createDeferred<never>()
-    createNoteMock.mockReturnValueOnce(pending.promise)
-    renderComposer()
-    const textarea = screen.getByPlaceholderText('What is on your mind?')
-    fireEvent.change(textarea, { target: { value: 'First post' } })
-    const fileInput = Array.from(
-      document.querySelectorAll<HTMLInputElement>(
-        'input[type="file"][name="file"]'
-      )
-    ).at(-1)!
-    const file = new File(['late'], 'late.png', { type: 'image/png' })
-    fireEvent.change(fileInput, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
-
-    // Both settle before React renders the lock.
-    await act(async () => {
-      pending.reject(new ApiRequestError('kept', 503))
-      await pending.promise.catch(() => undefined)
-      await flushMicrotasks()
-      resized.resolve(file)
-      await resized.promise
-      await flushMicrotasks()
-    })
-
-    await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
-    expect(
-      screen.queryByRole('button', { name: 'Remove media late.png' })
-    ).not.toBeInTheDocument()
-  })
-
-  it('drops a media batch that lands after the draft locked', async () => {
+  it('sends a photo still being prepared, and keeps it when the draft locks', async () => {
     const resized = createDeferred<File>()
     resizeImageMock.mockReturnValueOnce(resized.promise)
     createNoteMock.mockRejectedValueOnce(new ApiRequestError('kept', 503))
@@ -1424,18 +1386,19 @@ describe('PostBox idempotency key', () => {
     const file = new File(['late'], 'late.png', { type: 'image/png' })
     fireEvent.change(fileInput, { target: { files: [file] } })
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
+    expect(
+      await screen.findByRole('button', { name: 'Posting…' })
+    ).toBeDisabled()
+    expect(createNoteMock).not.toHaveBeenCalled()
 
     await act(async () => {
       resized.resolve(file)
       await resized.promise
     })
 
-    await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
-    expect(
-      screen.queryByRole('button', { name: 'Remove media late.png' })
-    ).not.toBeInTheDocument()
-    expect(uploadAttachmentMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
+    expect(createNoteMock).toHaveBeenCalledTimes(1)
+    expect(createNoteMock.mock.calls[0][0].attachments).toHaveLength(1)
   })
 
   it('syncs pending link preview tracking after creating a note', async () => {

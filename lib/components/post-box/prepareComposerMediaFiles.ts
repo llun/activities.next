@@ -24,6 +24,8 @@ export interface PrepareComposerMediaFilesResult {
   unsupportedFileNames: string[]
   /** Files that did not fit the remaining attachment slots. */
   overLimitFileNames: string[]
+  /** Files that could not be read. */
+  failedFileNames: string[]
 }
 
 /**
@@ -46,6 +48,7 @@ export const prepareComposerMediaFiles = async (
   const accepted = supported.slice(0, slots)
   const overLimitFileNames = supported.slice(accepted.length).map((f) => f.name)
   const oversizeFileNames: string[] = []
+  const failedFileNames: string[] = []
 
   const attachments = (
     await Promise.all(
@@ -96,6 +99,7 @@ export const prepareComposerMediaFiles = async (
             URL.revokeObjectURL(posterUrl)
           }
           URL.revokeObjectURL(previewUrl)
+          failedFileNames.push(targetFile.name)
           return null
         }
       })
@@ -106,6 +110,7 @@ export const prepareComposerMediaFiles = async (
     attachments,
     oversizeFileNames,
     unsupportedFileNames,
-    overLimitFileNames
+    overLimitFileNames,
+    failedFileNames
   }
 }

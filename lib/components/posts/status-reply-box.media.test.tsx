@@ -29,6 +29,7 @@ import {
 } from '@/lib/client/drafts'
 import { ApiRequestError } from '@/lib/client/http'
 import { DraftsProvider } from '@/lib/components/drafts/DraftsProvider'
+import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import {
   mediaEntity,
   profile,
@@ -39,6 +40,7 @@ import { createDeferred } from '@/lib/testing/deferred'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 import type { UploadedAttachment } from '@/lib/types/domain/attachment'
 import { type StatusNote, StatusType } from '@/lib/types/domain/status'
+import { resizeImage } from '@/lib/utils/resizeImage'
 
 import { StatusReplyBox } from './status-reply-box'
 
@@ -401,6 +403,171 @@ describe('StatusReplyBox media', () => {
       await act(() => new Promise<void>((done) => setTimeout(done, 50)))
       expect(deleteUnpostedMedia).not.toHaveBeenCalled()
     })
+  })
+
+  describe('a send right after a paste', () => {
+    const paste = (name: string) =>
+      fireEvent.paste(screen.getByLabelText('Your reply'), {
+        clipboardData: { files: [photo(name)], getData: () => '' }
+      })
+    const settle = () =>
+      act(() => new Promise<void>((done) => setTimeout(done, 30)))
+
+    it.each([
+      [
+        'Post',
+        () => fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      ],
+      [
+        'Ctrl+Enter',
+        () =>
+          fireEvent.keyDown(screen.getByLabelText('Your reply'), {
+            key: 'Enter',
+            code: 'Enter',
+            ctrlKey: true
+          })
+      ]
+    ])('waits for the photo with %s', async (_, send) => {
+      const resize = createDeferred<File>()
+      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+      renderBox()
+      fireEvent.change(screen.getByLabelText('Your reply'), {
+        target: { value: 'A heron' }
+      })
+      paste('heron.png')
+      send()
+      expect(
+        await screen.findByRole('button', { name: 'Posting…' })
+      ).toBeDisabled()
+      await settle()
+      expect(createNote).not.toHaveBeenCalled()
+
+      resize.resolve(photo('heron.png'))
+      await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(createNote).mock.calls[0][0].attachments).toEqual([
+        expect.objectContaining({ id: 'media-heron.png' })
+      ])
+    })
+
+    it('does not send when the photo turns out to be refused', async () => {
+      const resize = createDeferred<File>()
+      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+      renderBox()
+      fireEvent.change(screen.getByLabelText('Your reply'), {
+        target: { value: 'A heron' }
+      })
+      paste('heron.png')
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      await screen.findByRole('button', { name: 'Posting…' })
+      resize.reject(new Error('broken'))
+      expect(
+        await screen.findByText('heron.png could not be read')
+      ).toBeInTheDocument()
+      await settle()
+      expect(screen.getByRole('button', { name: 'Post' })).toBeEnabled()
+      expect(createNote).not.toHaveBeenCalled()
+    })
+
+    it('never sends to another post the box moved to meanwhile', async () => {
+      const resize = createDeferred<File>()
+      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+      const view = renderBox()
+      fireEvent.change(screen.getByLabelText('Your reply'), {
+        target: { value: 'A heron' }
+      })
+      paste('heron.png')
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      view.rerender(
+        <StatusReplyBox
+          profile={profile}
+          replyStatus={{ ...replyStatus, id: `${replyStatus.id}-other` }}
+          isMediaUploadEnabled
+          onCancel={vi.fn()}
+          onPostCreated={vi.fn()}
+        />
+      )
+      resize.resolve(photo('heron.png'))
+      await settle()
+      expect(createNote).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole('button', { name: 'Posting…' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('names a photo that another paste left no room for', async () => {
+      render(
+        <InstanceLimitsProvider maxMediaAttachments={1}>
+          {box()}
+        </InstanceLimitsProvider>
+      )
+      paste('heron.png')
+      paste('egret.png')
+      expect(
+        await screen.findByText(
+          'egret.png was left out: there is room for 1 attachment'
+        )
+      ).toBeInTheDocument()
+    })
+  })
+
+  it.each([
+    [
+      'removed',
+      () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Remove photo 2' }))
+    ],
+    [
+      'closed',
+      () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    ]
+  ])(
+    'deletes an upload that ends after a failed send, once %s',
+    async (_, leave) => {
+      const slow = createDeferred<UploadedAttachment>()
+      uploadMock.mockImplementation((file) =>
+        file.name === 'egret.png'
+          ? slow.promise
+          : Promise.reject(new Error('no'))
+      )
+      const Closable = () => {
+        const [open, setOpen] = useState(true)
+        return open ? box(() => setOpen(false)) : null
+      }
+      render(<Closable />)
+      attach('heron.png', 'egret.png')
+      await describeButton('Remove photo 2')
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      await screen.findByText('Fail to upload heron.png')
+      leave()
+      await act(async () => slow.resolve(uploaded('media-egret', 'egret.png')))
+      await waitFor(() =>
+        expect(deleteUnpostedMedia).toHaveBeenCalledWith('media-egret')
+      )
+      expect(createNote).not.toHaveBeenCalled()
+    }
+  )
+
+  it('never deletes a photo the server once kept a reply with', async () => {
+    vi.mocked(createNote)
+      .mockRejectedValueOnce(new ApiRequestError('kept', 503))
+      .mockRejectedValueOnce(new ApiRequestError('gone', 410))
+    renderBox()
+    attach('heron.png')
+    await upload()
+    const post = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+    const text = screen.getByLabelText('Your reply')
+    post()
+    await waitFor(() => expect(text).toHaveAttribute('readonly'))
+    post()
+    await waitFor(() => expect(text).not.toHaveAttribute('readonly'))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo 1' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Remove photo 1' })
+      ).not.toBeInTheDocument()
+    )
+    expect(deleteUnpostedMedia).not.toHaveBeenCalled()
   })
 
   it('suggests people while a handle is typed', async () => {

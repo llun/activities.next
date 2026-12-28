@@ -451,64 +451,33 @@ describe('StatusReplyBox', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it('drops a media batch that lands while a submit is in flight and disables upload', async () => {
+  it('sends a photo still being prepared, and keeps it when the reply locks', async () => {
     const resized = createDeferred<File>()
     resizeImageMock.mockReturnValueOnce(resized.promise)
-    const pending = createDeferred<never>()
-    createNoteMock.mockReturnValueOnce(pending.promise)
+    createNoteMock.mockRejectedValueOnce(new ApiRequestError('kept', 503))
     renderReplyBox()
-    fireEvent.change(screen.getByPlaceholderText('Reply to Llun...'), {
-      target: { value: 'Reply body' }
-    })
+    const textarea = screen.getByPlaceholderText('Reply to Llun...')
+    fireEvent.change(textarea, { target: { value: 'Reply body' } })
     const file = new File(['late'], 'late.png', { type: 'image/png' })
     fireEvent.change(
       document.querySelector<HTMLInputElement>('input[type="file"]')!,
       { target: { files: [file] } }
     )
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
-    expect(screen.getByRole('button', { name: /Add media \(/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
+    expect(createNoteMock).not.toHaveBeenCalled()
 
     await act(async () => {
       resized.resolve(file)
       await resized.promise
     })
 
-    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
-    await act(async () => {
-      pending.reject(new ApiRequestError('no', 400))
-      await pending.promise.catch(() => undefined)
-    })
-  })
-
-  it('drops a media batch that lands after the reply locked', async () => {
-    const resized = createDeferred<File>()
-    resizeImageMock.mockReturnValueOnce(resized.promise)
-    const { textarea, postButton } = await (async () => {
-      createNoteMock.mockRejectedValueOnce(new ApiRequestError('kept', 503))
-      renderReplyBox()
-      const textarea = screen.getByPlaceholderText('Reply to Llun...')
-      fireEvent.change(textarea, { target: { value: 'Reply body' } })
-      const file = new File(['late'], 'late.png', { type: 'image/png' })
-      fireEvent.change(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        { target: { files: [file] } }
-      )
-      const postButton = screen.getByRole('button', { name: 'Post' })
-      fireEvent.click(postButton)
-      await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
-      await act(async () => {
-        resized.resolve(file)
-        await resized.promise
-      })
-      return { textarea, postButton }
-    })()
-
-    expect(document.querySelectorAll('button.aspect-square')).toHaveLength(0)
-    expect(textarea).toHaveAttribute('readonly')
-    fireEvent.click(postButton)
+    await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
+    expect(screen.getByRole('button', { name: /Add media \(/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(2))
     const [first, retry] = createNoteMock.mock.calls.map(([call]) => call)
+    expect(first.attachments).toHaveLength(1)
     expect(retry).toEqual(first)
   })
 

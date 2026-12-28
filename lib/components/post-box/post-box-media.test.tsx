@@ -973,40 +973,27 @@ describe('PostBox media details', () => {
     post.resolve({ status: {} as never, attachments: [] })
   })
 
-  it('ignores a file that finishes processing after the submit has started', async () => {
-    const upload = createDeferred<UploadedAttachment>()
-    uploadAttachmentMock.mockReturnValueOnce(upload.promise)
+  it('waits for a file still being prepared when Post is pressed', async () => {
     renderPostBox()
     attach('a.png')
-    await waitFor(() => expect(uploadAttachmentMock).toHaveBeenCalledTimes(1))
+    await screen.findByText('Add alt text')
 
-    // b.png is picked before the submit but is still being resized when the
-    // submit begins.
     const resize = createDeferred<File>()
     vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
     attach('b.png')
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Post' })).toBeEnabled()
-    )
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
-    )
+    expect(
+      await screen.findByRole('button', { name: 'Posting…' })
+    ).toBeDisabled()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(createNoteMock).not.toHaveBeenCalled()
 
     resize.resolve(new File(['b.png'], 'b.png', { type: 'image/png' }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(uploadAttachmentMock).toHaveBeenCalledTimes(1)
-    expect(global.URL.revokeObjectURL).toHaveBeenCalledWith('blob:media')
-
-    upload.resolve(uploaded('media-a.png', 'a.png'))
-    await waitFor(() =>
-      expect(createNoteMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          attachments: [expect.objectContaining({ id: 'media-a.png' })]
-        })
-      )
-    )
-    expect(createNoteMock.mock.calls[0][0].attachments).toHaveLength(1)
+    await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
+    expect(createNoteMock.mock.calls[0][0].attachments).toEqual([
+      expect.objectContaining({ id: 'media-a.png' }),
+      expect.objectContaining({ id: 'media-b.png' })
+    ])
   })
 
   it('disables the add media button and ignores picks while posting', async () => {
