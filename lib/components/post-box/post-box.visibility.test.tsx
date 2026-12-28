@@ -13,7 +13,9 @@ import {
 } from '@testing-library/react'
 
 import { type PostingDefaults, getPostingDefaults } from '@/lib/client'
+import { announcePostingDefaultsChanged } from '@/lib/client/postingDefaultsEvents'
 import { createDeferred } from '@/lib/testing/deferred'
+import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 import type { Status } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import type { MastodonVisibility } from '@/lib/utils/getVisibility'
@@ -284,6 +286,136 @@ describe('PostBox posting privacy', () => {
         visibility: 'public',
         quoteApprovalPolicy: 'followers'
       })
+    })
+  })
+
+  describe('changed while the composer is open', () => {
+    beforeEach(() => {
+      installFakeBroadcastChannel()
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults('public'))
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    })
+
+    const open = async (props: Props = {}) => {
+      const view = render(composer(props))
+      await act(async () => {})
+      return view
+    }
+    const save = async (...saved: Parameters<typeof defaults>) => {
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults(...saved))
+      await act(async () => announcePostingDefaultsChanged())
+    }
+
+    it('an empty composer follows at once', async () => {
+      await open()
+      await save('private', 'nobody')
+
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Followers, No one can quote'
+      )
+      expect(await send('new')).toMatchObject({
+        visibility: 'private',
+        quoteApprovalPolicy: 'nobody'
+      })
+    })
+
+    it('claims nothing while it reads them again, nor when that fails', async () => {
+      await open()
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      await act(async () => announcePostingDefaultsChanged())
+      expect(chip()).toHaveTextContent('Default')
+
+      await act(async () =>
+        loading.resolve({ language: 'en', sensitive: false })
+      )
+      const sent = await send('new')
+      expect(sent.visibility).toBeUndefined()
+      expect(sent.quoteApprovalPolicy).toBeUndefined()
+    })
+
+    it('a composer with text keeps what it shows, and the next post follows', async () => {
+      await open()
+      type('half written')
+      await save('private', 'nobody')
+
+      expect(chip()).toHaveAccessibleName('Set visibility, current: Public')
+      expect(await send('written')).toMatchObject({
+        visibility: 'public',
+        quoteApprovalPolicy: 'public'
+      })
+      expect(await send('next')).toMatchObject({
+        visibility: 'private',
+        quoteApprovalPolicy: 'nobody'
+      })
+    })
+
+    it('a composer emptied by hand follows', async () => {
+      await open()
+      type('half written')
+      await save('private')
+      type('')
+
+      await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+    })
+
+    it('never replaces a pick, even one that matched the old setting', async () => {
+      await open()
+      await pick(/^public/i)
+      await save('private')
+
+      expect(chip()).toHaveTextContent('Public')
+      expect((await send('picked')).visibility).toBe('public')
+      expect(chip()).toHaveTextContent('Followers')
+    })
+
+    it('leaves a reply and a post being retried as they were', async () => {
+      const { unmount } = await open({ replyStatus: target('public') })
+      await save('private')
+      expect(chip()).toHaveTextContent('Public')
+      unmount()
+
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults('public'))
+      await open()
+      createNoteMock.mockRejectedValueOnce(new Error('connection lost'))
+      const first = await send('once')
+      await save('private', 'nobody')
+      expect(await send('once')).toEqual(first)
+    })
+
+    it('uses the answer to the latest save', async () => {
+      await open()
+      const slow = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValueOnce(slow.promise)
+      await act(async () => announcePostingDefaultsChanged())
+      await save('private')
+      await act(async () => slow.resolve(defaults('unlisted')))
+
+      expect(chip()).toHaveTextContent('Followers')
+    })
+
+    it('reads them again when it comes back into sight after a minute', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const { rerender } = await open({ isVisible: true })
+      const reopen = async () => {
+        rerender(composer({ isVisible: false }))
+        rerender(composer({ isVisible: true }))
+        await act(async () => {})
+      }
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults('private'))
+      vi.mocked(getPostingDefaults).mockClear()
+
+      await reopen()
+      expect(getPostingDefaults).not.toHaveBeenCalled()
+
+      vi.setSystemTime(Date.now() + 61_000)
+      await reopen()
+      expect(getPostingDefaults).toHaveBeenCalledTimes(1)
+      expect(chip()).toHaveTextContent('Followers')
     })
   })
 

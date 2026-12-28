@@ -337,6 +337,7 @@ describe('PostBox options menu', () => {
 
     it('starts from the Settings posting language and sensitive default, and sends neither until changed', async () => {
       vi.mocked(getPostingDefaults).mockResolvedValueOnce({
+        visibility: 'public',
         quotePolicy: 'public',
         language: 'de',
         sensitive: true

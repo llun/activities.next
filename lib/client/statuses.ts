@@ -1468,8 +1468,8 @@ export interface PostingDefaults {
   sensitive: boolean
 }
 
-// The author's posting defaults (Mastodon `GET /api/v1/preferences`), read
-// once by the composer: the defaults it shows for a new post. On any failure
+// The author's posting defaults (Mastodon `GET /api/v1/preferences`): what the
+// composer shows for a new post. On any failure
 // the visibility and the quote policy stay unknown and the rest falls back to
 // the instance's posting language / not sensitive.
 export const getPostingDefaults = async (): Promise<PostingDefaults> => {

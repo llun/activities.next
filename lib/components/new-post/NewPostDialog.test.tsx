@@ -12,7 +12,7 @@ import {
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 
-const mocks = vi.hoisted(() => ({ mounts: 0 }))
+const mocks = vi.hoisted(() => ({ mounts: 0, isVisible: false }))
 
 // A composer that holds what is typed in its own state, like PostBox.
 vi.mock('@/lib/components/post-box/post-box', async () => {
@@ -20,11 +20,14 @@ vi.mock('@/lib/components/post-box/post-box', async () => {
   return {
     PostBox: ({
       onPostCreated,
-      onHandedOff
+      onHandedOff,
+      isVisible
     }: {
       onPostCreated: (status: Status) => void
       onHandedOff: () => void
+      isVisible: boolean
     }) => {
+      mocks.isVisible = isVisible
       const [text, setText] = useState('')
       useEffect(() => {
         mocks.mounts += 1
@@ -102,6 +105,15 @@ describe('NewPostDialog', () => {
       'Kingfisher at the weir'
     )
     expect(mocks.mounts).toBe(1)
+  })
+
+  it('tells the composer it keeps when it is out of sight', () => {
+    render(<Host />)
+    expect(mocks.isVisible).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(mocks.isVisible).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))
+    expect(mocks.isVisible).toBe(true)
   })
 
   it('closes when the composer hands the post to Drafts or the send queue', () => {
