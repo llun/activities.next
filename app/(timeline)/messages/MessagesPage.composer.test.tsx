@@ -15,6 +15,7 @@ import { createDeferred } from '@/lib/testing/deferred'
 import {
   account,
   conversation,
+  currentActor,
   openNewMessage,
   renderMessagesPage,
   resetMessagesPageMocks
@@ -217,7 +218,8 @@ describe('MessagesPage composer', () => {
       expect(createDirectMessage).toHaveBeenLastCalledWith({
         message: 'For Bea',
         recipients: bea.accounts,
-        replyStatus: expect.objectContaining({ id: 'last-second' })
+        replyStatus: expect.objectContaining({ id: 'last-second' }),
+        currentActorId: currentActor.id
       })
     })
 

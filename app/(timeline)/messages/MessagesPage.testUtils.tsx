@@ -83,7 +83,9 @@ export const conversation = ({
   actorId: currentActor.id,
   conversationId: `conversation-${id}`,
   rootStatusId: `root-${id}`,
-  participantActorIds: [`https://example.com/users/${participantName}`],
+  participantActorIds: [
+    `https://example.com/users/${participantName.toLowerCase()}`
+  ],
   lastStatusId: `last-${id}`,
   lastStatus: status(`last-${id}`, `Last ${participantName}`),
   lastStatusCreatedAt: currentTime,

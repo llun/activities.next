@@ -6,6 +6,7 @@ import { generatePublicId } from '@/lib/utils/publicId'
 import { urlToId } from '@/lib/utils/urlToId'
 
 import { createDirectMessage } from './directMessages'
+import type { CreateDirectMessageParams } from './directMessages'
 
 enableFetchMocks()
 
@@ -18,6 +19,7 @@ describe('client directMessages module', () => {
     it('throws when message is empty or whitespace only', async () => {
       await expect(
         createDirectMessage({
+          currentActorId: 'https://local.example/users/me',
           message: '   ',
           recipients: [
             {
@@ -33,6 +35,7 @@ describe('client directMessages module', () => {
     it('throws when recipients list is empty and no replyStatus is provided', async () => {
       await expect(
         createDirectMessage({
+          currentActorId: 'https://local.example/users/me',
           message: 'hello',
           recipients: []
         })
@@ -57,6 +60,7 @@ describe('client directMessages module', () => {
       } as MastodonAccount
 
       const result = await createDirectMessage({
+        currentActorId: 'https://local.example/users/me',
         message: 'Hello Ada',
         recipients: [recipient]
       })
@@ -81,96 +85,101 @@ describe('client directMessages module', () => {
       )
     })
 
-    it('mentions extra reply recipients without duplicating existing participants', async () => {
-      fetchMock.mockResponseOnce(
-        JSON.stringify({
-          id: 'status-1',
-          uri: 'https://local.example/statuses/1'
-        }),
-        {
-          status: 200
-        }
-      )
-
-      const replyStatus = {
-        id: 'https://local.example/users/me/statuses/root',
-        actorId: 'https://local.example/users/me',
-        to: ['https://local.example/users/ada'],
-        cc: ['https://local.example/users/me']
-      } as Status
-      const existingRecipientActorId = 'https://local.example/users/ada'
-      const existingRecipient = {
-        id: urlToId(existingRecipientActorId),
+    describe('a reply', () => {
+      const ME = 'https://local.example/users/me'
+      const ADA = 'https://local.example/users/ada'
+      const BEA = 'https://remote.example/users/bea'
+      const ada = {
+        id: generatePublicId(),
+        uri: ADA,
         url: 'https://local.example/@ada',
         username: 'ada',
-        acct: 'ada@local.example'
+        acct: 'ada'
       } as MastodonAccount
-      const extraRecipient = {
-        id: 'https://remote.example/users/bea',
-        url: 'https://remote.example/users/bea',
+      const bea = {
+        id: generatePublicId(),
+        uri: BEA,
+        url: 'https://remote.example/@bea',
         username: 'bea',
         acct: 'bea@remote.example'
       } as MastodonAccount
+      const parent = (actorId: string, to: string[]) =>
+        ({
+          id: `${actorId}/statuses/1`,
+          actorId,
+          to,
+          cc: []
+        }) as unknown as Status
 
-      await createDirectMessage({
-        message: 'hello',
-        recipients: [existingRecipient, extraRecipient],
-        replyStatus
-      })
-
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/statuses',
-        expect.objectContaining({
-          body: JSON.stringify({
-            status: '@bea@remote.example hello',
-            visibility: 'direct',
-            in_reply_to_id: replyStatus.id
-          })
+      const sentText = async (
+        params: Pick<
+          CreateDirectMessageParams,
+          'message' | 'recipients' | 'replyStatus'
+        >
+      ) => {
+        fetchMock.mockResponseOnce(JSON.stringify({ uri: 'sent' }))
+        await createDirectMessage({ ...params, currentActorId: ME })
+        const body = JSON.parse(fetchMock.mock.lastCall?.[1]?.body as string)
+        expect(body).toMatchObject({
+          visibility: 'direct',
+          in_reply_to_id: params.replyStatus?.id
         })
-      )
-    })
+        return body.status
+      }
 
-    it('recognizes an existing participant whose account id is a public id', async () => {
-      fetchMock.mockResponseOnce(
-        JSON.stringify({
-          id: 'status-1',
-          uri: 'https://local.example/statuses/1'
-        }),
-        {
-          status: 200
+      it.each([
+        ['yourself', parent(ME, [ADA, BEA])],
+        ['one of them', parent(ADA, [ME, BEA])]
+      ])(
+        'names everyone in a group when it answers %s',
+        async (_name, replyStatus) => {
+          expect(
+            await sentText({
+              message: 'hello',
+              recipients: [ada, bea],
+              replyStatus
+            })
+          ).toBe('@ada @bea@remote.example hello')
         }
       )
 
-      const replyStatus = {
-        id: 'https://local.example/users/me/statuses/root',
-        actorId: 'https://local.example/users/me',
-        to: ['https://local.example/users/ada'],
-        cc: ['https://local.example/users/me']
-      } as Status
-      const existingRecipient = {
-        id: generatePublicId(),
-        uri: 'https://local.example/users/ada',
-        url: 'https://local.example/@ada',
-        username: 'ada',
-        acct: 'ada@local.example'
-      } as MastodonAccount
+      it.each([
+        ['their message', parent(ADA, [ME])],
+        ['your own', parent(ME, [ADA])]
+      ])(
+        'adds no mention with one person when it answers %s',
+        async (_name, replyStatus) => {
+          expect(
+            await sentText({ message: 'hello', recipients: [ada], replyStatus })
+          ).toBe('hello')
+        }
+      )
 
-      await createDirectMessage({
-        message: 'hello',
-        recipients: [existingRecipient],
-        replyStatus
+      it('names the one person when the text mentions someone else, who would get it alone', async () => {
+        expect(
+          await sentText({
+            message: 'ask @bea@remote.example',
+            recipients: [ada],
+            replyStatus: parent(ME, [ADA])
+          })
+        ).toBe('@ada ask @bea@remote.example')
       })
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/statuses',
-        expect.objectContaining({
-          body: JSON.stringify({
-            status: 'hello',
-            visibility: 'direct',
-            in_reply_to_id: replyStatus.id
+      it('knows a person by an account id that is an address', async () => {
+        expect(
+          await sentText({
+            message: 'hello',
+            recipients: [
+              {
+                ...ada,
+                uri: undefined,
+                id: urlToId(ADA)
+              } as unknown as MastodonAccount
+            ],
+            replyStatus: parent(ME, [ADA])
           })
-        })
-      )
+        ).toBe('hello')
+      })
     })
 
     it('throws when the status creation fails', async () => {
@@ -178,10 +187,11 @@ describe('client directMessages module', () => {
 
       await expect(
         createDirectMessage({
+          currentActorId: 'https://local.example/users/me',
           message: 'hello',
           recipients: [{ id: 'acc-1', username: 'ada' } as MastodonAccount]
         })
-      ).rejects.toThrow('Failed to send message')
+      ).rejects.toMatchObject({ status: 403 })
     })
   })
 })

@@ -4,12 +4,18 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 
-import { getConversationStatuses, markConversationRead } from '@/lib/client'
+import {
+  createDirectMessage,
+  getConversationStatuses,
+  getConversations,
+  markConversationRead
+} from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import { createDeferred } from '@/lib/testing/deferred'
 import type { Status } from '@/lib/types/domain/status'
 
 import {
+  account,
   conversation,
   currentTime,
   renderMessagesPage,
@@ -229,6 +235,67 @@ describe('MessagesPage open conversation refresh', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ada/ }))
     await wait(0)
     expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  describe('who a reply reaches', () => {
+    const cat = { ...fromAda('cat', 'Hi both', 2), actorId: 'https://cat' }
+    const withCat = {
+      ...ada,
+      participantActorIds: [...ada.participantActorIds, 'https://cat'],
+      accounts: [...ada.accounts, account('cat', 'Cat')],
+      lastStatus: cat
+    }
+    const type = (value: string) =>
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message text' }), {
+        target: { value }
+      })
+    const send = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      await wait(0)
+    }
+
+    beforeEach(() => {
+      vi.mocked(getConversations).mockResolvedValue({
+        conversations: [withCat]
+      })
+    })
+
+    it('stays as it was when someone joins while you type', async () => {
+      renderMessagesPage([ada])
+      await wait(0)
+      type('Hi')
+      load.mockResolvedValue(page(cat, status('old', 'Old')))
+      await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+      type('Hi Ada')
+
+      expect(screen.getByRole('heading', { name: 'Ada' })).toBeInTheDocument()
+      await send()
+      expect(createDirectMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipients: ada.accounts,
+          replyStatus: ada.lastStatus
+        })
+      )
+    })
+
+    it('names someone who joined before you typed', async () => {
+      renderMessagesPage([ada])
+      await wait(0)
+      load.mockResolvedValue(page(cat, status('old', 'Old')))
+      await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+
+      expect(
+        screen.getByRole('heading', { name: 'Ada, Cat' })
+      ).toBeInTheDocument()
+      type('Hi both')
+      await send()
+      expect(createDirectMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipients: withCat.accounts,
+          replyStatus: cat
+        })
+      )
+    })
   })
 
   describe('scroll position', () => {

@@ -542,7 +542,8 @@ describe('MessagesPage', () => {
       expect(createDirectMessage).toHaveBeenCalledWith({
         message: 'Line one',
         recipients: [expect.objectContaining({ display_name: 'Ada' })],
-        replyStatus: expect.objectContaining({ id: 'last-first' })
+        replyStatus: expect.objectContaining({ id: 'last-first' }),
+        currentActorId: currentActor.id
       })
     })
   })
