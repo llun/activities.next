@@ -593,7 +593,7 @@ describe('importStravaArchiveJob', () => {
     expect(database.createAttachment).toHaveBeenCalledWith(
       expect.objectContaining({
         statusId: 'status-1',
-        name: 'photo-2.jpg'
+        name: 'Morning Ride'
       })
     )
   })

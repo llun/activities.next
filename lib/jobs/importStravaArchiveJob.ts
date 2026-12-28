@@ -20,6 +20,7 @@ import {
   getEffectiveFitnessStorageConfig,
   saveFitnessFile
 } from '@/lib/services/fitness-files'
+import { getActivityPhotoDescription } from '@/lib/services/fitness-files/activityPhotoDescription'
 import { toImportErrorMessage } from '@/lib/services/fitness-files/importError'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { MAX_IMPORTED_ACTIVITY_ATTACHMENTS } from '@/lib/services/medias/constants'
@@ -74,8 +75,6 @@ const JobData = z.object({
   firstFailureMessage: z.string().optional()
 })
 
-// Keep room for " (n)" dedupe suffixes while preserving readable filenames.
-const ATTACHMENT_FILE_NAME_LIMIT = 150
 // Retry media attachment for about one minute in production (12 * 5s).
 const MAX_MEDIA_ATTACHMENT_RETRIES = 12
 const MEDIA_ATTACHMENT_RETRY_DELAY_SECONDS = 5
@@ -85,37 +84,6 @@ const MEDIA_ATTACHMENT_RETRY_DELAY_MS =
     : MEDIA_ATTACHMENT_RETRY_DELAY_SECONDS * 1_000
 const MAX_IMPORT_JOB_RUNTIME_MS = 5 * 60 * 1_000
 const IMPORT_JOB_REQUEUE_BUFFER_MS = 10 * 1_000
-
-const truncateAttachmentName = (fileName: string): string => {
-  if (fileName.length <= ATTACHMENT_FILE_NAME_LIMIT) {
-    return fileName
-  }
-  return fileName.slice(0, ATTACHMENT_FILE_NAME_LIMIT)
-}
-
-const getUniqueAttachmentName = ({
-  baseName,
-  existingNames
-}: {
-  baseName: string
-  existingNames: Set<string>
-}): string => {
-  const truncatedBaseName = truncateAttachmentName(baseName)
-  if (!existingNames.has(truncatedBaseName)) {
-    return truncatedBaseName
-  }
-
-  for (let suffix = 2; suffix <= 999; suffix += 1) {
-    const candidate = truncateAttachmentName(`${truncatedBaseName} (${suffix})`)
-    if (!existingNames.has(candidate)) {
-      return candidate
-    }
-  }
-
-  return truncateAttachmentName(
-    `${truncatedBaseName}-${Date.now().toString(36).slice(-4)}`
-  )
-}
 
 const streamBodyToFile = async ({
   body,
@@ -275,6 +243,7 @@ const getImportedFitnessFiles = async ({
       statusId?: string | null
       importStatus?: 'pending' | 'completed' | 'failed'
       importError?: string
+      activityType?: string | null
     }
   >()
 
@@ -282,7 +251,8 @@ const getImportedFitnessFiles = async ({
     importedFiles.set(file.id, {
       statusId: file.statusId,
       importStatus: file.importStatus,
-      importError: file.importError
+      importError: file.importError,
+      activityType: file.activityType
     })
   }
 
@@ -324,6 +294,7 @@ const attachActivityMediaToStatus = async ({
   actorId,
   statusId,
   activity,
+  activityType,
   archiveReader,
   archiveId
 }: {
@@ -335,15 +306,12 @@ const attachActivityMediaToStatus = async ({
     StravaArchiveActivity,
     'activityId' | 'activityName' | 'mediaPaths'
   >
+  /** The sport read from the activity's own file, once it has been. */
+  activityType?: string | null
   archiveReader: StravaArchiveReader
   archiveId: string
 }) => {
   const existingAttachments = await database.getAttachments({ statusId })
-  const attachmentNames = new Set(
-    existingAttachments
-      .map((attachment) => attachment.name ?? '')
-      .filter((name) => name.length > 0)
-  )
   const remainingSlots = Math.max(
     0,
     MAX_IMPORTED_ACTIVITY_ATTACHMENTS - existingAttachments.length
@@ -352,6 +320,10 @@ const attachActivityMediaToStatus = async ({
     return
   }
 
+  const description = getActivityPhotoDescription({
+    activityName: activity.activityName,
+    activityType
+  })
   let attachedMediaCount = 0
   for (const mediaPath of activity.mediaPaths) {
     if (attachedMediaCount >= remainingSlots) {
@@ -389,7 +361,7 @@ const attachActivityMediaToStatus = async ({
       )
       const storedMedia = await saveMedia(database, actor, {
         file: mediaFile,
-        description: activity.activityName || 'Strava archive media'
+        description
       })
       if (!storedMedia) {
         continue
@@ -405,12 +377,6 @@ const attachActivityMediaToStatus = async ({
         continue
       }
 
-      const attachmentName = getUniqueAttachmentName({
-        baseName: path.basename(mediaPath),
-        existingNames: attachmentNames
-      })
-      attachmentNames.add(attachmentName)
-
       await database.createAttachment({
         actorId,
         statusId,
@@ -418,7 +384,7 @@ const attachActivityMediaToStatus = async ({
         url: storedMedia.url,
         width: storedMedia.meta.original.width,
         height: storedMedia.meta.original.height,
-        name: attachmentName,
+        name: description,
         mediaId: storedMedia.id,
         ...getSavedMediaAttachmentMetadata(storedMedia)
       })
@@ -1028,6 +994,7 @@ export const importStravaArchiveJob = createJobHandle(
               activityName: mediaActivity.activityName,
               mediaPaths: mediaActivity.mediaPaths
             },
+            activityType: importedFitnessFile.activityType,
             archiveReader,
             archiveId
           })
