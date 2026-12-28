@@ -51,6 +51,7 @@ import { Sidebar } from '@/lib/components/layout/sidebar'
 import { UnreadCountProvider } from '@/lib/components/layout/unread-count-context'
 import { NETWORK_LABELS } from '@/lib/components/network-labels'
 import { NewPostProvider } from '@/lib/components/new-post/NewPostProvider'
+import { useAppShellSwitch } from '@/lib/components/offline/useAppShellSwitch'
 import { PageHeader } from '@/lib/components/page-header'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
@@ -106,6 +107,7 @@ interface Props {
 
 export function OfflineAppShell({ logoSrc, domainName }: Props = {}) {
   const router = useRouter()
+  useAppShellSwitch()
   const view = getShellView(usePathname())
   // The worker serves this shell for `/?network=` too (offline only).
   const requestedNetwork = parseTimelineNetwork(

@@ -10,6 +10,10 @@ const OFFLINE_DB_NAME = 'activities_offline_v1'
 // What the page posts to ask for the app shell once a signed-in session is
 // recorded. Must match lib/client/offline/appShell.ts (sw.test.ts checks it).
 const STAGE_APP_SHELL_MESSAGE = 'activities:stage-app-shell'
+// What the worker posts to every open page once a shell is staged in full, so
+// a page that was opened from the previous copy can switch to it. Must match
+// lib/client/offline/appShell.ts (its test checks it).
+const APP_SHELL_STAGED_MESSAGE = 'activities:app-shell-staged'
 // Must match NOTIFICATION_RECEIVED_MESSAGE in lib/client/unreadCountPoller.ts.
 const NOTIFICATION_RECEIVED_MESSAGE = 'activities:notification-received'
 
@@ -156,6 +160,20 @@ async function getCachedAppShell() {
   return null
 }
 
+async function announceStagedShell() {
+  try {
+    const pages = await getClients()?.matchAll({
+      type: 'window',
+      includeUncontrolled: true
+    })
+    pages?.forEach((page) =>
+      page.postMessage({ type: APP_SHELL_STAGED_MESSAGE })
+    )
+  } catch {
+    // The page finds the new shell the next time it is opened.
+  }
+}
+
 async function stageAppShell() {
   try {
     const currentActiveCacheKey = await getCurrentShellCacheKey()
@@ -196,6 +214,7 @@ async function stageAppShell() {
       }
     }
 
+    await announceStagedShell()
     return targetCacheName
   } catch {
     return null
@@ -571,11 +590,15 @@ sw.addEventListener('install', (event) => {
 })
 
 // The home page asks for the shell once it has recorded the signed-in session,
-// which happens after the worker installed on a first sign-in.
+// which happens after the worker installed on a first sign-in. The shell itself
+// asks with `refresh` when the app is brought back after a while, which stages
+// the current version over the one the device has.
 sw.addEventListener('message', (event) => {
   const data = event && event.data
   if (!data || data.type !== STAGE_APP_SHELL_MESSAGE) return
-  event.waitUntil(stageAppShellForSession({ onlyIfMissing: true }))
+  event.waitUntil(
+    stageAppShellForSession({ onlyIfMissing: data.refresh !== true })
+  )
 })
 
 sw.addEventListener('activate', (event) => {

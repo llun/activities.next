@@ -33,6 +33,7 @@ import type {
   DraftRecord,
   SendQueueProgress
 } from '@/lib/client/drafts/types'
+import { registerAppSwitchHold } from '@/lib/client/offline/appSwitchHold'
 import { NotSavedToDraftsNote } from '@/lib/components/drafts/NotSavedToDraftsNote'
 import { isUnsentHeldPost } from '@/lib/services/contentChecks/unsentHeldPosts'
 import type { HeldPost } from '@/lib/types/mastodon/heldPost'
@@ -304,7 +305,10 @@ export function DraftsProvider({
   const lastPhaseRef = useRef<SendQueueProgress['phase']>('idle')
   useEffect(() => {
     liveRef.current = true
+    // A reload would cut off a post on its way out.
+    const releaseHold = registerAppSwitchHold(() => drainingRef.current)
     return () => {
+      releaseHold()
       liveRef.current = false
     }
   }, [])

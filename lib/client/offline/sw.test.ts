@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { APP_SHELL_STAGED_MESSAGE } from '@/lib/client/offline/appShell'
 import { NOTIFICATION_RECEIVED_MESSAGE } from '@/lib/client/unreadCountPoller'
 
 describe('Service Worker (public/sw.js)', () => {
@@ -247,6 +248,18 @@ return {
       expect(mockFetch).not.toHaveBeenCalled()
     })
 
+    it('stages again when the page asks for the current version', async () => {
+      stubActiveSession()
+      cacheStore.set('activities-shell-build-1', new Map())
+      fetchShellFrom(SHELL_HTML)
+
+      await dispatch('message', {
+        data: { type: swModule.STAGE_APP_SHELL_MESSAGE, refresh: true }
+      })
+
+      expect(mockFetch).toHaveBeenCalledWith('/app', { cache: 'no-store' })
+    })
+
     it('ignores the ask without a session, and other messages', async () => {
       fetchShellFrom(SHELL_HTML)
       await dispatch('message', {
@@ -379,6 +392,45 @@ return {
       const newCache = await caches.open('activities-shell-build-789')
       const appRes = await newCache.match('/app')
       expect(appRes).toBeDefined()
+    })
+
+    it('tells every open page once the shell is complete, and not before', async () => {
+      const cachesWhenTold: string[][] = []
+      const page = {
+        postMessage: vi.fn(() => {
+          cachesWhenTold.push(Array.from(cacheStore.keys()))
+        })
+      }
+      mockClients.matchAll.mockResolvedValue([page])
+      cacheStore.set('activities-shell-old', new Map())
+      const html =
+        '<html><script src="/_next/static/build-2/a.js"></script></html>'
+      mockFetch.mockImplementation(async (url: any) => {
+        if (url === '/app') return new Response(html, { status: 200 })
+        if (String(url).endsWith('a.js')) {
+          return new Response('', { status: 500 })
+        }
+        return new Response('asset', { status: 200 })
+      })
+
+      await swModule.stageAppShell()
+      expect(page.postMessage).not.toHaveBeenCalled()
+
+      mockFetch.mockImplementation(async (url: any) =>
+        url === '/app'
+          ? new Response(html, { status: 200 })
+          : new Response('asset', { status: 200 })
+      )
+      await swModule.stageAppShell()
+
+      expect(mockClients.matchAll).toHaveBeenCalledWith({
+        type: 'window',
+        includeUncontrolled: true
+      })
+      expect(page.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: APP_SHELL_STAGED_MESSAGE
+      })
+      expect(cachesWhenTold).toEqual([['activities-shell-build-2']])
     })
 
     it('aborts staging and preserves older shell caches if an asset fetch fails', async () => {
