@@ -4256,7 +4256,7 @@ __metadata:
     exifr: "npm:^7.1.3"
     fake-indexeddb: "npm:^6.2.9"
     fast-xml-parser: "npm:^5.12.1"
-    fit-file-parser: "npm:^6.2.12"
+    fit-file-parser: "npm:^7.2.0"
     got: "npm:^16.3.2"
     hls.js: "npm:^1.7.5"
     html-react-parser: "npm:^6.1.11"
@@ -5313,12 +5313,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fit-file-parser@npm:^6.2.12":
-  version: 6.2.12
-  resolution: "fit-file-parser@npm:6.2.12"
+"fit-file-parser@npm:^7.2.0":
+  version: 7.2.0
+  resolution: "fit-file-parser@npm:7.2.0"
   dependencies:
     buffer: "npm:^6.0.3"
-  checksum: 10c0/6d743b5800529928f34b865a9c564cbee50fde96e7952b7e583a37b857e5a3540e04630f5cc1622d609ac807d0831ff9e9f872538fc13a42d5cbd987626d0fcf
+  checksum: 10c0/7e5f40d6c519a8bb8cca9eea56028ed39045f97cac05b8cca868316c69b33483ebc8a55557e2cfd519f8cf7e0e124f08eaa3a925fc3fd45f4546b5d7186edd73
   languageName: node
   linkType: hard
 
