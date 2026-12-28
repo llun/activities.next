@@ -22,8 +22,10 @@ describe('getGetStartedProgress', () => {
 
   it.each([
     [{ followingCount: 1 }, 'isFollowing'],
-    [{ iconUrl: 'https://llun.test/me.png' }, 'hasProfile'],
-    [{ summary: 'I ride bikes' }, 'hasProfile'],
+    [
+      { iconUrl: 'https://llun.test/me.png', summary: 'I ride bikes' },
+      'hasProfile'
+    ],
     [{ statusCount: 1 }, 'hasPosted']
   ])('ticks from the profile itself: %o', (change, step) => {
     const progress = getGetStartedProgress({
@@ -38,13 +40,27 @@ describe('getGetStartedProgress', () => {
     })
   })
 
-  it('does not count a blank bio', () => {
+  it.each([
+    ['only a photo', { iconUrl: 'https://llun.test/me.png' }],
+    ['only a bio', { summary: 'I ride bikes' }],
+    ['a blank bio', { iconUrl: 'https://llun.test/me.png', summary: ' ' }]
+  ])('leaves the profile step open with %s', (_name, change) => {
     expect(
       getGetStartedProgress({
-        actor: { ...newMember, summary: ' ' },
+        actor: { ...newMember, ...change },
         isEmailConfirmationOn: false
       })?.hasProfile
     ).toBe(false)
+  })
+
+  it('ticks the follow step for a follow the count leaves out', () => {
+    expect(
+      getGetStartedProgress({
+        actor: newMember,
+        hasOtherFollow: true,
+        isEmailConfirmationOn: false
+      })?.isFollowing
+    ).toBe(true)
   })
 
   it.each([
@@ -69,17 +85,15 @@ describe('getGetStartedProgress', () => {
     ).not.toHaveProperty('isEmailConfirmed')
   })
 
-  it('is nothing once every step is done, or once hidden', () => {
+  it('is nothing once every step is done', () => {
     expect(
       getGetStartedProgress({
-        actor: { followingCount: 1, statusCount: 1, summary: 'Hello' },
-        isEmailConfirmationOn: false
-      })
-    ).toBeNull()
-    expect(
-      getGetStartedProgress({
-        actor: newMember,
-        isHidden: true,
+        actor: {
+          followingCount: 1,
+          statusCount: 1,
+          iconUrl: 'https://llun.test/me.png',
+          summary: 'Hello'
+        },
         isEmailConfirmationOn: false
       })
     ).toBeNull()

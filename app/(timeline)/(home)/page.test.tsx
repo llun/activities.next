@@ -44,6 +44,8 @@ const mockGetFilteredTimelinePage = vi.fn()
 const mockGetActorSettings = vi.fn()
 const mockGetBlueskyAccount = vi.fn()
 const mockGetUnattachedMedia = vi.fn()
+const mockCountSentFollowRequests = vi.fn()
+const mockGetBlueskyFollowTargetIds = vi.fn()
 const mockLoggerError = vi.fn()
 
 // The page reads the sign-ups of the domain it is visited on, which needs a
@@ -178,6 +180,8 @@ describe('(timeline)/(home) page', () => {
       getBlueskyAccount: mockGetBlueskyAccount,
       getBillingSubscription: mockGetBillingSubscription,
       getUnattachedMedia: mockGetUnattachedMedia,
+      countSentFollowRequests: mockCountSentFollowRequests,
+      getBlueskyFollowTargetIds: mockGetBlueskyFollowTargetIds,
       getTimeline: vi.fn()
     })
     mockGetUnattachedMedia.mockResolvedValue([])
@@ -207,6 +211,8 @@ describe('(timeline)/(home) page', () => {
     })
     mockGetActorSettings.mockResolvedValue({ postLineLimit: 5 })
     mockGetBlueskyAccount.mockResolvedValue(null)
+    mockCountSentFollowRequests.mockResolvedValue(0)
+    mockGetBlueskyFollowTargetIds.mockResolvedValue([])
   })
 
   afterEach(() => vi.unstubAllEnvs())
@@ -396,13 +402,17 @@ describe('(timeline)/(home) page', () => {
 
   describe('Get started list', () => {
     const newMember = { ...mockActor, followingCount: 0, statusCount: 0 }
-    const getEmptyState = async (searchParams?: Record<string, string>) => {
+    const getGetStarted = async (searchParams?: Record<string, string>) => {
       const node = await Page(
         searchParams ? { searchParams: Promise.resolve(searchParams) } : {}
       )
-      return findElementByType(node, MainPageTimeline)?.props
-        .emptyState as ReactNode
+      return findElementByType(node, MainPageTimeline)?.props.getStarted
     }
+    const showPosts = (statuses: Status[], nextMaxStatusId?: string) =>
+      mockGetFilteredTimelinePage.mockResolvedValue({
+        statuses,
+        nextMaxStatusId: nextMaxStatusId ?? null
+      })
 
     beforeEach(() => {
       mockGetActorFromSession.mockResolvedValue(newMember)
@@ -412,39 +422,80 @@ describe('(timeline)/(home) page', () => {
       })
     })
 
-    it('stands in for the empty panel of a new member', async () => {
-      const list = findElementByType(await getEmptyState(), LazyGetStarted)
-
-      expect(list?.props).toEqual({
-        actorId: newMember.id,
-        progress: { isFollowing: false, hasProfile: false, hasPosted: false }
+    it('starts on an empty timeline with every step open', async () => {
+      expect(await getGetStarted()).toEqual({
+        isFollowing: false,
+        hasProfile: false,
+        hasPosted: false
       })
     })
 
-    it('is gone once hidden', async () => {
+    it('has the email step, ticked, where the server sends email', async () => {
+      mockGetConfig.mockReturnValue({ host: 'llun.social', email: {} })
+      mockGetActorFromSession.mockResolvedValue({
+        ...newMember,
+        account: {
+          id: 'account-1',
+          email: 'member@llun.test',
+          emailVerified: true
+        }
+      })
+      expect(await getGetStarted()).toMatchObject({ isEmailConfirmed: true })
+    })
+
+    it("stays on a reload above the member's own first post", async () => {
+      mockGetActorFromSession.mockResolvedValue({
+        ...newMember,
+        statusCount: 1
+      })
+      showPosts([mockStatus])
+      expect(await getGetStarted()).toMatchObject({
+        isFollowing: false,
+        hasPosted: true
+      })
+    })
+
+    it("is gone once somebody else's post is in the timeline", async () => {
+      showPosts([mockStatus, { ...mockStatus, actorId: 'https://a.test/u/1' }])
+      expect(await getGetStarted()).toBeNull()
+      expect(mockCountSentFollowRequests).not.toHaveBeenCalled()
+    })
+
+    it('is gone once hidden, asking nothing more', async () => {
       mockGetActorSettings.mockResolvedValue({ getStartedHidden: true })
-      expect(await getEmptyState()).toBeUndefined()
-    })
-
-    it('is not sent along with a timeline that has posts', async () => {
-      mockGetFilteredTimelinePage.mockResolvedValue({
-        statuses: [mockStatus],
-        nextMaxStatusId: null
-      })
-      expect(await getEmptyState()).toBeUndefined()
+      expect(await getGetStarted()).toBeNull()
+      expect(mockCountSentFollowRequests).not.toHaveBeenCalled()
     })
 
     it('is not shown while older posts may still load', async () => {
-      mockGetFilteredTimelinePage.mockResolvedValue({
-        statuses: [],
-        nextMaxStatusId: 'next-1'
-      })
-      expect(await getEmptyState()).toBeUndefined()
+      showPosts([], 'next-1')
+      expect(await getGetStarted()).toBeNull()
     })
 
     it('is not shown for a network filter that finds nothing', async () => {
       mockGetBlueskyAccount.mockResolvedValue({ id: 'bluesky-1' })
-      expect(await getEmptyState({ network: 'bluesky' })).toBeUndefined()
+      expect(await getGetStarted({ network: 'bluesky' })).toBeNull()
+    })
+
+    it('counts a follow request nobody has answered yet', async () => {
+      mockCountSentFollowRequests.mockResolvedValue(1)
+      expect(await getGetStarted()).toMatchObject({ isFollowing: true })
+      expect(mockGetBlueskyFollowTargetIds).not.toHaveBeenCalled()
+    })
+
+    it('counts a Bluesky follow of a linked member', async () => {
+      mockGetBlueskyAccount.mockResolvedValue({ id: 'bluesky-1' })
+      mockGetBlueskyFollowTargetIds.mockResolvedValue(['did:plc:mira'])
+      expect(await getGetStarted()).toMatchObject({ isFollowing: true })
+    })
+
+    it('asks about no other follows once somebody is followed', async () => {
+      mockGetActorFromSession.mockResolvedValue({
+        ...newMember,
+        followingCount: 1
+      })
+      expect(await getGetStarted()).toMatchObject({ isFollowing: true })
+      expect(mockCountSentFollowRequests).not.toHaveBeenCalled()
     })
   })
 

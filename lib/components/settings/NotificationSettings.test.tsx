@@ -147,7 +147,7 @@ describe('Notification settings', () => {
       const steps = await screen.findAllByRole('listitem')
       expect(steps.map((step) => step.textContent)).toEqual([
         'Tap Share in your browser.',
-        'Choose Add to Home Screen.',
+        "Choose Add to Home Screen. If you don't see it, open this page in Safari first.",
         'Open the site from its new icon on your Home Screen.',
         'Come back to this page there and turn on Push notifications.'
       ])

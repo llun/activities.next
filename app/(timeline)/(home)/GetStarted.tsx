@@ -3,10 +3,10 @@
 import { Check } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { FC, ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { FC, ReactNode, useEffect, useId, useState } from 'react'
 
-import { TimelineEmpty } from '@/app/(timeline)/TimelineEmpty'
 import { hideGetStarted } from '@/lib/client'
+import { getConnectionSnapshot } from '@/lib/client/connection'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Frame } from '@/lib/components/surface/Frame'
 import { FramedListItem } from '@/lib/components/surface/FramedList'
@@ -16,14 +16,17 @@ import { cn } from '@/lib/utils'
 import type { GetStartedProgress } from './getStartedProgress'
 
 export interface GetStartedProps {
-  actorId: string
   progress: GetStartedProgress
+  /** The choice is saved: take the list away. */
+  onHidden: () => void
 }
 
-// Back shows the page as it was first fetched, so what changed since is kept
-// for as long as the tab lives: who hid the list, and whether this is a return.
-const hiddenActorIds = new Set<string>()
-let hasMounted = false
+// Back and Forward show the page as it was first fetched; a link fetches it
+// again. Listens only while the list is away.
+let isReturning = false
+const noteReturn = () => {
+  isReturning = window.location.pathname === '/'
+}
 
 // 44px on a touch screen.
 const ACTION_CLASS = 'pointer-coarse:min-h-11'
@@ -70,30 +73,28 @@ const Step: FC<StepProps> = ({ title, isDone, children, doneHint }) => (
 )
 
 /**
- * A new member's first steps, in place of the empty Timeline's panel. The
- * server says which are done; Hide puts the list away for good for this
- * profile (`getStartedHidden` in its settings).
+ * A new member's first steps, above their own first posts and in place of the
+ * empty Timeline's panel. The server says which are done; Hide puts the list
+ * away for good for this profile (`getStartedHidden` in its settings).
+ * MainPageTimeline keeps it mounted while the feed below refreshes.
  */
-export const GetStarted: FC<GetStartedProps> = ({ actorId, progress }) => {
+export const GetStarted: FC<GetStartedProps> = ({ progress, onHidden }) => {
   const router = useRouter()
   const headingId = useId()
-  const [isHidden, setIsHidden] = useState(() => hiddenActorIds.has(actorId))
   const [isHiding, setIsHiding] = useState(false)
   const [hasFailed, setHasFailed] = useState(false)
-  const emptyRef = useRef<HTMLDivElement>(null)
-  const hasPressedHide = useRef(false)
 
   // Following someone or saving the profile and then pressing Back would show
-  // the steps as they were; ask the server again on every return.
+  // the steps as they were, so a return asks the server again. Not while
+  // offline: a refresh that fails reloads the whole page, and the composer.
   useEffect(() => {
-    if (hasMounted) router.refresh()
-    hasMounted = true
+    window.removeEventListener('popstate', noteReturn)
+    if (isReturning && getConnectionSnapshot().state === 'online') {
+      router.refresh()
+    }
+    isReturning = false
+    return () => window.addEventListener('popstate', noteReturn)
   }, [router])
-
-  // The pressed button is gone: carry the focus to what replaced the list.
-  useEffect(() => {
-    if (isHidden && hasPressedHide.current) emptyRef.current?.focus()
-  }, [isHidden])
 
   const handleHide = async () => {
     if (isHiding) return
@@ -101,21 +102,8 @@ export const GetStarted: FC<GetStartedProps> = ({ actorId, progress }) => {
     setHasFailed(false)
     const isSaved = await hideGetStarted().catch(() => false)
     setIsHiding(false)
-    if (!isSaved) {
-      setHasFailed(true)
-      return
-    }
-    hiddenActorIds.add(actorId)
-    hasPressedHide.current = true
-    setIsHidden(true)
-  }
-
-  if (isHidden) {
-    return (
-      <div ref={emptyRef} tabIndex={-1} className="outline-none">
-        <TimelineEmpty isFollowing={progress.isFollowing} />
-      </div>
-    )
+    if (isSaved) onHidden()
+    else setHasFailed(true)
   }
 
   return (

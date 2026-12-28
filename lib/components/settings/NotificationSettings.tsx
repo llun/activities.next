@@ -329,7 +329,10 @@ export const NotificationSettings: FC<Props> = ({
           >
             <ol className="mt-1 list-decimal space-y-1 pl-5">
               <li>Tap Share in your browser.</li>
-              <li>Choose Add to Home Screen.</li>
+              <li>
+                Choose Add to Home Screen. If you don&apos;t see it, open this
+                page in Safari first.
+              </li>
               <li>Open the site from its new icon on your Home Screen.</li>
               <li>
                 Come back to this page there and turn on Push notifications.

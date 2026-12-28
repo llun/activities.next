@@ -15,27 +15,26 @@ interface Params {
     Actor,
     'account' | 'followingCount' | 'iconUrl' | 'statusCount' | 'summary'
   >
-  isHidden?: boolean
+  /** Asked to follow somebody who has not answered, or follows on Bluesky. */
+  hasOtherFollow?: boolean
   isEmailConfirmationOn: boolean
 }
 
 /**
- * The member's progress, read from the profile the page already loaded (no
- * query), or null when there is no list to show: hidden, or every step done.
+ * The member's progress, read from the profile the page already loaded, or null
+ * once every step is done.
  */
 export const getGetStartedProgress = ({
   actor,
-  isHidden = false,
+  hasOtherFollow = false,
   isEmailConfirmationOn
 }: Params): GetStartedProgress | null => {
-  if (isHidden) return null
-
   const progress: GetStartedProgress = {
     ...(isEmailConfirmationOn && actor.account
       ? { isEmailConfirmed: !isAccountConfirmationPending(actor.account) }
       : null),
-    isFollowing: actor.followingCount > 0,
-    hasProfile: Boolean(actor.iconUrl || actor.summary?.trim()),
+    isFollowing: actor.followingCount > 0 || hasOtherFollow,
+    hasProfile: Boolean(actor.iconUrl && actor.summary?.trim()),
     hasPosted: actor.statusCount > 0
   }
   return Object.values(progress).every(Boolean) ? null : progress

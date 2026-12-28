@@ -61,8 +61,8 @@ import {
 } from '@/lib/utils/getActorFromSession'
 import { logger } from '@/lib/utils/logger'
 
-import { LazyGetStarted } from './LazyGetStarted'
 import { getGetStartedProgress } from './getStartedProgress'
+import { showsOnlyOwnPosts } from './showsOnlyOwnPosts'
 
 // Number of recent public posts previewed in the logged-out landing feed.
 const LANDING_FEED_LIMIT = 20
@@ -253,15 +253,28 @@ const Page = async ({ searchParams }: PageProps = {}) => {
   const preparedStatuses = prepareStatusesForWeb(statuses, host).map((item) =>
     cleanJson(item)
   )
-  // Only for a Timeline with nothing in it at all, not one a filter emptied.
-  const getStarted =
-    preparedStatuses.length === 0 && !nextMaxStatusId && !network
-      ? getGetStartedProgress({
-          actor,
-          isHidden: settings?.getStartedHidden,
-          isEmailConfirmationOn: Boolean(email)
-        })
-      : null
+  // A Timeline with nobody else's post in it, not one a filter narrowed.
+  const mayGetStarted =
+    !settings?.getStartedHidden &&
+    !nextMaxStatusId &&
+    !network &&
+    showsOnlyOwnPosts(statuses, actor.id)
+  // Only for such a member who follows nobody yet: a follow still waiting for
+  // an answer, or one on Bluesky, is a follow too.
+  const hasOtherFollow =
+    mayGetStarted &&
+    actor.followingCount === 0 &&
+    ((await database.countSentFollowRequests({ actorId: actor.id })) > 0 ||
+      (blueskyAccount !== null &&
+        (await database.getBlueskyFollowTargetIds({ actorId: actor.id }))
+          .length > 0))
+  const getStarted = mayGetStarted
+    ? getGetStartedProgress({
+        actor,
+        hasOtherFollow,
+        isEmailConfirmationOn: Boolean(email)
+      })
+    : null
   return (
     <>
       {/* The seeder writes the mixed Home's offline cache; a filtered page
@@ -297,11 +310,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
             ) : null
           }
           postLineLimit={settings?.postLineLimit}
-          emptyState={
-            getStarted ? (
-              <LazyGetStarted actorId={actor.id} progress={getStarted} />
-            ) : undefined
-          }
+          getStarted={getStarted}
         />
       </div>
     </>

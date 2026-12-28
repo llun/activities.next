@@ -14,10 +14,15 @@ import {
 import type { GetStartedProgress } from './getStartedProgress'
 
 const mockHideGetStarted = vi.fn()
+const onHidden = vi.fn()
+let mockConnectionState = 'online'
 const router = { refresh: vi.fn() }
 
 vi.mock('@/lib/client', () => ({
   hideGetStarted: () => mockHideGetStarted()
+}))
+vi.mock('@/lib/client/connection', () => ({
+  getConnectionSnapshot: () => ({ state: mockConnectionState })
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => router }))
 
@@ -29,13 +34,15 @@ const nothingDone: GetStartedProgress = {
 }
 
 describe('GetStarted', () => {
-  // The module remembers the list for the life of the tab.
+  // The module remembers a return for the life of the tab.
   const loadGetStarted = async () => (await import('./GetStarted')).GetStarted
 
   beforeEach(() => {
     vi.resetModules()
     mockHideGetStarted.mockReset()
     router.refresh.mockReset()
+    onHidden.mockReset()
+    mockConnectionState = 'online'
   })
 
   afterEach(() => {
@@ -44,7 +51,7 @@ describe('GetStarted', () => {
 
   it('lists the steps under a heading, with the finished ones ticked', async () => {
     const GetStarted = await loadGetStarted()
-    render(<GetStarted actorId="actor-1" progress={nothingDone} />)
+    render(<GetStarted onHidden={onHidden} progress={nothingDone} />)
 
     const region = screen.getByRole('region', { name: 'Get started' })
     expect(
@@ -79,7 +86,7 @@ describe('GetStarted', () => {
   it('leaves the email step out where addresses are not confirmed', async () => {
     const GetStarted = await loadGetStarted()
     const { isEmailConfirmed: _omitted, ...progress } = nothingDone
-    render(<GetStarted actorId="actor-1" progress={progress} />)
+    render(<GetStarted onHidden={onHidden} progress={progress} />)
 
     expect(screen.queryByText(/Confirm your email/)).toBeNull()
   })
@@ -88,7 +95,7 @@ describe('GetStarted', () => {
     const GetStarted = await loadGetStarted()
     render(
       <GetStarted
-        actorId="actor-1"
+        onHidden={onHidden}
         progress={{ ...nothingDone, isFollowing: true }}
       />
     )
@@ -99,51 +106,63 @@ describe('GetStarted', () => {
     expect(screen.queryByRole('link', { name: 'Find people' })).toBeNull()
   })
 
-  it('hides for good, moving focus to the panel that replaces it', async () => {
+  it('reports a saved Hide', async () => {
     mockHideGetStarted.mockResolvedValue(true)
     const GetStarted = await loadGetStarted()
-    const { unmount } = render(
-      <GetStarted actorId="actor-1" progress={nothingDone} />
-    )
+    render(<GetStarted onHidden={onHidden} progress={nothingDone} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide this list' }))
 
-    const title = await screen.findByRole('heading', {
-      name: 'Your timeline is empty'
-    })
-    expect(screen.queryByText('Get started')).toBeNull()
-    expect(document.activeElement).toContainElement(title)
-
-    // Back mounts it with what the server said before.
-    unmount()
-    render(<GetStarted actorId="actor-1" progress={nothingDone} />)
-    expect(screen.queryByText('Get started')).toBeNull()
+    await waitFor(() => expect(onHidden).toHaveBeenCalledTimes(1))
   })
 
   it('stays and says so when hiding fails', async () => {
     mockHideGetStarted.mockRejectedValue(new TypeError('offline'))
     const GetStarted = await loadGetStarted()
-    render(<GetStarted actorId="actor-1" progress={nothingDone} />)
+    render(<GetStarted onHidden={onHidden} progress={nothingDone} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide this list' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't hide this list"
     )
-    expect(
-      screen.getByRole('heading', { name: 'Get started' })
-    ).toBeInTheDocument()
+    expect(onHidden).not.toHaveBeenCalled()
   })
 
-  it('asks the server again on a return, not on the first visit', async () => {
-    const GetStarted = await loadGetStarted()
-    const { unmount } = render(
-      <GetStarted actorId="actor-1" progress={nothingDone} />
-    )
-    expect(router.refresh).not.toHaveBeenCalled()
+  describe('coming back to the page', () => {
+    const leaveAndComeBack = async (comeBack: () => void) => {
+      const GetStarted = await loadGetStarted()
+      const { unmount } = render(
+        <GetStarted onHidden={onHidden} progress={nothingDone} />
+      )
+      expect(router.refresh).not.toHaveBeenCalled()
+      unmount()
+      comeBack()
+      render(<GetStarted onHidden={onHidden} progress={nothingDone} />)
+    }
+    const popTo = (path: string) => {
+      window.history.replaceState(null, '', path)
+      fireEvent.popState(window)
+    }
 
-    unmount()
-    render(<GetStarted actorId="actor-1" progress={nothingDone} />)
-    await waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1))
+    afterEach(() => {
+      window.history.replaceState(null, '', '/')
+    })
+
+    it('asks the server again after Back', async () => {
+      await leaveAndComeBack(() => popTo('/'))
+      expect(router.refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not after a link, which fetched the page anew', async () => {
+      await leaveAndComeBack(() => popTo('/explore'))
+      expect(router.refresh).not.toHaveBeenCalled()
+    })
+
+    it('does not while offline', async () => {
+      mockConnectionState = 'offline'
+      await leaveAndComeBack(() => popTo('/'))
+      expect(router.refresh).not.toHaveBeenCalled()
+    })
   })
 })

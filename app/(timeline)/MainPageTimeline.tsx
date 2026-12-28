@@ -11,6 +11,9 @@ import {
   useState
 } from 'react'
 
+import { LazyGetStarted } from '@/app/(timeline)/(home)/LazyGetStarted'
+import type { GetStartedProgress } from '@/app/(timeline)/(home)/getStartedProgress'
+import { showsOnlyOwnPosts } from '@/app/(timeline)/(home)/showsOnlyOwnPosts'
 import { type GetTimelineResult, getTimeline } from '@/lib/client'
 import {
   getConnectionSnapshot,
@@ -138,11 +141,23 @@ export interface MainPageTimelineProps {
   hasNetworkMenu?: boolean
   /**
    * Drawn in place of the default empty panel while the feed has no posts,
-   * also after a failed load (the offline shell's unsaved filtered feed, a
-   * new member's Get started list).
+   * also after a failed load (the offline shell's unsaved filtered feed).
    */
   emptyState?: ReactNode
+  /**
+   * A new member's steps, shown above the feed until somebody else's post is
+   * in it. Left out once the list is done or hidden.
+   */
+  getStarted?: GetStartedProgress | null
 }
+
+// Back shows the page as first fetched, so who hid the list is kept here for as
+// long as the tab lives.
+const hiddenGetStartedActorIds = new Set<string>()
+
+// Below `md`: the hairline a full-bleed feed starts under.
+const MOBILE_DIVIDER_CLASS =
+  'max-md:ml-[calc(50%_-_50vw)] max-md:h-px max-md:w-screen max-md:bg-border md:hidden'
 
 // All networks is the default view, so it is not in the address.
 const HOME_NETWORK_LINKS = [
@@ -254,7 +269,8 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   onUnauthorized,
   network,
   hasNetworkMenu = false,
-  emptyState
+  emptyState,
+  getStarted
 }) => {
   const offlineTimeline = homeOfflineTimelineKey(network)
   const openStatusPath = useOpenStatusPath()
@@ -1599,7 +1615,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   }, [refreshOnMount, refreshTimeline])
 
   // An empty feed has no post to poll from, so posts the server finds on a
-  // later render (GetStarted asks again on Back) are its first page.
+  // later render (GetStarted asks again on a return) are its first page.
   useEffect(() => {
     if (statuses.length > 0 && currentStatusesRef.current.length === 0) {
       void refreshTimeline({ automatic: true })
@@ -1684,6 +1700,33 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
       }
     }
   }, [])
+
+  const feedRef = useRef<HTMLElement>(null)
+  const [isGetStartedHidden, setIsGetStartedHidden] = useState(() =>
+    hiddenGetStartedActorIds.has(profile.id)
+  )
+  // A post written here ticks its step at once.
+  const getStartedProgress =
+    getStarted &&
+    !isGetStartedHidden &&
+    showsOnlyOwnPosts(currentStatuses, profile.id)
+      ? {
+          ...getStarted,
+          hasPosted: getStarted.hasPosted || currentStatuses.length > 0
+        }
+      : null
+  const showsGetStarted =
+    getStartedProgress !== null &&
+    !Object.values(getStartedProgress).every(Boolean)
+  const handleGetStartedHidden = () => {
+    hiddenGetStartedActorIds.add(profile.id)
+    setIsGetStartedHidden(true)
+    // The pressed button is gone: carry the focus to what comes after it.
+    if (feedRef.current) {
+      feedRef.current.tabIndex = -1
+      feedRef.current.focus()
+    }
+  }
 
   const showsEmptyState =
     currentStatuses.length === 0 &&
@@ -1781,14 +1824,29 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
 
       <div
         aria-hidden="true"
-        className="max-md:-mt-6 max-md:ml-[calc(50%_-_50vw)] max-md:h-px max-md:w-screen max-md:bg-border md:hidden"
+        className={cn('max-md:-mt-6', MOBILE_DIVIDER_CLASS)}
       />
+
+      {showsGetStarted ? (
+        <>
+          <LazyGetStarted
+            progress={getStartedProgress}
+            onHidden={handleGetStartedHidden}
+          />
+          {currentStatuses.length > 0 ? (
+            <div aria-hidden="true" className={MOBILE_DIVIDER_CLASS} />
+          ) : null}
+        </>
+      ) : null}
 
       {/* The section is pulled up (`-mt-6`) so a full-bleed feed meets the
           composer's divider. The empty panel is inset, not full-bleed, so it
           keeps the normal gap instead of sitting on the hairline (a margin on
           the panel itself would collapse into the section's). */}
-      <section className={cn(!showsEmptyState && 'max-md:-mt-6')}>
+      <section
+        ref={feedRef}
+        className={cn('outline-none', !showsEmptyState && 'max-md:-mt-6')}
+      >
         {currentStatuses.length > 0 ? (
           <TimelineFeed
             host={host}
@@ -1814,11 +1872,11 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
         ) : isLoadingMoreStatuses || isRefreshing ? (
           <div role="status">
             <span className="sr-only">Loading timeline</span>
-            <PostListSkeleton />
+            {showsGetStarted ? null : <PostListSkeleton />}
           </div>
         ) : emptyState ? (
           emptyState
-        ) : fetchError ? null : (
+        ) : fetchError || showsGetStarted ? null : (
           <TimelineEmpty isFollowing={profile.followingCount > 0} />
         )}
         {hasMoreStatuses && (
