@@ -20,6 +20,7 @@ describe('client directMessages module', () => {
       await expect(
         createDirectMessage({
           currentActorId: 'https://local.example/users/me',
+          idempotencyKey: 'key-1',
           message: '   ',
           recipients: [
             {
@@ -36,6 +37,7 @@ describe('client directMessages module', () => {
       await expect(
         createDirectMessage({
           currentActorId: 'https://local.example/users/me',
+          idempotencyKey: 'key-1',
           message: 'hello',
           recipients: []
         })
@@ -61,6 +63,7 @@ describe('client directMessages module', () => {
 
       const result = await createDirectMessage({
         currentActorId: 'https://local.example/users/me',
+        idempotencyKey: 'key-1',
         message: 'Hello Ada',
         recipients: [recipient]
       })
@@ -75,7 +78,9 @@ describe('client directMessages module', () => {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Accept: 'application/json'
+            Accept: 'application/json',
+            'Idempotency-Key': 'key-1',
+            'Activities-Expected-Actor': 'https://local.example/users/me'
           },
           body: JSON.stringify({
             status: '@ada@example.com Hello Ada',
@@ -118,7 +123,11 @@ describe('client directMessages module', () => {
         >
       ) => {
         fetchMock.mockResponseOnce(JSON.stringify({ uri: 'sent' }))
-        await createDirectMessage({ ...params, currentActorId: ME })
+        await createDirectMessage({
+          ...params,
+          currentActorId: ME,
+          idempotencyKey: 'key-1'
+        })
         const body = JSON.parse(fetchMock.mock.lastCall?.[1]?.body as string)
         expect(body).toMatchObject({
           visibility: 'direct',
@@ -188,6 +197,7 @@ describe('client directMessages module', () => {
       await expect(
         createDirectMessage({
           currentActorId: 'https://local.example/users/me',
+          idempotencyKey: 'key-1',
           message: 'hello',
           recipients: [{ id: 'acc-1', username: 'ada' } as MastodonAccount]
         })

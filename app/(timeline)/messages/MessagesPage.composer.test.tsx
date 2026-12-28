@@ -10,6 +10,8 @@ import {
   getConversations,
   searchAccounts
 } from '@/lib/client'
+import { ApiRequestError } from '@/lib/client/http'
+import { EXPECTED_ACTOR_MISMATCH_ERROR } from '@/lib/services/statuses/expectedActor'
 import { createDeferred } from '@/lib/testing/deferred'
 
 import {
@@ -219,8 +221,124 @@ describe('MessagesPage composer', () => {
         message: 'For Bea',
         recipients: bea.accounts,
         replyStatus: expect.objectContaining({ id: 'last-second' }),
-        currentActorId: currentActor.id
+        currentActorId: currentActor.id,
+        idempotencyKey: expect.any(String)
       })
+    })
+
+    it('sends New while another conversation is open without moving the reader', async () => {
+      const send = createDeferred<{ uri: string }>()
+      vi.mocked(createDirectMessage).mockReturnValueOnce(send.promise)
+      vi.mocked(getConversations).mockResolvedValue({
+        conversations: [
+          { ...conversation({ id: 'third', participantName: 'Cat' }) },
+          ada
+        ]
+      })
+      renderMessagesPage([ada])
+      await settle()
+      await sendNewMessageToCat()
+      open('Ada')
+      type('For Ada')
+      await act(async () => send.resolve({ uri: 'last-third' }))
+
+      expect(screen.getByRole('heading', { name: 'Ada' })).toBeInTheDocument()
+      expect(messageBox()).toHaveValue('For Ada')
+      fireEvent.click(screen.getByRole('button', { name: 'New' }))
+      expect(messageBox()).toHaveValue('')
+      expect(screen.queryByRole('button', { name: 'Remove Cat' })).toBeNull()
+    })
+
+    it('says plainly that the profile changed in another tab, and keeps the text', async () => {
+      vi.mocked(createDirectMessage).mockRejectedValue(
+        new ApiRequestError(EXPECTED_ACTOR_MISMATCH_ERROR, 409)
+      )
+      renderMessagesPage([ada])
+      await settle()
+      type('For Ada')
+      pressEnter()
+      await settle()
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'You switched profile in another tab, so your message was not sent. Switch back to @me there'
+      )
+      expect(messageBox()).toHaveValue('For Ada')
+    })
+
+    const sentKeys = () =>
+      vi
+        .mocked(createDirectMessage)
+        .mock.calls.map(([{ idempotencyKey }]) => idempotencyKey)
+
+    it.each([
+      ['a 503', new ApiRequestError('Saved, not sent', 503)],
+      ['a lost answer', new TypeError('Failed to fetch')]
+    ])(
+      'does not claim "not sent" after %s and tries again with the same key',
+      async (_name, failure) => {
+        vi.mocked(createDirectMessage).mockRejectedValueOnce(failure)
+        renderMessagesPage([ada])
+        await settle()
+        type('For Ada')
+        pressEnter()
+        await settle()
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'We could not confirm that your message was sent. Trying again will not send it twice.'
+        )
+
+        // A refusal of the second try says nothing about the first.
+        vi.mocked(createDirectMessage).mockRejectedValueOnce(
+          new ApiRequestError('Unauthorized', 401)
+        )
+        pressEnter()
+        await settle()
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'We could not confirm'
+        )
+
+        pressEnter()
+        await settle()
+        expect(messageBox()).toHaveValue('')
+        const [first, second, third] = sentKeys()
+        expect([second, third]).toEqual([first, first])
+
+        type('For Ada')
+        pressEnter()
+        await settle()
+        expect(sentKeys()[3]).not.toBe(first)
+      }
+    )
+
+    it('takes a new key, and drops the notice, once the text changes', async () => {
+      vi.mocked(createDirectMessage).mockRejectedValueOnce(
+        new ApiRequestError('Saved, not sent', 503)
+      )
+      renderMessagesPage([ada])
+      await settle()
+      type('For Ada')
+      pressEnter()
+      await settle()
+      type('For Ada!')
+      expect(screen.queryByRole('alert')).toBeNull()
+      pressEnter()
+      await settle()
+      const [first, second] = sentKeys()
+      expect(second).not.toBe(first)
+    })
+
+    it('lets go of a message a check kept back, which the server now has', async () => {
+      vi.mocked(createDirectMessage).mockRejectedValue(
+        new ApiRequestError('Your post is saved, but…', 422, undefined, {
+          held_post: { id: '1', state: 'held' }
+        })
+      )
+      renderMessagesPage([ada])
+      await settle()
+      type('For Ada')
+      pressEnter()
+      await settle()
+      expect(messageBox()).toHaveValue('')
+      expect(screen.getByRole('alert')).toHaveTextContent('Your post is saved')
     })
 
     it('keeps the text of a send that failed and names it from another conversation', async () => {
@@ -231,7 +349,7 @@ describe('MessagesPage composer', () => {
       type('For Ada')
       pressEnter()
       open('Bea')
-      await act(async () => send.reject(new Error('boom')))
+      await act(async () => send.reject(new ApiRequestError('Forbidden', 403)))
 
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Your message to Ada was not sent.'

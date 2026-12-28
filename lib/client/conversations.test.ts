@@ -9,6 +9,8 @@ import {
 
 enableFetchMocks()
 
+const ACTOR = 'https://llun.test/users/me'
+
 describe('client conversations module', () => {
   beforeEach(() => {
     fetchMock.resetMocks()
@@ -36,14 +38,17 @@ describe('client conversations module', () => {
         { status: 200 }
       )
 
-      const result = await getConversations()
+      const result = await getConversations({ expectedActorId: ACTOR })
 
       expect(result).toEqual({ conversations: mockConversations })
       expect(fetchMock).toHaveBeenCalledWith(
         'https://llun.test/api/v1/conversations?format=activities_next',
         expect.objectContaining({
           method: 'GET',
-          headers: { Accept: 'application/json' }
+          headers: {
+            Accept: 'application/json',
+            'Activities-Expected-Actor': ACTOR
+          }
         })
       )
     })
@@ -54,6 +59,7 @@ describe('client conversations module', () => {
       })
 
       const result = await getConversations({
+        expectedActorId: ACTOR,
         limit: 25,
         maxId: 'max-123',
         minId: 'min-456'
@@ -64,7 +70,10 @@ describe('client conversations module', () => {
         'https://llun.test/api/v1/conversations?format=activities_next&limit=25&max_id=max-123&min_id=min-456',
         expect.objectContaining({
           method: 'GET',
-          headers: { Accept: 'application/json' }
+          headers: {
+            Accept: 'application/json',
+            'Activities-Expected-Actor': ACTOR
+          }
         })
       )
     })
@@ -72,13 +81,15 @@ describe('client conversations module', () => {
     it('rejects when the response is not ok, so a failure never reads as no conversations', async () => {
       fetchMock.mockResponseOnce('Server error', { status: 500 })
 
-      await expect(getConversations()).rejects.toMatchObject({ status: 500 })
+      await expect(
+        getConversations({ expectedActorId: ACTOR })
+      ).rejects.toMatchObject({ status: 500 })
     })
 
     it('returns empty array when response json does not contain conversations property', async () => {
       fetchMock.mockResponseOnce(JSON.stringify({}), { status: 200 })
 
-      const result = await getConversations()
+      const result = await getConversations({ expectedActorId: ACTOR })
 
       expect(result).toEqual({ conversations: [] })
     })
@@ -99,6 +110,7 @@ describe('client conversations module', () => {
       )
 
       const result = await getConversationStatuses({
+        expectedActorId: ACTOR,
         conversationId: 'conv-123'
       })
 
@@ -110,7 +122,10 @@ describe('client conversations module', () => {
         'https://llun.test/api/v1/conversations/conv-123/statuses?format=activities_next',
         expect.objectContaining({
           method: 'GET',
-          headers: { Accept: 'application/json' }
+          headers: {
+            Accept: 'application/json',
+            'Activities-Expected-Actor': ACTOR
+          }
         })
       )
     })
@@ -125,6 +140,7 @@ describe('client conversations module', () => {
       )
 
       const result = await getConversationStatuses({
+        expectedActorId: ACTOR,
         conversationId: 'conv-123',
         maxStatusId: 'max-1',
         minStatusId: 'min-1',
@@ -139,7 +155,10 @@ describe('client conversations module', () => {
         'https://llun.test/api/v1/conversations/conv-123/statuses?format=activities_next&max_id=max-1&min_id=min-1&limit=10',
         expect.objectContaining({
           method: 'GET',
-          headers: { Accept: 'application/json' }
+          headers: {
+            Accept: 'application/json',
+            'Activities-Expected-Actor': ACTOR
+          }
         })
       )
     })
@@ -148,7 +167,10 @@ describe('client conversations module', () => {
       fetchMock.mockResponseOnce('Not found', { status: 404 })
 
       await expect(
-        getConversationStatuses({ conversationId: 'conv-404' })
+        getConversationStatuses({
+          expectedActorId: ACTOR,
+          conversationId: 'conv-404'
+        })
       ).rejects.toMatchObject({ status: 404 })
     })
 
@@ -156,7 +178,11 @@ describe('client conversations module', () => {
       fetchMock.mockResponseOnce(JSON.stringify({}), { status: 200 })
       const { signal } = new AbortController()
 
-      await getConversationStatuses({ conversationId: 'conv-123', signal })
+      await getConversationStatuses({
+        expectedActorId: ACTOR,
+        conversationId: 'conv-123',
+        signal
+      })
 
       expect(fetchMock).toHaveBeenCalledWith(
         expect.any(String),
@@ -168,6 +194,7 @@ describe('client conversations module', () => {
       fetchMock.mockResponseOnce(JSON.stringify({}), { status: 200 })
 
       const result = await getConversationStatuses({
+        expectedActorId: ACTOR,
         conversationId: 'conv-123'
       })
 
@@ -184,14 +211,20 @@ describe('client conversations module', () => {
         status: 200
       })
 
-      const ok = await markConversationRead({ conversationId: 'conv-1' })
+      const ok = await markConversationRead({
+        expectedActorId: ACTOR,
+        conversationId: 'conv-1'
+      })
 
       expect(ok).toBe(true)
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/conversations/conv-1/read',
         expect.objectContaining({
           method: 'POST',
-          headers: { Accept: 'application/json' }
+          headers: {
+            Accept: 'application/json',
+            'Activities-Expected-Actor': ACTOR
+          }
         })
       )
     })
@@ -199,7 +232,10 @@ describe('client conversations module', () => {
     it('returns false when response is not ok', async () => {
       fetchMock.mockResponseOnce('Internal server error', { status: 500 })
 
-      const ok = await markConversationRead({ conversationId: 'conv-1' })
+      const ok = await markConversationRead({
+        expectedActorId: ACTOR,
+        conversationId: 'conv-1'
+      })
 
       expect(ok).toBe(false)
     })
@@ -211,14 +247,20 @@ describe('client conversations module', () => {
         status: 200
       })
 
-      const ok = await hideConversation({ conversationId: 'conv-2' })
+      const ok = await hideConversation({
+        expectedActorId: ACTOR,
+        conversationId: 'conv-2'
+      })
 
       expect(ok).toBe(true)
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/conversations/conv-2',
         expect.objectContaining({
           method: 'DELETE',
-          headers: { Accept: 'application/json' }
+          headers: {
+            Accept: 'application/json',
+            'Activities-Expected-Actor': ACTOR
+          }
         })
       )
     })
@@ -226,7 +268,10 @@ describe('client conversations module', () => {
     it('returns false when response is not ok', async () => {
       fetchMock.mockResponseOnce('Forbidden', { status: 403 })
 
-      const ok = await hideConversation({ conversationId: 'conv-2' })
+      const ok = await hideConversation({
+        expectedActorId: ACTOR,
+        conversationId: 'conv-2'
+      })
 
       expect(ok).toBe(false)
     })

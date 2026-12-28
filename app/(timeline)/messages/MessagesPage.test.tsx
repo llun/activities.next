@@ -242,6 +242,7 @@ describe('MessagesPage', () => {
 
     await waitFor(() => {
       expect(getConversationStatuses).toHaveBeenCalledWith({
+        expectedActorId: currentActor.id,
         conversationId: 'first',
         limit: 40
       })
@@ -543,7 +544,8 @@ describe('MessagesPage', () => {
         message: 'Line one',
         recipients: [expect.objectContaining({ display_name: 'Ada' })],
         replyStatus: expect.objectContaining({ id: 'last-first' }),
-        currentActorId: currentActor.id
+        currentActorId: currentActor.id,
+        idempotencyKey: expect.any(String)
       })
     })
   })

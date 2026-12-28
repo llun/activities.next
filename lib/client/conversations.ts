@@ -1,14 +1,25 @@
+import { EXPECTED_ACTOR_HEADER } from '@/lib/services/statuses/expectedActor'
 import type { DirectConversation } from '@/lib/types/database/operations'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 
 import { throwApiError } from './http'
 
+interface AsActor {
+  /** The profile the page shows: signed in as another one, the server answers 409. */
+  expectedActorId: string
+}
+
+const headersFor = (expectedActorId: string) => ({
+  Accept: 'application/json',
+  [EXPECTED_ACTOR_HEADER]: expectedActorId
+})
+
 export type DirectConversationView = DirectConversation & {
   accounts: MastodonAccount[]
 }
 
-export interface GetConversationsParams {
+export interface GetConversationsParams extends AsActor {
   limit?: number
   maxId?: string
   minId?: string
@@ -21,8 +32,9 @@ export interface GetConversationsResult {
 export const getConversations = async ({
   limit,
   maxId,
-  minId
-}: GetConversationsParams = {}): Promise<GetConversationsResult> => {
+  minId,
+  expectedActorId
+}: GetConversationsParams): Promise<GetConversationsResult> => {
   const url = new URL(`${window.origin}/api/v1/conversations`)
   url.searchParams.set('format', 'activities_next')
   if (limit !== undefined) url.searchParams.set('limit', `${limit}`)
@@ -31,7 +43,7 @@ export const getConversations = async ({
 
   const response = await fetch(url.toString(), {
     method: 'GET',
-    headers: { Accept: 'application/json' }
+    headers: headersFor(expectedActorId)
   })
   if (!response.ok) {
     return throwApiError(response, 'Failed to load conversations')
@@ -41,7 +53,7 @@ export const getConversations = async ({
   return { conversations: data.conversations ?? [] }
 }
 
-export interface GetConversationStatusesParams {
+export interface GetConversationStatusesParams extends AsActor {
   conversationId: string
   maxStatusId?: string
   minStatusId?: string
@@ -59,7 +71,8 @@ export const getConversationStatuses = async ({
   maxStatusId,
   minStatusId,
   limit,
-  signal
+  signal,
+  expectedActorId
 }: GetConversationStatusesParams): Promise<GetConversationStatusesResult> => {
   const url = new URL(
     `${window.origin}/api/v1/conversations/${conversationId}/statuses`
@@ -71,7 +84,7 @@ export const getConversationStatuses = async ({
 
   const response = await fetch(url.toString(), {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: headersFor(expectedActorId),
     signal
   })
   if (!response.ok) return throwApiError(response, 'Failed to load messages')
@@ -83,30 +96,32 @@ export const getConversationStatuses = async ({
   }
 }
 
-export interface MarkConversationReadParams {
+export interface MarkConversationReadParams extends AsActor {
   conversationId: string
 }
 
 export const markConversationRead = async ({
-  conversationId
+  conversationId,
+  expectedActorId
 }: MarkConversationReadParams): Promise<boolean> => {
   const response = await fetch(`/api/v1/conversations/${conversationId}/read`, {
     method: 'POST',
-    headers: { Accept: 'application/json' }
+    headers: headersFor(expectedActorId)
   })
   return response.ok
 }
 
-export interface HideConversationParams {
+export interface HideConversationParams extends AsActor {
   conversationId: string
 }
 
 export const hideConversation = async ({
-  conversationId
+  conversationId,
+  expectedActorId
 }: HideConversationParams): Promise<boolean> => {
   const response = await fetch(`/api/v1/conversations/${conversationId}`, {
     method: 'DELETE',
-    headers: { Accept: 'application/json' }
+    headers: headersFor(expectedActorId)
   })
   return response.ok
 }

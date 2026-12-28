@@ -9,13 +9,14 @@ import { headerHost } from '@/lib/services/guards/headerHost'
 import { getClientStatusCursors } from '@/lib/services/mastodon/clientCursor'
 import { getMastodonStatuses } from '@/lib/services/mastodon/getMastodonStatus'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
+import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { TimelineFormat } from '@/lib/services/timelines/const'
 import { normalizeTimelineLimit } from '@/lib/services/timelines/getFilteredTimelinePage'
 import { Scope } from '@/lib/types/database/operations'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { HttpMethod } from '@/lib/utils/http-headers'
-import { apiResponse, defaultOptions } from '@/lib/utils/response'
+import { ERROR_404, apiResponse, defaultOptions } from '@/lib/utils/response'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
@@ -35,6 +36,12 @@ export const GET = traceApiRoute(
       Scope.enum['read:statuses']
     ],
     async (req, { database, currentActor, params }) => {
+      const actorMismatch = expectedActorMismatchResponse(
+        req,
+        currentActor.id,
+        CORS_HEADERS
+      )
+      if (actorMismatch) return actorMismatch
       const { id } = await params
       const url = new URL(req.url)
       const limit = normalizeTimelineLimit(
@@ -81,6 +88,22 @@ export const GET = traceApiRoute(
           maxStatusId: cursor
         })
         if (batch.length === 0) {
+          // An empty first page is an empty conversation or none of the
+          // caller's: not theirs, or hidden.
+          if (
+            iteration === 0 &&
+            !(await database.getDirectConversation({
+              actorId: currentActor.id,
+              conversationId: id
+            }))
+          ) {
+            return apiResponse({
+              req,
+              allowedMethods: CORS_HEADERS,
+              data: ERROR_404,
+              responseStatusCode: 404
+            })
+          }
           exhausted = true
           break
         }

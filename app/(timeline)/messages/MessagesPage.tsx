@@ -34,7 +34,11 @@ import type {
   DirectConversationView,
   GetConversationStatusesResult
 } from '@/lib/client'
-import { ApiRequestError } from '@/lib/client/http'
+import {
+  ApiRequestError,
+  getHeldPost,
+  isActorMismatchError
+} from '@/lib/client/http'
 import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { PageHeader } from '@/lib/components/page-header'
@@ -57,6 +61,7 @@ import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import { cn } from '@/lib/utils'
 import { isImeKeyDown } from '@/lib/utils/isImeKeyDown'
+import { generatePublicId } from '@/lib/utils/publicId'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 import { MessageBubble } from './MessageBubble'
@@ -76,6 +81,16 @@ interface MessagesPageProps {
   initialHasMoreConversations?: boolean
 }
 
+// `unconfirmed`: the server may have the message; only its own key can tell.
+type SendFailure = 'failed' | 'unconfirmed' | 'profile-changed'
+
+interface SendAttempt {
+  key: string
+  /** What the key stands for: the text, who it goes to and what it answers. */
+  content: string
+  isUnconfirmed: boolean
+}
+
 interface ConversationPreviewCacheEntry {
   key: string
   preview: string
@@ -89,11 +104,28 @@ const LOAD_MORE_CONVERSATIONS_ERROR = 'Could not load more conversations'
 const MARK_READ_ERROR = 'Could not mark conversation as read'
 const SEARCH_ERROR = 'Could not search for account'
 const HIDE_ERROR = 'Could not hide conversation'
+const PROFILE_CHANGED_ERROR =
+  "You switched profile in another tab. Switch back there, or reload to see that profile's messages."
 const SENT_NOT_REFRESHED_ERROR =
   'Message sent, but could not load your conversations'
 
 // The draft of a message to someone new, beside one draft per conversation id.
 const NEW_MESSAGE_DRAFT = 'new'
+
+// No answer, a 5xx or "still being processed" leaves open whether the message
+// was kept. After one of those only a 410 (it was kept, then deleted) settles
+// it; every other refusal says nothing about the first try.
+const getSendFailure = (
+  error: unknown,
+  wasUnconfirmed: boolean
+): SendFailure => {
+  if (isActorMismatchError(error)) return 'profile-changed'
+  if (!(error instanceof ApiRequestError)) return 'unconfirmed'
+  if (error.status === 410) return 'failed'
+  return wasUnconfirmed || error.status >= 500 || error.status === 409
+    ? 'unconfirmed'
+    : 'failed'
+}
 // How far the end of the thread may be off screen and still count as read to
 // the end.
 const THREAD_END_SLACK_PX = 48
@@ -258,7 +290,9 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     Record<string, Pick<DirectConversationView, 'accounts' | 'lastStatus'>>
   >({})
   const [sendingDraftKeys, setSendingDraftKeys] = useState<string[]>([])
-  const [failedDraftKeys, setFailedDraftKeys] = useState<string[]>([])
+  const [sendFailures, setSendFailures] = useState<Record<string, SendFailure>>(
+    {}
+  )
   const [isResolvingRecipient, setResolvingRecipient] = useState(false)
   const [isThreadLoading, setThreadLoading] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] = useState(false)
@@ -295,6 +329,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   const latestConversationsRequestIdRef = useRef(0)
   // The last message that sent the list to look for new participants.
   const checkedParticipantsStatusIdRef = useRef<string | null>(null)
+  const sendAttemptsRef = useRef(new Map<string, SendAttempt>())
   const sendingDraftKeysRef = useRef(new Set<string>())
   const messageInputRef = useRef<HTMLTextAreaElement | null>(null)
   const refocusMessageInputRef = useRef(false)
@@ -412,8 +447,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       }
       // Seen in the conversation being left; its text stays there.
       const leftDraftKey = selectedConversationIdRef.current
-      setFailedDraftKeys((keys) =>
-        keys.filter((key) => key !== (leftDraftKey ?? NEW_MESSAGE_DRAFT))
+      setSendFailures(
+        ({ [leftDraftKey ?? NEW_MESSAGE_DRAFT]: _seen, ...others }) => others
       )
       latestThreadRequestIdRef.current += 1
       loadedConversationIdRef.current = null
@@ -439,7 +474,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     const requestId = latestConversationsRequestIdRef.current + 1
     latestConversationsRequestIdRef.current = requestId
     const result = await getConversations({
-      limit: INITIAL_CONVERSATIONS_LIMIT + 1
+      limit: INITIAL_CONVERSATIONS_LIMIT + 1,
+      expectedActorId: currentActor.id
     })
     const newest = result.conversations.slice(0, INITIAL_CONVERSATIONS_LIMIT)
     if (latestConversationsRequestIdRef.current !== requestId) return newest
@@ -456,7 +492,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       (hadMore) => hasOlder && (kept.length === 0 || hadMore)
     )
     return newest
-  }, [])
+  }, [currentActor.id])
 
   // Puts the newest page of a conversation on screen without moving the reader:
   // the thread follows new messages only when its end is already on screen.
@@ -476,6 +512,9 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       const arrived = isUpdate
         ? getArrivedStatuses(loaded.statuses, page.statuses, currentActor.id)
         : []
+      // Nothing to show is never a reason to take a thread away while it is
+      // being read.
+      if (isUpdate && !page.statuses.length && loaded.statuses.length) return
       const next = isUpdate ? mergeNewestPage(loaded, page) : page
       loadedConversationIdRef.current = conversationId
 
@@ -547,13 +586,18 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       try {
         const result = await getConversationStatuses({
           conversationId,
-          limit: THREAD_PAGE_LIMIT
+          limit: THREAD_PAGE_LIMIT,
+          expectedActorId: currentActor.id
         })
         if (latestThreadRequestIdRef.current !== requestId) return
         applyNewestPage(conversationId, result, { stayAtEnd: options.silent })
-      } catch (_error) {
+      } catch (error) {
         if (latestThreadRequestIdRef.current === requestId) {
-          setError(LOAD_THREAD_ERROR)
+          setError(
+            isActorMismatchError(error)
+              ? PROFILE_CHANGED_ERROR
+              : LOAD_THREAD_ERROR
+          )
         }
       } finally {
         if (pendingThreadRequestIdRef.current === requestId) {
@@ -564,7 +608,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         }
       }
     },
-    [applyNewestPage]
+    [applyNewestPage, currentActor.id]
   )
 
   const refreshThread = useCallback(
@@ -575,16 +619,26 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       const result = await getConversationStatuses({
         conversationId,
         limit: THREAD_PAGE_LIMIT,
-        signal
+        signal,
+        expectedActorId: currentActor.id
+      }).catch((error: unknown) => {
+        if (!signal.aborted && isActorMismatchError(error)) {
+          setError(PROFILE_CHANGED_ERROR)
+        }
+        throw error
       })
       // Dropped when the thread was changed, loaded or paged meanwhile.
       if (signal.aborted || latestThreadRequestIdRef.current !== requestId) {
         return
       }
       applyNewestPage(conversationId, result)
-      setError((current) => (current === LOAD_THREAD_ERROR ? null : current))
+      setError((current) =>
+        current === LOAD_THREAD_ERROR || current === PROFILE_CHANGED_ERROR
+          ? null
+          : current
+      )
     },
-    [applyNewestPage]
+    [applyNewestPage, currentActor.id]
   )
 
   useEffect(() => {
@@ -667,7 +721,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       const result = await getConversationStatuses({
         conversationId: selectedConversationId,
         maxStatusId: nextMaxStatusId,
-        limit: THREAD_PAGE_LIMIT
+        limit: THREAD_PAGE_LIMIT,
+        expectedActorId: currentActor.id
       })
       if (latestThreadRequestIdRef.current !== requestId) {
         if (pendingOlderScrollAnchorRef.current?.requestId === requestId) {
@@ -707,7 +762,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         setLoadingMoreStatuses(false)
       }
     }
-  }, [nextMaxStatusId, selectedConversationId, threadStatuses])
+  }, [currentActor.id, nextMaxStatusId, selectedConversationId, threadStatuses])
 
   useEffect(() => {
     selectedConversationIdRef.current = selectedConversationId
@@ -791,7 +846,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       )
     }
 
-    void markConversationRead({ conversationId })
+    void markConversationRead({
+      conversationId,
+      expectedActorId: currentActor.id
+    })
       .then((markedRead) => {
         if (!isLatestRequest()) return
         if (markedRead) {
@@ -808,7 +866,12 @@ export const MessagesPage: FC<MessagesPageProps> = ({
           setReadRetryNonce((nonce) => nonce + 1)
         }
       })
-  }, [selectedConversation?.unread, selectedConversationId, readRetryNonce])
+  }, [
+    currentActor.id,
+    selectedConversation?.unread,
+    selectedConversationId,
+    readRetryNonce
+  ])
 
   const loadMoreConversations = useCallback(async () => {
     const oldestConversation =
@@ -819,7 +882,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     try {
       const result = await getConversations({
         limit: LOAD_MORE_CONVERSATIONS_LIMIT + 1,
-        maxId: oldestConversation.id
+        maxId: oldestConversation.id,
+        expectedActorId: currentActor.id
       })
       const fetchedConversations = result.conversations.slice(
         0,
@@ -842,7 +906,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     } finally {
       setLoadingMoreConversations(false)
     }
-  }, [currentConversations])
+  }, [currentActor.id, currentConversations])
 
   const runRecipientSearch = useCallback(
     async (value: string, options: { showNotFoundError?: boolean } = {}) => {
@@ -926,24 +990,39 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     runRecipientSearch
   ])
 
-  const selectRecipient = useCallback((account: MastodonAccount) => {
-    latestRecipientSearchRequestIdRef.current += 1
-    setResolvingRecipient(false)
-    setSelectedRecipients((previousRecipients) => {
-      if (previousRecipients.some((item) => item.id === account.id)) {
-        return previousRecipients
-      }
-      return [...previousRecipients, account]
-    })
-    setRecipientSearchResults([])
-    setRecipientQuery('')
-  }, [])
+  // A failure is about the message as it was; changed, it is another one.
+  const clearNewMessageFailure = useCallback(
+    () =>
+      setSendFailures(({ [NEW_MESSAGE_DRAFT]: _failure, ...others }) => others),
+    []
+  )
 
-  const removeRecipient = useCallback((accountId: string) => {
-    setSelectedRecipients((previousRecipients) =>
-      previousRecipients.filter((account) => account.id !== accountId)
-    )
-  }, [])
+  const selectRecipient = useCallback(
+    (account: MastodonAccount) => {
+      clearNewMessageFailure()
+      latestRecipientSearchRequestIdRef.current += 1
+      setResolvingRecipient(false)
+      setSelectedRecipients((previousRecipients) => {
+        if (previousRecipients.some((item) => item.id === account.id)) {
+          return previousRecipients
+        }
+        return [...previousRecipients, account]
+      })
+      setRecipientSearchResults([])
+      setRecipientQuery('')
+    },
+    [clearNewMessageFailure]
+  )
+
+  const removeRecipient = useCallback(
+    (accountId: string) => {
+      clearNewMessageFailure()
+      setSelectedRecipients((previousRecipients) =>
+        previousRecipients.filter((account) => account.id !== accountId)
+      )
+    },
+    [clearNewMessageFailure]
+  )
 
   const startNewConversation = useCallback(() => {
     setComposing(true)
@@ -958,7 +1037,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
 
   const hideSelectedConversation = useCallback(
     async (conversationId: string) => {
-      const hidden = await hideConversation({ conversationId })
+      const hidden = await hideConversation({
+        conversationId,
+        expectedActorId: currentActor.id
+      })
       if (!hidden) {
         setError(HIDE_ERROR)
         return
@@ -975,14 +1057,18 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         return nextConversations
       })
     },
-    [selectConversation]
+    [currentActor.id, selectConversation]
   )
 
   const releaseReplyTarget = (conversationId: string) =>
     setReplyTargets(({ [conversationId]: _released, ...others }) => others)
 
+  const clearSendFailure = () =>
+    setSendFailures(({ [draftKey]: _failure, ...others }) => others)
+
   const changeMessage = (text: string) => {
     setDrafts((previous) => ({ ...previous, [draftKey]: text }))
+    clearSendFailure()
     if (!selectedConversation) return
     if (!text) {
       releaseReplyTarget(selectedConversation.id)
@@ -1010,31 +1096,58 @@ export const MessagesPage: FC<MessagesPageProps> = ({
 
     sendingDraftKeysRef.current.add(draftKey)
     setSendingDraftKeys((keys) => [...keys, draftKey])
-    setFailedDraftKeys((keys) => keys.filter((key) => key !== draftKey))
+    clearSendFailure()
     const finishSending = () => {
       sendingDraftKeysRef.current.delete(draftKey)
       setSendingDraftKeys((keys) => keys.filter((key) => key !== draftKey))
     }
     const clearDraft = () => {
+      sendAttemptsRef.current.delete(draftKey)
       setDrafts(({ [draftKey]: _sent, ...others }) => others)
       releaseReplyTarget(draftKey)
     }
+
+    const replyStatus = selectedConversation?.lastStatus
+    const content = JSON.stringify([
+      message,
+      composerRecipients.map(({ id }) => id),
+      replyStatus?.id
+    ])
+    const previousAttempt = sendAttemptsRef.current.get(draftKey)
+    const attempt: SendAttempt =
+      previousAttempt?.content === content
+        ? previousAttempt
+        : { key: generatePublicId(), content, isUnconfirmed: false }
+    sendAttemptsRef.current.set(draftKey, attempt)
 
     let sentStatus: Awaited<ReturnType<typeof createDirectMessage>>
     try {
       sentStatus = await createDirectMessage({
         message,
         recipients: composerRecipients,
-        replyStatus: selectedConversation?.lastStatus,
-        currentActorId: currentActor.id
+        replyStatus,
+        currentActorId: currentActor.id,
+        idempotencyKey: attempt.key
       })
     } catch (error) {
-      // What it answers is gone: the next try answers the latest message.
-      if (error instanceof ApiRequestError && error.status === 404) {
-        releaseReplyTarget(draftKey)
-      }
-      setFailedDraftKeys((keys) => [...keys, draftKey])
       finishSending()
+      // Kept back by a check: the server has it now, so sending it again would
+      // make a second one.
+      if (error instanceof ApiRequestError && getHeldPost(error)) {
+        clearDraft()
+        if (!selectedConversation) setSelectedRecipients([])
+        setError(error.message)
+        return
+      }
+      const failure = getSendFailure(error, attempt.isUnconfirmed)
+      if (failure === 'unconfirmed') attempt.isUnconfirmed = true
+      if (error instanceof ApiRequestError) {
+        // The kept message was deleted, and its key with it.
+        if (error.status === 410) sendAttemptsRef.current.delete(draftKey)
+        // What it answers may be gone: the next try answers the latest message.
+        if (error.status === 404) releaseReplyTarget(draftKey)
+      }
+      setSendFailures((failures) => ({ ...failures, [draftKey]: failure }))
       return
     }
 
@@ -1144,18 +1257,32 @@ export const MessagesPage: FC<MessagesPageProps> = ({
 
   // A message that did not send is named by who it was for, wherever the reader
   // is now; in its own conversation the text beside it says the rest.
-  const failedDraftKey = failedDraftKeys.includes(draftKey)
+  const failedDraftKey = sendFailures[draftKey]
     ? draftKey
-    : failedDraftKeys[0]
-  const failedConversation = currentConversations.find(
-    (conversation) => conversation.id === failedDraftKey
-  )
-  const failedElsewhereTitle = failedConversation
-    ? `Your message to ${conversationTitle(failedConversation)} was not sent. The text is still there.`
-    : 'Your new message was not sent. The text is still there, under New.'
+    : Object.keys(sendFailures)[0]
+  const sendFailure = failedDraftKey ? sendFailures[failedDraftKey] : undefined
+  const getFailedMessageName = () => {
+    if (failedDraftKey === NEW_MESSAGE_DRAFT) return 'Your new message'
+    const conversation = currentConversations.find(
+      ({ id }) => id === failedDraftKey
+    )
+    return conversation
+      ? `Your message to ${conversationTitle(conversation)}`
+      : 'Your message in a conversation that is no longer in your list'
+  }
+  const failedElsewhereTitle =
+    sendFailure === 'unconfirmed'
+      ? `${getFailedMessageName()} may not have been sent. We could not confirm it. Trying again there will not send it twice.`
+      : `${getFailedMessageName()} was not sent. The text is still there.`
+  const failedHereTitles: Record<SendFailure, string> = {
+    failed: 'Could not send message',
+    unconfirmed:
+      'We could not confirm that your message was sent. Trying again will not send it twice.',
+    'profile-changed': `You switched profile in another tab, so your message was not sent. Switch back to @${currentActor.username} there, then send it again.`
+  }
   const failedSendTitle =
-    failedDraftKey === draftKey
-      ? 'Could not send message'
+    sendFailure && failedDraftKey === draftKey
+      ? failedHereTitles[sendFailure]
       : failedElsewhereTitle
 
   return (

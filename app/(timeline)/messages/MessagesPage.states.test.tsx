@@ -11,12 +11,14 @@ import {
   markConversationRead,
   searchAccounts
 } from '@/lib/client'
+import { ApiRequestError } from '@/lib/client/http'
 import { createDeferred } from '@/lib/testing/deferred'
 import { Status } from '@/lib/types/domain/status'
 
 import {
   account,
   conversation,
+  currentActor,
   openNewMessage,
   renderMessagesPage,
   resetMessagesPageMocks,
@@ -188,6 +190,7 @@ describe('MessagesPage empty, loading and failed states', () => {
       expect(await screen.findByText('Hello again')).toBeInTheDocument()
       expect(getConversationStatuses).toHaveBeenCalledTimes(2)
       expect(getConversationStatuses).toHaveBeenLastCalledWith({
+        expectedActorId: currentActor.id,
         conversationId: 'first',
         limit: 40
       })
@@ -219,6 +222,7 @@ describe('MessagesPage empty, loading and failed states', () => {
 
       expect(await screen.findByText('Older')).toBeInTheDocument()
       expect(getConversationStatuses).toHaveBeenLastCalledWith({
+        expectedActorId: currentActor.id,
         conversationId: 'first',
         maxStatusId: 'cursor-1',
         limit: 40
@@ -253,6 +257,7 @@ describe('MessagesPage empty, loading and failed states', () => {
       expect(await screen.findByText('Bea')).toBeInTheDocument()
       expect(getConversations).toHaveBeenCalledTimes(2)
       expect(getConversations).toHaveBeenLastCalledWith({
+        expectedActorId: currentActor.id,
         limit: 21,
         maxId: 'newest'
       })
@@ -275,6 +280,7 @@ describe('MessagesPage empty, loading and failed states', () => {
 
       await waitFor(() => expect(markConversationRead).toHaveBeenCalledTimes(2))
       expect(markConversationRead).toHaveBeenLastCalledWith({
+        expectedActorId: currentActor.id,
         conversationId: 'first'
       })
       await waitFor(() =>
@@ -356,7 +362,9 @@ describe('MessagesPage empty, loading and failed states', () => {
 
     it('offers no Retry for a message that did not send, since the text is still in the form', async () => {
       const { createDirectMessage } = await import('@/lib/client')
-      ;(createDirectMessage as jest.Mock).mockRejectedValue(new Error('boom'))
+      ;(createDirectMessage as jest.Mock).mockRejectedValue(
+        new ApiRequestError('Forbidden', 403)
+      )
 
       renderMessagesPage([
         conversation({ id: 'first', participantName: 'Ada' })

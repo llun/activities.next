@@ -1,3 +1,4 @@
+import { EXPECTED_ACTOR_HEADER } from '@/lib/services/statuses/expectedActor'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import { normalizeActorId } from '@/lib/utils/activitypub'
@@ -53,13 +54,16 @@ export interface CreateDirectMessageParams {
   replyStatus?: Status
   /** The profile it is written as. */
   currentActorId: string
+  /** One per draft, kept across retries: the server posts a key only once. */
+  idempotencyKey: string
 }
 
 export const createDirectMessage = async ({
   message,
   recipients,
   replyStatus,
-  currentActorId
+  currentActorId,
+  idempotencyKey
 }: CreateDirectMessageParams): Promise<CreateDirectMessageResult> => {
   const normalizedMessage = message.trim()
   if (!normalizedMessage) {
@@ -81,7 +85,9 @@ export const createDirectMessage = async ({
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Accept: 'application/json'
+      Accept: 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      [EXPECTED_ACTOR_HEADER]: currentActorId
     },
     // `replyStatus.id` is the raw AP URI of the status being replied to; POST
     // /api/v1/statuses resolves `in_reply_to_id` through resolveStatusIdParam,

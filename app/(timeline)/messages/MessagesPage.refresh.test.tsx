@@ -11,12 +11,15 @@ import {
   markConversationRead
 } from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
+import { ApiRequestError } from '@/lib/client/http'
+import { EXPECTED_ACTOR_MISMATCH_ERROR } from '@/lib/services/statuses/expectedActor'
 import { createDeferred } from '@/lib/testing/deferred'
 import type { Status } from '@/lib/types/domain/status'
 
 import {
   account,
   conversation,
+  currentActor,
   currentTime,
   renderMessagesPage,
   resetMessagesPageMocks,
@@ -97,6 +100,7 @@ describe('MessagesPage open conversation refresh', () => {
     ).toBeInTheDocument()
     expect(announced()).toBe('New message. Ada: Hello')
     expect(markConversationRead).toHaveBeenCalledExactlyOnceWith({
+      expectedActorId: currentActor.id,
       conversationId: 'first'
     })
     // The row shows it too, and moves up as the server orders it.
@@ -194,6 +198,29 @@ describe('MessagesPage open conversation refresh', () => {
     await wait(CONVERSATION_REFRESH_INTERVAL_MS)
     expect(load).toHaveBeenCalledTimes(2)
     expect(screen.getByText('Old one')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps the messages on screen when the answer is empty', async () => {
+    renderMessagesPage([ada])
+    await wait(0)
+    load.mockResolvedValue(page())
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    expect(screen.getByText('Old one')).toBeInTheDocument()
+  })
+
+  it('says when another tab switched the profile, until it is back', async () => {
+    renderMessagesPage([ada])
+    await wait(0)
+    load.mockRejectedValueOnce(
+      new ApiRequestError(EXPECTED_ACTOR_MISMATCH_ERROR, 409)
+    )
+    await setVisibility('visible')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'You switched profile in another tab.'
+    )
+    expect(screen.getByText('Old one')).toBeInTheDocument()
+    await setVisibility('visible')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
