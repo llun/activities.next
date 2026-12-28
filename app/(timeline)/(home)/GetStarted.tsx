@@ -22,12 +22,15 @@ export interface GetStartedProps {
 }
 
 // Back and Forward show the page as it was first fetched; a link fetches it
-// again. Listens only while the list is away, and in the capture phase: the
-// router listens too, and React draws the page before a later listener runs.
-let isReturning = false
+// again. Listens only while the list is away.
+let hasReturned = false
 const noteReturn = () => {
-  isReturning = window.location.pathname === '/'
+  hasReturned = window.location.pathname === '/'
 }
+// The router listens first, and React may draw the page inside its listener,
+// before `noteReturn` runs: `window.event` tells. (On `window`, Chromium calls
+// listeners in the order they were added, capture or not.)
+const isReturning = () => hasReturned || window.event?.type === 'popstate'
 
 // 44px on a touch screen.
 const ACTION_CLASS = 'pointer-coarse:min-h-11'
@@ -89,12 +92,12 @@ export const GetStarted: FC<GetStartedProps> = ({ progress, onHidden }) => {
   // the steps as they were, so a return asks the server again. Not while
   // offline: a refresh that fails reloads the whole page, and the composer.
   useEffect(() => {
-    window.removeEventListener('popstate', noteReturn, true)
-    if (isReturning && getConnectionSnapshot().state === 'online') {
+    window.removeEventListener('popstate', noteReturn)
+    if (isReturning() && getConnectionSnapshot().state === 'online') {
       router.refresh()
     }
-    isReturning = false
-    return () => window.addEventListener('popstate', noteReturn, true)
+    hasReturned = false
+    return () => window.addEventListener('popstate', noteReturn)
   }, [router])
 
   const handleHide = async () => {
