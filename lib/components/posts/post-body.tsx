@@ -238,39 +238,43 @@ export const PostBody: FC<PostBodyProps> = ({
               date and gear, and the file, each take the card's full width
               under the first row; from `sm` they stack beside the link and
               the file type. */}
-          <div className="grid max-w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2">
+          <div className="grid max-w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
             <Activity
               className="mt-0.5 size-4 shrink-0 text-primary"
               aria-hidden="true"
             />
-            <p className="truncate text-sm font-semibold text-foreground">
-              <span className="sr-only">Fitness activity: </span>
-              {fitnessActivityLabel}
-            </p>
-            <div className="flex items-start gap-2 sm:row-span-3">
-              {/* In a feed the finished activity has its own way in, besides
+            {/* On a phone the link and the file type drop under a sport that
+                leaves them no room, so it is never cut. */}
+            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 sm:contents">
+              <p className="min-w-0 text-sm font-semibold break-words text-foreground sm:truncate">
+                <span className="sr-only">Fitness activity: </span>
+                {fitnessActivityLabel}
+              </p>
+              <div className="flex items-start gap-2 sm:row-span-3">
+                {/* In a feed the finished activity has its own way in, besides
                   the small timestamp. */}
-              {onOpenStatus && isFitnessCompleted ? (
-                <StatusDetailLink
-                  status={status}
-                  onOpenStatus={onOpenStatus}
-                  aria-describedby={fitnessFileNameId}
-                  className="inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-1.5 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                >
-                  View activity
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="size-3.5 text-primary"
-                  />
-                </StatusDetailLink>
-              ) : null}
-              <Badge className="shrink-0 px-2 text-[11px]">
-                {fitnessFile.fileType}
-              </Badge>
+                {onOpenStatus && isFitnessCompleted ? (
+                  <StatusDetailLink
+                    status={status}
+                    onOpenStatus={onOpenStatus}
+                    aria-describedby={fitnessFileNameId}
+                    className="inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-1.5 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  >
+                    View activity
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-3.5 text-primary"
+                    />
+                  </StatusDetailLink>
+                ) : null}
+                <Badge className="shrink-0 px-2 text-[11px]">
+                  {fitnessFile.fileType}
+                </Badge>
+              </div>
             </div>
             <p
               data-testid="fitness-card-meta"
-              className="col-span-2 col-start-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground sm:col-span-1"
+              className="col-start-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
             >
               <FormattedTime value={fitnessActivityTime} format="dateTime" />
               {fitnessGearName ? (
@@ -295,7 +299,7 @@ export const PostBody: FC<PostBodyProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 id={fitnessFileNameId}
-                className="col-span-2 col-start-2 block truncate font-mono text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline sm:col-span-1"
+                className="col-start-2 block truncate font-mono text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                 title={fitnessFile.fileName}
               >
                 {fitnessFile.fileName}
@@ -303,7 +307,7 @@ export const PostBody: FC<PostBodyProps> = ({
             ) : (
               <span
                 id={fitnessFileNameId}
-                className="col-span-2 col-start-2 block truncate font-mono text-[11px] text-muted-foreground sm:col-span-1"
+                className="col-start-2 block truncate font-mono text-[11px] text-muted-foreground"
                 title={fitnessFile.fileName}
               >
                 {fitnessFile.fileName}

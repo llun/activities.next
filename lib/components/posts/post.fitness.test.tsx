@@ -705,9 +705,19 @@ describe('Post', () => {
           Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy()
     }
-    // jsdom lays nothing out: the last two span the card's columns, up to `sm`.
+    // jsdom lays nothing out. Up to `sm` the card has no third column, so the
+    // last two take the rest of the width, and row one is a line that wraps:
+    // the link and file type drop under a long sport, which is never cut.
+    const firstRow = inOrder[0].parentElement!
+    expect(firstRow).toHaveClass('flex', 'flex-wrap', 'sm:contents')
+    expect(firstRow).toContainElement(inOrder[1])
+    expect(firstRow).toContainElement(inOrder[2])
+    expect(inOrder[0]).toHaveClass('sm:truncate')
+    expect(inOrder[0]).not.toHaveClass('truncate')
+    expect(firstRow.parentElement).toHaveClass('grid-cols-[auto_minmax(0,1fr)]')
     for (const row of inOrder.slice(3)) {
-      expect(row).toHaveClass('col-span-2', 'sm:col-span-1')
+      expect(row.parentElement).toBe(firstRow.parentElement)
+      expect(row).toHaveClass('col-start-2')
     }
   })
 
