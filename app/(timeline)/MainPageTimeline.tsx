@@ -681,16 +681,20 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     })
   }, [])
 
-  useEffect(() => {
-    if (stagedActorIdRef.current === profile.id) return
-    stagedActorIdRef.current = profile.id
+  const clearStagedPosts = useCallback(() => {
     stagedPageRef.current = null
     stagedFetchedAtRef.current = null
     setStagedCount(0)
     setStagedHasGap(false)
     setNewerPostsCount(0)
     setHasMoreNewerPosts(false)
-  }, [profile.id])
+  }, [])
+
+  useEffect(() => {
+    if (stagedActorIdRef.current === profile.id) return
+    stagedActorIdRef.current = profile.id
+    clearStagedPosts()
+  }, [profile.id, clearStagedPosts])
 
   // Scroll anchor restoration
   useLayoutEffect(() => {
@@ -1648,16 +1652,12 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     ])
     setHasMoreStatuses(true)
     lastStatusIdRef.current = initialNextMaxStatusId ?? statuses.at(-1)!.id
-    setCurrentTimelineContext((previous) => ({
-      ancestorsById: {
-        ...previous?.ancestorsById,
-        ...normalizedTimelineContext?.ancestorsById
-      }
-    }))
+    // That page holds what the pill was counting.
+    clearStagedPosts()
   }, [
     statuses,
     initialNextMaxStatusId,
-    normalizedTimelineContext,
+    clearStagedPosts,
     profile.id,
     ownBlueskyActorId
   ])

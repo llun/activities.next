@@ -43,8 +43,17 @@ vi.mock('@/lib/components/post-box/post-box', () => ({
 }))
 
 vi.mock('@/lib/components/posts/timeline-feed', () => ({
-  TimelineFeed: ({ statuses }: { statuses: Status[] }) => (
-    <p>{`Feed of ${statuses.length}`}</p>
+  TimelineFeed: ({
+    statuses,
+    onPostDeleted
+  }: {
+    statuses: Status[]
+    onPostDeleted: (status: Status) => void
+  }) => (
+    <>
+      <p>{`Feed of ${statuses.length}`}</p>
+      <button onClick={() => onPostDeleted(statuses[0])}>Delete first</button>
+    </>
   )
 }))
 
@@ -211,6 +220,30 @@ describe('MainPageTimeline Get started list', () => {
     )
 
     expect(await screen.findByText('Feed of 2')).toBeInTheDocument()
+  })
+
+  it('does not bring a deleted post back when the page renders again', async () => {
+    // The offline shell gives a new context object on every render.
+    const renderPage = () => (
+      <MainPageTimeline
+        host="activities.local"
+        currentTime={FIXED_CURRENT_TIME}
+        profile={profile}
+        isMediaUploadEnabled={false}
+        statuses={oneOwnPost}
+        timelineContext={{ ancestorsById: {} }}
+        getStarted={nothingDone}
+      />
+    )
+    const oneOwnPost = [createStatus('own')]
+    const { rerender } = render(renderPage())
+    await findList()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete first' }))
+    expect(screen.queryByText(/^Feed of/)).toBeNull()
+
+    rerender(renderPage())
+
+    expect(screen.queryByText(/^Feed of/)).toBeNull()
   })
 
   it('stays put through Refresh, without rendering the page again', async () => {
