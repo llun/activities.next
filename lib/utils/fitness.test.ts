@@ -121,6 +121,12 @@ describe('fitness utils', () => {
     })
   })
 
+  it('rounds a pace per 100 m after dividing, not before', () => {
+    // 1195 s/km is 119.5 s per 100 m.
+    expect(formatFitnessPace(1195, { unit: '/100 m' })).toBe('2:00 /100 m')
+    expect(formatFitnessPace(0, { unit: '/100 m' })).toBeNull()
+  })
+
   describe('getFitnessPaceOrSpeed', () => {
     it('writes the pace the way the design system does', () => {
       // The activity-import email board: 8.21 km in 42:18 reads "5:09 /km".
@@ -153,6 +159,20 @@ describe('fitness utils', () => {
         })
       ).toEqual({ label: 'Pace', value: '5:00 /km' })
     })
+
+    it.each(['swim', 'lap_swimming', 'OpenWaterSwim'])(
+      'returns pace per 100 m for %s',
+      (activityType) => {
+        expect(
+          getFitnessPaceOrSpeed({
+            distanceMeters: 1_500,
+            durationSeconds: 1_700,
+            movingTimeSeconds: 1_580,
+            activityType
+          })
+        ).toEqual({ label: 'Pace', value: '1:45 /100 m' })
+      }
+    )
 
     it('returns speed for cycling activities', () => {
       expect(

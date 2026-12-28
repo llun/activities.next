@@ -49,7 +49,7 @@ import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import type { Status, StatusNote } from '@/lib/types/domain/status'
 import { cn } from '@/lib/utils'
-import { getFitnessPaceOrSpeed } from '@/lib/utils/fitness'
+import { getFitnessPaceOrSpeed, getFitnessPaceUnit } from '@/lib/utils/fitness'
 import { type PublicMapProvider } from '@/lib/utils/mapProvider'
 import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 
@@ -606,7 +606,10 @@ export const FitnessStatusDetail: FC<Props> = ({
     movingTimeSeconds: fitness?.movingTimeSeconds ?? undefined,
     activityType: fitness?.activityType ?? undefined
   })
-  const usesPace = paceOrSpeed?.label === 'Pace'
+  const paceUnit =
+    paceOrSpeed?.label === 'Pace'
+      ? getFitnessPaceUnit(fitness?.activityType ?? undefined)
+      : null
 
   const powerSeries = analysis?.powerSeries ?? []
   const avgPower =
@@ -756,12 +759,12 @@ export const FitnessStatusDetail: FC<Props> = ({
       paceOrSpeed
         ? {
             key: 'pace',
-            label: usesPace ? 'Avg pace' : 'Avg speed',
+            label: paceUnit ? 'Avg pace' : 'Avg speed',
             icon: Gauge,
-            value: usesPace
-              ? paceOrSpeed.value.replace(/\s*\/km$/, '')
+            value: paceUnit
+              ? paceOrSpeed.value.slice(0, -paceUnit.length).trimEnd()
               : (paceOrSpeed.speedKmh as number).toFixed(1),
-            unit: usesPace ? '/km' : 'km/h',
+            unit: paceUnit ?? 'km/h',
             accent: true
           }
         : null,
@@ -812,7 +815,7 @@ export const FitnessStatusDetail: FC<Props> = ({
     normalizedPower,
     avgPower,
     paceOrSpeed,
-    usesPace,
+    paceUnit,
     heartRateStats,
     totalWorkKj,
     calories
@@ -832,7 +835,7 @@ export const FitnessStatusDetail: FC<Props> = ({
           value: durationSeconds > 0 ? formatDuration(durationSeconds) : null
         },
         {
-          label: usesPace ? 'Avg pace' : 'Avg speed',
+          label: paceUnit ? 'Avg pace' : 'Avg speed',
           value: paceOrSpeed?.value ?? null
         },
         {
@@ -1278,7 +1281,7 @@ export const FitnessStatusDetail: FC<Props> = ({
             laps={laps}
             climbs={climbs}
             lapsMeta={lapsMeta}
-            usesPace={usesPace}
+            paceUnit={paceUnit}
             selectedKey={selectedSplitKey}
             onSelect={selectSplitFromTable}
           />

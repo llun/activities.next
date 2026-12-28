@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom'
 import { render, screen, within } from '@testing-library/react'
 
+import type { FitnessPaceUnit } from '@/lib/utils/fitness'
+
 import { ActivitySplitsTables } from './ActivitySplitsTables'
 import type { ActivitySplit } from './fitnessActivityMetrics'
 
@@ -27,13 +29,13 @@ const split = (
   ...overrides
 })
 
-const renderTables = () =>
+const renderTables = (paceUnit: FitnessPaceUnit | null = null) =>
   render(
     <ActivitySplitsTables
       laps={[split('Lap 1')]}
       climbs={[split('Climb 1', { gainMeters: 120, gradePercent: 3.1 })]}
       lapsMeta="1 · every 5 km"
-      usesPace={false}
+      paceUnit={paceUnit}
       selectedKey={null}
       onSelect={vi.fn()}
     />
@@ -44,6 +46,18 @@ const headersOf = (table: HTMLElement, hidden: boolean) =>
     .getAllByRole('columnheader')
     .filter((th) => th.classList.contains('hidden') === hidden)
     .map((th) => th.textContent)
+
+describe('ActivitySplitsTables pace', () => {
+  it.each([
+    { paceUnit: '/km' as const, pace: '1:55 /km' },
+    { paceUnit: '/100 m' as const, pace: '0:12 /100 m' }
+  ])('shows each lap as a pace $paceUnit', ({ paceUnit, pace }) => {
+    renderTables(paceUnit)
+    const laps = screen.getAllByRole('table')[0]
+    expect(headersOf(laps, true)).toContain('Pace')
+    expect(within(laps).getByText(pace)).toBeInTheDocument()
+  })
+})
 
 describe('ActivitySplitsTables on a phone', () => {
   it('keeps the name, distance and time on Laps and folds the rest under the name', () => {

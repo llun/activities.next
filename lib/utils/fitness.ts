@@ -8,6 +8,29 @@ interface FormatMetricOptions {
   fallback?: string | null
 }
 
+/** What a pace is measured over, as it is printed after the figure. */
+export type FitnessPaceUnit = '/km' | '/100 m'
+
+/** Whether an activity type, stored or as a provider spells it, is a swim. */
+export const isSwimActivityType = (activityType?: string): boolean =>
+  (activityType ?? '').toLowerCase().includes('swim')
+
+/**
+ * The pace unit a sport is read in: swimmers count per 100 m, runners, walkers
+ * and hikers per kilometre. `null` is a sport read as a speed.
+ */
+export const getFitnessPaceUnit = (
+  activityType?: string
+): FitnessPaceUnit | null => {
+  if (isSwimActivityType(activityType)) return '/100 m'
+  const normalizedType = activityType?.toLowerCase() ?? ''
+  return normalizedType.includes('run') ||
+    normalizedType.includes('walk') ||
+    normalizedType.includes('hike')
+    ? '/km'
+    : null
+}
+
 export const formatFitnessDistance = (
   distanceMeters?: number,
   options?: FormatMetricOptions
@@ -59,8 +82,9 @@ export const formatFitnessElevation = (
 }
 
 /**
- * The ONE place a running/walking pace is turned into text: `m:ss /km` (the
- * design system's "5:09 /km" — no space after the slash). The activity page's
+ * The ONE place a pace is turned into text: `m:ss /km` (the design system's
+ * "5:09 /km" — no space after the slash), or `m:ss /100 m` for a swim (`unit`,
+ * from {@link getFitnessPaceUnit}). The activity page's
  * stat tile, the timeline chip and the activity-import email all reach it
  * through {@link getFitnessPaceOrSpeed}; do not hand-format a pace beside it.
  *
@@ -71,13 +95,16 @@ export const formatFitnessElevation = (
  */
 export const formatFitnessPace = (
   secondsPerKm?: number,
-  options?: FormatMetricOptions
+  options?: FormatMetricOptions & { unit?: FitnessPaceUnit }
 ): string | null => {
   if (typeof secondsPerKm !== 'number' || !Number.isFinite(secondsPerKm)) {
     return options?.fallback ?? null
   }
 
-  const totalSeconds = Math.round(secondsPerKm)
+  const unit = options?.unit ?? '/km'
+  const totalSeconds = Math.round(
+    unit === '/100 m' ? secondsPerKm / 10 : secondsPerKm
+  )
   if (totalSeconds <= 0) {
     return options?.fallback ?? null
   }
@@ -85,7 +112,7 @@ export const formatFitnessPace = (
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = totalSeconds % 60
 
-  return `${minutes}:${seconds.toString().padStart(2, '0')} /km`
+  return `${minutes}:${seconds.toString().padStart(2, '0')} ${unit}`
 }
 
 export const getFitnessPaceOrSpeed = ({
@@ -121,15 +148,11 @@ export const getFitnessPaceOrSpeed = ({
       ? movingTimeSeconds
       : durationSeconds
 
-  const normalizedType = activityType?.toLowerCase() ?? ''
-  const usesPace =
-    normalizedType.includes('run') ||
-    normalizedType.includes('walk') ||
-    normalizedType.includes('hike') ||
-    normalizedType.includes('swim')
-
-  if (usesPace) {
-    const pace = formatFitnessPace(effectiveDurationSeconds / distanceKm)
+  const unit = getFitnessPaceUnit(activityType)
+  if (unit) {
+    const pace = formatFitnessPace(effectiveDurationSeconds / distanceKm, {
+      unit
+    })
     if (!pace) return null
 
     return { label: 'Pace', value: pace }
