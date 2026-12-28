@@ -39,8 +39,9 @@ import { widensStatusAudience } from '@/lib/utils/widensStatusAudience'
 // that keep a revision write it to `status_history` in the same transaction as
 // the change. updateNote and updateNoteVisibility read the status they edit
 // through the injected hydration before their transactions, and each reads the
-// raw row again inside its own transaction for the content markers: updateNote
-// always, since it rebuilds the content and takes them from that row, and
+// raw row again inside its own transaction for what a concurrent write may
+// change: updateNote always, since it rebuilds the content and takes the
+// markers and the quote-approval policy from that row, and
 // updateNoteVisibility — in setContentMarker, only when the status is marked
 // and the audience changed — to clear the moved-time one as a compare-and-set
 // on the content. updatePoll and updateStatusQuoteApprovalPolicy read its row
