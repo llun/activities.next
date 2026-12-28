@@ -65,7 +65,7 @@ describe('ActorDatabase mastodon actors', () => {
           avatar_static: '',
           header: '',
           header_static: '',
-          locked: true,
+          locked: false,
           fields: [],
           emojis: [],
           bot: false,

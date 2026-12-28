@@ -60,7 +60,7 @@ describe('StatusDatabase', () => {
             // getStatusActorProfile in status.ts.
             lastStatusAt: null,
             createdAt: expect.toBeNumber(),
-            manuallyApprovesFollowers: true
+            manuallyApprovesFollowers: false
           },
           to: ['https://www.w3.org/ns/activitystreams#Public'],
           cc: [],

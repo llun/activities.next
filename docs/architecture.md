@@ -2943,6 +2943,14 @@ false`), so users who never opted in are not advertised to remote servers
     `/api/v1/accounts/profile` use a hidden `returnTo` field allow-listed
     to `/settings/appearance` and `/settings/privacy` (defaulting to
     `/settings` for its 303 redirect).
+  - **A new profile does not hold followers for approval.** `getLocalActorRow`
+    (`lib/database/domains/account/accounts.ts`), which every member profile
+    is made from (sign-up on the web, by an app or on a paid domain, and each
+    further profile of an account), writes `manuallyApprovesFollowers: false`.
+    An unset flag still reads as `true` everywhere (the follow handler, the
+    Mastodon `locked`, the Person and the settings switch): profiles made
+    before the flag was written have none, and they keep approving by hand.
+    Never change that fallback, and never fill the flag in for an old profile.
 
 #### Account migration (`Move`)
 

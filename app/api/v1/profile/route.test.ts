@@ -91,7 +91,7 @@ describe('GET /api/v1/profile', () => {
       header: null,
       header_static: null,
       header_description: '',
-      locked: true,
+      locked: false,
       bot: false,
       hide_collections: null,
       discoverable: true,
