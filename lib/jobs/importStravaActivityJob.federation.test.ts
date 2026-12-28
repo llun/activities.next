@@ -488,7 +488,7 @@ describe('importStravaActivityJob federation', () => {
         })
         expect(
           status.attachments.map((attachment) => attachment.name)
-        ).toContain('Strava photo p1')
+        ).toContain('Morning Ride')
         expect(hoisted.sendUpdates).toEqual([])
         expect(mediaEdits).toEqual([])
         // Nothing newer than the caption write.
