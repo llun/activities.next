@@ -21,6 +21,7 @@ describe('client directMessages module', () => {
         createDirectMessage({
           currentActorId: 'https://local.example/users/me',
           idempotencyKey: 'key-1',
+          bareAcctHost: 'local.example',
           message: '   ',
           recipients: [
             {
@@ -38,6 +39,7 @@ describe('client directMessages module', () => {
         createDirectMessage({
           currentActorId: 'https://local.example/users/me',
           idempotencyKey: 'key-1',
+          bareAcctHost: 'local.example',
           message: 'hello',
           recipients: []
         })
@@ -64,6 +66,7 @@ describe('client directMessages module', () => {
       const result = await createDirectMessage({
         currentActorId: 'https://local.example/users/me',
         idempotencyKey: 'key-1',
+        bareAcctHost: 'local.example',
         message: 'Hello Ada',
         recipients: [recipient]
       })
@@ -120,10 +123,11 @@ describe('client directMessages module', () => {
         params: Pick<
           CreateDirectMessageParams,
           'message' | 'recipients' | 'replyStatus'
-        >
+        > & { bareAcctHost?: string }
       ) => {
         fetchMock.mockResponseOnce(JSON.stringify({ uri: 'sent' }))
         await createDirectMessage({
+          bareAcctHost: 'local.example',
           ...params,
           currentActorId: ME,
           idempotencyKey: 'key-1'
@@ -148,9 +152,21 @@ describe('client directMessages module', () => {
               recipients: [ada, bea],
               replyStatus
             })
-          ).toBe('@ada @bea@remote.example hello')
+          ).toBe('@ada@local.example @bea@remote.example hello')
         }
       )
+
+      it('names the domain of a bare handle, whatever domain it is written from', async () => {
+        expect(
+          await sentText({
+            message: 'hello',
+            recipients: [{ ...ada, uri: 'https://old.example/users/ada' }, bea],
+            replyStatus: parent(ME, []),
+            // The configured host may carry a scheme.
+            bareAcctHost: 'https://primary.example:3000'
+          })
+        ).toBe('@ada@primary.example:3000 @bea@remote.example hello')
+      })
 
       it.each([
         ['their message', parent(ADA, [ME])],
@@ -171,7 +187,7 @@ describe('client directMessages module', () => {
             recipients: [ada],
             replyStatus: parent(ME, [ADA])
           })
-        ).toBe('@ada ask @bea@remote.example')
+        ).toBe('@ada@local.example ask @bea@remote.example')
       })
 
       it('knows a person by an account id that is an address', async () => {
@@ -198,6 +214,7 @@ describe('client directMessages module', () => {
         createDirectMessage({
           currentActorId: 'https://local.example/users/me',
           idempotencyKey: 'key-1',
+          bareAcctHost: 'local.example',
           message: 'hello',
           recipients: [{ id: 'acc-1', username: 'ada' } as MastodonAccount]
         })

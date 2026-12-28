@@ -107,6 +107,7 @@ export const renderMessagesPage = (
   render(
     <MessagesPage
       host="example.com"
+      visitedHost="second.example"
       conversations={conversations}
       initialConversationId={initialConversationId}
       initialStatuses={initialStatuses}

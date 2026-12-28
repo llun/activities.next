@@ -1,9 +1,11 @@
 import { Metadata } from 'next'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { headerHost } from '@/lib/services/guards/headerHost'
 import {
   getMastodonConversationAccountMap,
   getMastodonConversationAccounts
@@ -71,6 +73,8 @@ const Page = async () => {
       // Another profile starts afresh, without this one's unsent text.
       key={actor.id}
       host={host}
+      // As the recipient search does, which leaves this domain off its handles.
+      visitedHost={headerHost(await headers())}
       conversations={conversationsWithAccounts}
       initialConversationId={initialConversation?.id ?? null}
       initialStatuses={prepareStatusesForWeb(initialStatuses, host).map(

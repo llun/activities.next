@@ -6,8 +6,15 @@ import { idToUrl } from '@/lib/utils/urlToId'
 
 import { throwApiError } from './http'
 
-const accountMention = (account: MastodonAccount) =>
-  `@${account.acct || account.username}`
+// Always with a domain: the server reads a bare mention as someone on the
+// sender's own domain, and one server can have several. Never the host of the
+// account's `uri`, which can differ from the handle's domain (localizeAccount).
+const accountMention = (account: MastodonAccount, bareAcctHost: string) => {
+  const handle = account.acct || account.username
+  if (handle.includes('@')) return `@${handle}`
+  // The configured host may carry a scheme.
+  return `@${handle}@${bareAcctHost.replace(/^https?:\/\//, '')}`
+}
 
 const isAccountActor = (account: MastodonAccount, actorIds: string[]) => {
   const ids = new Set(actorIds.map((id) => normalizeActorId(id)))
@@ -51,6 +58,11 @@ export interface CreateDirectMessageParams {
   message: string
   /** Everyone it is for, without the sender. */
   recipients: MastodonAccount[]
+  /**
+   * The host a recipient whose `acct` has no domain is on: the configured one
+   * for a conversation's accounts, the visited one for a search's.
+   */
+  bareAcctHost: string
   replyStatus?: Status
   /** The profile it is written as. */
   currentActorId: string
@@ -61,6 +73,7 @@ export interface CreateDirectMessageParams {
 export const createDirectMessage = async ({
   message,
   recipients,
+  bareAcctHost,
   replyStatus,
   currentActorId,
   idempotencyKey
@@ -79,7 +92,9 @@ export const createDirectMessage = async ({
     currentActorId,
     replyStatus
   )
-  const mentionPrefix = recipientsToMention.map(accountMention).join(' ')
+  const mentionPrefix = recipientsToMention
+    .map((recipient) => accountMention(recipient, bareAcctHost))
+    .join(' ')
   const status = [mentionPrefix, normalizedMessage].filter(Boolean).join(' ')
   const response = await fetch('/api/v1/statuses', {
     method: 'POST',

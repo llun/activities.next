@@ -90,6 +90,7 @@ describe('MessagesPage', () => {
     const element = (
       <MessagesPage
         host="example.com"
+        visitedHost="example.com"
         conversations={[lateConversation]}
         initialConversationId={null}
         initialStatuses={[]}
@@ -544,6 +545,7 @@ describe('MessagesPage', () => {
         message: 'Line one',
         recipients: [expect.objectContaining({ display_name: 'Ada' })],
         replyStatus: expect.objectContaining({ id: 'last-first' }),
+        bareAcctHost: 'example.com',
         currentActorId: currentActor.id,
         idempotencyKey: expect.any(String)
       })

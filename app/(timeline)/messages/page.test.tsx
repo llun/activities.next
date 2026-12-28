@@ -13,6 +13,10 @@ vi.mock('@/lib/config', () => ({
   getConfig: () => mockGetConfig()
 }))
 
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ host: 'second.example' })
+}))
+
 vi.mock('@/lib/database', () => ({
   getDatabase: () => mockGetDatabase()
 }))
@@ -107,7 +111,10 @@ const conversation = (
 describe('messages page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockGetConfig.mockReturnValue({ host: 'example.com' })
+    mockGetConfig.mockReturnValue({
+      host: 'example.com',
+      trustedHosts: ['second.example']
+    })
     mockGetServerAuthSession.mockResolvedValue({ user: { id: 'account-1' } })
     mockGetActorFromSession.mockResolvedValue(currentActor)
   })
@@ -145,6 +152,8 @@ describe('messages page', () => {
     expect(database.getMastodonActorFromId).not.toHaveBeenCalled()
     expect(element).toMatchObject({
       props: {
+        host: 'example.com',
+        visitedHost: 'second.example',
         conversations: [{ accounts }, { accounts: [accounts[0]] }]
       }
     })

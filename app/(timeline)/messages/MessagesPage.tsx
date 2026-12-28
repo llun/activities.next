@@ -75,6 +75,7 @@ import { useOpenConversationRefresh } from './useOpenConversationRefresh'
 
 interface MessagesPageProps {
   host: string
+  visitedHost: string
   conversations: DirectConversationView[]
   initialConversationId: string | null
   initialStatuses: Status[]
@@ -265,6 +266,7 @@ const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
 
 export const MessagesPage: FC<MessagesPageProps> = ({
   host,
+  visitedHost,
   conversations,
   initialConversationId,
   initialStatuses,
@@ -1189,6 +1191,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       sentStatus = await createDirectMessage({
         message,
         recipients: composerRecipients,
+        bareAcctHost: selectedConversation ? host : visitedHost,
         replyStatus,
         currentActorId: currentActor.id,
         idempotencyKey: attempt.key
