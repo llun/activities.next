@@ -1,0 +1,25 @@
+lib/database/domains/status/edits.ts
+  s_3f9e8881c6d0b0::t_464694ca329fee 42-49
+lib/jobs/sendQuoteRequestJob.test.ts
+  s_3f9e8881c6d0b0::t_3e959edeabb461 295-317
+lib/jobs/sendQuoteRequestJob.ts
+  s_3f9e8881c6d0b0::t_0875b7045905fb 47,85-91
+lib/services/fitness-files/sendRouteMapUpdate.test.ts
+  s_3f9e8881c6d0b0::t_d620a998b6a0f8 107-114,116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d9b258c79083774a47ccb41b49cba211b2a74044",
+  "prompts": {},
+  "sessions": {
+    "s_3f9e8881c6d0b0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2e662c34-016a-4f98-9a5a-51a4b116fe4c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
