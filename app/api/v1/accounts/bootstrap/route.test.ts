@@ -63,6 +63,7 @@ let mockDatabase: {
   getActorSettings: ReturnType<typeof vi.fn>
   getBlueskyAccount: ReturnType<typeof vi.fn>
   getBillingSubscription: ReturnType<typeof vi.fn>
+  countHeldPosts: ReturnType<typeof vi.fn>
 }
 
 vi.mock('@/lib/services/guards/OAuthGuard', async () => ({
@@ -172,7 +173,8 @@ describe('GET /api/v1/accounts/bootstrap', () => {
         readingGroupBoosts: false
       }),
       getBlueskyAccount: vi.fn().mockResolvedValue(null),
-      getBillingSubscription: vi.fn().mockResolvedValue(null)
+      getBillingSubscription: vi.fn().mockResolvedValue(null),
+      countHeldPosts: vi.fn().mockResolvedValue(0)
     }
   })
 
@@ -417,6 +419,39 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     expect(data).toEqual({ error: 'Internal Server Error' })
     expect(errorSpy).toHaveBeenCalled()
     errorSpy.mockRestore()
+  })
+
+  it('counts the posts being checked for the own app of an account on a plan', async () => {
+    const get = async (headers?: HeadersInit) =>
+      (
+        await GET(
+          new NextRequest('https://llun.test/api/v1/accounts/bootstrap', {
+            headers
+          }),
+          { params: Promise.resolve({}) }
+        )
+      ).json()
+
+    mockDatabase.countHeldPosts.mockResolvedValue(2)
+    mockDatabase.getBillingSubscription.mockClear()
+    expect((await get()).heldPostCount).toBe(0)
+    expect(mockDatabase.countHeldPosts).not.toHaveBeenCalled()
+    // The plan is read once for everything that depends on it.
+    expect(mockDatabase.getBillingSubscription).toHaveBeenCalledTimes(1)
+
+    mockDatabase.getBillingSubscription.mockResolvedValue({
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      billingInterval: 'month',
+      lapsedAt: null
+    })
+    expect((await get()).heldPostCount).toBe(2)
+    mockDatabase.countHeldPosts.mockClear()
+    expect(await get({ Authorization: 'Bearer token' })).not.toHaveProperty(
+      'heldPostCount'
+    )
+    expect(mockDatabase.countHeldPosts).not.toHaveBeenCalled()
   })
 
   it("tells the member's own app that the plan ended, and no other", async () => {

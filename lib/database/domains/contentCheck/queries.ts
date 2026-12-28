@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import {
   type AppealHeldPostParams,
+  type CountHeldPostsParams,
   type CreateHeldPostParams,
   type DeleteHeldPostParams,
   type GetHeldPostByIdempotencyKeyParams,
@@ -178,6 +179,19 @@ export const getHeldPosts = async (
   return rows.map(toHeldPost)
 }
 
+export const countHeldPosts = async (
+  db: Db,
+  { actorId, states }: CountHeldPostsParams
+): Promise<number> => {
+  const { count } = await db
+    .selectFrom('held_posts')
+    .select((eb) => eb.fn.countAll().as('count'))
+    .where('actorId', '=', actorId)
+    .where('state', 'in', states)
+    .executeTakeFirstOrThrow()
+  return Number(count)
+}
+
 /**
  * Whether a post that may still go out carries the file. A refused one does not
  * count: its author may free the space, even if a moderator could still change
@@ -268,6 +282,7 @@ export const deleteHeldPost = async (
 
 export const contentCheckQueries = {
   appealHeldPost,
+  countHeldPosts,
   createHeldPost,
   deleteHeldPost,
   getHeldPost,

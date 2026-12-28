@@ -114,6 +114,8 @@ export interface DrainResult {
   sent: number
   /** The last post of this drain that a check kept back. */
   held?: HeldPost['state']
+  /** How many they were. */
+  heldCount?: number
   needsReview: number
   failed: number
   paused: number
@@ -865,7 +867,10 @@ export const drainQueue = async ({
         .deleteDraftIfRevision(draft.id, draft.revision)
         .catch(() => undefined)
       if (outcome.kind === 'sent') result.sent += 1
-      else result.held = outcome.state
+      else {
+        result.held = outcome.state
+        result.heldCount = (result.heldCount ?? 0) + 1
+      }
       deps.announce(draft.id)
       continue
     }

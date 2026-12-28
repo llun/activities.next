@@ -251,6 +251,23 @@ describe('DraftsProvider send queue', () => {
     expect(screen.getByText('note: held')).toBeInTheDocument()
   })
 
+  it('adds the queued posts a check kept back to the count', async () => {
+    vi.mocked(drainQueue).mockResolvedValue({
+      ...ZERO,
+      attempted: 2,
+      held: 'held',
+      heldCount: 2
+    })
+    const HeldCount = () => <p>held count: {useDrafts()?.heldPostCount}</p>
+    render(
+      <DraftsProvider accountId="account-1" actorId="actor-1" heldPostCount={1}>
+        <HeldCount />
+      </DraftsProvider>
+    )
+    await settle()
+    expect(screen.getByText('held count: 3')).toBeInTheDocument()
+  })
+
   it('drains again on restore, on becoming visible and on requestDrain, but resumes only on mount', async () => {
     renderProvider()
     await settle()

@@ -18,6 +18,7 @@ const mockGetActorSettings = vi.fn()
 const mockCountOpenReports = vi.fn()
 const mockGetBlueskyAccount = vi.fn()
 const mockGetBillingSubscription = vi.fn()
+const mockCountHeldPosts = vi.fn()
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -33,7 +34,8 @@ vi.mock('@/lib/database', () => ({
     getActorSettings: mockGetActorSettings,
     countOpenReports: mockCountOpenReports,
     getBlueskyAccount: mockGetBlueskyAccount,
-    getBillingSubscription: mockGetBillingSubscription
+    getBillingSubscription: mockGetBillingSubscription,
+    countHeldPosts: mockCountHeldPosts
   }))
 }))
 
@@ -159,14 +161,17 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({
     accountId,
     actorId,
+    heldPostCount,
     children
   }: {
     accountId: string
     actorId: string
+    heldPostCount?: number
     children: ReactNode
   }) => (
     <div
       data-testid="drafts-provider"
+      data-held-posts={heldPostCount}
       data-account-id={accountId}
       data-actor-id={actorId}
     >
@@ -343,6 +348,36 @@ describe('(timeline) Layout', () => {
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute(
       'data-open-reports',
       '3'
+    )
+  })
+
+  it('counts the posts being checked for an account on a plan only', async () => {
+    mockGetActorFromSession.mockResolvedValue(signedInActor as never)
+    mockCountHeldPosts.mockResolvedValue(2)
+
+    const { unmount } = render(await Layout({ children: null }))
+    expect(mockCountHeldPosts).not.toHaveBeenCalled()
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      '0'
+    )
+    unmount()
+
+    mockGetBillingSubscription.mockResolvedValue({
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      billingInterval: 'month',
+      lapsedAt: null
+    })
+    await renderLayout()
+    expect(mockCountHeldPosts).toHaveBeenCalledWith({
+      actorId: signedInActor.id,
+      states: ['waiting', 'held', 'released', 'failed']
+    })
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      '2'
     )
   })
 

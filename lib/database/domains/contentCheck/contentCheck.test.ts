@@ -2,7 +2,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CONTENT_OK } from '@/lib/services/contentChecks/verdict'
 import * as contentChecksMigration from '@/migrations/20261223100500_add_content_checks'
 
-import type { MediaCheck, PostDraft } from './types'
+import type { HeldPostState, MediaCheck, PostDraft } from './types'
 
 const draft: PostDraft = {
   text: 'Hello',
@@ -151,6 +151,22 @@ describe('ContentCheckDatabase', () => {
         limit: 10
       })
     ).resolves.toEqual([])
+  })
+
+  it('counts the posts of one author in the states asked for', async () => {
+    const { actorId: authorId } = await createActor('counted')
+    const count = (states: HeldPostState[]) =>
+      database.countHeldPosts({ actorId: authorId, states })
+    await expect(count(['held'])).resolves.toBe(0)
+
+    await hold({ actorId: authorId })
+    await hold({ actorId: authorId })
+    await hold({ actorId: authorId, state: 'waiting', reasons: [] })
+    await hold({ actorId: otherId })
+
+    await expect(count(['held'])).resolves.toBe(2)
+    await expect(count(['waiting', 'held'])).resolves.toBe(3)
+    await expect(count(['upheld'])).resolves.toBe(0)
   })
 
   it('moves a post on only from the states it is asked to', async () => {

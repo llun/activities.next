@@ -282,8 +282,18 @@ export function Sidebar({
 }: SidebarProps) {
   const isDrawer = variant === 'drawer'
   const pathname = usePathname()
-  const draftsCount = useDrafts()?.count ?? 0
   const unreadCount = useUnreadCount(renderedUnreadCount)
+  const drafts = useDrafts()
+  const unsentCount = drafts?.count ?? 0
+  const heldPostCount = drafts?.heldPostCount ?? 0
+  // The Drafts page lists both.
+  const draftsCount = unsentCount + heldPostCount
+  const draftsCountLabel = [
+    unsentCount > 0 ? `${unsentCount} unsent` : null,
+    heldPostCount > 0 ? `${heldPostCount} being checked` : null
+  ]
+    .filter(Boolean)
+    .join(', ')
   const { order, hidden, hideItem, showItem, move, moveTo, commit } =
     useNavPreferences()
   const profileUrl = currentActor
@@ -378,10 +388,10 @@ export function Sidebar({
   }, [isMoreSectionActive])
 
   // The count an item carries wherever it is listed, hidden under More too:
-  // unsent drafts on Drafts, unresolved reports on Admin, unread on
-  // Notifications (which is pinned, so never under More).
+  // unsent drafts and posts being checked on Drafts, unresolved reports on
+  // Admin, unread on Notifications (which is pinned, so never under More).
   const itemCountLabel = (id: NavItemId): string | null => {
-    if (id === 'drafts' && draftsCount > 0) return `${draftsCount} unsent`
+    if (id === 'drafts' && draftsCount > 0) return draftsCountLabel
     if (id === 'admin' && openReportCount > 0) {
       return `${openReportCount} ${openReportCount === 1 ? 'unresolved report' : 'unresolved reports'}`
     }
@@ -655,7 +665,7 @@ export function Sidebar({
                     {item.id === 'drafts' && draftsCount > 0 && (
                       <>
                         <DraftsBadge count={draftsCount} className="ml-auto" />
-                        <span className="sr-only"> ({draftsCount} unsent)</span>
+                        <span className="sr-only"> ({draftsCountLabel})</span>
                       </>
                     )}
                     {isNotifications && unreadCount > 0 && (

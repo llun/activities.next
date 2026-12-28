@@ -139,6 +139,8 @@ export interface DraftsContextValue {
   epoch: number | null
   /** Drafts saved on this device for the current actor. */
   count: number
+  /** Posts a check keeps back, on the server (`isUnsentHeldPost`). */
+  heldPostCount: number
   /** Another tab is signing this account out: composers stop saving. */
   signingOut: boolean
   /**
@@ -155,7 +157,9 @@ export interface DraftsContextValue {
   /** A closed composer's draft could not be kept: the note offers its text. */
   notifyNotSavedToDrafts: (text: string) => void
   /** A post that was sent was kept back by a check: the note says so. */
-  notifyHeldPost: (state: HeldPost['state']) => void
+  notifyHeldPost: (state: HeldPost['state'], count?: number) => void
+  /** The Drafts page has just read those posts: this is how many there are. */
+  setHeldPostCount: (count: number) => void
 }
 
 const DraftsContext = createContext<DraftsContextValue | null>(null)
@@ -196,16 +200,27 @@ export const useDrafts = (): DraftsContextValue | null =>
 interface DraftsProviderProps {
   accountId: string
   actorId: string
+  /**
+   * What the page load counted. A post kept back later adds to it, and the
+   * Drafts page corrects it, so it needs no request of its own.
+   */
+  heldPostCount?: number
   children: ReactNode
 }
 
 export function DraftsProvider({
   accountId,
   actorId,
+  heldPostCount: loadedHeldPostCount = 0,
   children
 }: DraftsProviderProps) {
   const [epoch, setEpoch] = useState<number | null>(null)
   const [count, setCount] = useState(0)
+  const [heldPostCount, setHeldPostCount] = useState(loadedHeldPostCount)
+  useEffect(
+    () => setHeldPostCount(loadedHeldPostCount),
+    [actorId, loadedHeldPostCount]
+  )
   const [signingOut, setSigningOut] = useState(false)
   const [saved, setSaved] = useState<{
     id: string
@@ -218,10 +233,10 @@ export function DraftsProvider({
   const [held, setHeld] = useState<{ state: HeldPost['state'] } | null>(null)
   const dismissNote = useCallback(() => setSaved(null), [])
   const dismissHeld = useCallback(() => setHeld(null), [])
-  const notifyHeldPost = useCallback(
-    (state: HeldPost['state']) => setHeld({ state }),
-    []
-  )
+  const notifyHeldPost = useCallback((state: HeldPost['state'], added = 1) => {
+    setHeld({ state })
+    setHeldPostCount((current) => current + added)
+  }, [])
   const dismissUnsaved = useCallback(() => setUnsavedText(null), [])
   // The unsaved note holds text kept nowhere else: only Dismiss clears it, a
   // second failure adds its text, and a Saved note waits until it is gone.
@@ -472,7 +487,9 @@ export function DraftsProvider({
             }
           })
           attempted = result.attempted
-          if (result.held && !stale()) notifyHeldPost(result.held)
+          if (result.held && !stale()) {
+            notifyHeldPost(result.held, result.heldCount)
+          }
         })
         // A lock miss is no stall: another tab is draining, and an item it
         // listed too late is still due here, so it is tried again soon.
@@ -649,11 +666,13 @@ export function DraftsProvider({
             actorId,
             epoch,
             count,
+            heldPostCount,
             signingOut,
             notifySavedToDrafts,
             requestDrain,
             notifyNotSavedToDrafts,
-            notifyHeldPost
+            notifyHeldPost,
+            setHeldPostCount
           }
         : null,
     [
@@ -661,6 +680,7 @@ export function DraftsProvider({
       actorId,
       epoch,
       count,
+      heldPostCount,
       signingOut,
       notifySavedToDrafts,
       requestDrain,

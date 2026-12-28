@@ -3,6 +3,7 @@ import { getConfig } from '@/lib/config'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
+import { countUnsentHeldPosts } from '@/lib/services/contentChecks/unsentHeldPosts'
 import { getRequestFeatures } from '@/lib/services/domains/visitedFeatures'
 import {
   OAuthGuardAnyScope,
@@ -51,6 +52,7 @@ export const GET = traceApiRoute(
         const isFirstParty = !isBearerAuthorizationHeader(
           req.headers.get('Authorization')
         )
+        const planRead = getAccountPlan(database, currentActor.account.id)
         const [
           serverSettings,
           actors,
@@ -59,7 +61,8 @@ export const GET = traceApiRoute(
           lists,
           actorSettings,
           blueskyAccount,
-          plan
+          plan,
+          heldPostCount
         ] = await Promise.all([
           getResolvedServerSettings(database),
           database.getActorsForAccount({
@@ -83,7 +86,13 @@ export const GET = traceApiRoute(
           isFirstParty
             ? database.getBlueskyAccount({ actorId: currentActor.id })
             : Promise.resolve(undefined),
-          getAccountPlan(database, currentActor.account.id)
+          planRead,
+          // First-party only, for the Drafts badge; no query without a plan.
+          isFirstParty
+            ? planRead.then((plan) =>
+                countUnsentHeldPosts(database, currentActor.id, plan)
+              )
+            : Promise.resolve(undefined)
         ])
 
         const { posts, polls, media } = serverSettings
@@ -159,6 +168,7 @@ export const GET = traceApiRoute(
           profile: getActorProfile(currentActor),
           unreadCount,
           openReportCount,
+          heldPostCount,
           fitnessUrl:
             currentActor.account && features.fitness ? '/fitness' : undefined,
           galleryUrl: currentActor.account ? '/gallery' : undefined,
