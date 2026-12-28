@@ -337,6 +337,11 @@ export const updateNoteJob = createJobHandle(
       return
     }
 
+    // Our own Update, delivered back to us because a local account follows the
+    // author. The action that made the edit applied it already, so applying it
+    // again adds a second revision, and a late one would undo a newer edit.
+    if (existingStatus.isLocalActor) return
+
     if (
       note.type !== StatusType.enum.Note &&
       note.type !== 'Image' &&

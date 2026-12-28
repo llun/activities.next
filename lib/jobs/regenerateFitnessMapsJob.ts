@@ -33,6 +33,8 @@ import {
 import { saveMedia } from '@/lib/services/medias'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { getQueue } from '@/lib/services/queue'
+import { recordAttachmentsEdit } from '@/lib/services/statuses/recordAttachmentsEdit'
+import { Attachment } from '@/lib/types/domain/attachment'
 import { StatusType } from '@/lib/types/domain/status'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -90,6 +92,10 @@ export const regenerateFitnessMapsJob = createJobHandle(
     const privacyLocation = getFitnessPrivacyLocations(privacySettings)
 
     const statusesNeedingUpdate = new Set<string>()
+    // Per status, its attachments before this run first touched them, and the
+    // route maps this run replaces or removes.
+    const attachmentsBefore = new Map<string, Attachment[]>()
+    const oldMapAttachmentIds = new Map<string, string[]>()
 
     for (const fitnessFileId of fitnessFileIds) {
       try {
@@ -121,6 +127,15 @@ export const regenerateFitnessMapsJob = createJobHandle(
         })
         const oldAttachmentIds = oldMapAttachments.map((item) => item.id)
         const oldMediaIds = getAttachmentMediaIds(oldMapAttachments)
+        if (status.type === StatusType.enum.Note) {
+          if (!attachmentsBefore.has(statusId)) {
+            attachmentsBefore.set(statusId, status.attachments)
+          }
+          oldMapAttachmentIds.set(statusId, [
+            ...(oldMapAttachmentIds.get(statusId) ?? []),
+            ...oldAttachmentIds
+          ])
+        }
 
         // A status carries at most one route map, owned by its primary fitness
         // file. A non-primary file (e.g. the second device of a merged
@@ -448,11 +463,21 @@ export const regenerateFitnessMapsJob = createJobHandle(
     }
 
     await Promise.all(
-      [...statusesNeedingUpdate].map((statusId) => {
-        return getQueue().publish({
-          id: getHashFromString(
-            `${statusId}:${message.id}:send-update-note:fitness-map`
-          ),
+      [...statusesNeedingUpdate].map(async (statusId) => {
+        const updateId = getHashFromString(
+          `${statusId}:${message.id}:send-update-note:fitness-map`
+        )
+        // The old maps stay out of the revision: a post's edit history is as
+        // public as the post, and an old map may show a route the owner hid.
+        await recordAttachmentsEdit({
+          database,
+          statusId,
+          previousAttachments: attachmentsBefore.get(statusId) ?? [],
+          omittedAttachmentIds: oldMapAttachmentIds.get(statusId),
+          editKey: updateId
+        })
+        await getQueue().publish({
+          id: updateId,
           name: SEND_UPDATE_NOTE_JOB_NAME,
           data: {
             actorId,

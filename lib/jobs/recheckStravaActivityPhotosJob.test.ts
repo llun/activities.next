@@ -1,10 +1,17 @@
+import { buildUpdateNoteActivity } from '@/lib/activities'
+import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import {
   RECHECK_STRAVA_ACTIVITY_PHOTOS_JOB_NAME,
   SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
 import { recheckStravaActivityPhotosJob } from '@/lib/jobs/recheckStravaActivityPhotosJob'
+import { saveMedia } from '@/lib/services/medias/index'
 import { JobMessage } from '@/lib/services/queue/type'
+import { seedDatabase } from '@/lib/stub/database'
+import { ACTOR1_ID } from '@/lib/stub/seed/actor1'
+import { Status, StatusNote } from '@/lib/types/domain/status'
+import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
 import {
   createMockStravaDatabase,
@@ -293,5 +300,175 @@ describe('recheckStravaActivityPhotosJob', () => {
     expect(mockGetStravaActivity).not.toHaveBeenCalled()
     expect(database.createAttachment).not.toHaveBeenCalled()
     expect(mockGetQueue().publish).not.toHaveBeenCalled()
+  })
+})
+
+describe('recheckStravaActivityPhotosJob on a stored post', () => {
+  const { database, prepare } = createTestDatabase()
+  let fetchSpy: ReturnType<typeof vi.spyOn>
+  let postCount = 0
+
+  beforeAll(async () => {
+    await prepare()
+    await database.migrate()
+    await seedDatabase(database)
+    await database.createFitnessSettings({
+      actorId: ACTOR1_ID,
+      serviceType: 'strava',
+      accessToken: 'access-token'
+    })
+  })
+
+  afterAll(async () => {
+    await database.destroy()
+  })
+
+  beforeEach(() => {
+    resetStravaImportMocks(createMockStravaDatabase())
+    let mediaId = 9300
+    vi.mocked(saveMedia).mockImplementation(async () => {
+      mediaId += 1
+      return {
+        // Numeric: attachments.mediaId is an integer column on PostgreSQL.
+        id: String(mediaId),
+        mime_type: 'image/jpeg',
+        url: `https://llun.test/api/v1/files/medias/late-${mediaId}.jpg`,
+        meta: { original: { width: 640, height: 480 } }
+      } as never
+    })
+    fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(() =>
+      Promise.resolve(
+        new Response(Buffer.from('jpg'), {
+          headers: { 'content-type': 'image/jpeg', 'content-length': '3' }
+        })
+      )
+    )
+  })
+
+  afterEach(() => {
+    fetchSpy.mockRestore()
+  })
+
+  const setupRide = async (processingStatus: 'completed' | 'processing') => {
+    postCount += 1
+    const statusId = `${ACTOR1_ID}/statuses/late-photos-${postCount}`
+    await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR1_ID,
+      text: 'Ride',
+      summary: null,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [`${ACTOR1_ID}/followers`],
+      reply: ''
+    })
+    await database.createAttachment({
+      actorId: ACTOR1_ID,
+      statusId,
+      mediaType: 'image/jpeg',
+      url: 'https://llun.test/api/v1/files/medias/map.jpg',
+      name: 'Activity route map'
+    })
+    const file = await database.createFitnessFile({
+      actorId: ACTOR1_ID,
+      statusId,
+      path: `fitness/late-${postCount}.fit`,
+      fileName: `late-${postCount}.fit`,
+      fileType: 'fit',
+      mimeType: 'application/vnd.ant.fit',
+      bytes: 1
+    })
+    await database.updateFitnessFileProcessingStatus(file!.id, processingStatus)
+    return statusId
+  }
+
+  const runRecheck = (statusId: string) =>
+    recheckStravaActivityPhotosJob(database, {
+      id: `recheck-${statusId}`,
+      name: RECHECK_STRAVA_ACTIVITY_PHOTOS_JOB_NAME,
+      data: {
+        actorId: ACTOR1_ID,
+        statusId,
+        stravaActivityId: '123',
+        seenPhotoIds: [],
+        publishSendNote: true,
+        attempt: 0
+      }
+    })
+
+  const readNote = async (statusId: string) =>
+    (await database.getStatus({ statusId, withReplies: false })) as StatusNote
+  const getUpdated = (status: Status) =>
+    (buildUpdateNoteActivity({ status })?.object as { updated: string }).updated
+
+  it('sends late photos as a newer edit, recorded once across a retry', async () => {
+    const statusId = await setupRide('completed')
+    const before = await readNote(statusId)
+    mockGetStravaActivityPhotos.mockResolvedValue([
+      photo('p1'),
+      photo('p2')
+    ] as never)
+
+    await runRecheck(statusId)
+
+    const after = await readNote(statusId)
+    expect(after.attachments).toHaveLength(3)
+    expect(getUpdated(after) > getUpdated(before)).toBe(true)
+    expect(publishedMessages(SEND_UPDATE_NOTE_JOB_NAME)).toHaveLength(1)
+    const history = await database.getStatusEditHistory({ statusId })
+    expect(history).toHaveLength(1)
+    expect(history[0]).toMatchObject({
+      text: 'Ride',
+      attachments: before.attachments.map(({ id }) =>
+        expect.objectContaining({ id })
+      ),
+      supersededAt: after.updatedAt
+    })
+
+    await runRecheck(statusId)
+
+    expect(await database.getStatusEditHistory({ statusId })).toHaveLength(1)
+    expect((await readNote(statusId)).updatedAt).toBe(after.updatedAt)
+  })
+
+  it.each([
+    {
+      description: 'nothing was attached',
+      processingStatus: 'completed' as const,
+      photos: []
+    },
+    {
+      description: 'the Create is still to come',
+      processingStatus: 'processing' as const,
+      photos: [photo('p1')]
+    }
+  ])(
+    'records no edit when $description',
+    async ({ processingStatus, photos }) => {
+      const statusId = await setupRide(processingStatus)
+      const before = await readNote(statusId)
+      mockGetStravaActivityPhotos.mockResolvedValue(photos as never)
+
+      await runRecheck(statusId)
+
+      const after = await readNote(statusId)
+      expect(after.attachments).toHaveLength(1 + photos.length)
+      expect(after.updatedAt).toBe(before.updatedAt)
+      expect(await database.getStatusEditHistory({ statusId })).toEqual([])
+    }
+  )
+
+  it('keeps the photos and sends the Update when the edit cannot be recorded', async () => {
+    const statusId = await setupRide('completed')
+    mockGetStravaActivityPhotos.mockResolvedValue([photo('p1')] as never)
+    const append = vi
+      .spyOn(database, 'appendStatusHistory')
+      .mockRejectedValueOnce(new Error('database is locked'))
+
+    await runRecheck(statusId)
+
+    append.mockRestore()
+    expect((await readNote(statusId)).attachments).toHaveLength(2)
+    expect(publishedMessages(SEND_UPDATE_NOTE_JOB_NAME)).toHaveLength(1)
   })
 })

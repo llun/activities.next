@@ -151,6 +151,10 @@ export const resetStravaImportMocks = (database: jest.Mocked<MockDatabase>) => {
       actorId: 'actor-1',
       statusId: 'status-1'
     } as never)
+  // The primary file is processed, so the Create went out before the photos.
+  database.getFitnessFilesByStatus.mockResolvedValue([
+    { id: 'new-file', isPrimary: true, processingStatus: 'completed' }
+  ] as never)
   database.getStatus.mockReset()
   database.getStatus.mockImplementation(async ({ statusId }) => {
     if (statusId === 'status-1') {

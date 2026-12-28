@@ -13,6 +13,7 @@ import {
   isSupportedStravaPhotoMimeType
 } from '@/lib/services/strava/activity'
 import { Actor } from '@/lib/types/domain/actor'
+import { Attachment } from '@/lib/types/domain/attachment'
 import { logger } from '@/lib/utils/logger'
 import { safeImageFetch } from '@/lib/utils/safeImageDownload'
 import {
@@ -34,7 +35,8 @@ const getPhotoFileExtension = (mimeType: string) =>
 
 // Returns how many photos it attached and the Strava ids of every photo seen on
 // the status so far (`skipPhotoIds` included), which a later re-check passes
-// back as `skipPhotoIds` so it never re-adds a photo the owner removed.
+// back as `skipPhotoIds` so it never re-adds a photo the owner removed. Also
+// the attachments the status had before, for recordAttachmentsEdit.
 export const attachStravaPhotosToStatus = async ({
   database,
   actor,
@@ -53,7 +55,11 @@ export const attachStravaPhotosToStatus = async ({
   accessToken: string
   activity: StravaActivity
   skipPhotoIds?: string[]
-}): Promise<{ attachedCount: number; seenPhotoIds: string[] }> => {
+}): Promise<{
+  attachedCount: number
+  seenPhotoIds: string[]
+  previousAttachments: Attachment[]
+}> => {
   let attachedCount = 0
   const seenPhotoIds = new Set(skipPhotoIds ?? [])
   const existingAttachments = await database.getAttachments({ statusId })
@@ -68,7 +74,11 @@ export const attachStravaPhotosToStatus = async ({
   )
 
   if (remainingAttachmentSlots <= 0) {
-    return { attachedCount, seenPhotoIds: [...seenPhotoIds] }
+    return {
+      attachedCount,
+      seenPhotoIds: [...seenPhotoIds],
+      previousAttachments: existingAttachments
+    }
   }
 
   const photos = await getStravaActivityPhotos({
@@ -204,5 +214,9 @@ export const attachStravaPhotosToStatus = async ({
     }
   }
 
-  return { attachedCount, seenPhotoIds: [...seenPhotoIds] }
+  return {
+    attachedCount,
+    seenPhotoIds: [...seenPhotoIds],
+    previousAttachments: existingAttachments
+  }
 }

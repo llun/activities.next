@@ -62,6 +62,11 @@ export const updatePollJob = createJobHandle(
       return
     }
 
+    // Our own Update, delivered back to us because a local account follows the
+    // author. Applied already by the action that made it, and applying it
+    // again would put its older tallies over votes cast since.
+    if (existingStatus.isLocalActor) return
+
     if (question.type !== ENTITY_TYPE_QUESTION) {
       return
     }

@@ -264,6 +264,37 @@ describe('updatePollJob', () => {
     expect(status.edits).toHaveLength(0)
   })
 
+  it('ignores our own Update delivered back to us', async () => {
+    const id = `${ACTOR1_ID}/statuses/loopback-poll`
+    await database.createPoll({
+      id,
+      url: id,
+      actorId: ACTOR1_ID,
+      text: 'Newer text',
+      summary: null,
+      to: ['https://www.w3.org/ns/activitystreams#Public'],
+      cc: [`${ACTOR1_ID}/followers`],
+      reply: '',
+      choices: ['Red', 'Blue'],
+      endAt: Date.now() + 60_000
+    })
+    await database.incrementPollChoiceVotes({ statusId: id, choiceIndex: 0 })
+    const before = await database.getStatus({ statusId: id })
+
+    await updatePollJob(database, {
+      id: 'loopback',
+      name: UPDATE_POLL_JOB_NAME,
+      data: MockActivityPubQuestion(id, {
+        attributedTo: ACTOR1_ID,
+        content: 'Older text',
+        oneOf: [createOption('Red', 0), createOption('Blue', 0)]
+      })
+    })
+
+    expect(await database.getStatus({ statusId: id })).toEqual(before)
+    expect(await database.getStatusEditHistory({ statusId: id })).toEqual([])
+  })
+
   it('accepts an Update whose author differs from the poll owner only by host casing', async () => {
     // The ownership check normalizes both actor ids, so a benign case
     // difference must not refuse a poll author's own edit.

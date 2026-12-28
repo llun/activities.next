@@ -24,6 +24,7 @@ import {
 import { forUpdate } from '@/lib/database/kysely/dialect'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
+import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { MAX_FUTURE_SKEW_MS } from '@/lib/services/accountImport/mappers/timeSkew'
 import { Attachment, isFitnessAttachment } from '@/lib/types/domain/attachment'
 import { type Status, StatusType } from '@/lib/types/domain/status'
@@ -45,11 +46,12 @@ import { widensStatusAudience } from '@/lib/utils/widensStatusAudience'
 // and each edit returns it re-read through that hydration after. The three
 // that open a transaction reindex search after it.
 //
-// appendStatusHistory is the one edit that edits nothing: the archive import's
-// quiet replay of a status's superseded revisions. It writes the rows
-// updateNote/updatePoll would have written (the same previousData shape) with
-// the archived transition times instead of now, and never federates, notifies
-// or reindexes anything.
+// appendStatusHistory is the one edit that edits nothing: it only records what
+// a status superseded. The archive import replays a status's old revisions
+// through it, with the archived transition times instead of now, and
+// recordAttachmentsEdit records a media change a job already made. It writes the
+// rows updateNote/updatePoll would have written (the same previousData shape),
+// and never federates, notifies or reindexes anything.
 
 const isReplaceableMediaAttachment = (
   attachment: Attachment
@@ -706,14 +708,14 @@ export const updatePoll = async (
   return hydration.getStatus({ statusId })
 }
 
-// Appends a status's superseded revisions to status_history with their
-// archived transition times, then bumps statuses.updatedAt to the newest one
-// so the Mastodon API reports it as edited_at. One transaction, no content
-// rewrite, no search reindex: the status itself was written by the importer
-// with its final content, and this only records what it superseded.
+// Appends a status's superseded revisions to status_history with their own
+// transition times, then bumps statuses.updatedAt to the newest one so the
+// Mastodon API reports it as edited_at. One transaction, no content rewrite, no
+// search reindex: the caller wrote the status with its final content, and this
+// only records what it superseded. See AppendStatusHistoryParams for `editKey`.
 export const appendStatusHistory = async (
   db: Db,
-  { statusId, revisions }: AppendStatusHistoryParams
+  { statusId, revisions, editKey }: AppendStatusHistoryParams
 ): Promise<void> => {
   if (revisions.length === 0) return
   // Defensive: the archive mapper is the real filter (it drops an edit whose
@@ -733,27 +735,52 @@ export const appendStatusHistory = async (
   const ordered = [...revisions].sort(
     (left, right) => left.supersededAt - right.supersededAt
   )
-  const newestSupersededAt = ordered[ordered.length - 1].supersededAt
+  let newestSupersededAt = ordered[ordered.length - 1].supersededAt
   await inTransaction(db, async (trx) => {
+    let notBefore = -Infinity
+    if (editKey !== undefined) {
+      // Locks the row, so two runs of one job cannot both miss the other's
+      // revision, and a concurrent edit's updatedAt is the one compared.
+      const row = await selectStatusRowForUpdate(trx, statusId)
+      if (!row) return
+      const recorded = await trx
+        .selectFrom('status_history')
+        .select('data')
+        .where('statusId', '=', statusId)
+        .execute()
+      if (
+        recorded.some(
+          ({ data }) =>
+            getCompatibleJSON<{ editKey?: string } | null>(data as string)
+              ?.editKey === editKey
+        )
+      ) {
+        return
+      }
+      notBefore = getCompatibleTime(row.updatedAt as number) + 1
+      newestSupersededAt = Math.max(newestSupersededAt, notBefore)
+    }
     for (const revision of ordered) {
       // The archived supersede time is the row's own timestamp on both
       // columns: updatedAt is what the history reader reports as the
       // revision's supersededAt (the edit timeline and the export derive
       // every later version's creation time from it), and createdAt keeps
       // the row self-describing when no other time is known for it.
-      const supersededAt = new Date(revision.supersededAt)
+      const supersededAt = new Date(Math.max(revision.supersededAt, notBefore))
       await trx
         .insertInto('status_history')
         .values({
           statusId,
           // The exact previousData shape updateNote writes: the five keys,
-          // attachments as the hydrated Attachment rows they were.
+          // attachments as the hydrated Attachment rows they were. The history
+          // reader ignores `editKey`.
           data: JSON.stringify({
             text: revision.text,
             summary: revision.summary,
             sensitive: revision.sensitive,
             attachments: revision.attachments,
-            pollOptions: revision.pollOptions
+            pollOptions: revision.pollOptions,
+            ...(editKey === undefined ? {} : { editKey })
           }),
           createdAt: supersededAt,
           updatedAt: supersededAt

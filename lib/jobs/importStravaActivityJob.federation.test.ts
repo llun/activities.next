@@ -1,9 +1,12 @@
+import { buildUpdateNoteActivity } from '@/lib/activities'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import { importStravaActivityJob } from '@/lib/jobs/importStravaActivityJob'
 import {
   IMPORT_STRAVA_ACTIVITY_JOB_NAME,
-  SEND_NOTE_JOB_NAME
+  PROCESS_FITNESS_FILE_JOB_NAME,
+  SEND_NOTE_JOB_NAME,
+  SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
 import {
   getFitnessFileBuffer,
@@ -24,6 +27,10 @@ import { getStravaActivityBatchId } from '@/lib/services/strava/activityBatch'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Actor } from '@/lib/types/domain/actor'
+import { Status, StatusNote } from '@/lib/types/domain/status'
+
+const getUpdated = (status: Status) =>
+  (buildUpdateNoteActivity({ status })?.object as { updated: string }).updated
 
 // Runs published jobs inline against the SAME in-memory test database, so the
 // whole import -> process -> federate path executes end-to-end, and records
@@ -40,7 +47,11 @@ const hoisted = vi.hoisted(() => ({
     statusId: string
     text: string
     routeMapCount: number
-  }[]
+    updated: string
+  }[],
+  sendUpdates: [] as string[],
+  // Holds the process job back, as a real queue does until a worker takes it.
+  deferProcessJob: false
 }))
 
 vi.mock('@/lib/services/queue', () => ({
@@ -65,8 +76,20 @@ vi.mock('@/lib/services/queue', () => ({
             status && 'attachments' in status
               ? status.attachments.filter((attachment) => attachment.isRouteMap)
                   .length
-              : 0
+              : 0,
+          updated: status ? getUpdated(status) : ''
         })
+        return
+      }
+      // Captured for the same reason: delivery is sendUpdateNoteJob's concern.
+      if (message.name === SEND_UPDATE_NOTE_JOB_NAME) {
+        hoisted.sendUpdates.push(message.data?.statusId as string)
+        return
+      }
+      if (
+        hoisted.deferProcessJob &&
+        message.name === PROCESS_FITNESS_FILE_JOB_NAME
+      ) {
         return
       }
 
@@ -185,6 +208,8 @@ describe('importStravaActivityJob federation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     hoisted.sendNoteSnapshots = []
+    hoisted.sendUpdates = []
+    hoisted.deferProcessJob = false
 
     mockGetValidStravaAccessToken.mockResolvedValue('access-token')
     mockGetStravaActivityStreams.mockResolvedValue({
@@ -346,6 +371,118 @@ describe('importStravaActivityJob federation', () => {
 
     expect(hoisted.sendNoteSnapshots).toHaveLength(1)
     expect(hoisted.sendNoteSnapshots[0].statusId).toBe(fileA.statusId)
+  })
+
+  describe('photos attached after the Create', () => {
+    let fetchSpy: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(() =>
+        Promise.resolve(
+          new Response(Buffer.from('jpg'), {
+            headers: { 'content-type': 'image/jpeg', 'content-length': '3' }
+          })
+        )
+      )
+      mockGetStravaActivityPhotos.mockResolvedValue([
+        { id: 'p1', url: 'https://images.example.com/p1.jpg' }
+      ] as never)
+    })
+
+    afterEach(() => {
+      fetchSpy.mockRestore()
+    })
+
+    const readImported = async (stravaActivityId: string) => {
+      const [file] = await database.getFitnessFilesByBatchId({
+        batchId: getStravaActivityBatchId(stravaActivityId)
+      })
+      const statusId = file.statusId as string
+      return {
+        status: (await database.getStatus({
+          statusId,
+          withReplies: false
+        })) as StatusNote,
+        // Only the media edits: writing the caption is an edit of its own.
+        mediaEdits: (await database.getStatusEditHistory({ statusId })).filter(
+          (revision) => revision.attachments?.length
+        )
+      }
+    }
+
+    it('sends them as an edit newer than the Create, once across a retry', async () => {
+      await importActivity('2010', 10, { publishSendNote: true })
+
+      const { status, mediaEdits } = await readImported('2010')
+      expect(status.attachments).toHaveLength(2)
+      expect(hoisted.sendUpdates).toEqual([status.id])
+      expect(getUpdated(status) > hoisted.sendNoteSnapshots[0].updated).toBe(
+        true
+      )
+      // The version the Create carried: the route map alone.
+      expect(mediaEdits).toHaveLength(1)
+      expect(mediaEdits[0].attachments).toEqual([
+        expect.objectContaining({ isRouteMap: true })
+      ])
+
+      await importActivity('2010', 10, { publishSendNote: true })
+
+      const retried = await readImported('2010')
+      expect(retried.mediaEdits).toHaveLength(1)
+      expect(retried.status.updatedAt).toBe(status.updatedAt)
+    })
+
+    it("sends a merged sibling's photos as an edit too", async () => {
+      await importActivity('2011', 11, { publishSendNote: true })
+      const first = await readImported('2011')
+      mockGetStravaActivityPhotos.mockResolvedValue([
+        { id: 'p2', url: 'https://images.example.com/p2.jpg' }
+      ] as never)
+
+      await importActivity('2012', 11, { publishSendNote: true })
+
+      const merged = await readImported('2012')
+      expect(merged.status.id).toBe(first.status.id)
+      expect(getUpdated(merged.status) > getUpdated(first.status)).toBe(true)
+      expect(merged.mediaEdits).toHaveLength(2)
+      expect(merged.mediaEdits[1].attachments).toEqual(first.status.attachments)
+    })
+
+    it.each([
+      {
+        description: 'the Create is still to come',
+        id: '2013',
+        day: 13,
+        deferProcessJob: true,
+        publishSendNote: true
+      },
+      {
+        description: 'the import did not opt in to federation',
+        id: '2014',
+        day: 14,
+        deferProcessJob: false,
+        publishSendNote: false
+      }
+    ])(
+      'sends and records nothing when $description',
+      async ({ id, day, deferProcessJob, publishSendNote }) => {
+        hoisted.deferProcessJob = deferProcessJob
+
+        await importActivity(id, day, { publishSendNote })
+
+        const { status, mediaEdits } = await readImported(id)
+        const history = await database.getStatusEditHistory({
+          statusId: status.id
+        })
+        expect(
+          status.attachments.map((attachment) => attachment.name)
+        ).toContain('Strava photo p1')
+        expect(hoisted.sendUpdates).toEqual([])
+        expect(mediaEdits).toEqual([])
+        // Nothing newer than the caption write.
+        expect(history.map((revision) => revision.text)).toEqual([''])
+      }
+    )
   })
 
   it('federates a webhook import even when Strava activity has visibility: only_me', async () => {

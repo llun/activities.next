@@ -7,6 +7,7 @@ import {
 import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { isAccountReadOnly } from '@/lib/services/billing/readOnlyWrites'
 import { getQueue } from '@/lib/services/queue'
+import { recordAttachmentsEdit } from '@/lib/services/statuses/recordAttachmentsEdit'
 import {
   getStravaActivity,
   getValidStravaAccessToken
@@ -118,10 +119,17 @@ export const recheckStravaActivityPhotosJob = createJobHandle(
             )
           : undefined
       if (primaryFile?.processingStatus === 'completed') {
+        const updateId = getHashFromString(
+          `${statusId}:${stravaActivityId}:${message.id}:strava-photos-recheck:send-update-note`
+        )
+        await recordAttachmentsEdit({
+          database,
+          statusId,
+          previousAttachments: result.previousAttachments,
+          editKey: updateId
+        })
         await getQueue().publish({
-          id: getHashFromString(
-            `${statusId}:${stravaActivityId}:${message.id}:strava-photos-recheck:send-update-note`
-          ),
+          id: updateId,
           name: SEND_UPDATE_NOTE_JOB_NAME,
           data: { actorId, statusId }
         })
