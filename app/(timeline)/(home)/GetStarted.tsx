@@ -22,7 +22,8 @@ export interface GetStartedProps {
 }
 
 // Back and Forward show the page as it was first fetched; a link fetches it
-// again. Listens only while the list is away.
+// again. Listens only while the list is away, and in the capture phase: the
+// router listens too, and React draws the page before a later listener runs.
 let isReturning = false
 const noteReturn = () => {
   isReturning = window.location.pathname === '/'
@@ -88,12 +89,12 @@ export const GetStarted: FC<GetStartedProps> = ({ progress, onHidden }) => {
   // the steps as they were, so a return asks the server again. Not while
   // offline: a refresh that fails reloads the whole page, and the composer.
   useEffect(() => {
-    window.removeEventListener('popstate', noteReturn)
+    window.removeEventListener('popstate', noteReturn, true)
     if (isReturning && getConnectionSnapshot().state === 'online') {
       router.refresh()
     }
     isReturning = false
-    return () => window.addEventListener('popstate', noteReturn)
+    return () => window.addEventListener('popstate', noteReturn, true)
   }, [router])
 
   const handleHide = async () => {

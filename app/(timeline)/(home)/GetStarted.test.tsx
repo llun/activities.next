@@ -154,6 +154,18 @@ describe('GetStarted', () => {
       expect(router.refresh).toHaveBeenCalledTimes(1)
     })
 
+    it('does so when the router, which listens first, draws the page', async () => {
+      const GetStarted = await loadGetStarted()
+      const page = <GetStarted onHidden={onHidden} progress={nothingDone} />
+      const draw = () => void render(page)
+      window.addEventListener('popstate', draw, { once: true })
+      render(page).unmount()
+
+      window.dispatchEvent(new PopStateEvent('popstate'))
+
+      expect(router.refresh).toHaveBeenCalledTimes(1)
+    })
+
     it('does not after a link, which fetched the page anew', async () => {
       await leaveAndComeBack(() => popTo('/explore'))
       expect(router.refresh).not.toHaveBeenCalled()
