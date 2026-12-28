@@ -134,14 +134,17 @@ describe('Notification settings', () => {
     await waitFor(() => expect(channels).toHaveTextContent('Saved'))
   })
 
-  it('leaves New posts, Polls ended and Edits off email by default, New reports on', () => {
+  it('leaves the frequent kinds off email by default, keeps a stored choice, New reports on', () => {
     render(
       <NotificationSettings
         actorId="actor-1"
         accountEmail="alice@llun.test"
         actors={actors}
-        emailNotifications={{ update: true }}
+        emailNotifications={{ update: true, reblog: true }}
         notificationTypes={[
+          { key: 'like', label: 'Likes', description: '' },
+          { key: 'reblog', label: 'Reposts', description: '' },
+          { key: 'emoji_reaction', label: 'Reactions', description: '' },
           { key: 'status', label: 'New posts', description: '' },
           { key: 'poll', label: 'Polls ended', description: '' },
           { key: 'update', label: 'Edits', description: '' },
@@ -153,6 +156,9 @@ describe('Notification settings', () => {
       screen
         .getByRole('switch', { name: `${label} email notifications` })
         .getAttribute('aria-checked')
+    expect(state('Likes')).toBe('false')
+    expect(state('Reposts')).toBe('true')
+    expect(state('Reactions')).toBe('false')
     expect(state('New posts')).toBe('false')
     expect(state('Polls ended')).toBe('false')
     expect(state('Edits')).toBe('true')

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 
 import type { AdminReportNotice } from '@/app/(timeline)/notifications/adminReport'
 import type { BlueskyEditNotShown } from '@/app/(timeline)/notifications/blueskyEditNotShown'
@@ -23,6 +23,8 @@ import {
   useReportNotificationFailure
 } from './NotificationFailures'
 import { NotificationItem } from './NotificationItem'
+import { useUnreadMarks } from './UnreadMarks'
+import { getNotificationIds } from './notificationIds'
 
 interface NotificationWithData extends GroupedNotification {
   account: Mastodon.Account | null
@@ -54,9 +56,9 @@ const NotificationsListBody = ({ notifications, host, currentTime }: Props) => {
   const reportFailure = useReportNotificationFailure()
   // A notification about a post this viewer's label settings hide is left out.
   const isPostHidden = useIsPostHidden()
-  const [readNotifications, setReadNotifications] = useState<Set<string>>(
-    new Set()
-  )
+  const { isMarked } = useUnreadMarks()
+  // Rows already seen, so each is sent once. Being seen does not change how a
+  // row looks: it keeps its unread mark until the reader leaves the page.
   const readNotificationsRef = useRef<Set<string>>(new Set())
   const observerRef = useRef<IntersectionObserver | null>(null)
   const timeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -141,7 +143,6 @@ const NotificationsListBody = ({ notifications, host, currentTime }: Props) => {
             !readNotificationsRef.current.has(notificationId)
           ) {
             readNotificationsRef.current.add(notificationId)
-            setReadNotifications((prev) => new Set(prev).add(notificationId))
 
             // Add all grouped IDs to pending reads
             if (groupedIdsAttr) {
@@ -203,9 +204,8 @@ const NotificationsListBody = ({ notifications, host, currentTime }: Props) => {
               key={notification.id}
               notification={notification}
               host={host}
-              isRead={
-                notification.isRead || readNotifications.has(notification.id)
-              }
+              isRead={notification.isRead}
+              isMarkedUnread={isMarked(getNotificationIds(notification))}
               currentTime={currentTime}
               observeElement={observeElement}
             />

@@ -520,8 +520,9 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
   notification mute still stops them); `update` goes through it. A keyword
   filter that hides the post hides the notification, as for every type that
   carries a status. Email for `status`, `poll` and `update` is off until the
-  member turns it on in Settings › Notifications; `admin.report` emails by
-  default (`notificationChannelDefaults.ts`). Push is on for all four.
+  member turns it on in Settings › Notifications, as it is for favourites,
+  reposts and reactions; `admin.report` emails by default
+  (`notificationChannelDefaults.ts`). Push is on for all four.
   - **`status` (post alerts)** follows Mastodon's `FeedInsertWorker#notify?`:
     `notifyPostAlert` runs once a new post is stored (local, from the inbox, or
     a fitness post at its first publish), for each local account that follows
@@ -1053,7 +1054,8 @@ null }` files the status into one of the viewer's folders, or unfiles it with
   `Idempotency-Key` length check and any replay, so a mismatch is never answered
   with a replay of the key the current actor already claimed. An absent or
   whitespace-only header is ignored, so Mastodon clients and the composer are
-  unaffected. The literals live in `lib/services/statuses/expectedActor.ts`
+  unaffected. `GET /api/v1/notifications/unread_count` checks it the same way
+  for the web menu, which must not show one profile another's count. The literals live in `lib/services/statuses/expectedActor.ts`
   (dependency-free, shared with the web client) and the check in
   `expectedActorMismatchResponse` (`expectedActorMismatch.ts` beside it).
 

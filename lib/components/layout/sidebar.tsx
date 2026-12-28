@@ -21,6 +21,7 @@ import { useDrafts } from '@/lib/components/drafts/DraftsProvider'
 import { Logo } from '@/lib/components/layout/logo'
 import { type NavItem, buildNavLayout } from '@/lib/components/layout/nav-items'
 import { useNavPreferences } from '@/lib/components/layout/nav-preferences-context'
+import { useUnreadCount } from '@/lib/components/layout/unread-count-context'
 import {
   createPreloadable,
   runWhenIdle
@@ -267,7 +268,7 @@ export function Sidebar({
   user,
   currentActor,
   actors = [],
-  unreadCount = 0,
+  unreadCount: renderedUnreadCount = 0,
   openReportCount = 0,
   fitnessUrl,
   galleryUrl,
@@ -279,6 +280,7 @@ export function Sidebar({
   const isDrawer = variant === 'drawer'
   const pathname = usePathname()
   const draftsCount = useDrafts()?.count ?? 0
+  const unreadCount = useUnreadCount(renderedUnreadCount)
   const { order, hidden, hideItem, showItem, move, moveTo, commit } =
     useNavPreferences()
   const profileUrl = currentActor

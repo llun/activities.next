@@ -44,6 +44,7 @@ import {
   getGroupedName,
   getInitials
 } from './notificationConfig'
+import { getNotificationIds } from './notificationIds'
 
 interface Props {
   notification: GroupedNotification & {
@@ -64,7 +65,10 @@ interface Props {
     adminReport?: AdminReportNotice
   }
   host: string
+  // Whether the server has it read; an unread row is observed until it is seen.
   isRead: boolean
+  // Whether the row looks unread, which outlasts `isRead` (see UnreadMarks).
+  isMarkedUnread?: boolean
   currentTime: number
   observeElement: (element: HTMLElement | null) => void
 }
@@ -73,6 +77,7 @@ export const NotificationItem = ({
   notification,
   host,
   isRead,
+  isMarkedUnread = !isRead,
   currentTime,
   observeElement
 }: Props) => {
@@ -384,15 +389,15 @@ export const NotificationItem = ({
     <div
       ref={elementRef}
       data-notification-id={notification.id}
-      data-grouped-ids={notification.groupedIds?.join(',') || notification.id}
+      data-grouped-ids={getNotificationIds(notification).join(',')}
       className={cn(
         'relative border-l-[3px] px-4 py-3.5 transition-colors',
-        isRead
-          ? 'border-l-transparent hover:bg-muted/40'
-          : 'border-l-primary bg-primary/[0.04] hover:bg-primary/[0.06]'
+        isMarkedUnread
+          ? 'border-l-primary bg-primary/[0.04] hover:bg-primary/[0.06]'
+          : 'border-l-transparent hover:bg-muted/40'
       )}
     >
-      {!isRead && <span className="sr-only">Unread</span>}
+      {isMarkedUnread && <span className="sr-only">Unread</span>}
       {statusPath &&
         // Whole-row link to whatever the row is about — the subject post, or
         // the gear page for a `plain` row. For those two it is the only link,

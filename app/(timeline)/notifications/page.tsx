@@ -20,6 +20,7 @@ import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { NotificationFailuresProvider } from './NotificationFailures'
 import { NotificationsList } from './NotificationsList'
+import { UnreadMarksProvider } from './UnreadMarks'
 import { resolveAdminReport } from './adminReport'
 import { resolveBlueskyEditNotShown } from './blueskyEditNotShown'
 import { MarkAllReadButton } from './components/MarkAllReadButton'
@@ -30,6 +31,7 @@ import {
 import { resolveFailedBlueskyReply } from './failedBlueskyReply'
 import { resolveFollowBackStatus } from './followBackStatus'
 import { resolveFollowRequestStatus } from './followRequestStatus'
+import { getNotificationIds } from './notificationIds'
 
 export const dynamic = 'force-dynamic'
 
@@ -151,78 +153,75 @@ const Page = async ({ searchParams }: Props) => {
     })
   )
 
-  // The unread rows in the loaded feed drive both the mark-all-read action
-  // (expanded to grouped ids) and the count badge, so the label, the count, and
-  // what the button clears all describe the same set. The global unread total
-  // is surfaced on the sidebar bell instead.
-  const unreadNotifications = notificationsWithData.filter(
-    (notification) => !notification.isRead
-  )
-  const unreadCount = unreadNotifications.length
+  // The ids the server still has unread in the loaded feed (expanded to grouped
+  // ids): what Mark all read sends, and the rows that arrive marked unread. The
+  // global unread total is surfaced on the sidebar bell instead.
   const unreadIds = Array.from(
     new Set(
-      unreadNotifications.flatMap((notification) =>
-        notification.groupedIds && notification.groupedIds.length > 0
-          ? notification.groupedIds
-          : [notification.id]
-      )
+      notificationsWithData
+        .filter((notification) => !notification.isRead)
+        .flatMap(getNotificationIds)
     )
   )
 
   return (
     <NotificationFailuresProvider>
-      <PageSubnavProvider subnav={<NotificationFilterTabs active={tab} />}>
-        <PageHeader
-          title="Notifications"
-          description="Recent follows, replies, mentions and activity updates."
-          actions={
-            <MarkAllReadButton
-              unreadIds={unreadIds}
-              unreadCount={unreadCount}
-            />
-          }
-          mobileBarActions={
-            <PageRefreshButton accessibleName="Refresh notifications" />
-          }
-        />
-
-        <div className="space-y-4 pt-4">
-          {notificationsWithData.length === 0 ? (
-            <EmptyState
-              icon={Bell}
-              title="You're all caught up"
-              action={
-                tab === 'mentions' ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/notifications">Show all notifications</Link>
-                  </Button>
-                ) : undefined
-              }
-            >
-              {tab === 'mentions'
-                ? 'No mentions or replies yet.'
-                : 'New activity will show up here.'}
-            </EmptyState>
-          ) : (
-            <>
-              <NotificationsList
-                notifications={notificationsWithData}
-                host={host}
-                currentTime={Date.now()}
+      <UnreadMarksProvider unreadIds={unreadIds}>
+        <PageSubnavProvider subnav={<NotificationFilterTabs active={tab} />}>
+          <PageHeader
+            title="Notifications"
+            description="Recent follows, replies, mentions and activity updates."
+            actions={
+              <MarkAllReadButton
+                rowIds={notificationsWithData.map(getNotificationIds)}
+                unreadIds={unreadIds}
               />
+            }
+            mobileBarActions={
+              <PageRefreshButton accessibleName="Refresh notifications" />
+            }
+          />
 
-              {totalPages > 1 && (
-                <Pagination
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  basePath="/notifications"
-                  query={tab === 'mentions' ? { type: 'mentions' } : undefined}
+          <div className="space-y-4 pt-4">
+            {notificationsWithData.length === 0 ? (
+              <EmptyState
+                icon={Bell}
+                title="You're all caught up"
+                action={
+                  tab === 'mentions' ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href="/notifications">Show all notifications</Link>
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {tab === 'mentions'
+                  ? 'No mentions or replies yet.'
+                  : 'New activity will show up here.'}
+              </EmptyState>
+            ) : (
+              <>
+                <NotificationsList
+                  notifications={notificationsWithData}
+                  host={host}
+                  currentTime={Date.now()}
                 />
-              )}
-            </>
-          )}
-        </div>
-      </PageSubnavProvider>
+
+                {totalPages > 1 && (
+                  <Pagination
+                    currentPage={currentPage}
+                    totalPages={totalPages}
+                    basePath="/notifications"
+                    query={
+                      tab === 'mentions' ? { type: 'mentions' } : undefined
+                    }
+                  />
+                )}
+              </>
+            )}
+          </div>
+        </PageSubnavProvider>
+      </UnreadMarksProvider>
     </NotificationFailuresProvider>
   )
 }
