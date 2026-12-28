@@ -216,6 +216,7 @@ const applyActorUpdate = async (
     showFitness,
     navOrder,
     navHidden,
+    getStartedHidden,
 
     publicKey,
 
@@ -303,6 +304,7 @@ const applyActorUpdate = async (
     ...(showFitness !== undefined ? { showFitness } : null),
     ...(navOrder !== undefined ? { navOrder } : null),
     ...(navHidden !== undefined ? { navHidden } : null),
+    ...(getStartedHidden !== undefined ? { getStartedHidden } : null),
 
     ...(followersUrl ? { followersUrl } : null),
     ...(inboxUrl ? { inboxUrl } : null),

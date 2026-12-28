@@ -1,8 +1,7 @@
 import type { Status } from '@/lib/types/domain/status'
-import type { PreviewCard } from '@/lib/types/mastodon/previewCard'
 import type { Tag } from '@/lib/types/mastodon/tag'
 
-// Trends (https://docs.joinmastodon.org/methods/trends/). All three endpoints
+// Trends (https://docs.joinmastodon.org/methods/trends/). Both endpoints
 // are read-scope and tolerate logged-out callers. Each helper throws on a
 // non-OK response (mirroring getActorStatuses) so the Explore page can tell a
 // real failure apart from "nothing is trending" and render its error state; the
@@ -11,12 +10,9 @@ import type { Tag } from '@/lib/types/mastodon/tag'
 const buildTrendsQuery = (limit?: number) =>
   typeof limit === 'number' ? `?limit=${limit}` : ''
 
-const getTrends = async <T>(
-  resource: 'tags' | 'statuses' | 'links',
-  limit?: number
-): Promise<T> => {
+export const getTrendingTags = async (limit?: number): Promise<Tag[]> => {
   const response = await fetch(
-    `/api/v1/trends/${resource}${buildTrendsQuery(limit)}`,
+    `/api/v1/trends/tags${buildTrendsQuery(limit)}`,
     {
       method: 'GET',
       headers: {
@@ -25,16 +21,13 @@ const getTrends = async <T>(
     }
   )
   if (!response.ok) {
-    throw new Error(`Failed to load trending ${resource}: ${response.status}`)
+    throw new Error(`Failed to load trending tags: ${response.status}`)
   }
-  // Every trends endpoint returns a JSON array; coerce anything else to an empty
-  // list so callers can safely `.map`/`.length` over the result.
+  // The endpoint returns a JSON array; coerce anything else to an empty list so
+  // callers can safely `.map`/`.length` over the result.
   const data = await response.json()
-  return (Array.isArray(data) ? data : []) as T
+  return Array.isArray(data) ? (data as Tag[]) : []
 }
-
-export const getTrendingTags = (limit?: number): Promise<Tag[]> =>
-  getTrends<Tag[]>('tags', limit)
 
 // The /explore Posts tab renders trending statuses with the interactive timeline
 // post component, which consumes the app's domain Status shape — so this asks the
@@ -57,6 +50,3 @@ export const getTrendingStatuses = async (
   const data = await response.json()
   return Array.isArray(data) ? (data as Status[]) : []
 }
-
-export const getTrendingLinks = (limit?: number): Promise<PreviewCard[]> =>
-  getTrends<PreviewCard[]>('links', limit)

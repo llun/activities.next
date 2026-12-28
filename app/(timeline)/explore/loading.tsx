@@ -17,7 +17,7 @@ export const ExploreLoading: FC = () => (
       actionsInMobileBar
       actions={<SkeletonBar className="size-9 rounded-md" />}
     />
-    <SkeletonBar className="h-11 w-full rounded-lg sm:w-96" />
+    <SkeletonBar className="h-11 w-full rounded-lg sm:w-72" />
     <Frame divided>
       {[0, 1, 2, 3].map((index) => (
         <div

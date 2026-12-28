@@ -21,6 +21,7 @@ import { getPlanIncluded } from '@/lib/services/billing/planIncluded'
 import { BILLING_PATH } from '@/lib/services/billing/plans'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
+import { blueskyActorId } from '@/lib/services/bluesky/records'
 import {
   getDomainDisplayName,
   getDomainOwnName
@@ -60,6 +61,9 @@ import {
   getPayingActorFromSession
 } from '@/lib/utils/getActorFromSession'
 import { logger } from '@/lib/utils/logger'
+
+import { getGetStartedProgress } from './getStartedProgress'
+import { showsOnlyOwnPosts } from './showsOnlyOwnPosts'
 
 // Number of recent public posts previewed in the logged-out landing feed.
 const LANDING_FEED_LIMIT = 20
@@ -103,7 +107,7 @@ interface PageProps {
 }
 
 const Page = async ({ searchParams }: PageProps = {}) => {
-  const { host, mediaStorage } = getConfig()
+  const { host, mediaStorage, email } = getConfig()
   const database = getDatabase()
   if (!database) {
     throw new Error('Fail to load database')
@@ -250,6 +254,31 @@ const Page = async ({ searchParams }: PageProps = {}) => {
   const preparedStatuses = prepareStatusesForWeb(statuses, host).map((item) =>
     cleanJson(item)
   )
+  const ownBlueskyActorId = blueskyAccount
+    ? blueskyActorId(blueskyAccount.did)
+    : undefined
+  // A Timeline with nobody else's post in it, not one a filter narrowed.
+  const mayGetStarted =
+    !settings?.getStartedHidden &&
+    !nextMaxStatusId &&
+    !network &&
+    showsOnlyOwnPosts(statuses, [actor.id, ownBlueskyActorId])
+  // Only for such a member who follows nobody yet: a follow still waiting for
+  // an answer, or one on Bluesky, is a follow too.
+  const hasOtherFollow =
+    mayGetStarted &&
+    actor.followingCount === 0 &&
+    ((await database.countSentFollowRequests({ actorId: actor.id })) > 0 ||
+      (blueskyAccount !== null &&
+        (await database.getBlueskyFollowTargetIds({ actorId: actor.id }))
+          .length > 0))
+  const getStarted = mayGetStarted
+    ? getGetStartedProgress({
+        actor,
+        hasOtherFollow,
+        isEmailConfirmationOn: Boolean(email)
+      })
+    : null
   return (
     <>
       {/* The seeder writes the mixed Home's offline cache; a filtered page
@@ -285,6 +314,8 @@ const Page = async ({ searchParams }: PageProps = {}) => {
             ) : null
           }
           postLineLimit={settings?.postLineLimit}
+          getStarted={getStarted}
+          ownBlueskyActorId={ownBlueskyActorId}
         />
       </div>
     </>

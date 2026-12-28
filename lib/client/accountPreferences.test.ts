@@ -2,6 +2,7 @@ import fetchMock from 'jest-fetch-mock'
 
 import {
   PreferencesInput,
+  hideGetStarted,
   updateNavigationPreferences,
   updatePreferences
 } from './accountPreferences'
@@ -9,6 +10,23 @@ import {
 describe('accountPreferences client module', () => {
   beforeEach(() => {
     fetchMock.resetMocks()
+  })
+
+  it.each([
+    [200, true],
+    [500, false]
+  ])('hideGetStarted answers a %i with %s', async (status, expected) => {
+    fetchMock.mockResponseOnce(JSON.stringify({}), { status })
+
+    expect(await hideGetStarted()).toBe(expected)
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/accounts/reading-preferences',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ getStartedHidden: true })
+      }
+    )
   })
 
   describe('updatePreferences', () => {

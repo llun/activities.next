@@ -170,6 +170,13 @@ const hasSearchWords = (query: string) =>
       /[\p{L}\p{N}]/u.test(chunk)
   )
 
+// One to four words of letters, or a bare username: what someone types who
+// knows a person but not their address. No operator, hashtag, link or address.
+const looksLikePersonName = (query: string) =>
+  /^@?[\p{L}\p{M}][\p{L}\p{M}\p{N}_.'’-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}\p{N}_.'’-]*){0,3}$/u.test(
+    query.trim()
+  )
+
 const hasResults = (results: SearchResult) =>
   results.accounts.length > 0 ||
   results.statuses.length > 0 ||
@@ -673,7 +680,7 @@ export const SearchPageClient = ({
             aria-label="Search"
             value={inputValue}
             onChange={onInputChange}
-            placeholder="Search"
+            placeholder="Name, @address, #tag or word"
             className="pl-9"
           />
         </div>
@@ -711,7 +718,11 @@ export const SearchPageClient = ({
       ) : !submittedQuery.trim() ? (
         <EmptyState icon={SearchIcon} titleAs="h2" title="No search yet">
           <p>
-            Enter a query to start. Narrow posts with operators such as{' '}
+            To find someone on another server, enter their full address, such as{' '}
+            <span className="text-foreground">@mira@social.example</span>.
+          </p>
+          <p className="mt-1">
+            Narrow posts with operators such as{' '}
             <code className={OPERATOR_CODE_CLASS}>from:me</code> or{' '}
             <code className={OPERATOR_CODE_CLASS}>has:media</code>.
           </p>
@@ -721,7 +732,15 @@ export const SearchPageClient = ({
         renderTypedResults()
       ) : (
         <EmptyState icon={SearchIcon} titleAs="h2" title="No results found">
-          No matches for &quot;{submittedQuery}&quot;.
+          <p>No matches for &quot;{submittedQuery}&quot;.</p>
+          {(activeTab === 'all' || activeTab === 'accounts') &&
+            looksLikePersonName(submittedQuery) && (
+              <p className="mt-1">
+                Looking for a person? Someone on another server may only show up
+                under their full address, such as{' '}
+                <span className="text-foreground">@mira@social.example</span>.
+              </p>
+            )}
         </EmptyState>
       )}
 

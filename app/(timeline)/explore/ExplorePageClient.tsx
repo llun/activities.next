@@ -9,7 +9,6 @@ import {
   type FollowStatusType,
   getPeopleToFollow,
   getRelationships,
-  getTrendingLinks,
   getTrendingStatuses,
   getTrendingTags
 } from '@/lib/client'
@@ -24,7 +23,6 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { FramedList, FramedListItem } from '@/lib/components/surface/FramedList'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
-import { TrendLinkCard } from '@/lib/components/trends/trend-link-card'
 import { TrendTagRow } from '@/lib/components/trends/trend-tag-row'
 import { Button } from '@/lib/components/ui/button'
 import { PostLineLimit } from '@/lib/types/database/rows'
@@ -32,10 +30,9 @@ import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account } from '@/lib/types/mastodon/account'
 import type { Relationship } from '@/lib/types/mastodon/account/relationship'
-import type { PreviewCard } from '@/lib/types/mastodon/previewCard'
 import type { Tag } from '@/lib/types/mastodon/tag'
 
-type ExploreTab = 'tags' | 'posts' | 'news' | 'people'
+type ExploreTab = 'tags' | 'posts' | 'people'
 
 interface ExplorePageClientProps {
   host: string
@@ -56,12 +53,12 @@ const PEOPLE_CANDIDATES = EXPLORE_LIMIT * 2
 const tabs: { value: ExploreTab; label: string }[] = [
   { value: 'tags', label: 'Hashtags' },
   { value: 'posts', label: 'Posts' },
-  { value: 'news', label: 'News' },
   { value: 'people', label: 'People' }
 ]
 
+// Anything else, an old `?tab=news` address included, opens Hashtags.
 const getExploreTab = (value: string | null): ExploreTab =>
-  value === 'posts' || value === 'news' || value === 'people' ? value : 'tags'
+  value === 'posts' || value === 'people' ? value : 'tags'
 
 // Whether People may offer this account to follow.
 const isSuggestable = (relationship?: Relationship) =>
@@ -75,7 +72,7 @@ const isSuggestable = (relationship?: Relationship) =>
   )
 
 // Tag-shaped rows (a name over a "people" line, and a sparkline) in a frame,
-// for the Hashtags and News tabs; the Posts tab draws `PostListSkeleton`.
+// for the Hashtags and People tabs; the Posts tab draws `PostListSkeleton`.
 const TrendRowsSkeleton = ({ count = 4 }: { count?: number }) => (
   <Frame divided>
     {Array.from({ length: count }).map((_, index) => (
@@ -102,9 +99,9 @@ interface ListState<T> {
 
 const initialState = <T,>(): ListState<T> => ({ status: 'idle', items: [] })
 
-// The /explore page body — a segmented control over three trend lists
-// (hashtags, posts, news) and People, who to follow (suggestions, then this
-// server's recently active accounts). Each list is fetched lazily the first
+// The /explore page body — a segmented control over two trend lists
+// (hashtags, posts) and People, who to follow (suggestions, then this server's
+// recently active accounts). Each list is fetched lazily the first
 // time its tab is shown and cached for the rest of the session; Refresh in the
 // header fetches the open one again.
 export const ExplorePageClient = ({
@@ -121,8 +118,6 @@ export const ExplorePageClient = ({
 
   const [tagsState, setTagsState] = useState<ListState<Tag>>(initialState)
   const [postsState, setPostsState] = useState<ListState<Status>>(initialState)
-  const [linksState, setLinksState] =
-    useState<ListState<PreviewCard>>(initialState)
   const [peopleState, setPeopleState] =
     useState<ListState<Account>>(initialState)
   // The viewer's relationship with each person listed, so each row's Follow
@@ -143,13 +138,6 @@ export const ExplorePageClient = ({
     getTrendingStatuses(EXPLORE_LIMIT)
       .then((items) => setPostsState({ status: 'loaded', items }))
       .catch(() => setPostsState({ status: 'error', items: [] }))
-  }, [])
-
-  const loadLinks = useCallback(() => {
-    setLinksState({ status: 'loading', items: [] })
-    getTrendingLinks(EXPLORE_LIMIT)
-      .then((items) => setLinksState({ status: 'loaded', items }))
-      .catch(() => setLinksState({ status: 'error', items: [] }))
   }, [])
 
   const viewerId = currentActor.id
@@ -211,9 +199,6 @@ export const ExplorePageClient = ({
     if (tab === 'posts' && postsState.status === 'idle') {
       loadPosts()
     }
-    if (tab === 'news' && linksState.status === 'idle') {
-      loadLinks()
-    }
     if (tab === 'people' && peopleState.status === 'idle') {
       loadPeople()
     }
@@ -221,11 +206,9 @@ export const ExplorePageClient = ({
     tab,
     tagsState.status,
     postsState.status,
-    linksState.status,
     peopleState.status,
     loadTags,
     loadPosts,
-    loadLinks,
     loadPeople
   ])
 
@@ -243,21 +226,9 @@ export const ExplorePageClient = ({
   }
 
   const activeState: ListState<unknown> =
-    tab === 'tags'
-      ? tagsState
-      : tab === 'posts'
-        ? postsState
-        : tab === 'people'
-          ? peopleState
-          : linksState
+    tab === 'tags' ? tagsState : tab === 'posts' ? postsState : peopleState
   const reloadActiveTab =
-    tab === 'tags'
-      ? loadTags
-      : tab === 'posts'
-        ? loadPosts
-        : tab === 'people'
-          ? loadPeople
-          : loadLinks
+    tab === 'tags' ? loadTags : tab === 'posts' ? loadPosts : loadPeople
   const isActiveTabLoading =
     activeState.status === 'loading' || activeState.status === 'idle'
 
@@ -355,47 +326,28 @@ export const ExplorePageClient = ({
         </FramedList>
       )
     }
-    if (tab === 'posts') {
-      if (postsState.items.length === 0) {
-        return (
-          <EmptyState icon={Compass} title="No posts are trending right now">
-            Posts trend as people reply, repost, and like them.
-          </EmptyState>
-        )
-      }
+    if (postsState.items.length === 0) {
       return (
-        <Posts
-          host={host}
-          currentTime={currentTime}
-          statuses={postsState.items}
-          currentActor={currentActor}
-          showActions
-          isMediaUploadEnabled={isMediaUploadEnabled}
-          postLineLimit={postLineLimit}
-          // A reply or quote composed here posts to the server and the shared
-          // composer closes itself; /explore just doesn't fold the new status
-          // into this trends list, so no onStatusCreated is needed. Edits do
-          // reflect in place.
-          onPostUpdated={handlePostUpdated}
-        />
-      )
-    }
-    if (linksState.items.length === 0) {
-      return (
-        <EmptyState icon={Compass} title="No trending links right now">
-          Links start trending once enough people share the same article in a
-          few days.
+        <EmptyState icon={Compass} title="No posts are trending right now">
+          Posts trend as people reply, repost, and like them.
         </EmptyState>
       )
     }
     return (
-      <FramedList aria-label="Trending links">
-        {linksState.items.map((item) => (
-          <FramedListItem key={item.url} className="p-0">
-            <TrendLinkCard link={item} />
-          </FramedListItem>
-        ))}
-      </FramedList>
+      <Posts
+        host={host}
+        currentTime={currentTime}
+        statuses={postsState.items}
+        currentActor={currentActor}
+        showActions
+        isMediaUploadEnabled={isMediaUploadEnabled}
+        postLineLimit={postLineLimit}
+        // A reply or quote composed here posts to the server and the shared
+        // composer closes itself; /explore just doesn't fold the new status
+        // into this trends list, so no onStatusCreated is needed. Edits do
+        // reflect in place.
+        onPostUpdated={handlePostUpdated}
+      />
     )
   }
 
@@ -403,7 +355,7 @@ export const ExplorePageClient = ({
     <div className="space-y-6">
       <PageHeader
         title="Explore"
-        description="What's gaining traction across the fediverse right now, and people to follow."
+        description="What's popular on this server right now, and people to follow."
         actionsInMobileBar
         actions={
           <RefreshButton

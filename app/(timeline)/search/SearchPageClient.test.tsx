@@ -1000,6 +1000,45 @@ describe('SearchPageClient', () => {
     })
   })
 
+  it('says what can be typed and how to find someone on another server', async () => {
+    await act(async () => {
+      renderSearchPage()
+    })
+
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveAttribute(
+      'placeholder',
+      'Name, @address, #tag or word'
+    )
+    expect(
+      screen.getByText(/To find someone on another server/)
+    ).toHaveTextContent(
+      'To find someone on another server, enter their full address, such as @mira@social.example.'
+    )
+  })
+
+  it.each([
+    ['q=Mira+Lind', true],
+    ['q=%40mira', true],
+    ['q=Mira&type=accounts', true],
+    ['q=Mira&type=hashtags', false],
+    ['q=%23gravel', false],
+    ['q=from%3Ame', false],
+    ['q=%40mira%40social.example', false],
+    ['q=https%3A%2F%2Fsocial.example%2F1', false]
+  ])(
+    'with no results for %s, the hint about a person shows: %s',
+    async (params, shown) => {
+      mockSearch.mockResolvedValue(emptySearchResult())
+
+      renderSearchPage(params)
+
+      await screen.findByText('No results found')
+      expect(screen.queryAllByText(/Looking for a person\?/)).toHaveLength(
+        shown ? 1 : 0
+      )
+    }
+  )
+
   it('shows the operator hint and Search operators disclosure in the empty state', async () => {
     await act(async () => {
       renderSearchPage()
