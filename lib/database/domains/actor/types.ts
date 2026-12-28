@@ -232,6 +232,8 @@ export type UpdateActorParams = {
   // each time; an empty array resets that half to the shipped defaults.
   navOrder?: string[]
   navHidden?: string[]
+  // The Timeline's "Get started" list is hidden (see ActorSettings).
+  getStartedHidden?: boolean
 
   publicKey?: string
 

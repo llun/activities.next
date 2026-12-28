@@ -828,6 +828,19 @@ describe('ActorDatabase', () => {
         expect(settings?.navHidden).toEqual(['favorites'])
       })
 
+      it('persists hiding the Get started list, keeping other settings', async () => {
+        const username = `started-${crypto.randomUUID().slice(0, 8)}`
+        const actorId = `https://${TEST_DOMAIN}/users/${username}`
+        await createSigningAccount(database, username)
+        await database.updateActor({ actorId, navHidden: ['favorites'] })
+
+        await database.updateActor({ actorId, getStartedHidden: true })
+
+        const settings = await database.getActorSettings({ actorId })
+        expect(settings?.getStartedHidden).toBe(true)
+        expect(settings?.navHidden).toEqual(['favorites'])
+      })
+
       it('round-trips an empty navigation preference as a reset', async () => {
         const username = `nav-reset-${crypto.randomUUID().slice(0, 8)}`
         const actorId = `https://${TEST_DOMAIN}/users/${username}`

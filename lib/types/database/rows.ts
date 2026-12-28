@@ -168,6 +168,8 @@ export interface ActorSettings {
   // knows are ignored on read.
   navOrder?: string[]
   navHidden?: string[]
+  // The member hid the "Get started" list an empty Timeline opens on.
+  getStartedHidden?: boolean
 }
 
 export type ActorDeletionStatus = 'scheduled' | 'deleting' | null

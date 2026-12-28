@@ -61,6 +61,16 @@ export const updatePreferences = async (
   return readingResponse.ok
 }
 
+// Hides the Timeline's "Get started" list for the current profile, for good.
+export const hideGetStarted = async (): Promise<boolean> => {
+  const response = await fetch('/api/v1/accounts/reading-preferences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ getStartedHidden: true })
+  })
+  return response.ok
+}
+
 // --- Navigation customization ---
 
 export interface NavigationPreferencesInput {

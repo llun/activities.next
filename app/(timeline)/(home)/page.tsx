@@ -61,6 +61,9 @@ import {
 } from '@/lib/utils/getActorFromSession'
 import { logger } from '@/lib/utils/logger'
 
+import { LazyGetStarted } from './LazyGetStarted'
+import { getGetStartedProgress } from './getStartedProgress'
+
 // Number of recent public posts previewed in the logged-out landing feed.
 const LANDING_FEED_LIMIT = 20
 // The landing only previews the public timeline once the server has at least
@@ -103,7 +106,7 @@ interface PageProps {
 }
 
 const Page = async ({ searchParams }: PageProps = {}) => {
-  const { host, mediaStorage } = getConfig()
+  const { host, mediaStorage, email } = getConfig()
   const database = getDatabase()
   if (!database) {
     throw new Error('Fail to load database')
@@ -250,6 +253,15 @@ const Page = async ({ searchParams }: PageProps = {}) => {
   const preparedStatuses = prepareStatusesForWeb(statuses, host).map((item) =>
     cleanJson(item)
   )
+  // Only for a Timeline with nothing in it at all, not one a filter emptied.
+  const getStarted =
+    preparedStatuses.length === 0 && !nextMaxStatusId && !network
+      ? getGetStartedProgress({
+          actor,
+          isHidden: settings?.getStartedHidden,
+          isEmailConfirmationOn: Boolean(email)
+        })
+      : null
   return (
     <>
       {/* The seeder writes the mixed Home's offline cache; a filtered page
@@ -285,6 +297,11 @@ const Page = async ({ searchParams }: PageProps = {}) => {
             ) : null
           }
           postLineLimit={settings?.postLineLimit}
+          emptyState={
+            getStarted ? (
+              <LazyGetStarted actorId={actor.id} progress={getStarted} />
+            ) : undefined
+          }
         />
       </div>
     </>

@@ -1,7 +1,5 @@
 'use client'
 
-import { Home } from 'lucide-react'
-import Link from 'next/link'
 import {
   FC,
   type ReactNode,
@@ -62,8 +60,6 @@ import { useIsPostHidden } from '@/lib/components/preferences/usePostModeration'
 import { RefreshButton } from '@/lib/components/refresh-button'
 import { scrollPageToTop } from '@/lib/components/scroll-to-top-button/scrollPageToTop'
 import { Alert } from '@/lib/components/surface/Alert'
-import { EmptyState } from '@/lib/components/surface/EmptyState'
-import { Button } from '@/lib/components/ui/button'
 import {
   Timeline,
   type TimelineNetwork,
@@ -88,6 +84,7 @@ import {
   VIEW_TOP_EDGE,
   createUnseenAboveStore
 } from './NewPostsPill'
+import { TimelineEmpty } from './TimelineEmpty'
 
 export const POLL_PAGE_LIMIT = 20
 export const SCROLL_REST_MS = 120
@@ -141,7 +138,8 @@ export interface MainPageTimelineProps {
   hasNetworkMenu?: boolean
   /**
    * Drawn in place of the default empty panel while the feed has no posts,
-   * also after a failed load (the offline shell's unsaved filtered feed).
+   * also after a failed load (the offline shell's unsaved filtered feed, a
+   * new member's Get started list).
    */
   emptyState?: ReactNode
 }
@@ -1600,6 +1598,14 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     }
   }, [refreshOnMount, refreshTimeline])
 
+  // An empty feed has no post to poll from, so posts the server finds on a
+  // later render (GetStarted asks again on Back) are its first page.
+  useEffect(() => {
+    if (statuses.length > 0 && currentStatusesRef.current.length === 0) {
+      void refreshTimeline({ automatic: true })
+    }
+  }, [statuses, refreshTimeline])
+
   useEffect(() => {
     const pollNewerPosts = async () => {
       if (
@@ -1813,18 +1819,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
         ) : emptyState ? (
           emptyState
         ) : fetchError ? null : (
-          <EmptyState
-            icon={Home}
-            titleAs="h2"
-            title="Your timeline is empty"
-            action={
-              <Button asChild variant="outline" size="sm">
-                <Link href="/explore?tab=people">Find people to follow</Link>
-              </Button>
-            }
-          >
-            Follow some people to see their posts here.
-          </EmptyState>
+          <TimelineEmpty isFollowing={profile.followingCount > 0} />
         )}
         {hasMoreStatuses && (
           <div

@@ -16,7 +16,9 @@ const ReadingPreferencesRequest = z
     readingAutoplayGifs: z.boolean().optional(),
     readingShowOwnPosts: z.boolean().optional(),
     readingShowOwnBoosts: z.boolean().optional(),
-    readingShowCounts: z.boolean().optional()
+    readingShowCounts: z.boolean().optional(),
+    // "Hide" on the Timeline's Get started list.
+    getStartedHidden: z.boolean().optional()
   })
   // Require at least one known key so an empty (or unknown-only) body doesn't
   // trigger a no-op updateActor write.

@@ -11,6 +11,7 @@ import { Timeline } from '@/lib/services/timelines/types'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status } from '@/lib/types/domain/status'
 
+import { LazyGetStarted } from './LazyGetStarted'
 import Page, { generateMetadata } from './page'
 
 const findElementByType = (
@@ -390,6 +391,60 @@ describe('(timeline)/(home) page', () => {
         ownPostsOf: undefined,
         ownBoostsOf: mockActor.id
       }
+    })
+  })
+
+  describe('Get started list', () => {
+    const newMember = { ...mockActor, followingCount: 0, statusCount: 0 }
+    const getEmptyState = async (searchParams?: Record<string, string>) => {
+      const node = await Page(
+        searchParams ? { searchParams: Promise.resolve(searchParams) } : {}
+      )
+      return findElementByType(node, MainPageTimeline)?.props
+        .emptyState as ReactNode
+    }
+
+    beforeEach(() => {
+      mockGetActorFromSession.mockResolvedValue(newMember)
+      mockGetFilteredTimelinePage.mockResolvedValue({
+        statuses: [],
+        nextMaxStatusId: null
+      })
+    })
+
+    it('stands in for the empty panel of a new member', async () => {
+      const list = findElementByType(await getEmptyState(), LazyGetStarted)
+
+      expect(list?.props).toEqual({
+        actorId: newMember.id,
+        progress: { isFollowing: false, hasProfile: false, hasPosted: false }
+      })
+    })
+
+    it('is gone once hidden', async () => {
+      mockGetActorSettings.mockResolvedValue({ getStartedHidden: true })
+      expect(await getEmptyState()).toBeUndefined()
+    })
+
+    it('is not sent along with a timeline that has posts', async () => {
+      mockGetFilteredTimelinePage.mockResolvedValue({
+        statuses: [mockStatus],
+        nextMaxStatusId: null
+      })
+      expect(await getEmptyState()).toBeUndefined()
+    })
+
+    it('is not shown while older posts may still load', async () => {
+      mockGetFilteredTimelinePage.mockResolvedValue({
+        statuses: [],
+        nextMaxStatusId: 'next-1'
+      })
+      expect(await getEmptyState()).toBeUndefined()
+    })
+
+    it('is not shown for a network filter that finds nothing', async () => {
+      mockGetBlueskyAccount.mockResolvedValue({ id: 'bluesky-1' })
+      expect(await getEmptyState({ network: 'bluesky' })).toBeUndefined()
     })
   })
 
