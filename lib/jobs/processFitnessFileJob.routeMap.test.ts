@@ -4,7 +4,8 @@ import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   PROCESS_FITNESS_FILE_JOB_NAME,
-  SEND_NOTE_JOB_NAME
+  SEND_NOTE_JOB_NAME,
+  SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
 import { processFitnessFileJob } from '@/lib/jobs/processFitnessFileJob'
 import { generateRouteAltText } from '@/lib/services/altText/openai'
@@ -650,6 +651,262 @@ describe('processFitnessFileJob', () => {
           accountId: actor.account!.id
         })
       ).toBeNull()
+    })
+
+    describe('telling other servers about a changed map', () => {
+      const run = (
+        id: string,
+        ids: { statusId: string; fitnessFileId: string },
+        data: Record<string, unknown> = {}
+      ) =>
+        processFitnessFileJob(database, {
+          id,
+          name: PROCESS_FITNESS_FILE_JOB_NAME,
+          data: { actorId: actor.id, ...ids, ...data }
+        })
+      // What the retry and the make-primary endpoints queue.
+      const reprocess = { publishSendNote: false, retryingMapFailure: true }
+      const getUpdates = (statusId: string) =>
+        vi
+          .mocked(getQueue().publish)
+          .mock.calls.map(([job]) => job)
+          .filter(
+            (job) =>
+              job.name === SEND_UPDATE_NOTE_JOB_NAME &&
+              (job.data as { statusId: string }).statusId === statusId
+          )
+
+      const expectOneEditWithoutMedia = async (statusId: string) =>
+        expect(await database.getStatusEditHistory({ statusId })).toEqual([
+          expect.objectContaining({ text: 'Morning run', attachments: [] })
+        ])
+
+      it('records an edit without the maps and queues the Update when a reprocess replaces it', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockSaveMedia
+          .mockResolvedValueOnce(await storeMapMedia('medias/sent-1.webp'))
+          .mockResolvedValueOnce(await storeMapMedia('medias/sent-2.webp'))
+        await run('job-map-update-first', ids)
+        expect(getUpdates(ids.statusId)).toEqual([])
+
+        await run('job-map-update-second', ids, reprocess)
+
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        await expectOneEditWithoutMedia(ids.statusId)
+      })
+
+      it('queues the Update when a hidden route takes the map away', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockSaveMedia.mockResolvedValueOnce(
+          await storeMapMedia('medias/hidden-1.webp')
+        )
+        await run('job-map-hidden-first', ids)
+
+        mockParseFitnessFile.mockResolvedValue({
+          ...defaultActivityData,
+          coordinates: [],
+          trackPoints: []
+        })
+        await run('job-map-hidden-second', ids, reprocess)
+
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        await expectOneEditWithoutMedia(ids.statusId)
+
+        // Nothing is left to take away.
+        await run('job-map-hidden-third', ids, reprocess)
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+      })
+
+      it('queues the Update when a retry adds the map a live post was missing', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockGenerateMapImage.mockRejectedValueOnce(new Error('tiles down'))
+        await run('job-map-added-first', ids)
+
+        await run('job-map-added-second', ids, reprocess)
+
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        await expectOneEditWithoutMedia(ids.statusId)
+      })
+
+      it('queues none when the new map fails', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockSaveMedia.mockResolvedValueOnce(
+          await storeMapMedia('medias/kept-1.webp')
+        )
+        await run('job-map-none-first', ids)
+
+        mockGenerateMapImage.mockRejectedValueOnce(new Error('tiles down'))
+        await run('job-map-none-second', ids, reprocess)
+
+        expect(getUpdates(ids.statusId)).toEqual([])
+        expect(
+          await database.getStatusEditHistory({ statusId: ids.statusId })
+        ).toEqual([])
+      })
+
+      it('keeps the activity completed and offers the retry when the Update cannot be queued', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        await run('job-map-queue-first', ids)
+        vi.mocked(getQueue().publish).mockRejectedValueOnce(
+          new Error('queue down')
+        )
+
+        mockParseFitnessFile.mockResolvedValue({
+          ...defaultActivityData,
+          coordinates: [],
+          trackPoints: []
+        })
+        await run('job-map-queue-second', ids, reprocess)
+
+        expect(
+          await database.getFitnessFile({ id: ids.fitnessFileId })
+        ).toMatchObject({
+          processingStatus: 'completed'
+        })
+        // What the owner is told on the post.
+        expect(
+          await database.getStatus({ statusId: ids.statusId })
+        ).toHaveProperty('fitness.mapFailure', 'not-sent')
+
+        vi.mocked(getQueue().publish).mockClear()
+        await run('job-map-queue-third', ids, reprocess)
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        expect(
+          (await database.getFitnessFile({ id: ids.fitnessFileId }))?.mapError
+        ).toBeUndefined()
+      })
+
+      it('offers no retry while a run that goes well is still going', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        await run('job-map-gap-first', ids)
+        await database.updateFitnessFileProcessingStatus(
+          ids.fitnessFileId,
+          'processing'
+        )
+        let during: unknown
+        vi.mocked(getQueue().publish).mockImplementationOnce(async () => {
+          during = await database.getStatus({ statusId: ids.statusId })
+        })
+        await run('job-map-gap-second', ids, reprocess)
+
+        expect(during).toHaveProperty('fitness.processingStatus', 'processing')
+        expect(during).not.toHaveProperty('fitness.mapFailure')
+      })
+
+      it('queues none for a post never sent, and owes none once it is', async () => {
+        const ids = await createStatusWithFitnessFile({
+          text: 'Morning run',
+          createdUnsent: true
+        })
+        let owedFirst: unknown
+        const createAttachment = database.createAttachment.bind(database)
+        vi.spyOn(database, 'createAttachment').mockImplementationOnce(
+          async (params) => {
+            owedFirst = await database.getStatus({ statusId: ids.statusId })
+            return createAttachment(params)
+          }
+        )
+        await run('job-map-unsent', ids, { publishSendNote: false })
+        await run('job-map-unsent-again', ids, reprocess)
+
+        const status = await database.getStatus({ statusId: ids.statusId })
+        expect(status).toHaveProperty('attachments.0.isRouteMap', true)
+        // A run that dies while it attaches the map still owes the Update.
+        expect(owedFirst).toHaveProperty('routeMapUpdateOwed', true)
+        expect(getUpdates(ids.statusId)).toEqual([])
+
+        await database.clearStatusCreatedUnsent({ statusId: ids.statusId })
+        mockGenerateMapImage.mockRejectedValueOnce(new Error('tiles down'))
+        await run('job-map-unsent-failed', ids, reprocess)
+        expect(getUpdates(ids.statusId)).toEqual([])
+      })
+
+      it('queues one for every change under a job id used again', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        await run('job-map-same-first', ids)
+        await run('job-map-same', ids, reprocess)
+        await run('job-map-same', ids, reprocess)
+
+        const updates = getUpdates(ids.statusId)
+        expect(updates).toHaveLength(2)
+        expect(updates[0].id).not.toBe(updates[1].id)
+      })
+
+      it('sends none while the old map cannot be removed, then one', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockSaveMedia.mockResolvedValueOnce(
+          await storeMapMedia('medias/kept-2.webp')
+        )
+        await run('job-map-kept-first', ids)
+        mockParseFitnessFile.mockResolvedValue({
+          ...defaultActivityData,
+          coordinates: [],
+          trackPoints: []
+        })
+        // A killed worker leaves the same: the post owes the Update already.
+        let owed: unknown
+        vi.spyOn(database, 'deleteAttachmentsByIds').mockImplementationOnce(
+          async () => {
+            owed = await database.getStatus({ statusId: ids.statusId })
+            throw new Error('database gone')
+          }
+        )
+        await run('job-map-kept-second', ids, reprocess)
+        expect(owed).toHaveProperty('routeMapUpdateOwed', true)
+        expect(getUpdates(ids.statusId)).toEqual([])
+
+        await run('job-map-kept-third', ids, reprocess)
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        await expectOneEditWithoutMedia(ids.statusId)
+        expect(
+          await database.getStatus({ statusId: ids.statusId })
+        ).not.toHaveProperty('routeMapUpdateOwed')
+      })
+
+      it.each([
+        { kind: 'map retry', retryingMapFailure: true },
+        { kind: 'full reprocess', retryingMapFailure: false }
+      ])(
+        'still owes the Update when a $kind stops after removing the map',
+        async ({ retryingMapFailure }) => {
+          const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+          await run(`job-map-stop-first-${retryingMapFailure}`, ids)
+          const before = await database.getStatus({ statusId: ids.statusId })
+          mockParseFitnessFile.mockResolvedValue({
+            ...defaultActivityData,
+            coordinates: [],
+            trackPoints: []
+          })
+          const setData = database.updateFitnessFileActivityData.bind(database)
+          let stop = true
+          const spy = vi
+            .spyOn(database, 'updateFitnessFileActivityData')
+            .mockImplementation(async (id, data) => {
+              if (stop && data.hasMapData === false) {
+                stop = false
+                throw new Error('database gone')
+              }
+              return setData(id, data)
+            })
+          await run(`job-map-stop-second-${retryingMapFailure}`, ids, {
+            ...reprocess,
+            retryingMapFailure
+          })
+          spy.mockRestore()
+
+          expect(getUpdates(ids.statusId)).toEqual([])
+          expect(
+            await database.getStatus({ statusId: ids.statusId })
+          ).toHaveProperty('routeMapUpdateOwed', true)
+
+          await run(`job-map-stop-third-${retryingMapFailure}`, ids, reprocess)
+
+          expect(getUpdates(ids.statusId)).toHaveLength(1)
+          const after = await database.getStatus({ statusId: ids.statusId })
+          expect(after?.updatedAt).toBeGreaterThan(before?.updatedAt ?? 0)
+          await expectOneEditWithoutMedia(ids.statusId)
+        }
+      )
     })
 
     it('keeps a live activity completed when a map retry fails again', async () => {

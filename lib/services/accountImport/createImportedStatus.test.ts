@@ -140,6 +140,7 @@ describe('createImportedStatus', () => {
 
     const created = await createImportedStatus(database, actor, input)
     expect(created).toMatchObject({
+      createdUnsent: true,
       createdAt: published,
       text: 'current version',
       type: StatusType.enum.Note

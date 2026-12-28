@@ -29,7 +29,7 @@ import { FitnessProcessingProgress } from './fitness-processing-progress'
 // (`stale` — after a privacy change, that is the route the owner was trying to
 // hide). All are retriable; the copy differs so the owner sees why.
 export type FitnessRetryVariant =
-  'failed' | 'stuck' | 'map-missing' | 'map-stale'
+  'failed' | 'stuck' | 'map-missing' | 'map-stale' | 'map-not-sent'
 
 export const FITNESS_RETRY_COPY: Record<
   FitnessRetryVariant,
@@ -51,6 +51,10 @@ export const FITNESS_RETRY_COPY: Record<
     title: 'The route map image is out of date',
     description:
       "The new one couldn't be made, so this is the previous one. Everything else in this activity is intact."
+  },
+  'map-not-sent': {
+    title: 'Other servers may still show the previous route map',
+    description: 'The change is made here. Try again to tell them.'
   }
 }
 

@@ -4,6 +4,7 @@ import { OAuthGuard } from '@/lib/services/guards/OAuthGuard'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { getQueue } from '@/lib/services/queue'
 import { Scope } from '@/lib/types/database/operations'
+import { StatusType } from '@/lib/types/domain/status'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
@@ -46,6 +47,12 @@ export const POST = traceApiRoute(
       })
     }
 
+    // The post's own `not-sent` counts as a map failure: the retry sends the
+    // owed Update.
+    const owesMapUpdate =
+      status.type === StatusType.enum.Note &&
+      Boolean(status.routeMapUpdateOwed) &&
+      !status.createdUnsent
     const files = await database.getFitnessFilesByStatus({ statusId })
     // `failed` files are the explicit failure case. A file still marked
     // `processing` long after the job started is stranded too: the worker was
@@ -74,7 +81,7 @@ export const POST = traceApiRoute(
     // follow-up retry would take the plain `failed` path and hide a live
     // activity everywhere.
     const isMapOnlyFailure = (file: (typeof files)[number]) =>
-      Boolean(file.mapError) &&
+      (Boolean(file.mapError) || owesMapUpdate) &&
       file.isPrimary !== false &&
       (file.processingStatus === 'completed' ||
         file.processingStatus === 'processing')

@@ -31,6 +31,7 @@ import { type Status, StatusType } from '@/lib/types/domain/status'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
+import { isRouteMapAttachment } from '@/lib/utils/routeMapAttachmentName'
 import { widensStatusAudience } from '@/lib/utils/widensStatusAudience'
 
 // The status edits: a note's text and media, a note's audience, a poll's
@@ -38,13 +39,14 @@ import { widensStatusAudience } from '@/lib/utils/widensStatusAudience'
 // that keep a revision write it to `status_history` in the same transaction as
 // the change. updateNote and updateNoteVisibility read the status they edit
 // through the injected hydration before their transactions, and each reads the
-// raw row inside its own transaction only around the moved-time marker:
-// updateNote drops a marker a concurrent visibility change cleared, and
-// updateNoteVisibility — in clearMovedTimeMarker, only when the status is
-// marked and the audience changed — clears it as a compare-and-set on the
-// content. updatePoll and updateStatusQuoteApprovalPolicy read its row here,
-// and each edit returns it re-read through that hydration after. The three
-// that open a transaction reindex search after it.
+// raw row again inside its own transaction for the content markers: updateNote
+// always, since it rebuilds the content and takes them from that row, and
+// updateNoteVisibility — in setContentMarker, only when the status is marked
+// and the audience changed — to clear the moved-time one as a compare-and-set
+// on the content. updatePoll and updateStatusQuoteApprovalPolicy read its row
+// here, and each edit returns it re-read through that hydration after.
+// updateNote, updateNoteVisibility and updatePoll reindex search after their
+// transactions; the policy and the marker setters change nothing it indexes.
 //
 // appendStatusHistory is the one edit that edits nothing: it only records what
 // a status superseded. The archive import replays a status's old revisions
@@ -145,50 +147,46 @@ export const updateNote = async (
     // without these keys (written before snapshotting) read back as null and
     // fall back to the status's current values in the serializer.
     sensitive: status.sensitive ?? false,
-    attachments: status.attachments,
+    // No route map: the history is as public as the post, and the owner may
+    // hide that route later (recordAttachmentsEdit does the same).
+    attachments: status.attachments.filter(
+      (attachment) => !isRouteMapAttachment(attachment)
+    ),
     pollOptions: null
   }
   const currentTime = new Date()
-  const content = {
+  const content: Record<string, unknown> = {
     url: status.url,
     text,
     summary,
     // Preserve the existing flags unless the caller explicitly overrides them.
     sensitive: sensitive === undefined ? status.sensitive : sensitive,
-    language: language === undefined ? status.language : language,
-    // The blob is rebuilt here, so the moved-time marker must be re-added or
-    // an edit would strip it — and the fitness processing job itself edits
-    // the caption right after creating the status.
-    ...(status.createdWhileMoved ? { createdWhileMoved: true } : {})
+    language: language === undefined ? status.language : language
+    // The markers are added under the row lock below.
   }
-  let statusContent = JSON.stringify(content)
   const searchStatus: StatusSearchRow = {
     id: status.id,
     actorId: status.actorId,
     type: status.type,
-    content: statusContent,
+    content: JSON.stringify(content),
     createdAt: status.createdAt
   }
   await inTransaction(db, async (trx) => {
-    // The hydrated read above may predate a visibility change that cleared
-    // the marker; keep it only while the row inside this transaction still
-    // has it, or the edit would put it back on an ordinary post. The read
-    // locks the row (a no-op on SQLite), so on PostgreSQL it waits for a
-    // concurrent visibility change to commit and reads its content.
-    if (status.createdWhileMoved) {
-      const existingRow = await selectStatusRowForUpdate(trx, status.id)
-      const existingContent = getCompatibleJSON<Record<string, unknown>>(
-        existingRow?.content ?? {}
-      )
-      if (
-        existingContent === null ||
-        !('createdWhileMoved' in existingContent)
-      ) {
-        delete content.createdWhileMoved
-        statusContent = JSON.stringify(content)
-        searchStatus.content = statusContent
-      }
+    // The blob is rebuilt here, so the markers must be re-added or an edit
+    // would strip them — and the fitness processing job itself edits the
+    // caption right after creating the status. They come from this row, not
+    // from the hydrated read above, which may predate a visibility change, a
+    // delivery or a job that changed one. The read locks the row (a no-op on
+    // SQLite), so on PostgreSQL it waits for a concurrent change to commit.
+    const existingRow = await selectStatusRowForUpdate(trx, status.id)
+    const existingContent = getCompatibleJSON<Record<string, unknown>>(
+      existingRow?.content ?? {}
+    )
+    for (const marker of CONTENT_MARKERS) {
+      if (existingContent?.[marker]) content[marker] = true
     }
+    const statusContent = JSON.stringify(content)
+    searchStatus.content = statusContent
     await trx
       .insertInto('status_history')
       .values({
@@ -397,7 +395,12 @@ export const updateNoteVisibility = async (
   const widensAudience = widensStatusAudience(status, { to, cc })
   await inTransaction(db, async (trx) => {
     if (status.createdWhileMoved && !sameAudience) {
-      const cleared = await clearMovedTimeMarker(trx, status.id)
+      const cleared = await setContentMarker(
+        trx,
+        status.id,
+        'createdWhileMoved',
+        false
+      )
       if (!cleared) {
         logger.warn(
           { statusId: status.id },
@@ -468,18 +471,9 @@ export const updateNoteVisibility = async (
   return hydration.getStatus({ statusId })
 }
 
-// The `statuses` row of `statusId`, or undefined.
-const selectStatusRow = (db: Db, statusId: string) =>
-  db
-    .selectFrom('statuses')
-    .selectAll()
-    .where('id', '=', statusId)
-    .limit(1)
-    .executeTakeFirst()
-
-// The same row, locked for the surrounding transaction on PostgreSQL (a
-// no-op on SQLite): a concurrent writer's commit is waited for and its
-// committed content is read.
+// The `statuses` row of `statusId`, or undefined, locked for the surrounding
+// transaction on PostgreSQL (a no-op on SQLite): a concurrent writer's commit
+// is waited for and its committed content is read.
 const selectStatusRowForUpdate = (db: Db, statusId: string) =>
   forUpdate(
     db,
@@ -497,32 +491,42 @@ const sameRecipients = (left: string[], right: string[]) => {
   )
 }
 
-// Drops the `createdWhileMoved` marker from the content blob, keeping every
-// other field, as a compare-and-set: the write lands only while the content
-// is still the one that was read inside this transaction, so a concurrent
-// edit that rebuilt the blob (updateNote) is never overwritten with a stale
-// copy. The row lock (PostgreSQL) and the serialized transactions (SQLite)
-// mean no other writer can commit between that read and this write, so the
-// compare-and-set always matches on the first attempt; the conditional
-// update and the one retry are kept only as a second guard. A miss keeps
-// the marker, which has no effect: by then the status has recipients, so it
-// is not isolated, and the next audience change — including a change to
+// Flags in the content blob that a rebuild of it must keep.
+const CONTENT_MARKERS = [
+  'createdWhileMoved',
+  'createdUnsent',
+  'routeMapUpdateOwed'
+] as const
+
+// Sets or drops one marker in the content blob, keeping every other field, as
+// a compare-and-set: the write lands only while the content is still the one
+// that was read inside this transaction, so a concurrent edit that rebuilt the
+// blob (updateNote) is never overwritten with a stale copy. The row lock
+// (PostgreSQL) and the serialized transactions (SQLite) mean no other writer
+// can commit between that read and this write, so the compare-and-set always
+// matches on the first attempt; the conditional update and the one retry are
+// kept only as a second guard. A miss keeps the content. For
+// `createdWhileMoved` that has no effect: by then the status has recipients,
+// so it is not isolated, and the next audience change — including a change to
 // direct — clears it.
-const clearMovedTimeMarker = async (trx: Db, statusId: string) => {
+const setContentMarker = async (
+  trx: Db,
+  statusId: string,
+  marker: (typeof CONTENT_MARKERS)[number],
+  value: boolean
+) => {
   for (let attempt = 0; attempt < 2; attempt++) {
     const existingRow = await selectStatusRowForUpdate(trx, statusId)
     if (!existingRow) return true
-    const movedTimeContent = getCompatibleJSON<Record<string, unknown>>(
+    const existingContent = getCompatibleJSON<Record<string, unknown>>(
       existingRow.content ?? {}
     )
-    if (
-      movedTimeContent === null ||
-      !('createdWhileMoved' in movedTimeContent)
-    ) {
+    if (existingContent === null || marker in existingContent === value) {
       return true
     }
-    const content = { ...movedTimeContent }
-    delete content.createdWhileMoved
+    const content = { ...existingContent }
+    if (value) content[marker] = true
+    else delete content[marker]
     const result = await trx
       .updateTable('statuses')
       .set({ content: JSON.stringify(content) })
@@ -533,6 +537,33 @@ const clearMovedTimeMarker = async (trx: Db, statusId: string) => {
   }
   return false
 }
+
+export const clearStatusCreatedUnsent = (
+  db: Db,
+  { statusId }: { statusId: string }
+): Promise<void> =>
+  inTransaction(db, async (trx) => {
+    await setContentMarker(trx, statusId, 'createdUnsent', false)
+  })
+
+export const setStatusRouteMapUpdateOwed = (
+  db: Db,
+  {
+    statusId,
+    owed,
+    onlyWhileUnsent
+  }: { statusId: string; owed: boolean; onlyWhileUnsent?: boolean }
+): Promise<void> =>
+  inTransaction(db, async (trx) => {
+    if (onlyWhileUnsent) {
+      const row = await selectStatusRowForUpdate(trx, statusId)
+      const content = getCompatibleJSON<Record<string, unknown>>(
+        row?.content ?? {}
+      )
+      if (!content?.createdUnsent) return
+    }
+    await setContentMarker(trx, statusId, 'routeMapUpdateOwed', owed)
+  })
 
 export const updatePoll = async (
   db: Db,
@@ -800,22 +831,28 @@ export const updateStatusQuoteApprovalPolicy = async (
   hydration: StatusHydration,
   { statusId, quoteApprovalPolicy }: UpdateStatusQuoteApprovalPolicyParams
 ): Promise<Status | null> => {
-  const existingStatus = await selectStatusRow(db, statusId)
-  if (!existingStatus) return null
+  // Read under the row lock, so a marker another writer clears meanwhile is not
+  // written back.
+  const found = await inTransaction(db, async (trx) => {
+    const existingStatus = await selectStatusRowForUpdate(trx, statusId)
+    if (!existingStatus) return false
 
-  // Rewrite only the quote-approval policy inside the content blob, preserving
-  // every other key. Deliberately NOT a status edit: no status_history row and
-  // no updatedAt bump, so `edited_at` never flips (Mastodon treats an
-  // interaction-policy change as a non-edit).
-  const data = getCompatibleJSON<Record<string, unknown> | null>(
-    existingStatus.content
-  )
-  const content = { ...data, quoteApprovalPolicy }
-  await db
-    .updateTable('statuses')
-    .set({ content: JSON.stringify(content) })
-    .where('id', '=', statusId)
-    .execute()
+    // Rewrite only the quote-approval policy inside the content blob, preserving
+    // every other key. Deliberately NOT a status edit: no status_history row and
+    // no updatedAt bump, so `edited_at` never flips (Mastodon treats an
+    // interaction-policy change as a non-edit).
+    const data = getCompatibleJSON<Record<string, unknown> | null>(
+      existingStatus.content
+    )
+    const content = { ...data, quoteApprovalPolicy }
+    await trx
+      .updateTable('statuses')
+      .set({ content: JSON.stringify(content) })
+      .where('id', '=', statusId)
+      .execute()
+    return true
+  })
+  if (!found) return null
 
   return hydration.getStatus({ statusId })
 }

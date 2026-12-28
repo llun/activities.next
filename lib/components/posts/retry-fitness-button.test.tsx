@@ -92,7 +92,8 @@ describe('RetryFitnessButton', () => {
     ['failed', /Couldn't process this activity file/],
     ['stuck', /Processing stopped before it finished/],
     ['map-missing', /route map image is missing/],
-    ['map-stale', /previous one/]
+    ['map-stale', /previous one/],
+    ['map-not-sent', /Other servers may still show/]
   ] as const)('explains the %s variant', (variant, text) => {
     render(<RetryFitnessButton statusId={statusId} variant={variant} />)
 
@@ -130,7 +131,8 @@ describe('RetryFitnessButton', () => {
     ['failed', 'pending'],
     ['stuck', 'pending'],
     ['map-missing', 'processing'],
-    ['map-stale', 'processing']
+    ['map-stale', 'processing'],
+    ['map-not-sent', 'processing']
   ] as const)(
     'polls the retried %s variant from %s',
     async (variant, initialStatus) => {

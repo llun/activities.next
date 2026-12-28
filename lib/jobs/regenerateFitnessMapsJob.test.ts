@@ -143,7 +143,9 @@ describe('regenerateFitnessMapsJob', () => {
     })
   })
 
-  const setupStatusWithOldMap = async () => {
+  const setupStatusWithOldMap = async (
+    note: { createdUnsent?: boolean } = {}
+  ) => {
     const postId = `regenerate-${Date.now()}-${Math.random().toString(16).slice(2)}`
     const statusId = `${actor.id}/statuses/${postId}`
 
@@ -155,7 +157,8 @@ describe('regenerateFitnessMapsJob', () => {
       summary: null,
       to: [ACTIVITY_STREAM_PUBLIC],
       cc: [`${actor.id}/followers`],
-      reply: ''
+      reply: '',
+      ...note
     })
 
     const oldMedia = await database.createMedia({
@@ -1033,6 +1036,154 @@ describe('regenerateFitnessMapsJob', () => {
       expect(JSON.stringify(history)).not.toContain('old-route-map')
     })
 
+    it('is neither recorded nor sent for a post imported without being sent', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap({
+        createdUnsent: true
+      })
+
+      await run('job-edit-unsent', [fitnessFileId])
+
+      const [map] = (await readNote(statusId)).attachments
+      expect(map.url).toContain('new-route-map')
+      expect(await database.getStatusEditHistory({ statusId })).toEqual([])
+      expect(getQueue().publish).not.toHaveBeenCalled()
+      expect(
+        (await database.getFitnessFile({ id: fitnessFileId }))?.mapError
+      ).toBeUndefined()
+
+      // Another server fetched it meanwhile.
+      await database.clearStatusCreatedUnsent({ statusId })
+      await run('job-edit-fetched', [fitnessFileId])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+    })
+
+    it('is recorded and sent by the next run when this one stopped after removing the map', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      // The state such a run leaves: no map, no revision, the Update owed.
+      const [map] = (await readNote(statusId)).attachments
+      await database.deleteAttachmentsByIds({ attachmentIds: [map.id] })
+      await database.updateFitnessFileActivityData(fitnessFileId, {
+        mapImagePath: null,
+        hasMapData: false
+      })
+      await database.setStatusRouteMapUpdateOwed({ statusId, owed: true })
+      const before = await readNote(statusId)
+      hideRoute()
+
+      await run('job-edit-owed', [fitnessFileId])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      expect(getUpdated(await readNote(statusId)) > getUpdated(before)).toBe(
+        true
+      )
+      expect(await readNote(statusId)).not.toHaveProperty('routeMapUpdateOwed')
+    })
+
+    it('is owed before a new map is added', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      const createAttachment = database.createAttachment.bind(database)
+      let owed: unknown
+      vi.spyOn(database, 'createAttachment').mockImplementationOnce(
+        async (params) => {
+          owed = await readNote(statusId)
+          return createAttachment(params)
+        }
+      )
+
+      await run('job-edit-add-order', [fitnessFileId])
+
+      expect(owed).toHaveProperty('routeMapUpdateOwed', true)
+      expect(await readNote(statusId)).not.toHaveProperty('routeMapUpdateOwed')
+    })
+
+    it.each([
+      { kind: 'a hidden route', isPrimary: true },
+      { kind: 'the stray map of a second recording', isPrimary: false }
+    ])(
+      'is owed before $kind goes, and sent once it is gone',
+      async ({ isPrimary }) => {
+        const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+        const getFitnessFile = database.getFitnessFile.bind(database)
+        const spy = vi
+          .spyOn(database, 'getFitnessFile')
+          .mockImplementation(async ({ id }) => {
+            const file = await getFitnessFile({ id })
+            return file && { ...file, isPrimary }
+          })
+        hideRoute()
+        let owed: unknown
+        const deleteAttachments = vi
+          .spyOn(database, 'deleteAttachmentsByIds')
+          .mockImplementationOnce(async () => {
+            owed = await readNote(statusId)
+            throw new Error('worker died')
+          })
+
+        await run('job-edit-order', [fitnessFileId])
+        deleteAttachments.mockRestore()
+
+        expect(owed).toHaveProperty('routeMapUpdateOwed', true)
+        expect(getQueue().publish).not.toHaveBeenCalled()
+
+        mockParseFitnessFile.mockReset()
+        hideRoute()
+        await run('job-edit-order-again', [fitnessFileId])
+        spy.mockRestore()
+
+        expect((await readNote(statusId)).attachments).toEqual([])
+        expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('is sent on the redelivery for the stray map of a second recording', async () => {
+      const { fitnessFileId } = await setupStatusWithOldMap()
+      const getFitnessFile = database.getFitnessFile.bind(database)
+      const spy = vi
+        .spyOn(database, 'getFitnessFile')
+        .mockImplementation(async ({ id }) => {
+          const file = await getFitnessFile({ id })
+          return file && { ...file, isPrimary: false }
+        })
+      vi.mocked(getQueue().publish).mockRejectedValueOnce(
+        new Error('queue down')
+      )
+      await expect(run('job-edit-stray', [fitnessFileId])).rejects.toThrow(
+        'queue down'
+      )
+      vi.mocked(getQueue().publish).mockClear()
+
+      await run('job-edit-stray', [fitnessFileId])
+      spy.mockRestore()
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes out on the next run when a hidden route left no map and the queue failed', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      vi.mocked(getQueue().publish).mockRejectedValueOnce(
+        new Error('queue down')
+      )
+      hideRoute()
+      await expect(run('job-edit-queue', [fitnessFileId])).rejects.toThrow(
+        'queue down'
+      )
+      expect(await readNote(statusId)).toHaveProperty(
+        'fitness.mapFailure',
+        'not-sent'
+      )
+      vi.mocked(getQueue().publish).mockClear()
+
+      hideRoute()
+      await run('job-edit-queue-again', [fitnessFileId])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      expect(
+        (await database.getFitnessFile({ id: fitnessFileId }))?.mapError
+      ).toBeUndefined()
+      expect((await readNote(statusId)).attachments).toEqual([])
+    })
+
     it('is one edit for a post with several files', async () => {
       const { statusId, entries } = await setupStatusWithMultipleOldMaps()
 
@@ -1044,6 +1195,32 @@ describe('regenerateFitnessMapsJob', () => {
       const history = await database.getStatusEditHistory({ statusId })
       expect(history).toHaveLength(1)
       expect(history[0].attachments).toEqual([])
+    })
+
+    it('is sent and still owed when one map changed and another could not go', async () => {
+      const { statusId, entries } = await setupStatusWithMultipleOldMaps()
+      await database.updateFitnessFilePrimary(entries[1].fitnessFileId, false)
+      const [main, stray] = entries.map((entry) => entry.fitnessFileId)
+      const deleteAttachments = database.deleteAttachmentsByIds.bind(database)
+      const spy = vi
+        .spyOn(database, 'deleteAttachmentsByIds')
+        .mockImplementationOnce(deleteAttachments)
+        .mockRejectedValueOnce(new Error('database gone'))
+
+      await run('job-edit-partly', [main, stray])
+      spy.mockRestore()
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      expect(await readNote(statusId)).toHaveProperty(
+        'routeMapUpdateOwed',
+        true
+      )
+
+      await run('job-edit-rest', [stray])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(2)
+      expect((await readNote(statusId)).attachments).toHaveLength(1)
+      expect(await readNote(statusId)).not.toHaveProperty('routeMapUpdateOwed')
     })
 
     it('is not recorded when the maps did not change', async () => {

@@ -452,7 +452,8 @@ const createLocalOnlyFitnessStatus = async ({
     // The marker that separates this hidden record from an ordinary `direct`
     // status (which also has no recipients): it is what later imports isolate
     // on, so it must be recorded rather than inferred from the recipients.
-    createdWhileMoved: moved
+    createdWhileMoved: moved,
+    createdUnsent: true
   })
 
   if (!moved) {

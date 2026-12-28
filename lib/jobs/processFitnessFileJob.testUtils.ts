@@ -54,9 +54,11 @@ export const createProcessFileHelpers = (
 ) => {
   const createStatusWithFitnessFile = async ({
     text,
-    fileType = 'fit'
+    fileType = 'fit',
+    createdUnsent
   }: {
     text: string
+    createdUnsent?: boolean
     fileType?: 'fit' | 'gpx' | 'tcx'
   }) => {
     const postId = `process-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -70,7 +72,8 @@ export const createProcessFileHelpers = (
       summary: null,
       to: [ACTIVITY_STREAM_PUBLIC],
       cc: [`${getActor().id}/followers`],
-      reply: ''
+      reply: '',
+      createdUnsent
     })
 
     const fitnessFile = await database.createFitnessFile({
