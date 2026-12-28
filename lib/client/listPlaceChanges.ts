@@ -29,7 +29,7 @@ export const updateListPlaces = (statusId: string, patch: StatusPatch) =>
 
 /**
  * Drops every kept list. For a change to what the viewer may or wants to see
- * (a follow, a block, a mute, a filter, a custom feed's members, who can read a
+ * (an unfollow, a block, a mute, a filter, a custom feed's members, who can read a
  * post) or to who is looking (a profile switch, a sign-out): the lists are read
  * from the server again, and one on screen is not kept when it is left.
  */

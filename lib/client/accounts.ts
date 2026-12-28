@@ -144,7 +144,7 @@ export const follow = async ({ targetActorId }: FollowParams) => {
   if (response.status !== 200) {
     await throwApiError(response, 'Could not follow this account.')
   }
-  forgetListPlaces()
+  // The lists kept for Back stay: a follow only adds posts they may show.
   return true
 }
 

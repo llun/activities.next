@@ -39,8 +39,7 @@ const filter = {
 
 const isKept = () => readListPlace('entry', 'list', null) !== null
 
-// A list kept for Back would still show what the viewer just hid, or miss what
-// they just added.
+// A list kept for Back would still show what the viewer just hid.
 describe('lists kept for Back', () => {
   beforeEach(() => {
     fetchMock.resetMocks()
@@ -59,7 +58,6 @@ describe('lists kept for Back', () => {
     ['an unblock', () => unblock({ targetActorId })],
     ['a mute', () => mute({ targetActorId })],
     ['an unmute', () => unmute({ targetActorId })],
-    ['a follow', () => follow({ targetActorId })],
     ['an unfollow', () => unfollow({ targetActorId })],
     ['a profile switch', () => switchActor({ actorId: targetActorId })],
     [
@@ -86,6 +84,12 @@ describe('lists kept for Back', () => {
     fetchMock.mockResponse(JSON.stringify({}), { status: 200 })
     await change()
     expect(isKept()).toBe(false)
+  })
+
+  it('stay after a follow, which hides nothing', async () => {
+    fetchMock.mockResponse(JSON.stringify({}), { status: 200 })
+    await follow({ targetActorId })
+    expect(isKept()).toBe(true)
   })
 
   it('stay when only post alerts change', async () => {

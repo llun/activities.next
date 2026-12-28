@@ -12,7 +12,12 @@ import {
 } from '@testing-library/react'
 
 import { getFavourites, likeStatus, undoLikeStatus } from '@/lib/client'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import { createDeferred } from '@/lib/testing/deferred'
+import {
+  installFakeNavigation,
+  uninstallFakeNavigation
+} from '@/lib/testing/fakeNavigation'
 import {
   StatusAnnounce,
   StatusNote,
@@ -211,6 +216,38 @@ describe('FavoritesTimeline', () => {
     )
     expect(await screen.findByText('Favourited post')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unlike/ })).toBeInTheDocument()
+  })
+
+  it('still lists a post liked again from its Undo row on Back', async () => {
+    ;(likeStatus as jest.Mock).mockResolvedValue(true)
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/liked')
+    try {
+      const page = (
+        <FavoritesTimeline
+          host="activities.local"
+          currentActor={actor}
+          currentTime={currentTime}
+          statuses={[favouritedStatus]}
+          initialNextMaxFavouriteId={null}
+        />
+      )
+      const { unmount } = render(page)
+      fireEvent.click(screen.getByRole('button', { name: /Unlike/ }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+      expect(await screen.findByText('Favourited post')).toBeInTheDocument()
+
+      act(() => {
+        navigation.push('/post')
+        unmount()
+      })
+      act(() => navigation.go(-1))
+      render(page)
+      expect(screen.getByText('Favourited post')).toBeInTheDocument()
+    } finally {
+      uninstallFakeNavigation()
+    }
   })
 
   it('keeps a post that was liked again before its unlike was answered', async () => {

@@ -5,6 +5,7 @@ import { FC, useCallback, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { getFavourites, likeStatus } from '@/lib/client'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { Posts } from '@/lib/components/posts/posts'
@@ -138,6 +139,11 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
     if (!(await likeStatus({ statusId }))) {
       throw new Error('Could not like the post again')
     }
+    updateListPlaces(statusId, (target) => ({
+      ...target,
+      isActorLiked: true,
+      totalLikes: target.totalLikes + Number(!target.isActorLiked)
+    }))
     // Rendered at once, so the restored post is in place when the Undo row
     // moves focus to its heart.
     flushSync(() => {

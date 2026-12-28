@@ -13,7 +13,12 @@ import {
 
 import { bookmarkStatus, getBookmarks, undoBookmarkStatus } from '@/lib/client'
 import { fileStatusInBookmarkFolder } from '@/lib/client/bookmarkFolders'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import { setBookmarkFolders } from '@/lib/components/bookmarks/bookmarkFolderStore'
+import {
+  installFakeNavigation,
+  uninstallFakeNavigation
+} from '@/lib/testing/fakeNavigation'
 import {
   StatusAnnounce,
   StatusNote,
@@ -222,6 +227,38 @@ describe('BookmarksTimeline', () => {
     )
     expect(await screen.findByText('Bookmarked post')).toBeInTheDocument()
     expect(screen.queryByText('Removed from saved posts.')).toBeNull()
+  })
+
+  it('still lists a post saved again from its Undo row on Back', async () => {
+    ;(bookmarkStatus as jest.Mock).mockResolvedValue(true)
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/saved')
+    try {
+      const page = (
+        <BookmarksTimeline
+          host="activities.local"
+          currentActor={actor}
+          currentTime={currentTime}
+          statuses={[bookmarkedStatus]}
+          initialNextMaxBookmarkId={null}
+        />
+      )
+      const { unmount } = render(page)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+      expect(await screen.findByText('Bookmarked post')).toBeInTheDocument()
+
+      act(() => {
+        navigation.push('/post')
+        unmount()
+      })
+      act(() => navigation.go(-1))
+      render(page)
+      expect(screen.getByText('Bookmarked post')).toBeInTheDocument()
+    } finally {
+      uninstallFakeNavigation()
+    }
   })
 
   it('files an unsaved post back into its folder on Undo', async () => {

@@ -14,6 +14,7 @@ import { flushSync } from 'react-dom'
 
 import { bookmarkStatus, getBookmarks } from '@/lib/client'
 import { fileStatusInBookmarkFolder } from '@/lib/client/bookmarkFolders'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   seedBookmarkFolders,
   useBookmarkFolders
@@ -263,6 +264,9 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
       } else if (!(await bookmarkStatus({ statusId }))) {
         throw new Error('Could not save the post again')
       }
+      updateListPlaces(statusId, (target) =>
+        withBookmarkChange(target, true, savedIn)
+      )
       flushSync(() => {
         if (savedIn !== folderId) {
           setCurrentStatuses((previousStatuses) =>
