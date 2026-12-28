@@ -49,8 +49,8 @@ export interface DraftContent {
   text: string
   contentWarning: string
   contentWarningVisible: boolean
-  visibility: MastodonVisibility
-  quoteApprovalPolicy: QuoteApprovalPolicy
+  visibility?: MastodonVisibility
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   language?: string
   sensitive?: boolean
   blueskyCrosspost?: boolean

@@ -32,6 +32,7 @@ import { getPostingLanguage } from '@/lib/utils/postingLanguage'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
+import { VISIBILITY_ORDER } from '@/lib/utils/visibilityText'
 
 import { getCursorFromLinkHeader } from './accounts'
 import {
@@ -747,6 +748,8 @@ export interface CreatePollParams {
   replyStatus?: Status
   inReplyToId?: string
   visibility?: MastodonVisibility
+  /** Omit to take the author's "Who can quote". */
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   language?: string | null
   /** Mastodon `sensitive`; omit to take the author's Settings default. */
   sensitive?: boolean
@@ -767,6 +770,7 @@ export const createPoll = async ({
   replyStatus,
   inReplyToId,
   visibility,
+  quoteApprovalPolicy,
   language,
   sensitive,
   blueskyCrosspost,
@@ -800,6 +804,9 @@ export const createPoll = async ({
       ...(contentWarning !== undefined ? { spoiler_text: contentWarning } : {}),
       ...(resolvedReplyId ? { in_reply_to_id: resolvedReplyId } : {}),
       ...(visibility ? { visibility } : {}),
+      ...(quoteApprovalPolicy
+        ? { quote_approval_policy: quoteApprovalPolicy }
+        : {}),
       ...(language ? { language } : {}),
       ...(sensitive !== undefined ? { sensitive } : {}),
       ...(blueskyCrosspost !== undefined
@@ -1454,19 +1461,25 @@ export const getDefaultQuotePolicy = async (): Promise<QuoteApprovalPolicy> => {
 }
 
 export interface PostingDefaults {
-  quotePolicy: QuoteApprovalPolicy
+  /**
+   * Settings' "Posting privacy". Undefined when it could not be read: never
+   * take that for Public, leave the post's visibility out instead.
+   */
+  visibility?: MastodonVisibility
+  /** Settings' "Who can quote"; undefined likewise, never "Anyone". */
+  quotePolicy?: QuoteApprovalPolicy
   /** Settings' posting language, as the server applies it (`en` when unset). */
   language: string
   /** Settings' "Mark media as sensitive by default". */
   sensitive: boolean
 }
 
-// The author's posting defaults (Mastodon `GET /api/v1/preferences`), read
-// once by the composer: the defaults it shows for a new post. Falls back to
-// public / the instance's posting language / not sensitive on any failure.
+// The author's posting defaults (Mastodon `GET /api/v1/preferences`): what the
+// composer shows for a new post. On any failure
+// the visibility and the quote policy stay unknown and the rest falls back to
+// the instance's posting language / not sensitive.
 export const getPostingDefaults = async (): Promise<PostingDefaults> => {
   const fallback: PostingDefaults = {
-    quotePolicy: 'public',
     language: getPostingLanguage(null),
     sensitive: false
   }
@@ -1479,8 +1492,10 @@ export const getPostingDefaults = async (): Promise<PostingDefaults> => {
     const preferences = (await response.json()) as Record<string, unknown>
     const policy = preferences['posting:default:quote_policy']
     const language = preferences['posting:default:language']
+    const visibility = preferences['posting:default:visibility']
     return {
-      quotePolicy: isQuoteApprovalPolicy(policy) ? policy : 'public',
+      visibility: VISIBILITY_ORDER.find((value) => value === visibility),
+      quotePolicy: isQuoteApprovalPolicy(policy) ? policy : undefined,
       language: getPostingLanguage(
         typeof language === 'string' ? language : null
       ),

@@ -662,6 +662,7 @@ export const createPollWithResult = async (
     remoteUpdatedAt,
     sensitive = false,
     language = null,
+    quoteApprovalPolicy,
     applicationName = null,
     applicationWebsite = null,
     createdAt,
@@ -682,7 +683,9 @@ export const createPollWithResult = async (
     endAt,
     pollType,
     hideTotals,
-    remoteUpdatedAt
+    remoteUpdatedAt,
+    // As for a note: nothing is stored when it is unset.
+    ...(quoteApprovalPolicy ? { quoteApprovalPolicy } : {})
   }
   const statusContent = JSON.stringify(content)
   const searchStatus: StatusSearchRow = {
@@ -782,6 +785,7 @@ export const createPollWithResult = async (
     summary,
     sensitive,
     language,
+    ...(quoteApprovalPolicy ? { quoteApprovalPolicy } : {}),
     // Content detection runs after this insert (in the actions/jobs layer
     // that called createPoll), so the row this function just wrote has no
     // detected language yet — matches what a hydrated re-fetch would show

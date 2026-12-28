@@ -37,6 +37,7 @@ import { FederationPolicyUnavailableError } from '@/lib/services/federation/poli
 import { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/services/fitness-files/mapAttachments'
 import { hashToken } from '@/lib/services/guards/OAuthGuard'
 import {
+  DIRECT_POST_WITHOUT_MENTION_ERROR,
   MAX_STORED_MEDIA_ATTACHMENTS,
   SCHEDULED_STATUSES_UNAVAILABLE_ERROR
 } from '@/lib/services/mastodon/constants'
@@ -1818,6 +1819,188 @@ describe('POST /api/v1/statuses', () => {
     expect(note?.contentMap).toEqual({ fr: note?.content })
   })
 
+  describe('an omitted visibility', () => {
+    const post = async (
+      body: Record<string, unknown>,
+      headers: Record<string, string> = {}
+    ) => {
+      const response = await POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://llun.test',
+            ...headers
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      return { status: response.status, body: await response.json() }
+    }
+    const setPostingPrivacy = (
+      defaultPrivacy: 'public' | 'unlisted' | 'private' | 'direct'
+    ) => database.updateActor({ actorId: ACTOR1_ID, defaultPrivacy })
+
+    afterEach(async () => {
+      await setPostingPrivacy('public')
+    })
+
+    it.each(['public', 'unlisted', 'private'] as const)(
+      'takes the author’s posting privacy, %s, for a note and a poll',
+      async (privacy) => {
+        await setPostingPrivacy(privacy)
+
+        const note = await post({ status: `Note, ${privacy} by default` })
+        expect(note.body.visibility).toBe(privacy)
+        const poll = await post({
+          status: `Poll, ${privacy} by default`,
+          poll: { options: ['a', 'b'], expires_in: 3600 }
+        })
+        expect(poll.body.visibility).toBe(privacy)
+      }
+    )
+
+    it('lets an explicit visibility win over it', async () => {
+      await setPostingPrivacy('private')
+      const { body } = await post({ status: 'For all', visibility: 'public' })
+      expect(body.visibility).toBe('public')
+    })
+
+    it.each([
+      ['public', 'private', { to: [ACTIVITY_STREAM_PUBLIC], cc: [] }],
+      ['private', 'public', { to: [`${ACTOR1_ID}/followers`], cc: [] }]
+    ] as const)(
+      'gives a reply the audience of its %s parent under a %s default',
+      async (expected, privacy, recipients) => {
+        const parentId = `${ACTOR1_ID}/statuses/omitted-visibility-${expected}`
+        await database.createNote({
+          id: parentId,
+          url: parentId,
+          actorId: ACTOR1_ID,
+          text: 'A parent',
+          to: [...recipients.to],
+          cc: [...recipients.cc]
+        })
+        await setPostingPrivacy(privacy)
+
+        const { body } = await post({
+          status: 'A reply',
+          in_reply_to_id: parentId
+        })
+        expect(body.visibility).toBe(expected)
+      }
+    )
+
+    describe('on Bluesky, which has only public posts', () => {
+      const lastVisibility = () =>
+        vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2].visibility
+
+      beforeEach(() => {
+        vi.mocked(replyToBlueskyPost).mockClear()
+      })
+
+      it.each(['private', 'direct'] as const)(
+        'refuses a quote under a %s default, as when it is asked for',
+        async (privacy) => {
+          const { statusId } = await storeBlueskyPost(
+            database,
+            `privacyquote${privacy}`
+          )
+          const quote = { status: 'A quote', quoted_status_id: statusId }
+          const refusal = {
+            status: 422,
+            body: {
+              error:
+                'Quotes of Bluesky posts are public: Bluesky has no followers-only or direct posts.'
+            }
+          }
+          await expect(
+            post({ ...quote, visibility: privacy })
+          ).resolves.toEqual(refusal)
+
+          await setPostingPrivacy(privacy)
+          await expect(post(quote)).resolves.toEqual(refusal)
+        }
+      )
+
+      it('takes a quote under an unlisted default, as when it is asked for', async () => {
+        const { statusId } = await storeBlueskyPost(
+          database,
+          'privacyquoteunlisted'
+        )
+        const quote = { status: 'A quote', quoted_status_id: statusId }
+        vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+        const asked = await post({ ...quote, visibility: 'unlisted' })
+        expect(lastVisibility()).toBe('unlisted')
+
+        await setPostingPrivacy('unlisted')
+        vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+        await expect(post(quote)).resolves.toEqual(asked)
+        expect(lastVisibility()).toBe('unlisted')
+      })
+
+      it('takes an explicit public, and any reply, under a private default', async () => {
+        const { statusId } = await storeBlueskyPost(database, 'privacyexplicit')
+        await setPostingPrivacy('private')
+        for (const [target, visibility] of [
+          ['quoted_status_id', 'public'],
+          ['in_reply_to_id', 'public'],
+          ['in_reply_to_id', undefined]
+        ] as const) {
+          vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+          await post({ status: 'For all', [target]: statusId, visibility })
+          expect(lastVisibility()).toBe(visibility)
+        }
+        expect(replyToBlueskyPost).toHaveBeenCalledTimes(3)
+      })
+    })
+
+    it.each([
+      ['an empty string', JSON.stringify({ status: 'Hi', visibility: '' })],
+      ['null', JSON.stringify({ status: 'Hi', visibility: null })],
+      [
+        'an empty form field',
+        new URLSearchParams({ status: 'Hi', visibility: '' })
+      ]
+    ])('is not %s: that is refused with 422', async (_, body) => {
+      const response = await POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body,
+          headers: {
+            Origin: 'https://llun.test',
+            ...(typeof body === 'string'
+              ? { 'Content-Type': 'application/json' }
+              : {})
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(422)
+    })
+
+    it('says what a post lacks when it is direct by default and mentions nobody', async () => {
+      await setPostingPrivacy('direct')
+
+      await expect(post({ status: 'To whom?' })).resolves.toEqual({
+        status: 422,
+        body: { error: DIRECT_POST_WITHOUT_MENTION_ERROR }
+      })
+    })
+
+    it('answers a repeated key with its post after the setting changed', async () => {
+      await setPostingPrivacy('private')
+      const headers = { 'Idempotency-Key': 'omitted-visibility' }
+      const first = await post({ status: 'Only once' }, headers)
+      await setPostingPrivacy('public')
+      const again = await post({ status: 'Only once' }, headers)
+
+      expect(again.body.id).toBe(first.body.id)
+      expect(again.body.visibility).toBe('private')
+    })
+  })
+
   describe('an omitted sensitive', () => {
     const post = (body: Record<string, unknown>) =>
       POST(
@@ -3452,6 +3635,52 @@ describe('POST /api/v1/statuses', () => {
       ).resolves.toHaveLength(0)
     }
   )
+
+  describe('who can quote a new post', () => {
+    const create = async (body: Record<string, unknown>) => {
+      const response = await POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body: JSON.stringify({ status: 'Who can quote this?', ...body }),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://llun.test'
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(200)
+      return (await response.json()).quote_approval.automatic
+    }
+
+    afterEach(async () => {
+      await database.updateActor({
+        actorId: ACTOR1_ID,
+        defaultQuotePolicy: 'public'
+      })
+    })
+
+    it.each([
+      ['note', {}],
+      ['poll', { poll: { options: ['a', 'b'], expires_in: 3600 } }]
+    ])(
+      'is what was asked for, else the author’s default, for a %s',
+      async (_, body) => {
+        await expect(
+          create({ ...body, quote_approval_policy: 'nobody' })
+        ).resolves.toEqual([])
+
+        await database.updateActor({
+          actorId: ACTOR1_ID,
+          defaultQuotePolicy: 'nobody'
+        })
+        await expect(create(body)).resolves.toEqual([])
+        await expect(
+          create({ ...body, quote_approval_policy: 'followers' })
+        ).resolves.toEqual(['followers'])
+      }
+    )
+  })
 
   it('accepts fitness_file_id and quote_approval_policy extensions on POST /api/v1/statuses', async () => {
     const fitnessFile = await database.createFitnessFile({

@@ -844,6 +844,26 @@ are not part of the Mastodon API and are safe for Mastodon clients to ignore.
   own language is passed to content-based detection as its hint, on create and
   on edit; a defaulted or stored one is not.
 
+- **Audience of a new status** — `POST /api/v1/statuses` (notes and polls,
+  immediate and scheduled) takes `visibility` as sent. Omitted, a top-level post
+  takes the author's Settings "Posting privacy" (`defaultPrivacy`, Mastodon's
+  `default_privacy`, `source.privacy` and `posting:default:visibility`), as
+  Mastodon does, and a reply takes the visibility of the post it answers, where
+  Mastodon gives it the author's default too (`PostStatusService`). The route
+  resolves it once (`resolveVisibility`), and the plan limits, the content checks, a held post,
+  a scheduled post's params and the created status all use that value; the
+  Idempotency-Key hash keeps the request as sent, so a retry is answered with
+  the first post after the setting changed. A reply to a Bluesky post is public.
+  A quote of one goes to Bluesky, which has public posts alone, so a
+  followers-only or direct setting is refused with `422`, as asking for that
+  `visibility` is, and never made public; `public` and `unlisted` post it. An
+  omitted `quote_approval_policy` takes the author's "Who can quote"
+  (`defaultQuotePolicy`), for a note and a poll alike; a held post keeps the
+  policy it was sent with, and a scheduled one, whose params have no such field,
+  takes the setting when it is published. An edit never changes the policy.
+  Unlike Mastodon, the setting may be `direct`; a direct post that mentions nobody (and does not reply to a direct one) is refused with
+  `422` (`DIRECT_POST_WITHOUT_MENTION_ERROR`).
+
 - **Sensitive flag of a new status** — `POST /api/v1/statuses` (notes, polls,
   scheduled posts and replies to Bluesky posts) stores `sensitive` as sent, and
   an omitted `sensitive` takes the author's "Mark media as sensitive by default"

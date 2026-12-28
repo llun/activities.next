@@ -16,6 +16,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import {
   deleteAccountMedia,
   deleteUnpostedMedia,
+  getPostingDefaults,
   uploadAttachment
 } from '@/lib/client'
 import { probeNow, resetConnectionForTesting } from '@/lib/client/connection'
@@ -27,6 +28,7 @@ import {
   setDraftsIndexedDBFactory
 } from '@/lib/client/drafts'
 import { checkServerHealth } from '@/lib/client/health'
+import { announcePostingDefaultsChanged } from '@/lib/client/postingDefaultsEvents'
 import {
   DraftsProvider,
   useDrafts
@@ -58,6 +60,7 @@ vi.mock('@/lib/client', () => ({
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
   getPostingDefaults: vi.fn().mockResolvedValue({
+    visibility: 'public',
     quotePolicy: 'public',
     language: 'en',
     sensitive: false
@@ -374,6 +377,24 @@ describe('PostBox offline hand-off', () => {
       expect(await storedDrafts()).toHaveLength(1)
     })
 
+    it('queues a post whose defaults never loaded without an audience or a quote policy', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValueOnce({
+        language: 'en',
+        sensitive: false
+      })
+      render(composer())
+      await goOffline()
+      await typeAndWaitForSave('written offline')
+
+      fireEvent.click(queueButton())
+
+      await waitFor(() => expect(textarea()).toHaveValue(''))
+      const [draft] = await storedDrafts()
+      expect(draft.queue).toMatchObject({ state: 'waiting' })
+      expect(draft.visibility).toBeUndefined()
+      expect(draft.quoteApprovalPolicy).toBeUndefined()
+    })
+
     it('queues a poll with its choices', async () => {
       vi.stubGlobal(
         'ResizeObserver',
@@ -434,6 +455,30 @@ describe('PostBox offline hand-off', () => {
       expect(onHandedOff).not.toHaveBeenCalled()
       // Only the autosave landed: nothing was queued.
       expect((await storedDrafts())[0].queue).toBeUndefined()
+    })
+
+    it('follows a narrower posting privacy saved while a queueing that fails ran', async () => {
+      render(composer())
+      await goOffline()
+      await typeAndWaitForSave('keep me')
+      const gate = failNextSave()
+      fireEvent.click(queueButton())
+      vi.mocked(getPostingDefaults).mockResolvedValueOnce({
+        visibility: 'private',
+        quotePolicy: 'nobody',
+        language: 'en',
+        sensitive: false
+      })
+      await act(async () => announcePostingDefaultsChanged())
+      const chip = screen.getByRole('button', { name: /^Set visibility/ })
+      expect(chip).toHaveAccessibleName('Set visibility, current: Public')
+
+      gate.resolve()
+
+      await findSendAlert()
+      expect(chip).toHaveAccessibleName(
+        'Set visibility, current: Followers, No one can quote'
+      )
     })
   })
 

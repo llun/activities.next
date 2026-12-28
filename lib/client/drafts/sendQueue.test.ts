@@ -674,6 +674,43 @@ describe('drainQueue', () => {
       )
     })
 
+    it('keeps the key of a poll tried when polls named no quote policy', async () => {
+      const poll = {
+        choices: ['a', 'b'],
+        durationInSeconds: 1800 as const,
+        pollType: 'oneOf' as const
+      }
+      await store(
+        draft(
+          'a',
+          {},
+          {
+            poll,
+            submit: {
+              key: 'kept-key',
+              fingerprint:
+                '{"type":"poll","message":"text a","contentWarning":"","choices":["a","b"],"durationInSeconds":1800,"pollType":"oneOf","replyStatusId":null,"visibility":"public"}'
+            }
+          }
+        )
+      )
+      const createPoll = vi
+        .fn<SendQueueDeps['createPoll']>()
+        .mockRejectedValueOnce(new TypeError('Load failed'))
+        .mockResolvedValueOnce({} as never)
+      const deps = makeDeps({ createPoll })
+
+      await drain(deps)
+      clock = NOW + 5_000
+      await drain(deps)
+
+      expect(createPoll).toHaveBeenCalledTimes(2)
+      for (const [sent] of createPoll.mock.calls) {
+        expect(sent.idempotencyKey).toBe('kept-key')
+        expect(sent.quoteApprovalPolicy).toBeUndefined()
+      }
+    })
+
     it('mints and persists a new key before the POST when the content changed', async () => {
       await store(
         draft('a', {}, { submit: { key: 'old-key', fingerprint: 'stale' } })

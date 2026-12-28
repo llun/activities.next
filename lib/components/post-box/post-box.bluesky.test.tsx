@@ -48,7 +48,9 @@ vi.mock('@/lib/client', () => ({
   deleteUnpostedFitnessFile: vi.fn().mockResolvedValue(true),
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
+  // Bluesky has only public posts, whatever the author's own default is.
   getPostingDefaults: vi.fn().mockResolvedValue({
+    visibility: 'private',
     quotePolicy: 'public',
     language: 'en',
     sensitive: false

@@ -1023,7 +1023,7 @@ describe('client statuses module', () => {
       ).rejects.toThrow(expectedMessage)
     })
 
-    it('sends reply, language and visibility fields in the request body', async () => {
+    it('sends reply, language, visibility and quote policy fields in the request body', async () => {
       fetchMock.mockResponse('', { status: 200 })
 
       await createPoll({
@@ -1033,13 +1033,15 @@ describe('client statuses module', () => {
         inReplyToId: 'explicit-reply',
         replyStatus: { id: 'fallback-reply' } as never,
         language: 'th',
-        visibility: 'unlisted'
+        visibility: 'unlisted',
+        quoteApprovalPolicy: 'nobody'
       })
       expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
         status: 'Which?',
         in_reply_to_id: 'explicit-reply',
         language: 'th',
         visibility: 'unlisted',
+        quote_approval_policy: 'nobody',
         poll: { options: ['A', 'B'], expires_in: 300 }
       })
 
@@ -1954,9 +1956,10 @@ describe('client statuses module', () => {
   })
 
   describe('getPostingDefaults', () => {
-    it('reads the quote policy, posting language and sensitive default', async () => {
+    it('reads the posting privacy, quote policy, language and sensitive default', async () => {
       fetchMock.mockResponse(
         JSON.stringify({
+          'posting:default:visibility': 'private',
           'posting:default:quote_policy': 'followers',
           'posting:default:language': 'de',
           'posting:default:sensitive': true
@@ -1965,26 +1968,37 @@ describe('client statuses module', () => {
       )
 
       await expect(getPostingDefaults()).resolves.toEqual({
+        visibility: 'private',
         quotePolicy: 'followers',
         language: 'de',
         sensitive: true
       })
     })
 
-    it('falls back to the server’s own defaults when a value is unset or the request fails', async () => {
+    it('leaves the posting privacy unknown, never public, when it cannot be read', async () => {
+      for (const [body, status] of [
+        ['', 500],
+        [JSON.stringify({ 'posting:default:visibility': 'limited' }), 200]
+      ] as const) {
+        fetchMock.mockResponse(body, { status })
+        expect((await getPostingDefaults()).visibility).toBeUndefined()
+      }
+      fetchMock.mockReject(new Error('offline'))
+      expect((await getPostingDefaults()).visibility).toBeUndefined()
+    })
+
+    it('claims no visibility or quote policy when they are unset or the request fails', async () => {
       fetchMock.mockResponse(
         JSON.stringify({ 'posting:default:language': null }),
         { status: 200 }
       )
       await expect(getPostingDefaults()).resolves.toEqual({
-        quotePolicy: 'public',
         language: 'en',
         sensitive: false
       })
 
       fetchMock.mockResponse('', { status: 500 })
       await expect(getPostingDefaults()).resolves.toEqual({
-        quotePolicy: 'public',
         language: 'en',
         sensitive: false
       })

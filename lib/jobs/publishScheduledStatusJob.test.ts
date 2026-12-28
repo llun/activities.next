@@ -105,6 +105,51 @@ describe('publishScheduledStatusJob', () => {
     expect(row).toBeNull()
   })
 
+  it.each([
+    ['post', null],
+    [
+      'poll',
+      {
+        options: ['a', 'b'],
+        expires_in: 3600,
+        multiple: false,
+        hide_totals: false
+      }
+    ]
+  ])(
+    'gives a scheduled %s the author’s default for who can quote it',
+    async (kind, poll) => {
+      const text = `Scheduled ${kind}, quotable by no one ${Date.now()}`
+      await database.updateActor({
+        actorId: actor1.id,
+        defaultQuotePolicy: 'nobody'
+      })
+      try {
+        const scheduled = await database.createScheduledStatus({
+          actorId: actor1.id,
+          scheduledAt: Date.now() - 1_000,
+          params: baseParams({ text, poll })
+        })
+
+        await publishScheduledStatusJob(database, {
+          id: 'job-quote-policy',
+          name: PUBLISH_SCHEDULED_STATUS_JOB_NAME,
+          data: { scheduledStatusId: scheduled.id }
+        })
+
+        const statuses = await database.getActorStatuses({ actorId: actor1.id })
+        expect(statuses.find((status) => hasText(status, text))).toMatchObject({
+          quoteApprovalPolicy: 'nobody'
+        })
+      } finally {
+        await database.updateActor({
+          actorId: actor1.id,
+          defaultQuotePolicy: 'public'
+        })
+      }
+    }
+  )
+
   it('publishes a due scheduled poll and removes the scheduled row', async () => {
     const text = `Due scheduled poll ${Date.now()}`
     const options = ['Red', 'Green', 'Blue']

@@ -14,6 +14,7 @@ import {
 import { IDBFactory } from 'fake-indexeddb'
 import { StrictMode } from 'react'
 
+import { createPoll } from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import {
   type DraftRecord,
@@ -55,6 +56,7 @@ vi.mock('@/lib/client', () => ({
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
   getPostingDefaults: vi.fn().mockResolvedValue({
+    visibility: 'public',
     quotePolicy: 'public',
     language: 'en',
     sensitive: false
@@ -279,6 +281,40 @@ describe('DraftEditor with the real composers', () => {
     })
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     await waitFor(async () => expect(await getDraft(stored.id)).toBeUndefined())
+  })
+
+  it('retries a poll tried when polls named no quote policy under its key', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    await open(
+      record({
+        poll: {
+          choices: ['a', 'b'],
+          durationInSeconds: 1800,
+          pollType: 'oneOf'
+        },
+        quoteApprovalPolicy: 'nobody',
+        attemptedAt: 1,
+        lockedMessage: 'Press Post to retry it.',
+        submit: {
+          key: 'kept-key',
+          fingerprint:
+            '{"type":"poll","message":"Stored text","contentWarning":"","choices":["a","b"],"durationInSeconds":1800,"pollType":"oneOf","replyStatusId":null,"visibility":"public"}'
+        }
+      })
+    )
+    await postWhenReady()
+
+    await waitFor(() => expect(createPoll).toHaveBeenCalledTimes(1))
+    const [sent] = vi.mocked(createPoll).mock.calls[0]
+    expect(sent.idempotencyKey).toBe('kept-key')
+    expect(sent.quoteApprovalPolicy).toBeUndefined()
   })
 
   it('seeds StatusReplyBox from a reply draft and closes on send', async () => {

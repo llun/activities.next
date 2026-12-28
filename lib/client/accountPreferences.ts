@@ -1,5 +1,7 @@
 import type { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 
+import { announcePostingDefaultsChanged } from './postingDefaultsEvents'
+
 export interface PreferencesInput {
   // Posting defaults — saved through the standard Mastodon credential endpoint.
   visibility: 'public' | 'unlisted' | 'private' | 'direct'
@@ -45,6 +47,8 @@ export const updatePreferences = async (
     })
   })
   if (!postingResponse.ok) return false
+  // Saved from here on, also when the reading preferences below fail.
+  announcePostingDefaultsChanged()
 
   const readingResponse = await fetch('/api/v1/accounts/reading-preferences', {
     method: 'POST',

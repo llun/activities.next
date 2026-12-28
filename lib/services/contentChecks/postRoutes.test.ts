@@ -212,6 +212,34 @@ describe('content checks of posts', () => {
     expect(checkServices.requests).toEqual([])
   })
 
+  it('checks and keeps back a post without a visibility as its author’s default', async () => {
+    checkServices.text = 'hold'
+    const setPostingPrivacy = (defaultPrivacy: 'unlisted' | 'private') =>
+      database.updateActor({ actorId: actor.id, defaultPrivacy })
+    try {
+      // For followers only, so not checked, as when it is asked for.
+      await setPostingPrivacy('private')
+      await expect(send({ status: 'Threat' })).resolves.toMatchObject({
+        status: 200,
+        body: { visibility: 'private' }
+      })
+      expect(checkServices.requests).toEqual([])
+
+      // It keeps the audience it was written for while it waits.
+      await setPostingPrivacy('unlisted')
+      await expect(send({ status: 'Threat' })).resolves.toMatchObject({
+        status: 422
+      })
+      const [post] = await heldPosts()
+      expect(post.draft.visibility).toBe('unlisted')
+    } finally {
+      await database.updateActor({
+        actorId: actor.id,
+        defaultPrivacy: 'public'
+      })
+    }
+  })
+
   it('publishes a post with something sensitive marked as such', async () => {
     checkServices.text = 'sensitive'
     const { status, body } = await send({ status: 'Bloody' })
@@ -226,7 +254,11 @@ describe('content checks of posts', () => {
   ])('keeps a %s back and asks a moderator', async (_, extra) => {
     checkServices.text = 'hold'
     const before = await countStatuses()
-    const { status, body } = await send({ status: 'Threat', ...extra })
+    const { status, body } = await send({
+      status: 'Threat',
+      quote_approval_policy: 'nobody',
+      ...extra
+    })
     expect(status).toBe(422)
     expect(body.error).toBe(
       'Your post is saved, but a moderator has to look at it before it goes out. Reason: violence.'
@@ -257,7 +289,8 @@ describe('content checks of posts', () => {
       database.getStatus({ statusId: published!.statusId! })
     ).resolves.toMatchObject({
       actorId: actor.id,
-      text: expect.stringContaining('Threat')
+      text: expect.stringContaining('Threat'),
+      quoteApprovalPolicy: 'nobody'
     })
     // A second delivery of the job makes no second post.
     await process(published!)

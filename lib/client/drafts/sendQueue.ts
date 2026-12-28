@@ -56,7 +56,7 @@ import {
   pausedByReader,
   retriesOnItsOwn
 } from './queueConstants'
-import { buildSubmitRequest } from './submitRequest'
+import { buildSubmitRequest, withTriedPollPolicy } from './submitRequest'
 import type {
   DraftQueuePause,
   DraftQueueState,
@@ -596,6 +596,8 @@ const sendOne = async (
     if (signal.aborted) throw signal.reason
     // Checkpoint, as `recordAttempt` does: the key used is persisted before
     // the POST. If this write fails, nothing is sent.
+    draft = withTriedPollPolicy(draft)
+    const { quoteApprovalPolicy } = draft
     const request = buildSubmitRequest(draft)
     const key =
       draft.submit?.fingerprint === request.fingerprint
@@ -613,6 +615,7 @@ const sendOne = async (
         }
         return {
           ...r,
+          quoteApprovalPolicy,
           submit: { key, fingerprint: request.fingerprint },
           attemptedAt: r.attemptedAt ?? now,
           queue: {

@@ -188,6 +188,43 @@ describe('StatusDatabase writes', () => {
         expect(fetched.hideTotals).toBe(true)
       })
 
+      it('stores who can quote a poll and a note, and keeps it across an edit', async () => {
+        const shared = {
+          actorId: emptyActorId,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          text: 'Not for quoting',
+          quoteApprovalPolicy: 'nobody' as const
+        }
+        const pollId = `${emptyActorId}/statuses/poll-quote-policy`
+        const noteId = `${emptyActorId}/statuses/note-quote-policy`
+        const poll = await database.createPoll({
+          ...shared,
+          id: pollId,
+          url: pollId,
+          choices: ['Yes', 'No'],
+          endAt: Date.now() + 60_000
+        })
+        expect(poll).toMatchObject({ quoteApprovalPolicy: 'nobody' })
+        await database.createNote({ ...shared, id: noteId, url: noteId })
+
+        await database.updatePoll({
+          statusId: pollId,
+          text: 'Edited',
+          choices: [
+            { title: 'Yes', totalVotes: 0 },
+            { title: 'No', totalVotes: 0 }
+          ]
+        })
+        await database.updateNote({ statusId: noteId, text: 'Edited' })
+
+        for (const statusId of [pollId, noteId]) {
+          await expect(database.getStatus({ statusId })).resolves.toMatchObject(
+            { text: 'Edited', quoteApprovalPolicy: 'nobody' }
+          )
+        }
+      })
+
       it('returns existing poll without throwing unique constraint error when status id already exists', async () => {
         const pollId = `${emptyActorId}/statuses/duplicate-poll-test`
         const created = await database.createPoll({

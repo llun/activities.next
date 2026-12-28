@@ -21,6 +21,7 @@ import {
   deleteFitnessFile,
   deleteUnpostedFitnessFile,
   deleteUnpostedMedia,
+  getPostingDefaults,
   updateNote,
   uploadFitnessFile
 } from '@/lib/client'
@@ -81,6 +82,7 @@ vi.mock('@/lib/client', () => ({
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
   getPostingDefaults: vi.fn().mockResolvedValue({
+    visibility: 'public',
     quotePolicy: 'public',
     language: 'en',
     sensitive: false
@@ -1621,6 +1623,51 @@ describe('PostBox on-device drafts', () => {
       await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
       expect(createNoteMock.mock.calls[0][0].idempotencyKey).toBe(key)
       expect(uploadAttachmentMock).toHaveBeenCalledTimes(uploads)
+    })
+
+    it.each([
+      ['public', 'public'],
+      [undefined, 'private']
+    ] as const)(
+      'opens a draft kept as %s as %s under a private default',
+      async (visibility, sent) => {
+        const { draft } = await sendWithPhoto(new Error('lost response'))
+        createNoteMock.mockClear()
+        vi.mocked(getPostingDefaults).mockResolvedValueOnce({
+          visibility: 'private',
+          quotePolicy: 'public',
+          language: 'en',
+          sensitive: false
+        })
+
+        render(composer({ draft: { ...draft, submit: undefined, visibility } }))
+        await waitForEpoch()
+        await waitFor(() => expect(textarea()).toHaveValue('First post'))
+        await postWhenReady()
+
+        await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
+        expect(createNoteMock.mock.calls[0][0].visibility).toBe(sent)
+      }
+    )
+
+    it('sends a draft tried without an audience the same again', async () => {
+      const loading = createDeferred<never>()
+      vi.mocked(getPostingDefaults).mockReturnValueOnce(loading.promise)
+      const { key, draft } = await sendWithPhoto(new Error('lost response'))
+      expect(draft.visibility).toBeUndefined()
+      createNoteMock.mockClear()
+
+      // This composer knows the default, but the key belongs to that request.
+      render(composer({ draft }))
+      await waitForEpoch()
+      await waitFor(() => expect(textarea()).toHaveValue('First post'))
+      await postWhenReady()
+
+      await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
+      expect(createNoteMock.mock.calls[0][0]).toMatchObject({
+        idempotencyKey: key,
+        visibility: undefined
+      })
     })
 
     it('survives React StrictMode', async () => {

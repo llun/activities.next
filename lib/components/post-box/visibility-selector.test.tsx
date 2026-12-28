@@ -37,6 +37,50 @@ describe('VisibilitySelector', () => {
     ).toBeInTheDocument()
   })
 
+  it('names no audience while the default is not known', async () => {
+    render(<VisibilitySelector onVisibilityChange={vi.fn()} />)
+
+    const trigger = screen.getByRole('button', {
+      name: 'Set visibility, current: Default'
+    })
+    expect(trigger).toHaveAttribute(
+      'title',
+      'Uses the posting privacy saved in your settings'
+    )
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    for (const option of await screen.findAllByRole('menuitemradio')) {
+      expect(option).toHaveAttribute('aria-checked', 'false')
+    }
+  })
+
+  it('does not say who can quote while that default is not known', async () => {
+    const props = { onVisibilityChange: vi.fn(), onQuotePolicyChange: vi.fn() }
+    const { rerender } = render(
+      <VisibilitySelector {...props} visibility="public" />
+    )
+
+    const trigger = screen.getByRole('button', {
+      name: 'Set visibility, current: Public, default for who can quote'
+    })
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    const group = await screen.findByRole('group', {
+      name: 'Who can quote: default'
+    })
+    for (const option of within(group).getAllByRole('menuitemradio')) {
+      expect(option).toHaveAttribute('aria-checked', 'false')
+    }
+
+    rerender(
+      <VisibilitySelector {...props} visibility="public" quotePolicy="public" />
+    )
+    expect(
+      within(screen.getByRole('group', { name: 'Who can quote' })).getByRole(
+        'menuitemradio',
+        { name: 'Anyone' }
+      )
+    ).toHaveAttribute('aria-checked', 'true')
+  })
+
   it('draws an outlined, select-like trigger in a form row', () => {
     const { rerender } = render(
       <VisibilitySelector visibility="private" onVisibilityChange={vi.fn()} />

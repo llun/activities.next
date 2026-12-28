@@ -72,6 +72,7 @@ export const NewPostDialog: FC<NewPostDialogProps> = ({
               onPostCreated={onPosted}
               onPostUpdated={noop}
               onHandedOff={close}
+              isVisible={open}
             />,
             node
           )

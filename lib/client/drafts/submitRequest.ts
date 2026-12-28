@@ -16,7 +16,8 @@ import type { DraftAttachment, DraftRecord } from './types'
 // and its order (insertion order is the serialization order). The golden
 // strings in submitRequest.test.ts pin them. `blueskyCrosspost`, and on the
 // post box `language` and `sensitive`, are appended only when set, so a
-// fingerprint without them keeps its old shape.
+// fingerprint without them keeps its old shape. An unset `visibility` or
+// `quoteApprovalPolicy` is left out by JSON.stringify.
 
 const withBlueskyCrosspost = (blueskyCrosspost?: boolean) =>
   blueskyCrosspost === undefined ? {} : { blueskyCrosspost }
@@ -33,8 +34,8 @@ export const postBoxNoteFingerprint = (f: {
   quotedStatusId?: string | null
   attachmentIds: string[]
   fitnessFileId?: string | null
-  visibility: MastodonVisibility
-  quoteApprovalPolicy: QuoteApprovalPolicy
+  visibility?: MastodonVisibility
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   blueskyCrosspost?: boolean
   language?: string
   sensitive?: boolean
@@ -60,7 +61,8 @@ export const postBoxPollFingerprint = (f: {
   durationInSeconds: Duration
   pollType: 'oneOf' | 'anyOf'
   replyStatusId?: string | null
-  visibility: MastodonVisibility
+  visibility?: MastodonVisibility
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   blueskyCrosspost?: boolean
   language?: string
   sensitive?: boolean
@@ -74,6 +76,8 @@ export const postBoxPollFingerprint = (f: {
     pollType: f.pollType,
     replyStatusId: f.replyStatusId ?? null,
     visibility: f.visibility,
+    // Never left out: that marks a poll of `withTriedPollPolicy`.
+    quoteApprovalPolicy: f.quoteApprovalPolicy ?? null,
     ...withBlueskyCrosspost(f.blueskyCrosspost),
     ...withPostOptions(f)
   })
@@ -82,7 +86,7 @@ export const replyBoxFingerprint = (f: {
   message: string
   contentWarning?: string | null
   inReplyToId: string
-  visibility: MastodonVisibility
+  visibility?: MastodonVisibility
   language?: string | null
   attachmentIds: string[]
   blueskyCrosspost?: boolean
@@ -142,6 +146,7 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
         pollType,
         replyStatus: draft.replyTo,
         visibility: draft.visibility,
+        quoteApprovalPolicy: draft.quoteApprovalPolicy,
         ...withPostOptions(draft),
         blueskyCrosspost: draft.blueskyCrosspost
       },
@@ -153,6 +158,7 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
         pollType,
         replyStatusId,
         visibility: draft.visibility,
+        quoteApprovalPolicy: draft.quoteApprovalPolicy,
         blueskyCrosspost: draft.blueskyCrosspost,
         language: draft.language,
         sensitive: draft.sensitive
@@ -231,4 +237,21 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
       sensitive: draft.sensitive
     })
   }
+}
+
+/**
+ * Polls used to be sent without who can quote them, though the draft held it.
+ * One tried like that has to go out the same again, under its key, or it could
+ * be posted twice: this drops the policy and brings its fingerprint up to date.
+ */
+export const withTriedPollPolicy = (draft: DraftRecord): DraftRecord => {
+  if (draft.composer !== 'post-box' || !draft.poll || !draft.submit) {
+    return draft
+  }
+  const tried = { ...draft, quoteApprovalPolicy: undefined }
+  const { fingerprint } = buildSubmitRequest(tried)
+  return draft.submit.fingerprint ===
+    fingerprint.replace(',"quoteApprovalPolicy":null', '')
+    ? { ...tried, submit: { ...draft.submit, fingerprint } }
+    : draft
 }
