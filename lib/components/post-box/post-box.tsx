@@ -12,6 +12,7 @@ import {
   useRef,
   useState
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import {
   type PostingDefaults,
@@ -2306,7 +2307,9 @@ export const PostBox: FC<Props> = ({
     setAllowPost(isEditSubmittable(textRef.current, nextExtension))
   }
 
-  const onFitnessFileSelected = (file: File) => {
+  /** Returns what it told about media it had to remove, if anything. */
+  const onFitnessFileSelected = (file: File): string | undefined => {
+    let notice: string | undefined
     setWarningMsg(null)
     // A workout and media may share one post. The route map the fitness job
     // adds takes the last attachment slot, so keep at most
@@ -2318,9 +2321,8 @@ export const PostBox: FC<Props> = ({
       // The same removal as the tile's Remove button: revoke, delete the
       // upload, and prune the per-id names, details and decorative marks.
       removed.forEach((attachment) => onRemoveAttachment(attachment.id))
-      setWarningMsg(
-        `A workout leaves room for ${cap} ${cap === 1 ? 'attachment' : 'attachments'}; the extra ${removed.length} ${removed.length === 1 ? 'was' : 'were'} removed.`
-      )
+      notice = `A workout leaves room for ${cap} ${cap === 1 ? 'attachment' : 'attachments'}; the extra ${removed.length} ${removed.length === 1 ? 'was' : 'were'} removed`
+      setWarningMsg(notice)
     }
     const nextExtension = {
       ...postExtensionRef.current,
@@ -2335,6 +2337,7 @@ export const PostBox: FC<Props> = ({
     setAllowPost(
       hasNewPostContent(textRef.current, nextExtension, maxStatusCharacters)
     )
+    return notice
   }
 
   // Adds one prepared attachment to the composer. Shared by the media picker
@@ -2424,9 +2427,16 @@ export const PostBox: FC<Props> = ({
   const addFiles = (files: File[]) => {
     if (isLocked) return
     const workout = takesFitnessFile ? files.find(isFitnessFile) : undefined
-    if (workout) onFitnessFileSelected(workout)
+    let notice: string | undefined
+    if (workout) {
+      // Rendered at once: the media button then counts with the slot the
+      // workout takes and without the photo it pushed out.
+      flushSync(() => {
+        notice = onFitnessFileSelected(workout)
+      })
+    }
     const media = files.filter((file) => file !== workout)
-    if (media.length > 0) uploadMediaRef.current?.addFiles(media)
+    if (media.length > 0) uploadMediaRef.current?.addFiles(media, notice)
   }
   const { isDragging, fileHandlers } = useComposerFiles({
     enabled:

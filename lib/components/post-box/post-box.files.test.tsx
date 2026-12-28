@@ -159,6 +159,20 @@ describe('PostBox pasted and dropped files', () => {
     expect(vi.mocked(uploadFitnessFile)).not.toHaveBeenCalled()
   })
 
+  it('tells what a workout pushed out along with what did not fit', async () => {
+    const cap = DEFAULT_INSTANCE_LIMITS.maxMediaAttachments
+    renderPostBox()
+    attach(...Array.from({ length: cap }, (_, index) => `photo-${index}.png`))
+    await screen.findByRole('button', { name: `Add media (${cap}/${cap})` })
+    drop([file('one-more.png'), file('run.gpx', 'application/gpx+xml')])
+    expect(
+      await screen.findByText(
+        `A workout leaves room for ${cap - 1} attachments; the extra 1 was removed. No room for more media (${cap - 1}/${cap - 1})`
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText(/run\.gpx/)).toBeInTheDocument()
+  })
+
   it('shows where to drop while a file is held over the post', () => {
     renderPostBox()
     const held = { dataTransfer: { files: [], types: ['Files'] } }

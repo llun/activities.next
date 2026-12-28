@@ -83,6 +83,37 @@ describe('UploadMediaButton', () => {
     )
 
   describe('attachment limit enforcement', () => {
+    it('names the files of a batch that did not fit', async () => {
+      const onFilesRejected = vi.fn()
+      render(
+        <UploadMediaButton
+          isMediaUploadEnabled
+          maxAttachments={3}
+          attachments={existingAttachments(2)}
+          onAddAttachment={mockOnAddAttachment}
+          onDuplicateError={mockOnDuplicateError}
+          onUploadStart={mockOnUploadStart}
+          onFilesRejected={onFilesRejected}
+        />
+      )
+      fireEvent.change(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+        {
+          target: {
+            files: ['a.jpg', 'b.jpg', 'c.jpg'].map((name) =>
+              createMockFile(name)
+            )
+          }
+        }
+      )
+      await waitFor(() =>
+        expect(onFilesRejected).toHaveBeenCalledWith(
+          'b.jpg, c.jpg were left out: there is room for 3 attachments'
+        )
+      )
+      expect(mockOnAddAttachment).toHaveBeenCalledTimes(1)
+    })
+
     it('does not add files when attachment limit is reached', async () => {
       renderButton({
         attachments: existingAttachments(

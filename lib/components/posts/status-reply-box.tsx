@@ -256,7 +256,6 @@ export const StatusReplyBox: FC<Props> = ({
     createDefaultState
   )
   const postExtensionRef = useRef(postExtension)
-  const removedAttachmentIdsRef = useRef<Set<string>>(new Set())
   // Media is uploaded when it is described, else when the reply is sent. Both
   // share an upload already on its way, so no file goes up twice.
   const uploadsRef = useRef(new Map<string, Promise<PostBoxAttachment>>())
@@ -496,7 +495,6 @@ export const StatusReplyBox: FC<Props> = ({
     if (!seeded) {
       if (composerDraft.hasDraft()) void composerDraft.detach()
       dispatch(resetExtension())
-      removedAttachmentIdsRef.current.clear()
     }
     setDraftReplyTo(replyStatus)
     // A failure banner belongs to the reply it was about, and so does an open
@@ -609,7 +607,6 @@ export const StatusReplyBox: FC<Props> = ({
         setLockedMessage(null)
         postExtensionRef.current = createDefaultState()
         dispatch(resetExtension())
-        removedAttachmentIdsRef.current.clear()
         setText('')
         textRef.current = ''
         onCancel()
@@ -725,7 +722,8 @@ export const StatusReplyBox: FC<Props> = ({
       if (attachment.file) deleteUnpostedMedia(media.id).catch(() => undefined)
       return
     }
-    setDescribingId(media.id)
+    // Not over the one open for another photo: its text may not be saved yet.
+    setDescribingId((open) => open ?? media.id)
   }
 
   // The description is already saved on the media: this is what the tile, the
@@ -794,7 +792,6 @@ export const StatusReplyBox: FC<Props> = ({
     const retryingLockedDraft = draftLocked
     setIsPosting(true)
     setWarningMsg(null)
-    removedAttachmentIdsRef.current.clear()
 
     const message = text
     const contentWarning = postExtension.contentWarningVisible
@@ -802,26 +799,10 @@ export const StatusReplyBox: FC<Props> = ({
       : undefined
 
     try {
-      const uploadResults = await Promise.all(
-        postExtensionRef.current.attachments.map(async (attachment) => ({
-          originalId: attachment.id,
-          uploadedAttachment: await uploadMedia(attachment)
-        }))
+      // Nothing is added, removed or described while the reply is being sent.
+      const attachments = await Promise.all(
+        postExtensionRef.current.attachments.map(uploadMedia)
       )
-
-      const currentAttachmentIds = new Set(
-        postExtensionRef.current.attachments.map((a) => a.id)
-      )
-      const removedAttachmentIds = removedAttachmentIdsRef.current
-      const attachments = uploadResults
-        .filter(
-          (a) =>
-            !removedAttachmentIds.has(a.originalId) &&
-            !removedAttachmentIds.has(a.uploadedAttachment.id) &&
-            (currentAttachmentIds.has(a.originalId) ||
-              currentAttachmentIds.has(a.uploadedAttachment.id))
-        )
-        .map((a) => a.uploadedAttachment)
 
       // The draft reads the ref, which only follows a render.
       postExtensionRef.current = {
@@ -886,7 +867,6 @@ export const StatusReplyBox: FC<Props> = ({
       void composerDraft.release()
       onPostCreated(status, storedAttachments)
       dispatch(resetExtension())
-      removedAttachmentIdsRef.current.clear()
       setText('')
       isSubmittingRef.current = false
       setIsPosting(false)
@@ -903,7 +883,6 @@ export const StatusReplyBox: FC<Props> = ({
         void composerDraft.release()
         postExtensionRef.current = createDefaultState()
         dispatch(resetExtension())
-        removedAttachmentIdsRef.current.clear()
         setText('')
         textRef.current = ''
         sent = true
@@ -961,15 +940,20 @@ export const StatusReplyBox: FC<Props> = ({
     }
   }
 
-  // Cancel on a locked draft discards it and its key. Closing it
-  // never deletes uploaded media, so the kept reply's media stays.
+  // Cancel on a locked draft discards it and its key. Its
+  // uploaded media is never deleted: the reply the server kept uses it.
   const onCancelReply = () => {
     // A submit in flight owns the key: closing now would lose its result.
     if (isSubmittingRef.current) return
     // Text worth keeping stays in Drafts (and says so); a locked or empty
     // reply is dropped.
-    if (!draftLocked && getDraftContent() !== null) void composerDraft.keep()
-    else void composerDraft.discard()
+    if (!draftLocked && getDraftContent() !== null) {
+      const { attachments } = postExtensionRef.current
+      void composerDraft.keep().then((kept) => {
+        // No draft owns the uploads, and the box that did is closing.
+        if (!kept) discardUploadedMedia(attachments)
+      })
+    } else void composerDraft.discard()
     if (draftLocked) {
       submitIdempotencyRef.current = null
       setLockedMessage(null)
@@ -994,20 +978,25 @@ export const StatusReplyBox: FC<Props> = ({
     target?.focus()
   }, [postExtension.attachments])
 
+  // Best-effort delete of media uploaded to be described, or for a send that
+  // failed, which no post uses.
+  const discardUploadedMedia = (attachments: PostBoxAttachment[]) => {
+    for (const { id, file } of attachments) {
+      if (file || keptIdsRef.current.has(id)) continue
+      const del = () => deleteUnpostedMedia(id)
+      // One the stored draft holds waits for the next save (useComposerDraft).
+      if (composerDraft.deferServerDelete(id, del)) continue
+      del().catch(() => undefined)
+    }
+  }
+
   const onRemoveAttachment = (attachmentIndex: number) => {
-    if (draftLocked) return
+    // Removing deletes the uploaded media, which the in-flight reply is using.
+    if (isPosting || isSubmittingRef.current || draftLocked) return
     const attachment = postExtension.attachments[attachmentIndex]
     if (!attachment) return
 
-    removedAttachmentIdsRef.current.add(attachment.id)
-    // Uploaded to be described, and no post uses it. One the stored draft holds
-    // waits for the next save (useComposerDraft).
-    if (!attachment.file && !keptIdsRef.current.has(attachment.id)) {
-      const del = () => deleteUnpostedMedia(attachment.id)
-      if (!composerDraft.deferServerDelete(attachment.id, del)) {
-        del().catch(() => undefined)
-      }
-    }
+    discardUploadedMedia([attachment])
 
     if (attachment.url.startsWith('blob:')) {
       URL.revokeObjectURL(attachment.url)
@@ -1300,7 +1289,7 @@ export const StatusReplyBox: FC<Props> = ({
                       <button
                         type="button"
                         data-attachment-tile
-                        disabled={draftLocked}
+                        disabled={isPosting || draftLocked}
                         aria-label={`Remove ${kind}`}
                         aria-describedby={descriptionId}
                         title="Remove"
@@ -1315,7 +1304,9 @@ export const StatusReplyBox: FC<Props> = ({
                         }}
                         className={cn(
                           'absolute top-0 right-0 flex size-6 items-center justify-center bg-background/90 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8',
-                          draftLocked ? 'hidden' : 'cursor-pointer'
+                          draftLocked
+                            ? 'hidden'
+                            : 'cursor-pointer disabled:cursor-default disabled:opacity-50'
                         )}
                       >
                         <X aria-hidden="true" className="size-3.5" />

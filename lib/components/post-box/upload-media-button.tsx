@@ -15,9 +15,10 @@ import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
 export interface UploadMediaButtonHandle {
   /**
    * Adds files as if they were picked with the button: what pasting and
-   * dropping call, so every check and message is the button's own.
+   * dropping call, so every check and message is the button's own. `notice`
+   * is something to tell along with them, which would otherwise be replaced.
    */
-  addFiles: (files: File[]) => void
+  addFiles: (files: File[], notice?: string) => void
 }
 
 interface Props {
@@ -75,7 +76,7 @@ export const UploadMediaButton: FC<Props> = ({
     input.click()
   }
   const isDisabled = disabled || Boolean(disabledReason)
-  const addFiles = async (pickedFiles: File[]) => {
+  const addFiles = async (pickedFiles: File[], notice?: string) => {
     // No button, nothing to add files with.
     if (!isMediaUploadEnabled || isDisabled) return
     const notImageNames = imagesOnly
@@ -93,12 +94,16 @@ export const UploadMediaButton: FC<Props> = ({
 
     onUploadStart()
 
+    const report = (messages: (string | null | undefined)[]) => {
+      const said = [notice, ...messages].filter((message) => message)
+      if (said.length > 0) onFilesRejected?.(said.join('. '))
+    }
     const notImageMessage =
       notImageNames.length > 0
         ? `${notImageNames.join(', ')} ${notImageNames.length === 1 ? 'is not an image' : 'are not images'}: a Bluesky reply takes images only`
         : null
     if (!selectedFiles.length) {
-      if (notImageMessage) onFilesRejected?.(notImageMessage)
+      report([notImageMessage])
       return
     }
 
@@ -108,9 +113,9 @@ export const UploadMediaButton: FC<Props> = ({
     const availableSlots = attachmentCap - attachments.length
     if (availableSlots <= 0) {
       // Only a paste or a drop gets here: the button is disabled by now.
-      onFilesRejected?.(
+      report([
         `No room for more media (${attachments.length}/${attachmentCap})`
-      )
+      ])
       return
     }
 
@@ -130,7 +135,8 @@ export const UploadMediaButton: FC<Props> = ({
     const {
       attachments: processedAttachments,
       oversizeFileNames,
-      unsupportedFileNames
+      unsupportedFileNames,
+      overLimitFileNames
     } = await prepareComposerMediaFiles(filteredFiles, {
       maxMediaFileSize,
       maxAttachments: availableSlots
@@ -147,7 +153,12 @@ export const UploadMediaButton: FC<Props> = ({
         `${unsupportedFileNames.join(', ')} ${unsupportedFileNames.length === 1 ? 'is not a supported type' : 'are not supported types'}`
       )
     }
-    if (rejected.length > 0) onFilesRejected?.(rejected.join('. '))
+    if (overLimitFileNames.length > 0) {
+      rejected.push(
+        `${overLimitFileNames.join(', ')} ${overLimitFileNames.length === 1 ? 'was' : 'were'} left out: there is room for ${attachmentCap} ${attachmentCap === 1 ? 'attachment' : 'attachments'}`
+      )
+    }
+    report(rejected)
 
     if (!processedAttachments.length) return
 
@@ -166,7 +177,7 @@ export const UploadMediaButton: FC<Props> = ({
   }
 
   useImperativeHandle(ref, () => ({
-    addFiles: (files) => void addFiles(files)
+    addFiles: (files, notice) => void addFiles(files, notice)
   }))
 
   if (!isMediaUploadEnabled) {

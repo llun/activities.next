@@ -10,6 +10,8 @@ import {
   screen,
   waitFor
 } from '@testing-library/react'
+import { IDBFactory } from 'fake-indexeddb'
+import { type ReactNode, useState } from 'react'
 
 import {
   createNote,
@@ -20,12 +22,21 @@ import {
 } from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import {
+  listDrafts,
+  resetDraftsChannelForTesting,
+  resetDraftsDbForTesting,
+  setDraftsIndexedDBFactory
+} from '@/lib/client/drafts'
+import { ApiRequestError } from '@/lib/client/http'
+import { DraftsProvider } from '@/lib/components/drafts/DraftsProvider'
+import {
   mediaEntity,
   profile,
   resetPostBoxMediaMocks,
   uploaded
 } from '@/lib/components/post-box/post-box-media.testUtils'
 import { createDeferred } from '@/lib/testing/deferred'
+import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 import type { UploadedAttachment } from '@/lib/types/domain/attachment'
 import { type StatusNote, StatusType } from '@/lib/types/domain/status'
 
@@ -119,10 +130,16 @@ describe('StatusReplyBox media', () => {
   })
 
   beforeEach(() => {
+    installFakeBroadcastChannel()
     resetConnectionForTesting()
     resetPostBoxMediaMocks()
   })
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    resetDraftsChannelForTesting()
+    setDraftsIndexedDBFactory(null)
+    resetDraftsDbForTesting()
+  })
 
   it('describes a photo, and sends the reply with that very photo', async () => {
     renderBox()
@@ -261,6 +278,129 @@ describe('StatusReplyBox media', () => {
     expect(
       await screen.findByText('Some files are already selected')
     ).toBeInTheDocument()
+  })
+
+  // Describes a photo with nothing to say, so it is on the server.
+  const upload = async (photoNumber = 1) => {
+    fireEvent.click(
+      await describeButton(`Add alt text to photo ${photoNumber}`)
+    )
+    await screen.findByLabelText('Description (alt text)')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+  }
+
+  const box = (onCancel: () => void = vi.fn()) => (
+    <StatusReplyBox
+      profile={profile}
+      replyStatus={replyStatus}
+      isMediaUploadEnabled
+      onCancel={onCancel}
+      onPostCreated={vi.fn()}
+    />
+  )
+  const withDrafts = (children: ReactNode) => (
+    <DraftsProvider accountId="account-1" actorId={profile.id}>
+      {children}
+    </DraftsProvider>
+  )
+  const pastAutosave = () =>
+    act(() => new Promise<void>((done) => setTimeout(done, 1200)))
+
+  it.each([
+    ['without drafts', false],
+    ['with a stored draft', true]
+  ])(
+    'keeps a described photo while the reply is being sent, %s',
+    async (_, drafts) => {
+      setDraftsIndexedDBFactory(new IDBFactory())
+      const send = createDeferred<Awaited<ReturnType<typeof createNote>>>()
+      vi.mocked(createNote).mockReturnValueOnce(send.promise)
+      render(drafts ? withDrafts(box()) : box())
+      attach('heron.png')
+      await upload()
+      if (drafts) await screen.findByText('Kept on this device')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1))
+      const remove = screen.getByRole('button', { name: 'Remove photo 1' })
+      fireEvent.click(remove)
+      await pastAutosave()
+      expect(deleteUnpostedMedia).not.toHaveBeenCalled()
+      expect(remove).toBeInTheDocument()
+      expect(remove).toBeDisabled()
+      await act(async () => send.reject(new ApiRequestError('no', 400)))
+    }
+  )
+
+  it('leaves the description being written open when another photo is ready', async () => {
+    const second = createDeferred<UploadedAttachment>()
+    uploadMock.mockImplementation((file) =>
+      file.name === 'egret.png'
+        ? second.promise
+        : Promise.resolve(uploaded('media-heron', 'heron.png'))
+    )
+    renderBox()
+    attach('heron.png', 'egret.png')
+    fireEvent.click(await describeButton('Add alt text to photo 2'))
+    fireEvent.click(await describeButton('Add alt text to photo 1'))
+    fireEvent.change(await screen.findByLabelText('Description (alt text)'), {
+      target: { value: 'Half a sentence' }
+    })
+    await act(async () => second.resolve(uploaded('media-egret', 'egret.png')))
+    await act(() => new Promise<void>((done) => setTimeout(done, 50)))
+    expect(screen.getByLabelText('Description (alt text)')).toHaveValue(
+      'Half a sentence'
+    )
+  })
+
+  describe('closing the reply', () => {
+    const Closable = () => {
+      const [open, setOpen] = useState(true)
+      return open ? box(() => setOpen(false)) : null
+    }
+    const cancel = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    it('deletes the uploaded photos when no draft keeps them', async () => {
+      render(<Closable />)
+      attach('heron.png')
+      await upload()
+      cancel()
+      await waitFor(() =>
+        expect(deleteUnpostedMedia).toHaveBeenCalledWith('media-heron.png')
+      )
+    })
+
+    it('leaves them to the draft that keeps them', async () => {
+      setDraftsIndexedDBFactory(new IDBFactory())
+      render(withDrafts(<Closable />))
+      attach('heron.png')
+      await upload()
+      await screen.findByText('Kept on this device')
+      cancel()
+      await screen.findByText(/Saved to Drafts/)
+      expect(await listDrafts({ actorId: profile.id })).toHaveLength(1)
+      expect(deleteUnpostedMedia).not.toHaveBeenCalled()
+    })
+
+    it('leaves them to the reply the server kept', async () => {
+      vi.mocked(createNote).mockRejectedValueOnce(
+        new ApiRequestError('kept', 503)
+      )
+      render(<Closable />)
+      attach('heron.png')
+      await upload()
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      await waitFor(() =>
+        expect(screen.getByLabelText('Your reply')).toHaveAttribute('readonly')
+      )
+      cancel()
+      await act(() => new Promise<void>((done) => setTimeout(done, 50)))
+      expect(deleteUnpostedMedia).not.toHaveBeenCalled()
+    })
   })
 
   it('suggests people while a handle is typed', async () => {
