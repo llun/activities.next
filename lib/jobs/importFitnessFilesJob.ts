@@ -479,6 +479,10 @@ export interface ImportFitnessFilesOptions {
   // queued caller never sees the return value, so deferring there would drop
   // the process job entirely. Only the inline Strava caller sets it.
   deferProcessJobPublishes?: boolean
+  // The id of the queue message this import runs for. The process job's id is
+  // derived from it: the id is a dedupe key for days, so without this a file
+  // imported again would never get its map redrawn or removed.
+  importJobId?: string
 }
 
 export type ImportFitnessFilesData = z.input<typeof JobData>
@@ -902,7 +906,7 @@ export const importFitnessFiles = async (
       const processJob = targetFitnessFileIds.includes(primaryFitnessFileId)
         ? {
             id: getHashFromString(
-              `${status.id}:${primaryFitnessFileId}:process-fitness`
+              `${status.id}:${primaryFitnessFileId}:process-fitness:${options.importJobId ?? ''}`
             ),
             name: PROCESS_FITNESS_FILE_JOB_NAME,
             data: {
@@ -983,7 +987,7 @@ export const importFitnessFilesJob = createJobHandle(
     // compile-time checking for the direct caller, which passes a literal.
     const data = message.data as ImportFitnessFilesData
     if (!data.matchExistingPosts) {
-      await importFitnessFiles(database, data)
+      await importFitnessFiles(database, data, { importJobId: message.id })
       return
     }
     // Joining existing posts is the same critical section the Strava and
@@ -993,7 +997,7 @@ export const importFitnessFilesJob = createJobHandle(
     await withImportLock(
       database,
       `fitness-import:${data.actorId}`,
-      () => importFitnessFiles(database, data),
+      () => importFitnessFiles(database, data, { importJobId: message.id }),
       // Like Strava and Wahoo: a run that can't get the lock fails rather
       // than scanning for posts unlocked. A durable queue retries it; with an
       // inline queue the upload answers 409 and is rolled back.
