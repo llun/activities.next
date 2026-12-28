@@ -560,6 +560,7 @@ describe('file reads', () => {
         })
       }
       await seed('a', {
+        statusId: await newStatus(actorId),
         activityStartTime: at('2026-05-01'),
         createdAt: at('2026-05-01')
       })
@@ -606,6 +607,10 @@ describe('file reads', () => {
     it('filters by isPrimary either way', async () => {
       expect(await both({ isPrimary: false })).toEqual(['c'])
       expect(await both({ isPrimary: true })).toEqual(['a', 'b', 'd', 'e'])
+    })
+
+    it('keeps only the files that still have a post', async () => {
+      expect(await both({ hasStatus: true })).toEqual(['a'])
     })
 
     it('filters by activity type, null meaning untyped', async () => {

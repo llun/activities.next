@@ -4,7 +4,9 @@ import {
   getClearActivityFilterHref,
   getClearSearchHref,
   getFitnessSearchHref,
+  getShowMoreHref,
   readActivityTypeParam,
+  readRecentLimitParam,
   resolveActivityTypeFilter
 } from './activityFilter'
 
@@ -150,6 +152,12 @@ describe('getFitnessSearchHref', () => {
       expected: '/fitness?activity=gravel_ride'
     },
     {
+      description: 'starts again from the first activities',
+      params: 'show=35',
+      nextQuery: 'hill',
+      expected: '/fitness?q=hill'
+    },
+    {
       description: 'returns bare /fitness when only q was set and cleared',
       params: 'q=hill',
       nextQuery: '',
@@ -176,6 +184,32 @@ describe('getClearSearchHref and getClearActivityFilterHref', () => {
     )
     expect(getClearActivityFilterHref(undefined)).toBe(
       CLEAR_ACTIVITY_FILTER_HREF
+    )
+  })
+})
+
+describe('readRecentLimitParam and getShowMoreHref', () => {
+  it.each([
+    { show: undefined, expected: 5 },
+    { show: '', expected: 5 },
+    { show: '15', expected: 15 },
+    { show: ['25', '90'], expected: 25 },
+    { show: '1', expected: 5 },
+    { show: '-20', expected: 5 },
+    { show: '1e2', expected: 5 },
+    { show: 'all', expected: 5 },
+    { show: '99999', expected: 100 }
+  ])('reads ?show=$show as $expected', ({ show, expected }) => {
+    expect(readRecentLimitParam({ show })).toBe(expected)
+  })
+
+  it('adds a step, keeps the other filters and stops at the most', () => {
+    const params = new URLSearchParams('activity=run&q=hill&show=15')
+    expect(getShowMoreHref(params, 15)).toBe(
+      '/fitness?activity=run&q=hill&show=25'
+    )
+    expect(getShowMoreHref(params, 95)).toBe(
+      '/fitness?activity=run&q=hill&show=100'
     )
   })
 })

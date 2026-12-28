@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { AnchorHTMLAttributes, ReactNode } from 'react'
 
 import { MOBILE_FEED_SURFACE_CLASS } from '@/lib/components/posts/feedLayout'
@@ -125,6 +125,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
       />
     )
 
@@ -156,6 +158,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
       />
     )
 
@@ -168,6 +172,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
         activityType="gravel_ride"
       />
     )
@@ -188,6 +194,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[status]}
+        limit={5}
+        total={1}
       />
     )
 
@@ -219,6 +227,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[status]}
+        limit={5}
+        total={1}
       />
     )
 
@@ -240,6 +250,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[status]}
+        limit={5}
+        total={1}
       />
     )
 
@@ -257,6 +269,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[status]}
+        limit={5}
+        total={1}
         activityType="gravel_ride"
       />
     )
@@ -282,6 +296,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
         activityType="swimming"
       />
     )
@@ -302,6 +318,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
         activityType="swimming"
       />
     )
@@ -345,6 +363,8 @@ describe('RecentFitnessActivities', () => {
           currentTime={FIXED_CURRENT_TIME}
           currentActor={profile}
           statuses={[status]}
+          limit={5}
+          total={1}
           activityType={activityType}
         />
       )
@@ -362,6 +382,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[status]}
+        limit={5}
+        total={1}
       />
     )
 
@@ -378,6 +400,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
         query="marathon"
       />
     )
@@ -409,6 +433,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
         activityType="gravel_ride"
         query="canyon"
       />
@@ -433,6 +459,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[createStatus('s1')]}
+        limit={5}
+        total={1}
       />
     )
 
@@ -454,6 +482,8 @@ describe('RecentFitnessActivities', () => {
         currentTime={FIXED_CURRENT_TIME}
         currentActor={profile}
         statuses={[]}
+        limit={5}
+        total={1}
         activityType="swimming"
       />
     )
@@ -465,4 +495,65 @@ describe('RecentFitnessActivities', () => {
       screen.getByRole('link', { name: 'Show every activity' })
     ).toHaveAttribute('href', '/fitness')
   })
+
+  it('says how many of the activities are shown and shows more in the address', async () => {
+    mockSearchParams.current = new URLSearchParams('activity=run')
+    render(
+      <RecentFitnessActivities
+        host="activities.local"
+        currentTime={FIXED_CURRENT_TIME}
+        currentActor={profile}
+        statuses={['1', '2', '3', '4', '5'].map(createStatus)}
+        activityType="run"
+        limit={5}
+        total={49}
+      />
+    )
+
+    expect(screen.getByText('5 of 49')).toHaveAttribute('role', 'status')
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(mockReplace).toHaveBeenCalledWith('/fitness?activity=run&show=15', {
+      scroll: false
+    })
+  })
+
+  it.each([
+    { description: 'five or fewer', count: 5, limit: 5, total: 5, shown: null },
+    {
+      description: 'every one shown',
+      count: 12,
+      limit: 15,
+      total: 12,
+      shown: '12 of 12'
+    },
+    {
+      description: 'the most a page loads',
+      count: 100,
+      limit: 100,
+      total: 349,
+      shown: '100 of 349'
+    }
+  ])(
+    'offers no Show more with $description',
+    ({ count, limit, total, shown }) => {
+      render(
+        <RecentFitnessActivities
+          host="activities.local"
+          currentTime={FIXED_CURRENT_TIME}
+          currentActor={profile}
+          statuses={Array.from({ length: count }, (_, i) =>
+            createStatus(`${i}`)
+          )}
+          limit={limit}
+          total={total}
+        />
+      )
+
+      expect(
+        screen.queryByRole('button', { name: 'Show more' })
+      ).not.toBeInTheDocument()
+      if (shown) expect(screen.getByText(shown)).toBeInTheDocument()
+      else expect(screen.queryByText(/ of /)).not.toBeInTheDocument()
+    }
+  )
 })
