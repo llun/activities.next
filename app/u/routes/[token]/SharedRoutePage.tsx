@@ -5,6 +5,7 @@ import { FC } from 'react'
 import { CopyLinkButton } from '@/app/u/heatmaps/[token]/CopyLinkButton'
 import { DownloadRouteGpxButton } from '@/lib/components/fitness/DownloadRouteGpxButton'
 import { PlannedRouteOverview } from '@/lib/components/fitness/PlannedRouteOverview'
+import { RunsOnLine } from '@/lib/components/layout/RunsOnLine'
 import { Logo } from '@/lib/components/layout/logo'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -23,6 +24,8 @@ export interface SharedRoutePageProps {
   signupUrl: string
   /** Logo URL from `getBrandAssetSrc` (see SharedHeatmapPage). */
   logoSrc: string
+  /** The visited domain's own name, or null (`getDomainOwnName`). */
+  domainName: string | null
 }
 
 /**
@@ -37,6 +40,7 @@ export const SharedRoutePage: FC<SharedRoutePageProps> = ({
   signupOpen,
   signinUrl,
   signupUrl,
+  domainName,
   logoSrc
 }) => {
   const { name, description, sport, owner, publicUrl } = view
@@ -45,8 +49,8 @@ export const SharedRoutePage: FC<SharedRoutePageProps> = ({
     <div className="relative min-h-dvh">
       <header className="sticky top-0 z-30 border-b bg-surface-chrome backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[840px] items-center gap-3 px-4 sm:px-6">
-          <Logo size="md" src={logoSrc} />
-          <div className="ml-auto flex items-center gap-2">
+          <Logo size="md" src={logoSrc} name={domainName} />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <Button asChild variant="outline" size="sm">
               <Link href={signinUrl}>Sign in</Link>
             </Button>
@@ -158,10 +162,7 @@ export const SharedRoutePage: FC<SharedRoutePageProps> = ({
       <footer className="mx-auto max-w-[840px] px-4 pb-10 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-6 text-sm text-muted-foreground">
           <span>
-            <strong className="font-semibold text-foreground">
-              Activities
-            </strong>{' '}
-            — a self-hosted social + fitness server on the Fediverse.
+            <RunsOnLine domainName={domainName} />
           </span>
         </div>
       </footer>

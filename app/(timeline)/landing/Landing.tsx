@@ -27,6 +27,12 @@ interface LandingProps {
   signupFull?: boolean
   /** What an account costs where sign-ups have to be paid for. */
   prices?: PlanPrices | null
+  /** What it gives, one line each (`getPlanIncluded`). */
+  included?: string[]
+  /** Which of the two documents the domain has, for the agreement line. */
+  agreement?: { terms: boolean; privacy: boolean }
+  /** Whether Fitness is on for this server and domain. */
+  hasFitness: boolean
   /** A domain that sells a plan, which is nobody's own server. */
   paidDomain?: { description: string } | null
   /** The visited domain, named in the "sign-ups are closed" notice. */
@@ -51,6 +57,9 @@ export const Landing: FC<LandingProps> = ({
   signupOpen = true,
   signupFull = false,
   prices = null,
+  included,
+  agreement,
+  hasFitness,
   paidDomain = null,
   domain
 }) => {
@@ -74,6 +83,7 @@ export const Landing: FC<LandingProps> = ({
             logoSrc={heroLogoSrc}
             serviceName={serviceName}
             paidDomain={paidDomain}
+            hasFitness={hasFitness}
           />
         )}
       </div>
@@ -83,6 +93,8 @@ export const Landing: FC<LandingProps> = ({
           signupOpen={signupOpen}
           signupFull={signupFull}
           prices={prices}
+          included={included}
+          agreement={agreement}
           domain={domain}
         />
       </div>

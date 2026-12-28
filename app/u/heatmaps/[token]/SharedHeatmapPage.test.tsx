@@ -43,6 +43,7 @@ const defaultProps: SharedHeatmapPageProps = {
   signupOpen: true,
   signinUrl: '/auth/signin',
   signupUrl: '/auth/signup',
+  domainName: null,
   logoSrc: 'https://llun.test/logo-nav.png',
   token: 'tok123'
 }
@@ -69,6 +70,19 @@ describe('SharedHeatmapPage', () => {
     expect(screen.queryByText('Routes')).not.toBeInTheDocument()
     expect(screen.queryByText('Activity')).not.toBeInTheDocument()
     expect(screen.queryByText('Period')).not.toBeInTheDocument()
+  })
+
+  it('names the visited domain in the top bar and the footer', () => {
+    const { rerender } = render(<SharedHeatmapPage {...defaultProps} />)
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(/self-hosted/)
+
+    rerender(<SharedHeatmapPage {...defaultProps} domainName="Field Notes" />)
+    expect(
+      screen.getByRole('link', { name: 'Field Notes home' })
+    ).toHaveTextContent('Field Notes')
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+      'Field Notes runs on Activities'
+    )
   })
 
   // On a CDN alias domain the root-relative default logo is redirected away,

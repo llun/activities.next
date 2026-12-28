@@ -2,6 +2,8 @@ import { Fingerprint, Lock } from 'lucide-react'
 import Link from 'next/link'
 import { FC } from 'react'
 
+import { AgreementLinks } from '@/app/(nosidebar)/auth/signup/AgreementLabel'
+import { PlanIncludedList } from '@/lib/components/billing/PlanIncludedList'
 import { PlanPriceLine } from '@/lib/components/billing/PlanPriceLine'
 import { Button } from '@/lib/components/ui/button'
 import type { PlanPrices } from '@/lib/services/billing/plans'
@@ -18,6 +20,10 @@ interface LandingAuthPanelProps {
   signupFull?: boolean
   /** What an account costs; null where sign-up is free. */
   prices?: PlanPrices | null
+  /** What it gives, one line each (`getPlanIncluded`). */
+  included?: string[]
+  /** Which of these the domain has; neither drops the agreement line. */
+  agreement?: { terms: boolean; privacy: boolean }
   /** The visited domain, for the closed notice ("birds.example isn't …"). */
   domain?: string
 }
@@ -37,6 +43,8 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
   signupOpen = true,
   signupFull = false,
   prices = null,
+  included = [],
+  agreement,
   domain
 }) => {
   if (!signupOpen) {
@@ -74,7 +82,7 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
             </Button>
             <Button asChild variant="outline" className="h-11 w-full">
               <Link href="/auth/signin">
-                <Fingerprint className="size-4" /> Continue with a passkey
+                <Fingerprint className="size-4" /> Sign in with a passkey
               </Link>
             </Button>
           </div>
@@ -99,12 +107,13 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
         <p className="mt-1.5 text-sm text-muted-foreground">
           {prices ? (
             <>
-              <PlanPriceLine prices={prices} /> No ads, cancel any time.
+              <PlanPriceLine prices={prices} /> No ads.
             </>
           ) : (
             'Create an account or sign in to continue.'
           )}
         </p>
+        {prices ? <PlanIncludedList lines={included} className="mt-4" /> : null}
 
         <div className="mt-7 flex flex-col gap-2.5">
           <Button asChild className="h-11 w-full">
@@ -123,13 +132,22 @@ export const LandingAuthPanel: FC<LandingAuthPanelProps> = ({
 
         <Button asChild variant="outline" className="h-11 w-full">
           <Link href="/auth/signin">
-            <Fingerprint className="size-4" /> Continue with a passkey
+            <Fingerprint className="size-4" /> Sign in with a passkey
           </Link>
         </Button>
 
-        <p className="mt-7 text-xs leading-relaxed text-muted-foreground">
-          By continuing you agree to the Terms and Privacy Policy.
-        </p>
+        {agreement?.terms || agreement?.privacy ? (
+          <p className="mt-7 text-xs leading-relaxed text-muted-foreground">
+            By continuing you agree to the{' '}
+            <AgreementLinks
+              terms={agreement.terms}
+              privacy={agreement.privacy}
+              termsLabel="Terms"
+              privacyLabel="Privacy Policy"
+            />
+            .
+          </p>
+        ) : null}
       </div>
     </div>
   )

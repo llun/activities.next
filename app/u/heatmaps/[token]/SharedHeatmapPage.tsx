@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { FC } from 'react'
 
 import { PublicRouteHeatmapMap } from '@/lib/components/fitness/PublicRouteHeatmapMap'
+import { RunsOnLine } from '@/lib/components/layout/RunsOnLine'
 import { Logo } from '@/lib/components/layout/logo'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { ResizableMapContainer } from '@/lib/components/map/ResizableMapContainer'
@@ -27,6 +28,8 @@ export interface SharedHeatmapPageProps {
    * root-relative in `next dev`.
    */
   logoSrc: string
+  /** The visited domain's own name, or null (`getDomainOwnName`). */
+  domainName: string | null
   /** The share token this page was reached by; addresses its tiles. */
   token: string
 }
@@ -44,6 +47,7 @@ export const SharedHeatmapPage: FC<SharedHeatmapPageProps> = ({
   signupOpen,
   signinUrl,
   signupUrl,
+  domainName,
   logoSrc,
   token
 }) => {
@@ -57,8 +61,8 @@ export const SharedHeatmapPage: FC<SharedHeatmapPageProps> = ({
         className="sticky top-0 z-30 border-b bg-surface-chrome backdrop-blur"
       >
         <div className="mx-auto flex h-14 max-w-[840px] items-center gap-3 px-4 sm:px-6">
-          <Logo size="md" src={logoSrc} />
-          <div className="ml-auto flex items-center gap-2">
+          <Logo size="md" src={logoSrc} name={domainName} />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <Button asChild variant="outline" size="sm">
               <Link href={signinUrl}>Sign in</Link>
             </Button>
@@ -178,10 +182,7 @@ export const SharedHeatmapPage: FC<SharedHeatmapPageProps> = ({
       <footer className="mx-auto max-w-[840px] px-4 pb-10 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-6 text-sm text-muted-foreground">
           <span>
-            <strong className="font-semibold text-foreground">
-              Activities
-            </strong>{' '}
-            — a self-hosted social + fitness server on the Fediverse.
+            <RunsOnLine domainName={domainName} />
           </span>
         </div>
       </footer>

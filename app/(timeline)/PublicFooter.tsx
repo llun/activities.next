@@ -1,6 +1,8 @@
 import Image from 'next/image'
 import Link from 'next/link'
 
+import { RunsOnLine } from '@/lib/components/layout/RunsOnLine'
+import { getDomainOwnName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedBrandAssetSrc } from '@/lib/services/domains/visitedHost'
 import { cn } from '@/lib/utils'
@@ -36,10 +38,7 @@ export const PublicFooter = async () => {
               className="h-5 w-5 shrink-0 object-contain"
             />
             <span>
-              <strong className="font-semibold text-foreground">
-                Activities
-              </strong>{' '}
-              — a self-hosted social + fitness server on the Fediverse.
+              <RunsOnLine domainName={getDomainOwnName(identity)} />
             </span>
           </div>
           <nav

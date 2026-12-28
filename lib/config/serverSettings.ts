@@ -1,6 +1,10 @@
 import { z } from 'zod'
 
-import { MAX_SHORT_NAME_LENGTH } from '@/lib/services/domains/domainDisplayName'
+import {
+  DEFAULT_SERVER_DESCRIPTION,
+  DEFAULT_SERVER_NAME,
+  MAX_SHORT_NAME_LENGTH
+} from '@/lib/services/domains/domainDisplayName'
 import {
   DEFAULT_MAX_STATUS_CHARACTERS,
   MAX_POLL_EXPIRATION_SECONDS,
@@ -116,9 +120,9 @@ export interface ResolvedServerSettings {
 // env var is present it wins and locks the field.
 export const DEFAULT_SERVER_SETTINGS: ResolvedServerSettings = {
   instance: {
-    name: 'Activities.next',
+    name: DEFAULT_SERVER_NAME,
     shortName: '',
-    description: 'Personal activity pub server with Next.js',
+    description: DEFAULT_SERVER_DESCRIPTION,
     contactEmail: '',
     languages: ['en']
   },

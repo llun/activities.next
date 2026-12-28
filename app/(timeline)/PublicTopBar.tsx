@@ -4,6 +4,8 @@ import { SignInLink } from '@/lib/components/auth/SignInLink'
 import { Logo } from '@/lib/components/layout/logo'
 import { Button } from '@/lib/components/ui/button'
 import { getDatabase } from '@/lib/database'
+import { getDomainOwnName } from '@/lib/services/domains/domainDisplayName'
+import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedBrandAssetSrc } from '@/lib/services/domains/visitedHost'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
@@ -28,6 +30,7 @@ export const PublicTopBar = async () => {
   // In `next dev` it stays root-relative so it loads from the browser's origin,
   // and on a paid domain, which never names the configured host.
   const logoSrc = await getVisitedBrandAssetSrc('/logo-nav.png')
+  const domainName = getDomainOwnName(await getVisitedDomainIdentity())
   return (
     <header
       data-public-top-bar=""
@@ -42,8 +45,8 @@ export const PublicTopBar = async () => {
           PUBLIC_COLUMN_WIDTH_CLASS
         )}
       >
-        <Logo size="md" src={logoSrc} />
-        <div className="ml-auto flex items-center gap-2">
+        <Logo size="md" src={logoSrc} name={domainName} />
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button asChild variant="outline" size="sm">
             <SignInLink>Sign in</SignInLink>
           </Button>

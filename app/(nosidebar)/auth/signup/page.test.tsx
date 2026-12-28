@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
@@ -83,6 +83,7 @@ describe('sign-up page', () => {
   })
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it('has no agreement checkbox when the domain has neither document', async () => {
@@ -138,6 +139,7 @@ describe('sign-up page', () => {
 
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByText(/You pay/)).toBeNull()
+    expect(screen.queryByRole('list')).toBeNull()
     expect(getPlanPrices).not.toHaveBeenCalled()
   })
 
@@ -153,7 +155,17 @@ describe('sign-up page', () => {
       month: { amount: 300, currency: 'USD' },
       year: { amount: 3600, currency: 'USD' }
     })
+    vi.stubEnv('ACTIVITIES_BILLING_SHARED_STORAGE_BYTES', String(5 * 1024 ** 3))
     await renderPage()
+    expect(
+      within(screen.getByRole('list', { name: 'What your plan includes' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual([
+      'Photos and videos up to 5 GB',
+      'Public posts are checked before they go out',
+      'Cancel any time'
+    ])
 
     expect(getPlanPrices).toHaveBeenCalledWith('shared')
     expect(screen.getByRole('radio', { name: /\$36 a year/ })).toBeChecked()
