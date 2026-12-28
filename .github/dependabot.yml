@@ -46,6 +46,14 @@ updates:
         patterns:
           - '@aws-sdk/*'
           - '@smithy/*'
+      # The @atproto packages are 0.x and share class and branded types
+      # (DidResolver, NormalizedHandle). Bumping one on its own leaves a second
+      # copy of the package it depends on, and typecheck and `next build` fail.
+      # Group them so dependabot bumps the whole stack together in one PR.
+      atproto:
+        patterns:
+          - '@atproto/*'
+          - '@atproto-labs/*'
   # Yarn workspaces share the single yarn.lock at the root, so only the `/`
   # entry above may bump a workspace's dependencies. GitHub's Dependabot
   # security updates run one job per manifest the dependency graph indexes
