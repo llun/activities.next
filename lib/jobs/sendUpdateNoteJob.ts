@@ -68,6 +68,9 @@ export const sendUpdateNoteJob: JobHandle = createJobHandle(
         statusId: status.id
       })
 
+      if (status.createdUnsent) {
+        await database.clearStatusCreatedUnsent({ statusId })
+      }
       await enqueueDeliveries({
         database,
         parentMessageId: message.id,

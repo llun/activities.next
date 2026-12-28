@@ -43,6 +43,7 @@ import type { Attachment } from '@/lib/types/domain/attachment'
 import { StatusNote, StatusPoll, StatusType } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
+import { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/utils/routeMapAttachmentName'
 
 // Query-level tests for the status writes (lib/database/domains/status): the
 // creates, the edits, the tag writes and the poll votes. Every test uses its
@@ -2051,6 +2052,63 @@ describe('updateNote', () => {
       language: null
     })
     expect(status).not.toHaveProperty('createdWhileMoved')
+  })
+
+  it('leaves route maps out of the edit history and its changes', async () => {
+    const p = nextPrefix()
+    const author = await seedActor(`${p}-author`)
+    const id = `${author}/statuses/1`
+    await seedStatus({ id, actorId: author, to: [], cc: [] })
+    const attach = (name: string, isRouteMap: boolean) =>
+      testDb.database.createAttachment({
+        actorId: author,
+        statusId: id,
+        mediaType: 'image/jpeg',
+        url: `https://files.test/${name}.jpg`,
+        name,
+        isRouteMap
+      })
+    const map = await attach('map', true)
+    const photo = await attach('photo', false)
+    // Stored before the writers left maps out: one flagged, and one from
+    // before attachments carried the flag.
+    await testDb.database.appendStatusHistory({
+      statusId: id,
+      revisions: [
+        {
+          text: 'first',
+          summary: null,
+          sensitive: false,
+          attachments: [
+            map,
+            { ...map, isRouteMap: undefined, name: ROUTE_MAP_ATTACHMENT_NAME },
+            photo
+          ],
+          pollOptions: null,
+          supersededAt: Date.now()
+        }
+      ]
+    })
+
+    const status = (await updateNote(db, hydration, {
+      statusId: id,
+      text: 'after',
+      summary: ''
+    })) as StatusNote
+
+    const stored = (await historyOf(id)).at(-1)?.data as {
+      attachments: { id: string }[]
+    }
+    expect(stored.attachments.map((item) => item.id)).toEqual([photo.id])
+    const history = await testDb.database.getStatusEditHistory({ statusId: id })
+    expect(
+      history.map(({ attachments }) => attachments?.map((item) => item.id))
+    ).toEqual([[photo.id], [photo.id]])
+    expect(status.attachments).toHaveLength(2)
+    expect(status.edits.map((edit) => edit.changes)).toEqual([
+      ['text-updated'],
+      ['text-updated']
+    ])
   })
 
   it('locks the status row before writing an edit of a marked status', async () => {

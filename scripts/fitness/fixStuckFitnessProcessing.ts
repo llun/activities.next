@@ -95,7 +95,8 @@ const regenerateRouteMap = async (
   file: FitnessFile
 ) => {
   await regenerateFitnessMapsJob(database, {
-    id: `fix-stuck-fitness-map:${file.id}`,
+    // Per run: the job records and sends a map change once for one id.
+    id: `fix-stuck-fitness-map:${file.id}:${Date.now()}`,
     name: REGENERATE_FITNESS_MAPS_JOB_NAME,
     data: {
       actorId: file.actorId,

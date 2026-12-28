@@ -2,10 +2,7 @@ import { z } from 'zod'
 
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
-import {
-  REGENERATE_FITNESS_MAPS_JOB_NAME,
-  SEND_UPDATE_NOTE_JOB_NAME
-} from '@/lib/jobs/names'
+import { REGENERATE_FITNESS_MAPS_JOB_NAME } from '@/lib/jobs/names'
 import { generateRouteAltText } from '@/lib/services/altText/openai'
 import { getFitnessFile } from '@/lib/services/fitness-files'
 import {
@@ -30,13 +27,14 @@ import {
   getFitnessPrivacyLocations,
   getVisibleSegments
 } from '@/lib/services/fitness-files/privacy'
+import {
+  ROUTE_MAP_UPDATE_ERROR,
+  sendRouteMapUpdate
+} from '@/lib/services/fitness-files/sendRouteMapUpdate'
 import { saveMedia } from '@/lib/services/medias'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
-import { getQueue } from '@/lib/services/queue'
-import { recordAttachmentsEdit } from '@/lib/services/statuses/recordAttachmentsEdit'
 import { StatusType } from '@/lib/types/domain/status'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
-import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -90,7 +88,8 @@ export const regenerateFitnessMapsJob = createJobHandle(
     })
     const privacyLocation = getFitnessPrivacyLocations(privacySettings)
 
-    const statusesNeedingUpdate = new Set<string>()
+    // By status, the file to record a failed Update on.
+    const statusesNeedingUpdate = new Map<string, string>()
     // Per status, the route maps this run attached, and the ones it replaced
     // or removed.
     const newMapAttachmentIds = new Map<string, string[]>()
@@ -177,9 +176,10 @@ export const regenerateFitnessMapsJob = createJobHandle(
 
           if (
             status.type === StatusType.enum.Note &&
-            oldAttachmentIds.length > 0
+            oldAttachmentIds.length > 0 &&
+            !statusesNeedingUpdate.has(statusId)
           ) {
-            statusesNeedingUpdate.add(statusId)
+            statusesNeedingUpdate.set(statusId, fitnessFileId)
           }
 
           continue
@@ -325,6 +325,15 @@ export const regenerateFitnessMapsJob = createJobHandle(
           changedMapAttachment = oldAttachmentIds.length > 0
         }
 
+        // An earlier run changed the map and could not queue its Update.
+        const owesUpdate = fitnessFile.mapError === ROUTE_MAP_UPDATE_ERROR
+        if (
+          status.type === StatusType.enum.Note &&
+          (changedMapAttachment || owesUpdate)
+        ) {
+          statusesNeedingUpdate.set(statusId, fitnessFileId)
+        }
+
         if (mapErrorMessage) {
           // This run produced no replacement, so the removal below must not
           // run: dropping the old map and its email copy would turn a failed
@@ -419,10 +428,6 @@ export const regenerateFitnessMapsJob = createJobHandle(
           fitnessFileId,
           'completed'
         )
-
-        if (status.type === StatusType.enum.Note && changedMapAttachment) {
-          statusesNeedingUpdate.add(statusId)
-        }
       } catch (error) {
         const errorMessage = toImportErrorMessage(
           error,
@@ -461,26 +466,17 @@ export const regenerateFitnessMapsJob = createJobHandle(
     }
 
     await Promise.all(
-      [...statusesNeedingUpdate].map(async (statusId) => {
-        const updateId = getHashFromString(
-          `${statusId}:${message.id}:send-update-note:fitness-map`
-        )
-        await recordAttachmentsEdit({
+      [...statusesNeedingUpdate].map(([statusId, fitnessFileId]) =>
+        sendRouteMapUpdate({
           database,
+          actorId,
           statusId,
+          fitnessFileId,
           addedAttachmentIds: newMapAttachmentIds.get(statusId) ?? [],
           removedAttachmentIds: oldMapAttachmentIds.get(statusId),
-          editKey: updateId
+          messageId: message.id
         })
-        await getQueue().publish({
-          id: updateId,
-          name: SEND_UPDATE_NOTE_JOB_NAME,
-          data: {
-            actorId,
-            statusId
-          }
-        })
-      })
+      )
     )
   }
 )

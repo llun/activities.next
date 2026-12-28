@@ -273,6 +273,10 @@ export const StatusNote = StatusBase.extend({
   // Stored in the content JSON blob, not a column. Optional so existing
   // status literals and statuses that predate the marker remain valid.
   createdWhileMoved: z.boolean().optional(),
+  // True on a status an import created without sending it to other servers,
+  // until a Create or an Update of it goes out. Stored like
+  // `createdWhileMoved`; a status from before the marker does not have it.
+  createdUnsent: z.boolean().optional(),
   // The owner's cross-post of this status to their linked Bluesky account.
   // Hydrated only for the status's own author (never for other viewers), so
   // the web app can show its state. Optional/nullable so existing status

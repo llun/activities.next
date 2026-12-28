@@ -418,11 +418,13 @@ const createLocalOnlyFitnessStatus = async ({
   actor,
   createdAt,
   visibility,
+  createdUnsent,
   database
 }: {
   actor: Actor
   createdAt: number
   visibility: MastodonVisibility
+  createdUnsent: boolean
   database: Database
 }) => {
   const mentions: Mention[] = []
@@ -452,7 +454,8 @@ const createLocalOnlyFitnessStatus = async ({
     // The marker that separates this hidden record from an ordinary `direct`
     // status (which also has no recipients): it is what later imports isolate
     // on, so it must be recorded rather than inferred from the recipients.
-    createdWhileMoved: moved
+    createdWhileMoved: moved,
+    createdUnsent
   })
 
   if (!moved) {
@@ -858,6 +861,7 @@ export const importFitnessFiles = async (
           actor,
           createdAt,
           visibility,
+          createdUnsent: !publishSendNote || moved,
           database
         }))
       if (!existingStatus) {

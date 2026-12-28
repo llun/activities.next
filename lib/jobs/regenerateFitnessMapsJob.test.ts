@@ -13,10 +13,12 @@ import { getFitnessFile } from '@/lib/services/fitness-files'
 import { addElevationBand } from '@/lib/services/fitness-files/elevationBand'
 import { generateMapImage } from '@/lib/services/fitness-files/generateMapImage'
 import { parseFitnessFile } from '@/lib/services/fitness-files/parseFitnessFile'
+import { ROUTE_MAP_UPDATE_ERROR } from '@/lib/services/fitness-files/sendRouteMapUpdate'
 import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
 import { getQueue } from '@/lib/services/queue'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
+import { EXTERNAL_ACTOR1 } from '@/lib/stub/seed/external1'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status, StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -143,7 +145,9 @@ describe('regenerateFitnessMapsJob', () => {
     })
   })
 
-  const setupStatusWithOldMap = async () => {
+  const setupStatusWithOldMap = async (
+    note: { createdUnsent?: boolean } = {}
+  ) => {
     const postId = `regenerate-${Date.now()}-${Math.random().toString(16).slice(2)}`
     const statusId = `${actor.id}/statuses/${postId}`
 
@@ -155,7 +159,8 @@ describe('regenerateFitnessMapsJob', () => {
       summary: null,
       to: [ACTIVITY_STREAM_PUBLIC],
       cc: [`${actor.id}/followers`],
-      reply: ''
+      reply: '',
+      ...note
     })
 
     const oldMedia = await database.createMedia({
@@ -1031,6 +1036,103 @@ describe('regenerateFitnessMapsJob', () => {
       const history = await database.getStatusEditHistory({ statusId })
       expect(history).toHaveLength(1)
       expect(JSON.stringify(history)).not.toContain('old-route-map')
+    })
+
+    it('is neither recorded nor sent for a post imported without being sent', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap({
+        createdUnsent: true
+      })
+      // The owner's own like tells nothing about other servers.
+      await database.createLike({ actorId: actor.id, statusId })
+
+      await run('job-edit-unsent', [fitnessFileId])
+
+      const [map] = (await readNote(statusId)).attachments
+      expect(map.url).toContain('new-route-map')
+      expect(await database.getStatusEditHistory({ statusId })).toEqual([])
+      expect(getQueue().publish).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      {
+        kind: 'like',
+        interact: (statusId: string) =>
+          database.createLike({ actorId: EXTERNAL_ACTOR1, statusId })
+      },
+      {
+        kind: 'boost',
+        interact: (statusId: string) =>
+          database.createAnnounce({
+            id: `${EXTERNAL_ACTOR1}/boosts/${crypto.randomUUID()}`,
+            actorId: EXTERNAL_ACTOR1,
+            to: [ACTIVITY_STREAM_PUBLIC],
+            cc: [],
+            originalStatusId: statusId
+          })
+      },
+      {
+        kind: 'reply',
+        interact: (statusId: string) => {
+          const id = `${EXTERNAL_ACTOR1}/notes/${crypto.randomUUID()}`
+          return database.createNote({
+            id,
+            url: id,
+            actorId: EXTERNAL_ACTOR1,
+            text: 'Nice ride',
+            to: [ACTIVITY_STREAM_PUBLIC],
+            cc: [],
+            reply: statusId
+          })
+        }
+      },
+      {
+        kind: 'reaction',
+        interact: (statusId: string) =>
+          database.createStatusReaction({
+            actorId: EXTERNAL_ACTOR1,
+            statusId,
+            name: '🚴'
+          })
+      }
+    ])(
+      'is recorded and sent for an unsent post with a $kind from another server',
+      async ({ interact }) => {
+        const { statusId, fitnessFileId } = await setupStatusWithOldMap({
+          createdUnsent: true
+        })
+        await interact(statusId)
+
+        await run('job-edit-unsent-known', [fitnessFileId])
+
+        expect(getQueue().publish).toHaveBeenCalledTimes(1)
+        expect(await database.getStatusEditHistory({ statusId })).toHaveLength(
+          1
+        )
+      }
+    )
+
+    it('goes out on the next run when a hidden route left no map and the queue failed', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      vi.mocked(getQueue().publish).mockRejectedValueOnce(
+        new Error('queue down')
+      )
+      hideRoute()
+      await expect(run('job-edit-queue', [fitnessFileId])).rejects.toThrow(
+        'queue down'
+      )
+      expect(
+        (await database.getFitnessFile({ id: fitnessFileId }))?.mapError
+      ).toBe(ROUTE_MAP_UPDATE_ERROR)
+      vi.mocked(getQueue().publish).mockClear()
+
+      hideRoute()
+      await run('job-edit-queue-again', [fitnessFileId])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      expect(
+        (await database.getFitnessFile({ id: fitnessFileId }))?.mapError
+      ).toBeUndefined()
+      expect((await readNote(statusId)).attachments).toEqual([])
     })
 
     it('is one edit for a post with several files', async () => {

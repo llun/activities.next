@@ -408,7 +408,8 @@ export const createNoteWithResult = async (
     createdAt,
     publicId,
     idempotency,
-    createdWhileMoved
+    createdWhileMoved,
+    createdUnsent
   }: CreateNoteParams
 ): Promise<CreateStatusResult> => {
   const currentTime = new Date()
@@ -426,7 +427,8 @@ export const createNoteWithResult = async (
     ...(quoteApprovalPolicy ? { quoteApprovalPolicy } : {}),
     // Same: only a status created while the account was moved stores it, so
     // the marker identifies exactly those statuses.
-    ...(createdWhileMoved ? { createdWhileMoved: true } : {})
+    ...(createdWhileMoved ? { createdWhileMoved: true } : {}),
+    ...(createdUnsent ? { createdUnsent: true } : {})
   }
   const statusContent = JSON.stringify(content)
   const searchStatus: StatusSearchRow = {
@@ -513,6 +515,7 @@ export const createNoteWithResult = async (
     language,
     ...(quoteApprovalPolicy ? { quoteApprovalPolicy } : {}),
     ...(createdWhileMoved ? { createdWhileMoved: true } : {}),
+    ...(createdUnsent ? { createdUnsent: true } : {}),
     // Content detection runs after this insert (in the actions/jobs layer
     // that called createNote), so the row this function just wrote has no
     // detected language yet — matches what a hydrated re-fetch would show

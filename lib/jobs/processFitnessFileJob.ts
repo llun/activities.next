@@ -38,6 +38,10 @@ import {
   getFitnessPrivacyLocations,
   getVisibleSegments
 } from '@/lib/services/fitness-files/privacy'
+import {
+  ROUTE_MAP_UPDATE_ERROR,
+  sendRouteMapUpdate
+} from '@/lib/services/fitness-files/sendRouteMapUpdate'
 import { normalizeActivityTypeToSportKey } from '@/lib/services/fitness-files/sportTypes'
 import { saveFitnessFileLoad } from '@/lib/services/fitness-files/trainingLoad'
 import { linkFitnessFileDeviceGear } from '@/lib/services/fitness-gears/resolveDeviceGear'
@@ -581,6 +585,8 @@ const processFitnessFileJobUnlocked = createJobHandle(
       // Captured for the import email. Only set when a map was generated in
       // THIS run, which is exactly when the email is sent — a first import.
       let mapImageUrl: string | undefined
+      let newMapAttachmentId: string | undefined
+      let removedMapForGood = false
 
       // Set when the route map could not be produced or stored. Recorded on the
       // fitness file below rather than passing silently — a persistent map
@@ -656,7 +662,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
             throw new Error('Failed to store generated route map image')
           }
 
-          await database.createAttachment({
+          const newMapAttachment = await database.createAttachment({
             actorId,
             statusId,
             mediaType: storedMap.mime_type,
@@ -671,6 +677,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
             mediaId: storedMap.id,
             ...getSavedMediaAttachmentMetadata(storedMap)
           })
+          newMapAttachmentId = newMapAttachment.id
 
           await database.updateFitnessFileActivityData(fitnessFileId, {
             hasMapData: true,
@@ -728,6 +735,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
         // in the privacy case it is the very route the owner just hid, so the
         // pointer to it is kept unless the removal actually succeeded.
         if (await dropPreviousMap()) {
+          removedMapForGood = previousMapAttachments.length > 0
           await database.updateFitnessFileActivityData(fitnessFileId, {
             hasMapData: false,
             mapImagePath: null,
@@ -856,13 +864,38 @@ const processFitnessFileJobUnlocked = createJobHandle(
         blueskyCrosspost
       })
 
-      // A replaced map is deliberately NOT federated from here. Whether the
-      // status was ever federated is not knowable in this job — the file
-      // importer creates local-only statuses, and a first import that failed
-      // never published its Create — so an Update from here would describe an
-      // object half the receivers have never seen. The user-facing path for
-      // re-federating a changed map is Regenerate maps, which knows the status
-      // is live because it only ever runs over existing ones.
+      // Replacing or removing the post's map, or adding the one that was all it
+      // missed, changes what other servers show. A first import does neither:
+      // its Create carries the map. Neither does a run that failed to make or
+      // remove a map, except to repeat an Update that failed before. Contained
+      // like finishFirstImport, for the same reason.
+      if (
+        !publishSendNote &&
+        (removedMapForGood ||
+          (newMapAttachmentId &&
+            (previousMapAttachments.length > 0 || retryingMapFailure)) ||
+          fitnessFile.mapError === ROUTE_MAP_UPDATE_ERROR)
+      ) {
+        try {
+          await sendRouteMapUpdate({
+            database,
+            actorId,
+            statusId,
+            fitnessFileId,
+            addedAttachmentIds: newMapAttachmentId ? [newMapAttachmentId] : [],
+            removedAttachmentIds: previousMapAttachments.map(({ id }) => id),
+            messageId: message.id
+          })
+        } catch (error) {
+          logger.error({
+            message: 'Failed to queue the Update for a changed route map',
+            actorId,
+            statusId,
+            fitnessFileId,
+            err: toLoggableError(error)
+          })
+        }
+      }
 
       // Route heatmaps are intentionally NOT regenerated here. Importing an
       // activity only creates its status and route map; the memory-heavy

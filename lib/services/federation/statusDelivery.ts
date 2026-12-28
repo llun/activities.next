@@ -7,7 +7,7 @@ import {
   ACTIVITY_STREAM_PUBLIC,
   ACTIVITY_STREAM_PUBLIC_COMPACT
 } from '@/lib/utils/activitystream'
-import { isBlueskyId } from '@/lib/utils/blueskyId'
+import { isBlueskyId, isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { mapWithConcurrency } from '@/lib/utils/mapWithConcurrency'
 
 import { filterFederatedUrls } from './domainPolicy'
@@ -152,7 +152,7 @@ const getInteractedActorIds = async ({
 }: {
   database: Database
   statusId: string
-  currentActor: Actor
+  currentActor: Pick<Actor, 'id'>
 }): Promise<string[]> => {
   const actorIds: string[] = []
 
@@ -200,6 +200,37 @@ const getInteractedActorIds = async ({
   }
 
   return [...new Set(actorIds)].filter((id) => id !== currentActor.id)
+}
+
+// Whether an account of another fediverse server liked, boosted, answered,
+// quoted or reacted to the status, so that server has a copy of it.
+export const hasRemoteInteraction = async ({
+  database,
+  statusId,
+  actorId
+}: {
+  database: Database
+  statusId: string
+  actorId: string
+}): Promise<boolean> => {
+  const [interactedActorIds, reactions] = await Promise.all([
+    getInteractedActorIds({
+      database,
+      statusId,
+      currentActor: { id: actorId }
+    }),
+    database.getStatusReactionActors({ statusId })
+  ])
+  const actorIds = [
+    ...interactedActorIds,
+    ...reactions.map((reaction) => reaction.actorId)
+  ].filter((id) => !isBlueskyId(id))
+  if (actorIds.length === 0) return false
+  const actors = await database.getActorsFromIds({ ids: actorIds })
+  const localIds = new Set(
+    actors.filter((actor) => isLocalAccountActor(actor)).map(({ id }) => id)
+  )
+  return actorIds.some((id) => !localIds.has(id))
 }
 
 export const getFederatedStatusDeliveryInboxes = async ({

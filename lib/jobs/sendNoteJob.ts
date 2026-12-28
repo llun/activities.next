@@ -82,6 +82,14 @@ export const sendNoteJob: JobHandle = createJobHandle(
         object: note
       }
 
+      // Other servers also fetch the posts this one answers or quotes.
+      for (const id of [
+        status.id,
+        status.reply,
+        status.quote?.quotedStatusId
+      ]) {
+        if (id) await database.clearStatusCreatedUnsent({ statusId: id })
+      }
       await enqueueDeliveries({
         database,
         parentMessageId: message.id,
