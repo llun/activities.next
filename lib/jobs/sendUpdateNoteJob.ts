@@ -8,6 +8,7 @@ import { enqueueDeliveries } from '@/lib/services/federation/enqueueDeliveries'
 import { getStatusCommunityActorId } from '@/lib/services/federation/replyCommunity'
 import { getFederatedStatusDeliveryInboxes } from '@/lib/services/federation/statusDelivery'
 import { JobHandle } from '@/lib/services/queue/type'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import { StatusType, isBlueskyStatus } from '@/lib/types/domain/status'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { withSpan } from '@/lib/utils/trace'
@@ -68,8 +69,8 @@ export const sendUpdateNoteJob: JobHandle = createJobHandle(
         statusId: status.id
       })
 
-      if (status.createdUnsent) {
-        await database.clearStatusCreatedUnsent({ statusId })
+      if (uniqueInboxes.length > 0) {
+        await clearCreatedUnsent(database, [status])
       }
       await enqueueDeliveries({
         database,

@@ -87,10 +87,6 @@ export const sendFeaturedStatusJob: JobHandle = createJobHandle(
         status
       })
 
-      // The receivers of an Add fetch the pinned post.
-      if (action === AddAction) {
-        await database.clearStatusCreatedUnsent({ statusId })
-      }
       await enqueueDeliveries({
         database,
         parentMessageId: message.id,

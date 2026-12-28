@@ -5,6 +5,7 @@ import type { Database } from '@/lib/database/types'
 import { OnlyLocalUserGuard } from '@/lib/services/guards/OnlyLocalUserGuard'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
 import { getCachedActorPublicStatusesCount } from '@/lib/services/statuses/actorPublicStatusesCount'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import {
   AnnounceAction,
   CreateAction
@@ -94,6 +95,7 @@ export const GET = traceApiRoute(
         database,
         actor.id
       )
+      await clearCreatedUnsent(database, statuses)
       // publicOnly checks the Announce recipients in SQL; this second filter
       // also confirms the boosted original status is publicly readable.
       const items = statuses.map((status) => {

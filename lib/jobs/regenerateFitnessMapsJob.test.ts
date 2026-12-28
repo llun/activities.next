@@ -18,7 +18,6 @@ import { deleteMediaFile, saveMedia } from '@/lib/services/medias'
 import { getQueue } from '@/lib/services/queue'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
-import { EXTERNAL_ACTOR1 } from '@/lib/stub/seed/external1'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status, StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
@@ -1042,8 +1041,6 @@ describe('regenerateFitnessMapsJob', () => {
       const { statusId, fitnessFileId } = await setupStatusWithOldMap({
         createdUnsent: true
       })
-      // The owner's own like tells nothing about other servers.
-      await database.createLike({ actorId: actor.id, statusId })
 
       await run('job-edit-unsent', [fitnessFileId])
 
@@ -1051,65 +1048,81 @@ describe('regenerateFitnessMapsJob', () => {
       expect(map.url).toContain('new-route-map')
       expect(await database.getStatusEditHistory({ statusId })).toEqual([])
       expect(getQueue().publish).not.toHaveBeenCalled()
+      expect(
+        (await database.getFitnessFile({ id: fitnessFileId }))?.mapError
+      ).toBeUndefined()
+
+      // Another server fetched it meanwhile.
+      await database.clearStatusCreatedUnsent({ statusId })
+      await run('job-edit-fetched', [fitnessFileId])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
     })
 
-    it.each([
-      {
-        kind: 'like',
-        interact: (statusId: string) =>
-          database.createLike({ actorId: EXTERNAL_ACTOR1, statusId })
-      },
-      {
-        kind: 'boost',
-        interact: (statusId: string) =>
-          database.createAnnounce({
-            id: `${EXTERNAL_ACTOR1}/boosts/${crypto.randomUUID()}`,
-            actorId: EXTERNAL_ACTOR1,
-            to: [ACTIVITY_STREAM_PUBLIC],
-            cc: [],
-            originalStatusId: statusId
-          })
-      },
-      {
-        kind: 'reply',
-        interact: (statusId: string) => {
-          const id = `${EXTERNAL_ACTOR1}/notes/${crypto.randomUUID()}`
-          return database.createNote({
-            id,
-            url: id,
-            actorId: EXTERNAL_ACTOR1,
-            text: 'Nice ride',
-            to: [ACTIVITY_STREAM_PUBLIC],
-            cc: [],
-            reply: statusId
-          })
-        }
-      },
-      {
-        kind: 'reaction',
-        interact: (statusId: string) =>
-          database.createStatusReaction({
-            actorId: EXTERNAL_ACTOR1,
-            statusId,
-            name: '🚴'
-          })
-      }
-    ])(
-      'is recorded and sent for an unsent post with a $kind from another server',
-      async ({ interact }) => {
-        const { statusId, fitnessFileId } = await setupStatusWithOldMap({
-          createdUnsent: true
+    it('is recorded and sent by the next run when this one stopped after removing the map', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      // The state such a run leaves: no map, no revision, the reason recorded.
+      const [map] = (await readNote(statusId)).attachments
+      await database.deleteAttachmentsByIds({ attachmentIds: [map.id] })
+      await database.updateFitnessFileActivityData(fitnessFileId, {
+        mapImagePath: null,
+        hasMapData: false,
+        mapError: ROUTE_MAP_UPDATE_ERROR
+      })
+      const before = await readNote(statusId)
+      hideRoute()
+
+      await run('job-edit-owed', [fitnessFileId])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      expect(getUpdated(await readNote(statusId)) > getUpdated(before)).toBe(
+        true
+      )
+      expect(
+        (await database.getFitnessFile({ id: fitnessFileId }))?.mapError
+      ).toBeUndefined()
+    })
+
+    it('records the reason before the map goes', async () => {
+      const { fitnessFileId } = await setupStatusWithOldMap()
+      hideRoute()
+      let reason: string | undefined
+      const deleteAttachments = vi
+        .spyOn(database, 'deleteAttachmentsByIds')
+        .mockImplementationOnce(async () => {
+          reason = (await database.getFitnessFile({ id: fitnessFileId }))
+            ?.mapError
+          throw new Error('worker died')
         })
-        await interact(statusId)
 
-        await run('job-edit-unsent-known', [fitnessFileId])
+      await run('job-edit-order', [fitnessFileId])
+      deleteAttachments.mockRestore()
 
-        expect(getQueue().publish).toHaveBeenCalledTimes(1)
-        expect(await database.getStatusEditHistory({ statusId })).toHaveLength(
-          1
-        )
-      }
-    )
+      expect(reason).toBe(ROUTE_MAP_UPDATE_ERROR)
+    })
+
+    it('is sent on the redelivery for the stray map of a second recording', async () => {
+      const { fitnessFileId } = await setupStatusWithOldMap()
+      const getFitnessFile = database.getFitnessFile.bind(database)
+      const spy = vi
+        .spyOn(database, 'getFitnessFile')
+        .mockImplementation(async ({ id }) => {
+          const file = await getFitnessFile({ id })
+          return file && { ...file, isPrimary: false }
+        })
+      vi.mocked(getQueue().publish).mockRejectedValueOnce(
+        new Error('queue down')
+      )
+      await expect(run('job-edit-stray', [fitnessFileId])).rejects.toThrow(
+        'queue down'
+      )
+      vi.mocked(getQueue().publish).mockClear()
+
+      await run('job-edit-stray', [fitnessFileId])
+      spy.mockRestore()
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+    })
 
     it('goes out on the next run when a hidden route left no map and the queue failed', async () => {
       const { statusId, fitnessFileId } = await setupStatusWithOldMap()

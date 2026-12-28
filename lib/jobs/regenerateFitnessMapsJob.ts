@@ -28,12 +28,13 @@ import {
   getVisibleSegments
 } from '@/lib/services/fitness-files/privacy'
 import {
+  ROUTE_MAP_REMOVAL_ERROR,
   ROUTE_MAP_UPDATE_ERROR,
+  owesRouteMapUpdate,
   sendRouteMapUpdate
 } from '@/lib/services/fitness-files/sendRouteMapUpdate'
 import { saveMedia } from '@/lib/services/medias'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
-import { StatusType } from '@/lib/types/domain/status'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -88,14 +89,20 @@ export const regenerateFitnessMapsJob = createJobHandle(
     })
     const privacyLocation = getFitnessPrivacyLocations(privacySettings)
 
-    // By status, the file to record a failed Update on.
-    const statusesNeedingUpdate = new Map<string, string>()
+    // By status, the files that owe the Update, and whether an earlier run did.
+    const statusesNeedingUpdate = new Map<
+      string,
+      { fitnessFileIds: string[]; changedEarlier: boolean }
+    >()
     // Per status, the route maps this run attached, and the ones it replaced
     // or removed.
     const newMapAttachmentIds = new Map<string, string[]>()
     const oldMapAttachmentIds = new Map<string, string[]>()
 
     for (const fitnessFileId of fitnessFileIds) {
+      // What `mapError` must keep saying until other servers are told about a
+      // changed map, through a crash or a failure of this run.
+      let owedUpdateError: string | null = null
       try {
         const fitnessFile = await database.getFitnessFile({ id: fitnessFileId })
         if (!fitnessFile) {
@@ -125,6 +132,16 @@ export const regenerateFitnessMapsJob = createJobHandle(
         })
         const oldAttachmentIds = oldMapAttachments.map((item) => item.id)
         const oldMediaIds = getAttachmentMediaIds(oldMapAttachments)
+        const changedEarlier = owesRouteMapUpdate(fitnessFile.mapError)
+        if (changedEarlier) owedUpdateError = ROUTE_MAP_UPDATE_ERROR
+        const oweUpdate = () => {
+          owedUpdateError = ROUTE_MAP_UPDATE_ERROR
+          const owed = statusesNeedingUpdate.get(statusId)
+          statusesNeedingUpdate.set(statusId, {
+            fitnessFileIds: [...(owed?.fitnessFileIds ?? []), fitnessFileId],
+            changedEarlier: changedEarlier || (owed?.changedEarlier ?? false)
+          })
+        }
         oldMapAttachmentIds.set(statusId, [
           ...(oldMapAttachmentIds.get(statusId) ?? []),
           ...oldAttachmentIds
@@ -136,6 +153,12 @@ export const regenerateFitnessMapsJob = createJobHandle(
         // renders duplicate images. Heal such a file by removing any stray map
         // it owns and marking it done, without parsing or regenerating.
         if (fitnessFile.isPrimary === false) {
+          if (oldAttachmentIds.length > 0 || changedEarlier) {
+            oweUpdate()
+            await database.updateFitnessFileActivityData(fitnessFileId, {
+              mapError: owedUpdateError
+            })
+          }
           // Contained like the other cleanup call: a stray map this file must
           // not own is worth removing, but failing to remove it is not worth
           // marking a fully parsed activity `failed` and hiding it everywhere.
@@ -161,8 +184,8 @@ export const regenerateFitnessMapsJob = createJobHandle(
             mapImagePath: null,
             mapImageEmailPath: null,
             // This file is not supposed to own a map, so an earlier failure to
-            // produce one is not a pending problem.
-            mapError: null
+            // produce one is not a pending problem. An owed Update is.
+            mapError: owedUpdateError
           })
           await deleteEmailMapImage({
             database,
@@ -173,14 +196,6 @@ export const regenerateFitnessMapsJob = createJobHandle(
             fitnessFileId,
             'completed'
           )
-
-          if (
-            status.type === StatusType.enum.Note &&
-            oldAttachmentIds.length > 0 &&
-            !statusesNeedingUpdate.has(statusId)
-          ) {
-            statusesNeedingUpdate.set(statusId, fitnessFileId)
-          }
 
           continue
         }
@@ -205,7 +220,6 @@ export const regenerateFitnessMapsJob = createJobHandle(
         )
         const filteredCoordinates = visibleSegments.flat()
 
-        let changedMapAttachment = false
         // Set when this run's outcome is "this file should have no map".
         let removeRecordedMap = false
         // A map that cannot be rendered or stored is NOT a failed file. The
@@ -295,13 +309,13 @@ export const regenerateFitnessMapsJob = createJobHandle(
               newMapAttachment.id
             ])
 
+            oweUpdate()
             await database.updateFitnessFileActivityData(fitnessFileId, {
               hasMapData: true,
               mapImagePath: getAttachmentMediaPath(storedMap.url),
               mapImageEmailPath: null,
-              mapError: null
+              mapError: owedUpdateError
             })
-            changedMapAttachment = true
           } catch (error) {
             mapErrorMessage = toImportErrorMessage(
               error,
@@ -322,19 +336,16 @@ export const regenerateFitnessMapsJob = createJobHandle(
           // attachment on a later run, and the route it shows is the one the
           // owner just hid.
           removeRecordedMap = true
-          changedMapAttachment = oldAttachmentIds.length > 0
-        }
-
-        // An earlier run changed the map and could not queue its Update.
-        const owesUpdate = fitnessFile.mapError === ROUTE_MAP_UPDATE_ERROR
-        if (
-          status.type === StatusType.enum.Note &&
-          (changedMapAttachment || owesUpdate)
-        ) {
-          statusesNeedingUpdate.set(statusId, fitnessFileId)
+          if (oldAttachmentIds.length > 0 || changedEarlier) {
+            oweUpdate()
+            await database.updateFitnessFileActivityData(fitnessFileId, {
+              mapError: owedUpdateError
+            })
+          }
         }
 
         if (mapErrorMessage) {
+          if (changedEarlier) oweUpdate()
           // This run produced no replacement, so the removal below must not
           // run: dropping the old map and its email copy would turn a failed
           // regeneration into data loss. Record the reason and stop here.
@@ -389,7 +400,7 @@ export const regenerateFitnessMapsJob = createJobHandle(
               hasMapData: false,
               mapImagePath: null,
               mapImageEmailPath: null,
-              mapError: null
+              mapError: owedUpdateError
             })
           }
         } catch (error) {
@@ -399,7 +410,7 @@ export const regenerateFitnessMapsJob = createJobHandle(
             // route the owner just hid. Recorded so they are offered one.
             await database
               .updateFitnessFileActivityData(fitnessFileId, {
-                mapError: 'Failed to remove the route map'
+                mapError: ROUTE_MAP_REMOVAL_ERROR
               })
               .catch((writeError) => {
                 logger.error({
@@ -449,10 +460,11 @@ export const regenerateFitnessMapsJob = createJobHandle(
 
         // The file's own status now carries the diagnostic; leaving a map
         // reason set as well makes the fitness files page report a missing map
-        // instead of the failure.
+        // instead of the failure. Except an owed Update, which the next run must
+        // still send.
         try {
           await database.updateFitnessFileActivityData(fitnessFileId, {
-            mapError: null
+            mapError: owedUpdateError
           })
         } catch (writeError) {
           logger.error({
@@ -466,12 +478,12 @@ export const regenerateFitnessMapsJob = createJobHandle(
     }
 
     await Promise.all(
-      [...statusesNeedingUpdate].map(([statusId, fitnessFileId]) =>
+      [...statusesNeedingUpdate].map(([statusId, owed]) =>
         sendRouteMapUpdate({
           database,
           actorId,
           statusId,
-          fitnessFileId,
+          ...owed,
           addedAttachmentIds: newMapAttachmentIds.get(statusId) ?? [],
           removedAttachmentIds: oldMapAttachmentIds.get(statusId),
           messageId: message.id

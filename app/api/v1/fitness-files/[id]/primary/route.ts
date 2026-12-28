@@ -144,7 +144,7 @@ export const POST = traceApiRoute(
             })
             try {
               await database.updateFitnessFileActivityData(id, {
-                mapError: QUEUE_FAILURE_REASON
+                mapError: swap.fitnessFile.mapError ?? QUEUE_FAILURE_REASON
               })
             } catch (writeError) {
               // The swap is committed either way, so the owner must hear

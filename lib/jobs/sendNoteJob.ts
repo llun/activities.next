@@ -14,6 +14,7 @@ import {
 import { getStatusCommunityActorId } from '@/lib/services/federation/replyCommunity'
 import { getFederatedStatusDeliveryInboxes } from '@/lib/services/federation/statusDelivery'
 import { JobHandle } from '@/lib/services/queue/type'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import { CreateAction } from '@/lib/types/activitypub/activities'
 import { StatusType, isBlueskyStatus } from '@/lib/types/domain/status'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -82,13 +83,8 @@ export const sendNoteJob: JobHandle = createJobHandle(
         object: note
       }
 
-      // Other servers also fetch the posts this one answers or quotes.
-      for (const id of [
-        status.id,
-        status.reply,
-        status.quote?.quotedStatusId
-      ]) {
-        if (id) await database.clearStatusCreatedUnsent({ statusId: id })
+      if (federatedInboxes.length > 0) {
+        await clearCreatedUnsent(database, [status])
       }
       await enqueueDeliveries({
         database,

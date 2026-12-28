@@ -7,7 +7,7 @@ import { SEND_ANNOUNCE_JOB_NAME } from '@/lib/jobs/names'
 import { filterFederatedUrls } from '@/lib/services/federation/domainPolicy'
 import { enqueueDeliveries } from '@/lib/services/federation/enqueueDeliveries'
 import { JobHandle } from '@/lib/services/queue/type'
-import { StatusType, isBlueskyStatus } from '@/lib/types/domain/status'
+import { isBlueskyStatus } from '@/lib/types/domain/status'
 import { withSpan } from '@/lib/utils/trace'
 
 export const JobData = z.object({
@@ -44,12 +44,6 @@ export const sendAnnounceJob: JobHandle = createJobHandle(
       })
       const federatedInboxes = await filterFederatedUrls(database, inboxes)
 
-      // The receivers fetch the boosted post.
-      if (status.type === StatusType.enum.Announce) {
-        await database.clearStatusCreatedUnsent({
-          statusId: status.originalStatus.id
-        })
-      }
       await enqueueDeliveries({
         database,
         parentMessageId: message.id,

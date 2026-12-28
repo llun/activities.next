@@ -25,6 +25,10 @@ import {
   isParseableFitnessFileType,
   parseFitnessFile
 } from '@/lib/services/fitness-files/parseFitnessFile'
+import {
+  ROUTE_MAP_UPDATE_ERROR,
+  owesRouteMapUpdate
+} from '@/lib/services/fitness-files/sendRouteMapUpdate'
 import { linkFitnessFileDeviceGear } from '@/lib/services/fitness-gears/resolveDeviceGear'
 import { getQueue } from '@/lib/services/queue'
 import { JobMessage } from '@/lib/services/queue/type'
@@ -648,8 +652,10 @@ export const importFitnessFiles = async (
         // The map is being redone from scratch, so a reason recorded for the
         // previous one is stale. Left behind it would keep the status looking
         // retriable forever — including on a file that ends up non-primary
-        // and is never supposed to own a map at all.
-        mapError: null,
+        // and is never supposed to own a map at all. An owed Update stays.
+        mapError: owesRouteMapUpdate(fitnessFile.mapError)
+          ? ROUTE_MAP_UPDATE_ERROR
+          : null,
         ...(activityData.deviceManufacturer !== undefined
           ? { deviceManufacturer: activityData.deviceManufacturer }
           : {}),

@@ -1090,7 +1090,7 @@ describe('FitnessFileDatabase', () => {
         expect(released?.mapError).toBeUndefined()
       })
 
-      it('writes no map pointers when the old primary had no map, and still clears its map reason', async () => {
+      it('writes no map pointers when the old primary had no map, and moves its map reason', async () => {
         const statusId = await createStatusId()
         const oldPrimary = await createRecording({
           statusId,
@@ -1114,9 +1114,10 @@ describe('FitnessFileDatabase', () => {
         const moved = await database.getFitnessFile({ id: chosen.id })
         expect(moved?.hasMapData).toBe(false)
         expect(moved?.mapImagePath).toBeUndefined()
-        // Cleared with the flag even though no map moved: a secondary owns no
-        // map, so a reason recorded against it would read as a failure of a
-        // map it was never meant to have.
+        // Moved even though no map did: a secondary owns no map, so a reason
+        // recorded against it would read as a failure of a map it was never
+        // meant to have, and other servers may still wait for an Update.
+        expect(moved?.mapError).toBe('Generated map image buffer is empty')
         expect(
           (await database.getFitnessFile({ id: oldPrimary.id }))?.mapError
         ).toBeUndefined()

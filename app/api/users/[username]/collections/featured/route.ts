@@ -3,6 +3,7 @@ import type { Database } from '@/lib/database/types'
 import { OnlyLocalUserGuard } from '@/lib/services/guards/OnlyLocalUserGuard'
 import { MAX_PINNED_STATUSES } from '@/lib/services/mastodon/constants'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import {
   type StatusNote,
   type StatusPoll,
@@ -61,6 +62,7 @@ export const GET = traceApiRoute(
         database,
         actor.id
       )
+      await clearCreatedUnsent(database, statuses)
       const orderedItems = statuses.map((status) => toActivityPubObject(status))
 
       return activityPubResponse({

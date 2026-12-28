@@ -774,6 +774,52 @@ describe('processFitnessFileJob', () => {
           (await database.getFitnessFile({ id: ids.fitnessFileId }))?.mapError
         ).toBeUndefined()
       })
+
+      it.each([
+        { kind: 'map retry', retryingMapFailure: true },
+        { kind: 'full reprocess', retryingMapFailure: false }
+      ])(
+        'still owes the Update when a $kind stops after removing the map',
+        async ({ retryingMapFailure }) => {
+          const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+          await run(`job-map-stop-first-${retryingMapFailure}`, ids)
+          const before = await database.getStatus({ statusId: ids.statusId })
+          mockParseFitnessFile.mockResolvedValue({
+            ...defaultActivityData,
+            coordinates: [],
+            trackPoints: []
+          })
+          const setStatus =
+            database.updateFitnessFileProcessingStatus.bind(database)
+          let stop = true
+          const spy = vi
+            .spyOn(database, 'updateFitnessFileProcessingStatus')
+            .mockImplementation(async (id, status, ...rest) => {
+              if (stop && status === 'completed') {
+                stop = false
+                throw new Error('database gone')
+              }
+              return setStatus(id, status, ...rest)
+            })
+          await run(`job-map-stop-second-${retryingMapFailure}`, ids, {
+            ...reprocess,
+            retryingMapFailure
+          })
+          spy.mockRestore()
+
+          expect(getUpdates(ids.statusId)).toEqual([])
+          expect(
+            (await database.getFitnessFile({ id: ids.fitnessFileId }))?.mapError
+          ).toBe(ROUTE_MAP_UPDATE_ERROR)
+
+          await run(`job-map-stop-third-${retryingMapFailure}`, ids, reprocess)
+
+          expect(getUpdates(ids.statusId)).toHaveLength(1)
+          const after = await database.getStatus({ statusId: ids.statusId })
+          expect(after?.updatedAt).toBeGreaterThan(before?.updatedAt ?? 0)
+          await expectOneEditWithoutMedia(ids.statusId)
+        }
+      )
     })
 
     it('keeps a live activity completed when a map retry fails again', async () => {

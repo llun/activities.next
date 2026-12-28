@@ -3,13 +3,9 @@ import { DELIVERY_FAILURE_DAYS_THRESHOLD } from '@/lib/database/domains/delivery
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
   DELIVER_ACTIVITY_JOB_NAME,
-  SEND_ANNOUNCE_JOB_NAME,
-  SEND_FEATURED_STATUS_JOB_NAME,
   SEND_NOTE_JOB_NAME,
   SEND_UPDATE_NOTE_JOB_NAME
 } from '@/lib/jobs/names'
-import { sendAnnounceJob } from '@/lib/jobs/sendAnnounceJob'
-import { sendFeaturedStatusJob } from '@/lib/jobs/sendFeaturedStatusJob'
 import { sendNoteJob } from '@/lib/jobs/sendNoteJob'
 import { sendUpdateNoteJob } from '@/lib/jobs/sendUpdateNoteJob'
 import { getDeliveryJobId } from '@/lib/services/federation/enqueueDeliveries'
@@ -106,66 +102,29 @@ describe('Send update note job', () => {
     expect(await read()).not.toHaveProperty('createdUnsent')
   })
 
-  it.each(['reply', 'quote', 'boost', 'pin'])(
-    'a local %s of an unsent post ends that state, since other servers fetch it',
-    async (kind) => {
-      if (!actor1) fail('Actor1 is required')
-      const actorId = actor1.id
-      const target = `${actorId}/statuses/unsent-${kind}`
-      const own = `${target}-by`
-      const note = { actorId, to: [ACTIVITY_STREAM_PUBLIC], cc: [] }
-      await database.createNote({
-        ...note,
-        id: target,
-        url: target,
-        text: 'Imported ride',
-        createdUnsent: true
-      })
-      if (kind === 'boost') {
-        await database.createAnnounce({
-          ...note,
-          id: own,
-          originalStatusId: target
-        })
-        await sendAnnounceJob(database, {
-          id: own,
-          name: SEND_ANNOUNCE_JOB_NAME,
-          data: { actorId, statusId: own }
-        })
-      } else if (kind === 'pin') {
-        await database.pinStatus({ actorId, statusId: target })
-        await sendFeaturedStatusJob(database, {
-          id: own,
-          name: SEND_FEATURED_STATUS_JOB_NAME,
-          data: { actorId, statusId: target, action: 'Add', eventId: 'pin-1' }
-        })
-      } else {
-        await database.createNote({
-          ...note,
-          id: own,
-          url: own,
-          text: 'Look at this',
-          ...(kind === 'reply' ? { reply: target } : {})
-        })
-        if (kind === 'quote') {
-          await database.createStatusQuote({
-            statusId: own,
-            quotedStatusId: target,
-            state: 'accepted'
-          })
-        }
-        await sendNoteJob(database, {
-          id: own,
-          name: SEND_NOTE_JOB_NAME,
-          data: { actorId, statusId: own }
-        })
-      }
+  it('keeps an unsent post marked when no server receives it', async () => {
+    if (!actor1) fail('Actor1 is required')
+    const id = `${actor1.id}/statuses/unsent-to-nobody`
+    await database.createNote({
+      id,
+      url: id,
+      actorId: actor1.id,
+      text: 'Imported ride',
+      to: [actor1.id],
+      cc: [],
+      createdUnsent: true
+    })
 
-      expect(
-        await database.getStatus({ statusId: target, withReplies: false })
-      ).not.toHaveProperty('createdUnsent')
-    }
-  )
+    await sendNoteJob(database, {
+      id: 'unsent-to-nobody',
+      name: SEND_NOTE_JOB_NAME,
+      data: { actorId: actor1.id, statusId: id }
+    })
+
+    expect(
+      await database.getStatus({ statusId: id, withReplies: false })
+    ).toHaveProperty('createdUnsent', true)
+  })
 
   it('builds one Update activity and publishes DELIVER_ACTIVITY per available inbox with dedup ids', async () => {
     if (!actor1) fail('Actor1 is required')
