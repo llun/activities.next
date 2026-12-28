@@ -863,24 +863,40 @@ describe('deleteActorJob', () => {
       expect(await database.getActorFromId({ id: actorId })).toBeNull()
     })
 
-    it('holds a due schedule while the actor is suspended', async () => {
-      const scheduledAt = new Date(Date.now() - 1000)
-      const actorId = await createScheduled('suspended', scheduledAt)
-      const due = async () =>
-        (
-          await database.getActorsScheduledForDeletion({
-            beforeDate: new Date()
-          })
-        ).some((actor) => actor.id === actorId)
+    it.each([
+      ['a delayed', new Date(Date.now() - 1000)],
+      ['an immediate', null]
+    ])(
+      'leaves the profile when a suspension came after %s deletion was asked for',
+      async (label, scheduledAt) => {
+        const actorId = await createScheduled(
+          `suspended-${label.replace(' ', '-')}`,
+          scheduledAt
+        )
 
+        await database.setActorSuspended({ actorId, suspended: true })
+        await run(actorId, scheduledAt?.getTime())
+        expect(await database.getActorFromId({ id: actorId })).not.toBeNull()
+
+        // Lifting it does not bring the deletion back.
+        await database.setActorSuspended({ actorId, suspended: false })
+        await expect(
+          database.getActorDeletionStatus({ id: actorId })
+        ).resolves.toEqual({ status: null, scheduledAt: null })
+      }
+    )
+
+    it('runs the deletion an admin asks for once the actor is suspended', async () => {
+      const actorId = await createScheduled(
+        'admin',
+        new Date(Date.now() + 60_000)
+      )
       await database.setActorSuspended({ actorId, suspended: true })
-      await run(actorId, scheduledAt.getTime())
-      expect(await database.getActorFromId({ id: actorId })).not.toBeNull()
-      expect(await due()).toBe(false)
+      await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+      // Suspending twice leaves it alone.
+      await database.setActorSuspended({ actorId, suspended: true })
 
-      await database.setActorSuspended({ actorId, suspended: false })
-      expect(await due()).toBe(true)
-      await run(actorId, scheduledAt.getTime())
+      await run(actorId)
       expect(await database.getActorFromId({ id: actorId })).toBeNull()
     })
 

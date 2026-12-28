@@ -447,9 +447,9 @@ that wants a delay must therefore check `getQueue().runsInline` and skip the
 delay rather than losing the job (see `syncStatusLinkPreview`).
 
 **A suspended profile cannot be deleted by its owner** (`POST /api/v1/actors/delete` answers 403): the
-moderator's decision and the record behind it would go with it. A deletion scheduled
-before the suspension (by the owner, or because a plan lapsed) is held until it is lifted;
-an admin's own deletion, which has no scheduled time, runs.
+moderator's decision and the record behind it would go with it. A deletion that has not
+started when the suspension comes ends with it (`setActorSuspended`) and does not come back when
+it is lifted; an admin's own deletion, which needs the suspension first, runs.
 
 **Delayed actor deletion** (`POST /api/v1/actors/delete` with `delayDays`) records
 `deletionStatus = 'scheduled'` and `deletionScheduledAt`, and nothing else would

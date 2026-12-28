@@ -781,7 +781,12 @@ export const POST = traceApiRoute(
               statusId: replyResult.statusId,
               currentActorId: currentActor.id
             })
-            await recheckIfNeeded(database, check, blueskyStatus)
+            await recheckIfNeeded(
+              database,
+              check,
+              blueskyStatus,
+              currentActor.id
+            )
             if (!blueskyStatus) {
               // Under the inline NoQueue the write runs in the request, so Bluesky
               // may already have refused it and the reply be gone: say why,

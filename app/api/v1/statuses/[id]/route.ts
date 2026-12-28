@@ -543,7 +543,9 @@ export const PUT = traceApiRoute(
               responseStatusCode: 500
             })
           }
-          if (decision) await recheckIfNeeded(database, decision, edited)
+          if (decision) {
+            await recheckIfNeeded(database, decision, edited, currentActor.id)
+          }
           // The post as the edit makes it: stored once Bluesky shows it.
           const mastodonEdited = await getMastodonStatus(
             database,

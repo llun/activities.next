@@ -52,7 +52,8 @@ describe('CreateAccountRequest', () => {
       username: 'long',
       name: '',
       email: 'test@example.com',
-      password: 'x'.repeat(length)
+      // The space goes before the length counts.
+      password: `${'x'.repeat(length)} `
     })
 
     expect(parsed.success).toBe(success)

@@ -134,16 +134,6 @@ const prepareScheduledDeletion = async ({
   // `deletionScheduledAt` and fall straight through.
   const deletionStatus = await database.getActorDeletionStatus({ id: actorId })
   const dueAt = deletionStatus?.scheduledAt ?? null
-  // A schedule does not outlive a suspension: the owner may not delete a
-  // suspended profile, nor cancel. An admin's own deletion has no scheduled
-  // time. It goes on with the next sweep once the suspension is lifted.
-  if (dueAt !== null && actor.suspendedAt) {
-    logger.info({
-      message: 'Scheduled deletion held while the actor is suspended',
-      actorId
-    })
-    return false
-  }
   if (
     data.scheduledAt !== undefined &&
     dueAt !== null &&

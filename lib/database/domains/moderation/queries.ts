@@ -45,6 +45,19 @@ export const setActorSuspended = async (
   db: Db,
   { actorId, suspended }: SetActorSuspendedParams
 ): Promise<void> => {
+  if (suspended) {
+    // The owner may not delete a suspended profile, so what they scheduled
+    // before ends here, also while a worker is about to run it
+    // (`startActorDeletion` claims only a scheduled one). An admin's own
+    // deletion needs the suspension first, so it is never the one cleared.
+    await db
+      .updateTable('actors')
+      .set({ deletionStatus: null, deletionScheduledAt: null })
+      .where('id', '=', actorId)
+      .where('suspendedAt', 'is', null)
+      .where('deletionStatus', '=', 'scheduled')
+      .execute()
+  }
   await db
     .updateTable('actors')
     .set({ suspendedAt: suspended ? new Date() : null })

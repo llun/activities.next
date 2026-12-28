@@ -12,6 +12,7 @@ import {
 import { processHeldPostJob } from '@/lib/jobs/processHeldPostJob'
 import { publishScheduledStatusJob } from '@/lib/jobs/publishScheduledStatusJob'
 import { recheckPostJob } from '@/lib/jobs/recheckPostJob'
+import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
@@ -612,6 +613,18 @@ describe('content checks of posts', () => {
         body: { error: expect.stringContaining('Reason: violence') }
       })
       expect(JSON.parse(requestsTo('text')[0].body).input).toContain('Threat')
+
+      // One that went out unchecked is checked, and reported, as the profile's.
+      await recheckIfNeeded(
+        database,
+        { checked: true, recheck: true },
+        await database.getStatus({ statusId }),
+        actor.id
+      )
+      await recheckPostJob(database, jobs(RECHECK_POST_JOB_NAME)[0])
+      await expect(reports()).resolves.toMatchObject([
+        { targetActorId: actor.id }
+      ])
     } finally {
       await database.deleteBlueskyAccount({ actorId: actor.id })
     }

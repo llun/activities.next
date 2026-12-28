@@ -15,7 +15,7 @@ export const CreateAccountRequest = z.object({
   // desyncs from case-insensitive lookups. Trim first, then lowercase, then
   // validate format/length on the canonical value.
   email: z.string().trim().toLowerCase().email().max(255),
-  password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH).trim(),
+  password: z.string().trim().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
   // The sign-up form's "I agree to the terms of service and privacy policy"
   // checkbox, present only when the domain has either. Optional here so a
   // missing value reaches registerAccount, which decides whether it is needed

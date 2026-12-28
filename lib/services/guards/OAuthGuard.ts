@@ -520,12 +520,15 @@ const resolveAuthenticatedContext = async <P>({
 
       // The allowed emails decide who may sign in; a token issued before an
       // address was taken off them stops with the web session
-      // (`getAccountFromSession`).
+      // (`getAccountFromSession`). One still to confirm its address may change
+      // it to an allowed one.
       const { account } = parsedActor
       if (
+        !pendingReason &&
         account &&
         !(await isEmailAllowedForAccount(database, account.email, account.id))
       ) {
+        if (unconfirmedAccount === 'anonymous') return { authenticated: false }
         return {
           authenticated: false,
           response: rejectBearer('email_not_allowed', 403, {
@@ -738,6 +741,7 @@ export const OAuthAppGuard =
         }
         const { account } = currentActor
         if (
+          !pendingReason &&
           account &&
           !(await isEmailAllowedForAccount(database, account.email, account.id))
         ) {
