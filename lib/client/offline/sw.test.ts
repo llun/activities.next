@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { APP_SHELL_STAGED_MESSAGE } from '@/lib/client/offline/appShell'
 import { NOTIFICATION_RECEIVED_MESSAGE } from '@/lib/client/unreadCountPoller'
 
 describe('Service Worker (public/sw.js)', () => {
@@ -247,6 +248,18 @@ return {
       expect(mockFetch).not.toHaveBeenCalled()
     })
 
+    it('stages again when the page asks for the current version', async () => {
+      stubActiveSession()
+      cacheStore.set('activities-shell-build-1', new Map())
+      fetchShellFrom(SHELL_HTML)
+
+      await dispatch('message', {
+        data: { type: swModule.STAGE_APP_SHELL_MESSAGE, refresh: true }
+      })
+
+      expect(mockFetch).toHaveBeenCalledWith('/app', { cache: 'no-store' })
+    })
+
     it('ignores the ask without a session, and other messages', async () => {
       fetchShellFrom(SHELL_HTML)
       await dispatch('message', {
@@ -379,6 +392,130 @@ return {
       const newCache = await caches.open('activities-shell-build-789')
       const appRes = await newCache.match('/app')
       expect(appRes).toBeDefined()
+    })
+
+    it('downloads only the build files no older shell holds', async () => {
+      const held = '/_next/static/chunks/same.js'
+      const changed = '/_next/static/chunks/changed.js'
+      const old = await caches.open('activities-shell-old')
+      await old.put('/app', new Response('old app'))
+      await old.put(held, new Response('same'))
+      await old.put('/icon-192.png', new Response('old icon'))
+      mockFetch.mockImplementation(async (url: any) =>
+        url === '/app'
+          ? new Response(
+              `<script src="${held}"></script><script src="${changed}"></script>`,
+              { status: 200 }
+            )
+          : new Response(`new ${url}`, { status: 200 })
+      )
+
+      const name = await swModule.stageAppShell()
+
+      const fetched = mockFetch.mock.calls.map(([url]) => url)
+      expect(fetched).not.toContain(held)
+      expect(fetched).toContain(changed)
+      // Icons keep their address when they change.
+      expect(fetched).toContain('/icon-192.png')
+      const staged = await caches.open(name)
+      expect(await (await staged.match(held))!.text()).toBe('same')
+      expect(await (await staged.match(changed))!.text()).toBe(`new ${changed}`)
+    })
+
+    describe('with more files than one batch', () => {
+      const chunks = Array.from(
+        { length: 20 },
+        (_, i) => `/_next/static/chunks/c${i}.js`
+      )
+      const html = chunks
+        .map((src) => `<script src="${src}"></script>`)
+        .join('')
+      const serve = (refused?: string) =>
+        mockFetch.mockImplementation(async (url: any) =>
+          url === refused
+            ? new Response('', { status: 500 })
+            : new Response(url === '/app' ? html : 'asset', { status: 200 })
+        )
+
+      it('stages every one of them', async () => {
+        serve()
+        const name = await swModule.stageAppShell()
+        expect(Array.from(cacheStore.get(name)!.keys()).sort()).toEqual(
+          ['/app', ...swModule.extractAppShellAssets(html)].sort()
+        )
+      })
+
+      it('keeps the old shell when the last one fails', async () => {
+        const page = { postMessage: vi.fn() }
+        mockClients.matchAll.mockResolvedValue([page])
+        await (
+          await caches.open('activities-shell-old')
+        ).put('/app', new Response('old app'))
+        serve(swModule.extractAppShellAssets(html).at(-1))
+
+        await expect(swModule.stageAppShell()).resolves.toBeNull()
+
+        expect(await caches.keys()).toEqual(['activities-shell-old'])
+        expect(page.postMessage).not.toHaveBeenCalled()
+      })
+    })
+
+    it('runs once for several asks at the same time, and again later', async () => {
+      fetchShellFrom(SHELL_HTML)
+      const shellRequests = () =>
+        mockFetch.mock.calls.filter(([url]) => url === '/app').length
+
+      const names = await Promise.all([
+        swModule.stageAppShell(),
+        swModule.stageAppShell()
+      ])
+      expect(names).toEqual([
+        'activities-shell-build-789',
+        'activities-shell-build-789'
+      ])
+      expect(shellRequests()).toBe(1)
+
+      await swModule.stageAppShell()
+      expect(shellRequests()).toBe(2)
+    })
+
+    it('tells every open page once the shell is complete, and not before', async () => {
+      const cachesWhenTold: string[][] = []
+      const page = {
+        postMessage: vi.fn(() => {
+          cachesWhenTold.push(Array.from(cacheStore.keys()))
+        })
+      }
+      mockClients.matchAll.mockResolvedValue([page])
+      cacheStore.set('activities-shell-old', new Map())
+      const html =
+        '<html><script src="/_next/static/build-2/a.js"></script></html>'
+      mockFetch.mockImplementation(async (url: any) => {
+        if (url === '/app') return new Response(html, { status: 200 })
+        if (String(url).endsWith('a.js')) {
+          return new Response('', { status: 500 })
+        }
+        return new Response('asset', { status: 200 })
+      })
+
+      await swModule.stageAppShell()
+      expect(page.postMessage).not.toHaveBeenCalled()
+
+      mockFetch.mockImplementation(async (url: any) =>
+        url === '/app'
+          ? new Response(html, { status: 200 })
+          : new Response('asset', { status: 200 })
+      )
+      await swModule.stageAppShell()
+
+      expect(mockClients.matchAll).toHaveBeenCalledWith({
+        type: 'window',
+        includeUncontrolled: true
+      })
+      expect(page.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: APP_SHELL_STAGED_MESSAGE
+      })
+      expect(cachesWhenTold).toEqual([['activities-shell-build-2']])
     })
 
     it('aborts staging and preserves older shell caches if an asset fetch fails', async () => {

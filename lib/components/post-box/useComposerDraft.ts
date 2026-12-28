@@ -17,6 +17,7 @@ import {
 } from '@/lib/client/drafts/errors'
 import { uploadedDraftAttachment } from '@/lib/client/drafts/submitRequest'
 import { requestPersistentOfflineStorage } from '@/lib/client/offline'
+import { registerAppSwitchHold } from '@/lib/client/offline/appSwitchHold'
 import {
   type DraftsContextValue,
   useDrafts
@@ -354,6 +355,7 @@ export const useComposerDraft = ({
 
   const live = useRef({
     enabled,
+    editing,
     drafts,
     composer,
     replyTo,
@@ -365,6 +367,7 @@ export const useComposerDraft = ({
   })
   live.current = {
     enabled,
+    editing,
     drafts,
     composer,
     replyTo,
@@ -993,6 +996,19 @@ export const useComposerDraft = ({
       s.mounted = false
     }
   }, [api, s])
+
+  // The app never switches version under something being written, attached or
+  // uploaded. An edit has no draft to come back to, so it always holds.
+  useEffect(
+    () =>
+      registerAppSwitchHold(
+        () =>
+          live.current.editing ||
+          Boolean(live.current.isSeeding?.()) ||
+          live.current.getContent() !== null
+      ),
+    []
+  )
 
   // Signing out in another tab: drop the pending save (the epoch would abort
   // it anyway). If that sign-out is cancelled, save what was typed meanwhile,

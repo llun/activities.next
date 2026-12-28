@@ -227,6 +227,11 @@ vi.mock('@/lib/components/session-keep-alive', () => ({
   SessionKeepAlive: () => null
 }))
 
+const mockUseAppShellSwitch = vi.fn()
+vi.mock('@/lib/components/offline/useAppShellSwitch', () => ({
+  useAppShellSwitch: () => mockUseAppShellSwitch()
+}))
+
 describe('OfflineAppShell', () => {
   const dummyBootstrap = {
     accountId: 'account-1',
@@ -305,6 +310,12 @@ describe('OfflineAppShell', () => {
     mockGetOfflineTimeline.mockReset()
     mockSaveClientBootstrapSnapshot.mockReset().mockResolvedValue(undefined)
     mockGetAccountBootstrap.mockReset()
+  })
+
+  it('can switch to a new version from its first render', () => {
+    mockGetActiveOfflineSession.mockReturnValue(new Promise(() => {}))
+    render(<OfflineAppShell />)
+    expect(mockUseAppShellSwitch).toHaveBeenCalled()
   })
 
   it('renders skeleton in loading state while reading IndexedDB', () => {

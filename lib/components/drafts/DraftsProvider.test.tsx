@@ -24,6 +24,7 @@ import {
   subscribeDraftsMessages
 } from '@/lib/client/drafts'
 import * as draftsModule from '@/lib/client/drafts'
+import { isAppSwitchHeld } from '@/lib/client/offline/appSwitchHold'
 import { createDeferred } from '@/lib/testing/deferred'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 
@@ -451,6 +452,8 @@ describe('DraftsProvider', () => {
         const { saved, unsaved } = await renderBoth()
         unsaved('First thought')
         expect(await screen.findByRole('alert')).toBeInTheDocument()
+        // The app does not switch version under the only copy of the text.
+        expect(isAppSwitchHeld()).toBe(true)
 
         saved('d1')
         await act(async () => {})
@@ -463,6 +466,7 @@ describe('DraftsProvider', () => {
           screen.getByRole('button', { name: 'Dismiss notification' })
         )
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(isAppSwitchHeld()).toBe(false)
         expect(await screen.findByRole('status')).toHaveTextContent(
           'Saved to Drafts'
         )

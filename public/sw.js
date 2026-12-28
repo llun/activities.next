@@ -6,10 +6,16 @@ const getClients = () => (typeof clients !== 'undefined' ? clients : sw.clients)
 const MEDIA_CACHE_NAME = 'activities-media-v1'
 const MAX_MEDIA_ENTRIES = 150
 const SHELL_CACHE_PREFIX = 'activities-shell-'
+// How many shell files are fetched at once.
+const STAGE_BATCH_SIZE = 6
 const OFFLINE_DB_NAME = 'activities_offline_v1'
 // What the page posts to ask for the app shell once a signed-in session is
 // recorded. Must match lib/client/offline/appShell.ts (sw.test.ts checks it).
 const STAGE_APP_SHELL_MESSAGE = 'activities:stage-app-shell'
+// What the worker posts to every open page once a shell is staged in full, so
+// a page that was opened from the previous copy can switch to it. Must match
+// lib/client/offline/appShell.ts (its test checks it).
+const APP_SHELL_STAGED_MESSAGE = 'activities:app-shell-staged'
 // Must match NOTIFICATION_RECEIVED_MESSAGE in lib/client/unreadCountPoller.ts.
 const NOTIFICATION_RECEIVED_MESSAGE = 'activities:notification-received'
 
@@ -156,7 +162,44 @@ async function getCachedAppShell() {
   return null
 }
 
-async function stageAppShell() {
+async function announceStagedShell() {
+  try {
+    const pages = await getClients()?.matchAll({
+      type: 'window',
+      includeUncontrolled: true
+    })
+    pages?.forEach((page) =>
+      page.postMessage({ type: APP_SHELL_STAGED_MESSAGE })
+    )
+  } catch {
+    // The page finds the new shell the next time it is opened.
+  }
+}
+
+// Build files are named by their content, so one an older shell holds is the
+// same file: only what changed is downloaded. False when the server refuses it.
+async function stageAsset(targetCache, assetUrl) {
+  const held = assetUrl.includes('/_next/static/')
+    ? await caches.match(assetUrl)
+    : null
+  const response = held || (await fetch(assetUrl))
+  if (!response.ok) return false
+  await targetCache.put(assetUrl, response)
+  return true
+}
+
+// The install, a launch and a page can all ask at once. They share one run: a
+// second one that failed would delete the shell the first had just finished.
+let stagingRun = null
+
+function stageAppShell() {
+  stagingRun ??= runStaging().finally(() => {
+    stagingRun = null
+  })
+  return stagingRun
+}
+
+async function runStaging() {
   try {
     const currentActiveCacheKey = await getCurrentShellCacheKey()
 
@@ -178,15 +221,20 @@ async function stageAppShell() {
       })
     )
 
-    for (const assetUrl of assets) {
-      const assetRes = await fetch(assetUrl)
-      if (!assetRes.ok) {
+    // A page that was just opened switches to this shell only for a few seconds
+    // (useAppShellSwitch), so staging has to be quick on a slow connection.
+    for (let i = 0; i < assets.length; i += STAGE_BATCH_SIZE) {
+      const staged = await Promise.all(
+        assets
+          .slice(i, i + STAGE_BATCH_SIZE)
+          .map((assetUrl) => stageAsset(targetCache, assetUrl))
+      )
+      if (staged.includes(false)) {
         if (targetCacheName !== currentActiveCacheKey) {
           await caches.delete(targetCacheName)
         }
         return null
       }
-      await targetCache.put(assetUrl, assetRes)
     }
 
     const allCacheNames = await caches.keys()
@@ -196,6 +244,7 @@ async function stageAppShell() {
       }
     }
 
+    await announceStagedShell()
     return targetCacheName
   } catch {
     return null
@@ -571,11 +620,15 @@ sw.addEventListener('install', (event) => {
 })
 
 // The home page asks for the shell once it has recorded the signed-in session,
-// which happens after the worker installed on a first sign-in.
+// which happens after the worker installed on a first sign-in. The shell itself
+// asks with `refresh` when the app is brought back after a while, which stages
+// the current version over the one the device has.
 sw.addEventListener('message', (event) => {
   const data = event && event.data
   if (!data || data.type !== STAGE_APP_SHELL_MESSAGE) return
-  event.waitUntil(stageAppShellForSession({ onlyIfMissing: true }))
+  event.waitUntil(
+    stageAppShellForSession({ onlyIfMissing: data.refresh !== true })
+  )
 })
 
 sw.addEventListener('activate', (event) => {

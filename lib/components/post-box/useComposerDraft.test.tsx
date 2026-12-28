@@ -17,6 +17,7 @@ import {
 } from '@/lib/client/drafts'
 import { deleteFitnessFile } from '@/lib/client/fitnessRoutes'
 import { deleteUnpostedMedia } from '@/lib/client/media'
+import { isAppSwitchHeld } from '@/lib/client/offline/appSwitchHold'
 import { useDrafts } from '@/lib/components/drafts/DraftsProvider'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 
@@ -131,6 +132,41 @@ describe('useComposerDraft', () => {
     setDraftsIndexedDBFactory(null)
     resetDraftsDbForTesting()
     vi.unstubAllGlobals()
+  })
+
+  it('holds an app version switch while it has something to lose', () => {
+    current = null
+    const { unmount } = setup()
+    expect(isAppSwitchHeld()).toBe(false)
+
+    current = content({ text: '', attachments: [attachment()] })
+    expect(isAppSwitchHeld()).toBe(true)
+    current = content()
+    expect(isAppSwitchHeld()).toBe(true)
+
+    unmount()
+    expect(isAppSwitchHeld()).toBe(false)
+  })
+
+  it('holds an app version switch for an edit, which has no draft', () => {
+    current = null
+    setup({ editing: true })
+    expect(isAppSwitchHeld()).toBe(true)
+  })
+
+  it('holds an app version switch while it is still being filled', () => {
+    current = null
+    let seeding = true
+    renderHook(() =>
+      useComposerDraft({
+        composer: 'post-box',
+        isSeeding: () => seeding,
+        getContent: () => current
+      })
+    )
+    expect(isAppSwitchHeld()).toBe(true)
+    seeding = false
+    expect(isAppSwitchHeld()).toBe(false)
   })
 
   it('saves once the debounce has passed, and not a millisecond before', async () => {

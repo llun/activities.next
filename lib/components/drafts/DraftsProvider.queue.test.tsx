@@ -20,6 +20,7 @@ import {
   withSenderLock
 } from '@/lib/client/drafts'
 import { CLAIM_LEASE_MS } from '@/lib/client/drafts/sendQueue'
+import { isAppSwitchHeld } from '@/lib/client/offline/appSwitchHold'
 import { createDeferred } from '@/lib/testing/deferred'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 
@@ -383,9 +384,12 @@ describe('DraftsProvider send queue', () => {
     await settle()
     // Still the first drain.
     drainQueueCalls(1)
+    // The app does not switch version under a post on its way out.
+    expect(isAppSwitchHeld()).toBe(true)
 
     first.resolve(ZERO)
     await settle()
+    expect(isAppSwitchHeld()).toBe(false)
     // One rerun, not three.
     drainQueueCalls(2)
     await advance(1_000)
