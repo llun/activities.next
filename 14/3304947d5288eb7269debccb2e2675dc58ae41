@@ -1,0 +1,126 @@
+lib/database/domains/status/statusWriteQueries.test.ts
+  s_3f9e8881c6d0b0::t_f53a6dfe82a3c2 3368-3397
+  s_3f9e8881c6d0b0::t_71fa7239592523 2057-2113
+  s_3f9e8881c6d0b0::t_65af082eb4b384 46
+lib/services/strava/attachStravaPhotos.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 37,57-59,61,77-79,81,218-220,222
+  s_3f9e8881c6d0b0::t_8f6c55a28dabe4 38,60,63,80,193,207,221
+lib/jobs/updateNoteJob.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 340-344
+lib/jobs/importStravaActivityJob.federation.test.ts
+  s_3f9e8881c6d0b0::t_f53a6dfe82a3c2 1,7-9,30-33,50-51,53-54,79-80,84-85,95-102,219-220,384-408,413,415-416,418-421,423-426,431-433,435,437-457,461-478,480-491,493-497
+  s_3f9e8881c6d0b0::t_4753faf166f0b9 479,492
+  s_3f9e8881c6d0b0::t_b65bf58d1cfdf1 498-499
+  s_3f9e8881c6d0b0::t_8d5413c36f825b 52,86-94,422,427-430
+  s_3f9e8881c6d0b0::t_5b46de7184af9e 409-412,414,417,434,436,458-460
+lib/jobs/recheckStravaActivityPhotosJob.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 10,122-127,129-130,132
+  s_3f9e8881c6d0b0::t_8f6c55a28dabe4 128
+docs/mastodon-api-compatibility.md
+  s_3f9e8881c6d0b0::t_291bf3c7f832d2 2477
+lib/database/domains/status/types.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 359-363,701-703
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 226-229,693
+lib/jobs/regenerateFitnessMapsJob.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 92,461,463,467
+  s_3f9e8881c6d0b0::t_8f6c55a28dabe4 89-91,124-127,273,288-291,464-465
+  s_3f9e8881c6d0b0::t_33935028e8922b 5,30,459-460,462,466,468
+lib/jobs/recheckStravaActivityPhotosJob.test.ts
+  s_3f9e8881c6d0b0::t_f53a6dfe82a3c2 1-2,9,11-14,305-369,372-404,406-411,417-421,423-428,431-466,491-503
+  s_3f9e8881c6d0b0::t_2553780ad6158d 504
+  s_3f9e8881c6d0b0::t_8f6c55a28dabe4 405
+  s_3f9e8881c6d0b0::t_8d5413c36f825b 412-416,422,467-485,487-489
+  s_3f9e8881c6d0b0::t_e6c1eb789256d0 490
+  s_3f9e8881c6d0b0::t_5b46de7184af9e 370-371,429-430,486
+lib/jobs/regenerateFitnessMapsJob.test.ts
+  s_3f9e8881c6d0b0::t_190043a7b79d7e 3,21,959-993,999-1002,1004-1008,1010-1038,1059-1087
+  s_3f9e8881c6d0b0::t_3c50bd1d47770f 1009
+  s_3f9e8881c6d0b0::t_4a4a109473bc66 1088-1089
+  s_3f9e8881c6d0b0::t_8d5413c36f825b 994-998,1003
+  s_3f9e8881c6d0b0::t_3eca86587614f7 146-148,160-161,1039-1056
+  s_3f9e8881c6d0b0::t_fec4874d51f289 1057-1058
+docs/architecture.md
+  s_3f9e8881c6d0b0::t_291bf3c7f832d2 341
+lib/jobs/updateNoteJob.test.ts
+  s_3f9e8881c6d0b0::t_1905d9102af17b 79,464
+  s_3f9e8881c6d0b0::t_f53a6dfe82a3c2 913-941
+  s_3f9e8881c6d0b0::t_2655928edfa0c9 78,80-82,465
+lib/database/domains/status/edits.ts
+  s_3f9e8881c6d0b0::t_4753faf166f0b9 776-777
+  s_3f9e8881c6d0b0::t_1e927b61246d29 27,50-55,733-737,740,760,762-775,778-784,791,797-798,804-805
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 34,44,149-153,164-165,167-168,179-180,183-185,190-194,407-411,511-514,521,524-528,532,535-537,549-557
+  s_3f9e8881c6d0b0::t_1331c4152b6a2d 558
+lib/jobs/updatePollJob.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 65-69
+lib/jobs/updatePollJob.test.ts
+  s_3f9e8881c6d0b0::t_f53a6dfe82a3c2 267-280,282-297
+  s_3f9e8881c6d0b0::t_190043a7b79d7e 281
+docs/fitness-file-storage.md
+  s_3f9e8881c6d0b0::t_291bf3c7f832d2 456
+  s_3f9e8881c6d0b0::t_8f6c55a28dabe4 453
+  s_3f9e8881c6d0b0::t_71fa7239592523 455,459
+lib/jobs/importStravaActivityJob.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 35,819-821,823,868
+  s_3f9e8881c6d0b0::t_4753faf166f0b9 864-867,882-892,894-901
+  s_3f9e8881c6d0b0::t_8f6c55a28dabe4 822,893
+lib/services/statuses/recordAttachmentsEdit.ts
+  s_3f9e8881c6d0b0::t_1e927b61246d29 1,2-11,13-19,22-25,28-34,40-48,58-71
+  s_3f9e8881c6d0b0::t_8f6c55a28dabe4 20-21,26,27,35-39,49,53,56-57
+  s_3f9e8881c6d0b0::t_aa17b902a8be26 12,50-52,54-55
+lib/jobs/importStravaActivityJob.testUtils.ts
+  s_3f9e8881c6d0b0::t_4753faf166f0b9 154-157
+lib/utils/routeMapAttachmentName.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 19-26
+  s_3f9e8881c6d0b0::t_b15295c1afbd6e 27
+lib/database/domains/status/queries.ts
+  s_3f9e8881c6d0b0::t_3eca86587614f7 9
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 182
+lib/jobs/sendUpdateNoteJob.test.ts
+  s_3f9e8881c6d0b0::t_71fa7239592523 6,9,20,74-102
+  s_3f9e8881c6d0b0::t_2f914523d06608 103-104
+lib/jobs/processFitnessFileJob.routeMap.test.ts
+  s_3f9e8881c6d0b0::t_71fa7239592523 7-8
+  s_3f9e8881c6d0b0::t_3eca86587614f7 656-759
+lib/database/domains/status/writes.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 411-412,430-431,518
+lib/jobs/sendUpdateNoteJob.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 71-73
+lib/types/domain/status.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 276-279
+lib/jobs/processFitnessFileJob.ts
+  s_3f9e8881c6d0b0::t_cecc9fee98b161 586,735,864-865,870-872
+  s_3f9e8881c6d0b0::t_33935028e8922b 41,585,662,677,866-869,873-892
+lib/database/domains/status/hydration.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 104,1224-1227,1320
+lib/database/domains/status/history.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 14,46-52
+lib/jobs/sendNoteJob.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 85-87
+lib/services/accountImport/createImportedStatus.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 313-316
+lib/jobs/importFitnessFilesJob.optIns.test.ts
+  s_3f9e8881c6d0b0::t_71fa7239592523 218-223
+  s_3f9e8881c6d0b0::t_65af082eb4b384 17
+lib/jobs/importFitnessFilesJob.ts
+  s_3f9e8881c6d0b0::t_98ab039b421cc1 421,427,457-458,864
+scripts/fitness/fixStuckFitnessProcessing.ts
+  s_3f9e8881c6d0b0::t_cecc9fee98b161 98-99
+lib/services/fitness-files/sendRouteMapUpdate.ts
+  s_3f9e8881c6d0b0::t_33935028e8922b 1-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "143304947d5288eb7269debccb2e2675dc58ae41",
+  "prompts": {},
+  "sessions": {
+    "s_3f9e8881c6d0b0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2e662c34-016a-4f98-9a5a-51a4b116fe4c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
