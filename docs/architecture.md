@@ -2799,7 +2799,7 @@ false`), so users who never opted in are not advertised to remote servers
     pinned before it became direct can still be unpinned there). The pin
     route answers the pin limit with a bare 422, which the menu words as the
     limit.
-  - The profile loads one list of statuses; `getProfileData` and
+  - Posts and Replies come from one list of statuses; `getProfileData` and
     `GET /api/v1/accounts/:id/statuses?format=activities_next` send
     `repliesTabStatusIds` beside each page (the page's statuses that open
     Replies), computed by `getProfileRepliesTabStatusIds`
@@ -2844,6 +2844,12 @@ false`), so users who never opted in are not advertised to remote servers
     by id). `ActorTimelines` keeps it in state
     and merges each later page's with `mergeTimelineContext`, as
     `ListTimeline` does.
+  - The Fitness tab has its own list and cursor (`useProfileFitnessFeed`),
+    read with `only_fitness=true` when the tab first opens, so it does not
+    depend on how many activities are among the loaded posts. A like, edit or
+    deletion on the profile is applied to it as well as to the main and the
+    pinned list, and "No fitness activities yet" shows only once the server
+    has answered with none.
   - A remote profile (the live outbox) gets no list and no `context`, and
     keeps the old rule: replies are not on Posts (a remote profile has no
     Replies tab), one card per status, through `Posts`.

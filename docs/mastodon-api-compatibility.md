@@ -645,7 +645,8 @@ a string>`, which returns an empty page, so that poller never detects new
   remote fetch. The statuses endpoint
   (`GET /api/v1/accounts/:id/statuses`) falls back to fetching the actor's
   recent public posts live from their outbox when the local store cannot fill
-  the first page for an authenticated viewer. A live-served page carries no
+  the first page for an authenticated viewer (never for `pinned`, `tagged` or
+  `only_fitness`). A live-served page carries no
   `Link` pagination headers (remote ids cannot cursor the local store), and
   the fetched statuses are display-only — they are not persisted. Acting on
   one of them stores it first; see
@@ -1007,9 +1008,19 @@ this server" }` instead of storing a post that would never be published. The
   `context` is the same reply parent previews the home timeline's payload
   carries, holding only parents the requesting viewer may read (signed out:
   publicly readable ones); a remote account's body has no `context`. The
-  Mastodon response is unchanged. `GET /api/v1/timelines/list/:id` returns
+  Mastodon response is unchanged. With `only_fitness=true` it is the feed of
+  the profile's Fitness tab. `GET /api/v1/timelines/list/:id` returns
   `{ statuses, context, nextMaxStatusId, prevMinStatusId }`, the same `context`
   of reply parent previews the home timeline's payload carries.
+
+- **`?only_fitness=true` on `GET /api/v1/accounts/:id/statuses`** — returns only
+  the account's statuses with a processed fitness activity (a stored activity
+  file that finished processing), in either format. It narrows the page in the
+  query, like `only_media`, so `limit` and the cursors count activities only,
+  and it goes through the same audience and read checks as the unfiltered list.
+  It combines with the other filters and is kept in the `Link` header. Activity
+  files belong to this server's own posts, so with it the endpoint never reads
+  a remote account's posts live. Values are `true`, `1`, `false` and `0`.
 
 ### Bookmark folders
 

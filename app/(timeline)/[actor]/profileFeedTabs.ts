@@ -78,3 +78,19 @@ export const getCreatedStatusTab = (
   }
   return 'replies'
 }
+
+/** Adds a page to the end of a list, leaving out posts it already holds. */
+export const appendUniqueStatuses = (
+  previousStatuses: Status[],
+  nextStatuses: Status[]
+) => {
+  const statusIds = new Set(previousStatuses.map((status) => status.id))
+  return [
+    ...previousStatuses,
+    ...nextStatuses.filter((status) => {
+      if (statusIds.has(status.id)) return false
+      statusIds.add(status.id)
+      return true
+    })
+  ]
+}

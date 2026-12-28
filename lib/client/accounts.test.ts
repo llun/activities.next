@@ -1029,6 +1029,19 @@ describe('client accounts module', () => {
       )
     })
 
+    it('asks for the newest page of fitness activities', async () => {
+      fetchMock.mockResponse(
+        JSON.stringify({ statuses: [], nextMaxStatusId: null }),
+        { status: 200 }
+      )
+
+      await getAccountStatusesPage({ actorId: 'actor-123', onlyFitness: true })
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://local.example/api/v1/accounts/actor-123/statuses?format=activities_next&only_fitness=true',
+        expect.objectContaining({ method: 'GET' })
+      )
+    })
+
     it('reads a page without a Replies tab list as having none', async () => {
       fetchMock.mockResponse(
         JSON.stringify({ statuses: [], nextMaxStatusId: null }),

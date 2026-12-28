@@ -717,7 +717,10 @@ export const getActorStatuses = async ({
 
 export interface GetAccountStatusesPageParams {
   actorId: string
-  maxStatusId: string
+  // Absent for the newest page.
+  maxStatusId?: string
+  // Only posts with a processed fitness activity (the profile's Fitness tab).
+  onlyFitness?: boolean
   // A merged profile's network; the route ignores it for any other profile.
   network?: ProfileNetwork
 }
@@ -743,12 +746,14 @@ export interface GetAccountStatusesPageResult {
 export const getAccountStatusesPage = async ({
   actorId,
   maxStatusId,
+  onlyFitness,
   network
 }: GetAccountStatusesPageParams): Promise<GetAccountStatusesPageResult> => {
   const path = `/api/v1/accounts/${toIdPathSegment(actorId)}/statuses`
   const url = new URL(`${window.origin}${path}`)
   url.searchParams.append('format', 'activities_next')
-  url.searchParams.append('max_id', maxStatusId)
+  if (maxStatusId) url.searchParams.append('max_id', maxStatusId)
+  if (onlyFitness) url.searchParams.append('only_fitness', 'true')
   if (network) url.searchParams.append('network', network)
 
   const response = await fetch(url.toString(), {

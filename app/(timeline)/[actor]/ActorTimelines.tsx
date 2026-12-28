@@ -26,6 +26,7 @@ import {
   runWhenIdle
 } from '@/lib/components/lazy/createPreloadable'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
+import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { Posts } from '@/lib/components/posts/posts'
 import {
@@ -38,6 +39,7 @@ import {
   initialTimelineContext,
   mergeTimelineContext
 } from '@/lib/components/posts/timelineContext'
+import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ProfileTabStrip } from '@/lib/components/profile/ProfileTabStrip'
 import { RssLink } from '@/lib/components/rss-link'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -64,7 +66,12 @@ import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
-import { getCreatedStatusTab, splitProfileFeeds } from './profileFeedTabs'
+import {
+  appendUniqueStatuses,
+  getCreatedStatusTab,
+  splitProfileFeeds
+} from './profileFeedTabs'
+import { useProfileFitnessFeed } from './useProfileFitnessFeed'
 
 const loadActorMediaGallery = () =>
   import('./ActorMediaGallery').then((module) => module.ActorMediaGallery)
@@ -221,24 +228,6 @@ const readAddressTab = () =>
 // One shared empty list, so the default prop keeps the same identity across
 // renders and the memo below holds when no subviews are given.
 const NO_GALLERY_SUBVIEWS: GallerySubview[] = []
-
-const hasFitnessFile = (status: Status) =>
-  status.type === StatusType.enum.Note && Boolean(status.fitness)
-
-const appendUniqueStatuses = (
-  previousStatuses: Status[],
-  nextStatuses: Status[]
-) => {
-  const statusIds = new Set(previousStatuses.map((status) => status.id))
-  return [
-    ...previousStatuses,
-    ...nextStatuses.filter((status) => {
-      if (statusIds.has(status.id)) return false
-      statusIds.add(status.id)
-      return true
-    })
-  ]
-}
 
 export const ActorTimelines: FC<Props> = ({
   host,
@@ -415,13 +404,25 @@ export const ActorTimelines: FC<Props> = ({
     () => splitProfileFeeds(currentStatuses, currentRepliesTabIds),
     [currentStatuses, currentRepliesTabIds]
   )
-  const fitnessStatuses = useMemo(
-    () => currentStatuses.filter((status) => hasFitnessFile(status)),
-    [currentStatuses]
-  )
+  const isFitnessTabOpen = showFitnessTab && effectiveActiveTab === 'fitness'
+  const {
+    feed: fitnessFeed,
+    isLoading: isLoadingFitness,
+    hasError: hasFitnessError,
+    load: loadFitness,
+    updateStatuses: updateFitnessStatuses
+  } = useProfileFitnessFeed({ actorId, isOpen: isFitnessTabOpen })
+  const { loadMoreRef: fitnessLoadMoreRef } = useLoadMoreOnVisible({
+    enabled:
+      isFitnessTabOpen &&
+      fitnessFeed.statuses.length > 0 &&
+      !isLoadingFitness &&
+      !hasFitnessError,
+    onLoadMore: loadFitness
+  })
 
-  // The status cursor (outbox page or `max_id`) feeds the post/reply/fitness
-  // feeds (all derived from the loaded status list), so the standalone load
+  // The status cursor (outbox page or `max_id`) feeds the post and reply
+  // feeds (both derived from the loaded status list), so the standalone load
   // more control is offered on those tabs. For media-only profiles, the media
   // grid is the status feed, so it also paginates via this cursor.
   const canLoadMore =
@@ -432,8 +433,7 @@ export const ActorTimelines: FC<Props> = ({
     (isMediaOnly
       ? activeTab === 'media'
       : effectiveActiveTab === 'posts' ||
-        (showRepliesTab && effectiveActiveTab === 'replies') ||
-        (showFitnessTab && effectiveActiveTab === 'fitness'))
+        (showRepliesTab && effectiveActiveTab === 'replies'))
 
   // Read through refs so `handleStatusCreated` keeps one identity (memoized
   // post rows would otherwise all re-render on every status change).
@@ -469,21 +469,22 @@ export const ActorTimelines: FC<Props> = ({
     [isCurrentUser]
   )
 
-  // The pinned list shows the same posts as the feed, so every change to a
-  // post is applied to both.
-  const updateBothLists = useCallback(
+  // The pinned and Fitness lists show posts the feed can show too, so every
+  // change to a post is applied to all three.
+  const updateAllLists = useCallback(
     (update: (previousStatuses: Status[]) => Status[]) => {
       setCurrentStatuses(update)
       setCurrentPinnedStatuses(update)
+      updateFitnessStatuses(update)
     },
-    []
+    [updateFitnessStatuses]
   )
 
   const handlePostUpdated = useCallback(
     (updatedStatus: Status) => {
       // Announce-aware (like handlePostDeleted): also refreshes a boost row whose
       // original was the edited post. An edited status is always a note/poll.
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(
           previousStatuses,
           updatedStatus.id,
@@ -491,7 +492,7 @@ export const ActorTimelines: FC<Props> = ({
         )
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const handlePostDeleted = useCallback(
@@ -500,7 +501,7 @@ export const ActorTimelines: FC<Props> = ({
         currentStatusesRef.current,
         status.id
       )
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         removeOriginalStatus(previousStatuses, status.id)
       )
       // The database ignores a `max_id` that matches no row, so a cursor on
@@ -515,12 +516,12 @@ export const ActorTimelines: FC<Props> = ({
           : previous
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const handleLikeChanged = useCallback(
     (status: StatusNote | StatusPoll, isLiked: boolean) => {
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(previousStatuses, status.id, (target) => ({
           ...target,
           isActorLiked: isLiked,
@@ -530,7 +531,7 @@ export const ActorTimelines: FC<Props> = ({
         }))
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const handleBookmarkChanged = useCallback(
@@ -539,13 +540,13 @@ export const ActorTimelines: FC<Props> = ({
       isBookmarked: boolean,
       folderId?: string | null
     ) => {
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(previousStatuses, status.id, (target) =>
           withBookmarkChange(target, isBookmarked, folderId)
         )
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   // Reactions have to be synced alongside likes and bookmarks: those handlers
@@ -554,14 +555,14 @@ export const ActorTimelines: FC<Props> = ({
   // revert a chip the viewer just added.
   const handleReactionsChanged = useCallback(
     (status: StatusNote | StatusPoll, reactions: StatusReaction[]) => {
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(previousStatuses, status.id, (target) => ({
           ...target,
           reactions
         }))
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const loadMoreStatuses = useCallback(async () => {
@@ -824,7 +825,37 @@ export const ActorTimelines: FC<Props> = ({
     )
   }
 
-  // Posts, replies and fitness page through the outbox cursor with Load more;
+  // The empty state shows only once the server has said there is nothing.
+  const renderFitnessFeed = () => {
+    if (!fitnessFeed.isLoaded && !hasFitnessError) {
+      return (
+        <div role="status">
+          <span className="sr-only">Loading fitness activities</span>
+          <PostListSkeleton />
+        </div>
+      )
+    }
+    const canLoadFitness = Boolean(fitnessFeed.cursor) || hasFitnessError
+    return (
+      <>
+        {fitnessFeed.statuses.length > 0 || !canLoadFitness
+          ? renderFeed(fitnessFeed.statuses, noFitness)
+          : null}
+        {canLoadFitness ? (
+          <LoadMoreButton
+            containerRef={fitnessLoadMoreRef}
+            isLoading={isLoadingFitness}
+            error={
+              hasFitnessError ? 'Failed to load fitness activities' : undefined
+            }
+            onClick={loadFitness}
+          />
+        ) : null}
+      </>
+    )
+  }
+
+  // Posts and replies page through the outbox cursor with Load more;
   // a failed page says so above the button, which is also the way to retry.
   const loadMoreControl = canLoadMore ? (
     <>
@@ -966,7 +997,7 @@ export const ActorTimelines: FC<Props> = ({
               ) : null}
             </div>
           ) : null}
-          {renderFeed(fitnessStatuses, noFitness)}
+          {renderFitnessFeed()}
         </div>
       )}
 
