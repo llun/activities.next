@@ -45,7 +45,10 @@ vi.mock('next/navigation', () => ({
 
 const policy = { markdown: 'x', updatedAt: null, source: 'server' } as const
 
-const renderPage = async (overrides: Partial<DomainIdentity> = {}) => {
+const renderPage = async (
+  overrides: Partial<DomainIdentity> = {},
+  redirectBack?: string
+) => {
   vi.mocked(getVisitedDomainIdentity).mockResolvedValue({
     domain: 'run.example',
     source: 'primary',
@@ -60,7 +63,7 @@ const renderPage = async (overrides: Partial<DomainIdentity> = {}) => {
     disabledFeatures: [],
     ...overrides
   })
-  render(await Page({}))
+  render(await Page({ searchParams: Promise.resolve({ redirectBack }) }))
 }
 
 describe('sign-up page', () => {
@@ -200,6 +203,47 @@ describe('sign-up page', () => {
     expect(
       screen.getByRole('link', { name: 'Back to sign in' })
     ).toHaveAttribute('href', '/auth/signin')
+  })
+
+  it('sends the shared post it was opened from with the form', async () => {
+    await renderPage(
+      {},
+      '/@ada@run.example/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
+
+    expect(
+      document.querySelector('form input[type="hidden"][name="redirectBack"]')
+    ).toHaveValue('/@ada@run.example/0198c1f2-7a3b-7c4d-8e5f-0123456789ab')
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/auth/signin?redirectBack=%2F%40ada%40run.example%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
+  })
+
+  it.each([undefined, '//evil.example', '/auth/signup', '/api/v1/instance'])(
+    'comes back nowhere in particular for %j',
+    async (redirectBack) => {
+      await renderPage({}, redirectBack)
+
+      expect(document.querySelector('[name="redirectBack"]')).toBeNull()
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+        'href',
+        '/auth/signin'
+      )
+    }
+  )
+
+  it('sends a signed-in visitor on through the sign-in page', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue({
+      user: { email: 'ana@example.com' }
+    } as Awaited<ReturnType<typeof getServerAuthSession>>)
+
+    await expect(
+      renderPage({}, '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab')
+    ).rejects.toThrow(
+      'REDIRECT:/auth/signin?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
+    await expect(renderPage()).rejects.toThrow(/REDIRECT:\/$/)
   })
 
   it('leads to the start page when sign-ups are closed', async () => {

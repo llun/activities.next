@@ -568,6 +568,7 @@ export function OfflineAppShell({ logoSrc, domainName }: Props = {}) {
                   <DraftsProvider
                     accountId={bootstrap.accountId}
                     actorId={bootstrap.actorId}
+                    heldPostIds={bootstrap.heldPostIds}
                   >
                     {/* The home-screen New post shortcut lands here
                         (`/app?new-post`), so the shell offers New post as

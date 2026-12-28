@@ -181,14 +181,17 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({
     accountId,
     actorId,
+    heldPostIds,
     children
   }: {
     accountId: string
     actorId: string
+    heldPostIds?: string[]
     children: ReactNode
   }) => (
     <div
       data-testid="drafts-provider"
+      data-held-posts={heldPostIds?.join()}
       data-account-id={accountId}
       data-actor-id={actorId}
     >
@@ -399,7 +402,8 @@ describe('OfflineAppShell', () => {
     mockGetClientBootstrapSnapshot.mockResolvedValueOnce({
       ...dummyBootstrap,
       isAdmin: true,
-      openReportCount: 6
+      openReportCount: 6,
+      heldPostIds: ['held-1', 'held-2']
     })
     render(<OfflineAppShell />)
     await screen.findByTestId('main-timeline')
@@ -410,6 +414,10 @@ describe('OfflineAppShell', () => {
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute(
       'data-open-reports',
       '6'
+    )
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      'held-1,held-2'
     )
   })
 

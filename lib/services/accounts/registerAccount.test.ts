@@ -306,6 +306,48 @@ describe('registerAccount', () => {
     )
   })
 
+  it.each([
+    [
+      '/@ada@llun.test/0198c1f2-7a3b-7c4d-8e5f-0123456789ab',
+      '/@ada@llun.test/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    ],
+    ['//evil.example', undefined],
+    ['/auth/signin', undefined],
+    [undefined, undefined]
+  ])(
+    'takes %j into the confirmation link only as a page of this site',
+    async (requested, returnPath) => {
+      vi.mocked(getConfig).mockReturnValue({
+        host: 'llun.test',
+        allowEmails: [],
+        registrationOpen: true,
+        secretPhase: 'test-secret-phase-for-unit-tests-only',
+        email: { serviceFromAddress: 'noreply@llun.test' }
+      } as never)
+      const { sendMail } = await vi.importMock<{ sendMail: jest.Mock }>(
+        '@/lib/services/email'
+      )
+
+      const result = await registerAccount({
+        database: mockDatabase as unknown as Database,
+        username: 'alice',
+        email: 'alice@example.com',
+        password: 'password123',
+        returnPath: requested
+      })
+
+      expect(result).toMatchObject({ type: 'success', returnPath })
+      const { text } = sendMail.mock.calls.at(-1)?.[0].content
+      if (returnPath) {
+        expect(text).toContain(
+          `&redirectBack=${encodeURIComponent(returnPath)}`
+        )
+      } else {
+        expect(text).not.toContain('redirectBack')
+      }
+    }
+  )
+
   it('maps a raced email-constraint collision on createAccount to a 422 email error', async () => {
     // Both pre-checks pass (the racing request inserted after them), so the
     // collision only surfaces at createAccount; the re-check then identifies

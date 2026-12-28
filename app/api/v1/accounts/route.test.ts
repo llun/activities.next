@@ -489,6 +489,49 @@ describe('POST /api/v1/accounts (web form / non-bearer)', () => {
     expect(await res.json()).toEqual({ next: '/auth/signin?signedUp=1' })
   })
 
+  it.each([
+    [
+      'with email',
+      true,
+      '/auth/signup/check-email?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    ],
+    [
+      'without email',
+      false,
+      '/auth/signin?signedUp=1&redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    ]
+  ])('keeps the page to come back to %s', async (_, email, next) => {
+    const config = vi.mocked(getConfig)()
+    vi.mocked(getConfig).mockReturnValue({
+      ...config,
+      email: email ? { type: 'smtp' } : undefined
+    } as ReturnType<typeof getConfig>)
+    onTestFinished(() => {
+      vi.mocked(getConfig).mockReturnValue(config)
+    })
+    vi.mocked(registerAccount).mockResolvedValueOnce({
+      type: 'success',
+      accountId: 'new-account-id',
+      username: 'alice',
+      actorId: 'https://llun.test/users/alice',
+      returnPath: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    })
+    const req = new NextRequest('http://localhost/api/v1/accounts', {
+      method: 'POST',
+      body: 'username=alice&email=alice@example.com&password=password123&redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'text/html',
+        'X-Sign-Up-Form': '1'
+      }
+    })
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(await res.json()).toEqual({ next })
+    expect(vi.mocked(registerAccount).mock.lastCall?.[0].returnPath).toBe(
+      '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
+  })
+
   const AGREEMENT_REQUIRED = {
     error: 'Validation failed: Agreement must be accepted',
     details: {

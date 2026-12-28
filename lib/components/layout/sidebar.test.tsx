@@ -1389,6 +1389,50 @@ describe('Sidebar', () => {
       expect(within(link).getByText('(3 unsent)')).toHaveClass('sr-only')
     })
 
+    it('counts the posts a check keeps back too, and says which is which', async () => {
+      for (const id of ['d0', 'd1']) {
+        await saveDraft(draft(id), { expectedRevision: 0, epoch: 0 })
+      }
+      renderSidebar(
+        <DraftsProvider
+          accountId="account-1"
+          actorId="actor-1"
+          heldPostIds={['a', 'b', 'c']}
+        >
+          <Sidebar lists={[]} />
+        </DraftsProvider>
+      )
+
+      const [nav, rail] = screen.getAllByRole('navigation')
+      const link = await within(nav).findByRole('link', {
+        name: /Drafts\s*\(2 unsent, 3 being checked\)/
+      })
+      expect(within(link).getByText('5')).toHaveAttribute('data-tone', 'gray')
+      expect(
+        within(rail).getByRole('link', {
+          name: 'Drafts (2 unsent, 3 being checked)'
+        })
+      ).toBeInTheDocument()
+    })
+
+    it('shows the badge for a post being checked with no draft saved', async () => {
+      renderSidebar(
+        <DraftsProvider
+          accountId="account-1"
+          actorId="actor-1"
+          heldPostIds={['a']}
+        >
+          <Sidebar lists={[]} />
+        </DraftsProvider>
+      )
+
+      const nav = screen.getAllByRole('navigation')[0]
+      const link = await within(nav).findByRole('link', {
+        name: /Drafts\s*\(1 being checked\)/
+      })
+      expect(within(link).getByText('1')).toBeInTheDocument()
+    })
+
     it('shows the badge in the phone drawer', async () => {
       await renderWithDrafts(<Sidebar variant="drawer" lists={[]} />, 2)
 

@@ -225,7 +225,7 @@ describe('ActorDatabase', () => {
           avatar_static: 'iconUrl',
           header: 'headerImageUrl',
           header_static: 'headerImageUrl',
-          locked: true,
+          locked: false,
           fields: [],
           emojis: [],
           bot: false,

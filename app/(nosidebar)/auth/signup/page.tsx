@@ -11,6 +11,8 @@ import { getPlanIncluded } from '@/lib/services/billing/planIncluded'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
+import { getReturnPath } from '@/lib/utils/getReturnPath'
+import { signInHref } from '@/lib/utils/signInHref'
 
 import { SignUpForm } from './SignUpForm'
 
@@ -19,7 +21,13 @@ export const metadata: Metadata = {
   title: 'Create account'
 }
 
-const Page: FC = async () => {
+interface Props {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
+const Page: FC<Props> = async ({ searchParams }) => {
+  // The page "Create account" was pressed on.
+  const returnPath = getReturnPath((await searchParams).redirectBack)
   const database = getDatabase()
   if (!database) throw new Error('Database is not available')
 
@@ -33,7 +41,8 @@ const Page: FC = async () => {
 
   const session = await getServerAuthSession()
   if (session && session.user) {
-    return redirect('/')
+    // The sign-in page sends a signed-in visitor on, if the session is usable.
+    return redirect(returnPath ? signInHref(returnPath) : '/')
   }
 
   if (signUpDomain.full) {
@@ -42,7 +51,7 @@ const Page: FC = async () => {
         logoSrc={await getAuthLogoSrc()}
         title="Sign-ups are full for today"
         description="Come back tomorrow."
-        footer={<BackToSignInButton />}
+        footer={<BackToSignInButton returnPath={returnPath} />}
       />
     )
   }
@@ -67,6 +76,7 @@ const Page: FC = async () => {
       <SignUpForm
         domain={signUpDomain.domain}
         displayName={signUpDomain.displayName}
+        returnPath={returnPath}
         payment={
           signUpDomain.plan
             ? {

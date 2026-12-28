@@ -115,6 +115,26 @@ describe('signing up on a domain that sells a plan', () => {
     }
   )
 
+  it('goes to the pay page first, not back to a shared post', async () => {
+    const signUpFrom = (host: string) =>
+      registerAccount({
+        database,
+        username: `from-post-${host[0]}`,
+        email: `from-post@${host}`,
+        password: 'password123',
+        host,
+        returnPath: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+      })
+    await expect(signUpFrom(PAID)).resolves.toMatchObject({
+      type: 'success',
+      returnPath: undefined
+    })
+    await expect(signUpFrom(FREE)).resolves.toMatchObject({
+      type: 'success',
+      returnPath: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    })
+  })
+
   it('approves an account on a free domain at once, without a plan', async () => {
     await expect(signUp(FREE, 'year').then(accountOf)).resolves.toMatchObject({
       approvedAt: expect.any(Number),

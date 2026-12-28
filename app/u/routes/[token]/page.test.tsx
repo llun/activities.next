@@ -100,6 +100,17 @@ describe('shared route page', () => {
     })
   })
 
+  it('comes back here from signing in and from a new account', async () => {
+    const element = (await render()) as {
+      props: { signinUrl: string; signupUrl: string }
+    }
+
+    expect(element.props).toMatchObject({
+      signinUrl: `/auth/signin?redirectBack=%2Fu%2Froutes%2F${token}`,
+      signupUrl: `/auth/signup?redirectBack=%2Fu%2Froutes%2F${token}`
+    })
+  })
+
   it('renders a shared route with the owner line and its public URL', async () => {
     const element = (await render()) as {
       props: { view: Record<string, unknown>; logoSrc: string }

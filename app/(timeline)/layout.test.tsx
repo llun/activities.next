@@ -18,6 +18,7 @@ const mockGetActorSettings = vi.fn()
 const mockCountOpenReports = vi.fn()
 const mockGetBlueskyAccount = vi.fn()
 const mockGetBillingSubscription = vi.fn()
+const mockGetHeldPostIds = vi.fn()
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -33,7 +34,8 @@ vi.mock('@/lib/database', () => ({
     getActorSettings: mockGetActorSettings,
     countOpenReports: mockCountOpenReports,
     getBlueskyAccount: mockGetBlueskyAccount,
-    getBillingSubscription: mockGetBillingSubscription
+    getBillingSubscription: mockGetBillingSubscription,
+    getHeldPostIds: mockGetHeldPostIds
   }))
 }))
 
@@ -159,14 +161,17 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({
     accountId,
     actorId,
+    heldPostIds,
     children
   }: {
     accountId: string
     actorId: string
+    heldPostIds?: string[]
     children: ReactNode
   }) => (
     <div
       data-testid="drafts-provider"
+      data-held-posts={heldPostIds?.join()}
       data-account-id={accountId}
       data-actor-id={actorId}
     >
@@ -343,6 +348,37 @@ describe('(timeline) Layout', () => {
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute(
       'data-open-reports',
       '3'
+    )
+  })
+
+  it('reads the posts being checked for an account on a plan only', async () => {
+    mockGetActorFromSession.mockResolvedValue(signedInActor as never)
+    mockGetHeldPostIds.mockResolvedValue(['held-1', 'held-2'])
+
+    const { unmount } = render(await Layout({ children: null }))
+    expect(mockGetHeldPostIds).not.toHaveBeenCalled()
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      ''
+    )
+    unmount()
+
+    mockGetBillingSubscription.mockResolvedValue({
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      billingInterval: 'month',
+      lapsedAt: null
+    })
+    await renderLayout()
+    expect(mockGetHeldPostIds).toHaveBeenCalledWith({
+      actorId: signedInActor.id,
+      states: ['waiting', 'held', 'released', 'failed'],
+      limit: 40
+    })
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      'held-1,held-2'
     )
   })
 

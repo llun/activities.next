@@ -9,6 +9,7 @@ import {
   heldPost,
   profile
 } from '@/lib/components/drafts/draftFixtures.testUtils'
+import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 
 import { DraftsPage } from './DraftsPage'
 
@@ -23,9 +24,17 @@ vi.mock('@/lib/components/drafts/DraftsList', () => ({
     </p>
   )
 }))
+const setHeldPostIds = vi.fn()
+vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
+  useDrafts: () => ({ setHeldPostIds })
+}))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 
 describe('DraftsPage', () => {
+  beforeEach(() => {
+    setHeldPostIds.mockClear()
+  })
+
   it('titles the page, notes where drafts live and renders the list', () => {
     render(<DraftsPage host="llun.test" profile={profile} currentTime={NOW} />)
 
@@ -39,6 +48,37 @@ describe('DraftsPage', () => {
       'data-hide-empty',
       'false'
     )
+  })
+
+  it('tells the menu which posts are being checked, once it has read them', () => {
+    const page = (heldPosts?: HeldPost[]) => (
+      <DraftsPage
+        host="llun.test"
+        profile={profile}
+        currentTime={NOW}
+        heldPosts={heldPosts}
+      />
+    )
+    // The offline shell has not read them and must not clear the count.
+    const { rerender } = render(page())
+    expect(setHeldPostIds).not.toHaveBeenCalled()
+
+    // A decided post has nothing left to wait for.
+    rerender(
+      page([
+        heldPost({}),
+        heldPost({ id: 'held-2', state: 'waiting' }),
+        heldPost({ id: 'held-3', state: 'failed' }),
+        heldPost({ id: 'held-4', state: 'upheld' })
+      ])
+    )
+    expect(setHeldPostIds).toHaveBeenLastCalledWith([
+      'held-1',
+      'held-2',
+      'held-3'
+    ])
+    rerender(page([]))
+    expect(setHeldPostIds).toHaveBeenLastCalledWith([])
   })
 
   it('lists the posts a check kept back above the drafts', () => {

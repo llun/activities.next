@@ -344,7 +344,10 @@ describe('RemoteFollowDialog', () => {
     )
     expect(
       screen.getByRole('link', { name: 'Create account' })
-    ).toHaveAttribute('href', '/auth/signup')
+    ).toHaveAttribute(
+      'href',
+      '/auth/signup?redirectBack=%2F%40maya%40llun.test'
+    )
   })
 
   it('leaves Create account out when this server takes no sign-ups', async () => {

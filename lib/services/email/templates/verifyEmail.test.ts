@@ -24,6 +24,17 @@ describe('buildVerifyEmail', () => {
     expect(text).toContain(`Confirm account: ${url}`)
   })
 
+  it('carries the page to come back to in the link', () => {
+    const url = `${BASE_URL}/auth/confirmation?verificationCode=code-123&redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab`
+    const { text, html } = buildVerifyEmail({
+      recipientEmail: 'anna@example.com',
+      verificationCode: 'code-123',
+      returnPath: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    })
+    expect(text).toContain(`Confirm account: ${url}`)
+    expect(html).toContain(`href="${url.replaceAll('&', '&amp;')}"`)
+  })
+
   it('repeats the url as copyable text for clients that strip links', () => {
     expect(build().html).toContain('Or open this link in your browser:')
   })

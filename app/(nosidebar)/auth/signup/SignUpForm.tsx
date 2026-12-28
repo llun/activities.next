@@ -22,6 +22,7 @@ import { Input } from '@/lib/components/ui/input'
 import { formatPlanPrice } from '@/lib/services/billing/planPrice'
 import type { BillingInterval, PlanPrices } from '@/lib/services/billing/plans'
 import { normalizeUsername } from '@/lib/utils/normalizeUsername'
+import { signInHref } from '@/lib/utils/signInHref'
 
 import { AgreementLabel } from './AgreementLabel'
 
@@ -37,6 +38,8 @@ interface Props {
    * what it gives (`getPlanIncluded`).
    */
   payment?: { prices: PlanPrices | null; included?: string[] } | null
+  /** The page to come back to with the new account (see `getReturnPath`). */
+  returnPath?: string
 }
 
 const FIELD_ORDER: SignUpField[] = [
@@ -87,7 +90,8 @@ export const SignUpForm: FC<Props> = ({
   domain,
   displayName,
   agreement,
-  payment = null
+  payment = null,
+  returnPath
 }) => {
   const router = useRouter()
   const terms = usePriceTerms(payment?.prices ?? null)
@@ -200,6 +204,9 @@ export const SignUpForm: FC<Props> = ({
       action="/api/v1/accounts"
       onSubmit={handleSubmit}
     >
+      {returnPath ? (
+        <input type="hidden" name="redirectBack" value={returnPath} />
+      ) : null}
       <AuthCardBody>
         {error ? <Alert title={error} /> : null}
         {payment ? (
@@ -301,7 +308,7 @@ export const SignUpForm: FC<Props> = ({
         <AuthCardFooter>
           Already have an account?{' '}
           <Link
-            href="/auth/signin"
+            href={signInHref(returnPath)}
             className="text-primary-text hover:underline"
           >
             Sign in

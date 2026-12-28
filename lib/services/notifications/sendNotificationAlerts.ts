@@ -4,6 +4,7 @@ import { getLocalDomainScope } from '@/lib/services/domains/localScope'
 import { sendMail } from '@/lib/services/email'
 import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { RenderedEmail } from '@/lib/services/email/types'
+import { isActorConfirmationPending } from '@/lib/services/guards/accountState'
 import { NotificationType } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
 import { logger } from '@/lib/utils/logger'
@@ -48,10 +49,12 @@ export interface SendNotificationAlertsParams {
 // A missing actor or a domain this server does not serve sends as the primary.
 // A failed lookup must not drop the email: it goes out as the primary's, unless
 // this server has a paid domain, whose members must not get mail from the
-// primary; then the answer is null and the email is not sent.
+// primary; then the answer is null and the email is not sent. It is null too for
+// an address nobody has confirmed: whoever signed up may not own it.
 const resolveRecipientSender = async (database: Database, actorId: string) => {
   try {
     const recipient = await database.getActorFromId({ id: actorId })
+    if (recipient && isActorConfirmationPending(recipient)) return null
     const { from } = await resolveMemberEmailIdentity(
       database,
       recipient?.domain

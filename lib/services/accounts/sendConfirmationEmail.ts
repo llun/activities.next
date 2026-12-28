@@ -16,6 +16,8 @@ export interface SendConfirmationEmailParams {
    * the primary host otherwise.
    */
   actorDomain?: string | null
+  /** The page the link leads to once confirmed and signed in (`getReturnPath`). */
+  returnPath?: string
 }
 
 // Sends (or resends) the registration confirmation email. The link points at
@@ -30,7 +32,8 @@ export const sendConfirmationEmail = async ({
   database,
   recipient,
   verificationCode,
-  actorDomain
+  actorDomain,
+  returnPath
 }: SendConfirmationEmailParams): Promise<void> => {
   const config = getConfig()
   if (!config.email) return
@@ -45,7 +48,8 @@ export const sendConfirmationEmail = async ({
     recipientEmail: recipient,
     verificationCode,
     domain,
-    brand
+    brand,
+    returnPath
   })
 
   await sendMail({

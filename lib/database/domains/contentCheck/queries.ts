@@ -6,6 +6,7 @@ import {
   type CreateHeldPostParams,
   type DeleteHeldPostParams,
   type GetHeldPostByIdempotencyKeyParams,
+  type GetHeldPostIdsParams,
   type GetHeldPostParams,
   type GetHeldPostsParams,
   type GetMediaChecksParams,
@@ -178,6 +179,22 @@ export const getHeldPosts = async (
   return rows.map(toHeldPost)
 }
 
+export const getHeldPostIds = async (
+  db: Db,
+  { actorId, states, limit }: GetHeldPostIdsParams
+): Promise<string[]> => {
+  const rows = await db
+    .selectFrom('held_posts')
+    .select('id')
+    .where('actorId', '=', actorId)
+    .where('state', 'in', states)
+    .orderBy('createdAt', 'desc')
+    .orderBy('id', 'desc')
+    .limit(limit)
+    .execute()
+  return rows.map(({ id }) => id)
+}
+
 /**
  * Whether a post that may still go out carries the file. A refused one does not
  * count: its author may free the space, even if a moderator could still change
@@ -272,6 +289,7 @@ export const contentCheckQueries = {
   deleteHeldPost,
   getHeldPost,
   getHeldPostByIdempotencyKey,
+  getHeldPostIds,
   getHeldPosts,
   getMediaChecks,
   releaseMedia,
