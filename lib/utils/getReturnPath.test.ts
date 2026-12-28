@@ -2,11 +2,15 @@ import { getReturnPath } from './getReturnPath'
 
 const PROFILE = '/@ada@example.com'
 const POST = `${PROFILE}/0198c1f2-7a3b-7c4d-8e5f-0123456789ab`
+// As createNote makes the `url` of a post.
+const LOCAL_POST = '/@ada/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
 const TOKEN = 'dGhpc19pc19hX3Rva2VuMQ'
 
 describe('getReturnPath', () => {
   it.each([
     ['a profile', PROFILE],
+    ['a profile without its domain', '/@ada'],
+    ['a post at its own address', LOCAL_POST],
     ['a profile on another port', '/@ada@localhost:3000'],
     ['who follows it', `${PROFILE}/followers`],
     ['whom it follows', `${PROFILE}/following`],
@@ -44,11 +48,17 @@ describe('getReturnPath', () => {
     expect(getReturnPath(['//evil.example', POST])).toBeUndefined()
   })
 
-  it('counts the length of what it returns, encoded', () => {
+  it('takes a hashtag of at most 64 characters', () => {
     const tag = (length: number) => `/tags/${'é'.repeat(length)}`
-    expect(getReturnPath(tag(84))).toHaveLength(510)
-    expect(getReturnPath(tag(85))).toBeUndefined()
+    expect(getReturnPath(tag(64))).toBe(`/tags/${'%C3%A9'.repeat(64)}`)
+    expect(getReturnPath(tag(65))).toBeUndefined()
     expect(getReturnPath(tag(500))).toBeUndefined()
+  })
+
+  it('counts the length of what it returns, encoded', () => {
+    const tag = (length: number) => `/tags/${'日'.repeat(length)}`
+    expect(getReturnPath(tag(56))).toHaveLength(510)
+    expect(getReturnPath(tag(57))).toBeUndefined()
   })
 
   it.each([
@@ -80,7 +90,7 @@ describe('getReturnPath', () => {
     ['words as a species', `${PROFILE}/species/you-have-won`],
     ['an address as a post', `${PROFILE}/https%3A%2F%2Fevil.example`],
     ['words as a handle', '/@you%20have%20won@example.com'],
-    ['a handle without a domain', '/@ada'],
+    ['words after a profile without its domain', '/@ada/you-have-won'],
     ['words as a hashtag', '/tags/you%20have%20won'],
     ['hyphenated words as a hashtag', '/tags/you-have-won'],
     ['words as a share token', '/u/routes/you-have-won-call-us-right-now'],

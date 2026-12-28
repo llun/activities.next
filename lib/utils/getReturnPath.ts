@@ -2,6 +2,7 @@ import { isSafeInternalPath } from './isSafeInternalPath'
 import { getHashtagPageName } from './text/mastodonHashtag'
 
 const MAX_RETURN_PATH_LENGTH = 512
+const MAX_TAG_LENGTH = 64
 const ORIGIN = 'https://internal.invalid'
 
 const USERNAME = '[a-z0-9_][a-z0-9_.-]{0,63}'
@@ -11,11 +12,12 @@ const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 // A post's public id, or the hash of its address for one without.
 const POST = `${UUID}|[0-9a-f]{64}`
 
-// A profile and what a signed-out visitor can read under it. A species page and
+// A profile and what a signed-out visitor can read under it, with or without the
+// domain: a local post's own address (its `url`, what Copy link gives) has none. A species page and
 // the old address of a remote post without a public id hold words or a whole
 // address of somebody's choosing, so they are not among them.
 const PROFILE_PAGE = new RegExp(
-  `^/@${USERNAME}@${DOMAIN}(?:/(?:followers|following|${POST}|albums/${UUID}))?$`,
+  `^/@${USERNAME}(?:@${DOMAIN})?(?:/(?:followers|following|${POST}|albums/${UUID}))?$`,
   'i'
 )
 // `generateShareToken`: 16 random bytes in base64url.
@@ -45,6 +47,7 @@ export const getReturnPath = (value: unknown): string | undefined => {
 
   const { pathname } = new URL(raw, ORIGIN)
   const tag = getHashtagPageName(TAG_PAGE.exec(pathname)?.[1] ?? '')
+  if (tag && tag.length > MAX_TAG_LENGTH) return undefined
   const path = tag
     ? `/tags/${encodeURIComponent(tag)}`
     : // A browser may give the `@` of a handle, or a port's colon, encoded.
