@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import {
+  DEFAULT_SERVER_DESCRIPTION,
   DEFAULT_SERVER_NAME,
   MAX_SHORT_NAME_LENGTH
 } from '@/lib/services/domains/domainDisplayName'
@@ -121,7 +122,7 @@ export const DEFAULT_SERVER_SETTINGS: ResolvedServerSettings = {
   instance: {
     name: DEFAULT_SERVER_NAME,
     shortName: '',
-    description: 'Personal activity pub server with Next.js',
+    description: DEFAULT_SERVER_DESCRIPTION,
     contactEmail: '',
     languages: ['en']
   },

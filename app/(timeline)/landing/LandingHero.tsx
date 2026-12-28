@@ -2,6 +2,8 @@ import { Activity, Globe, Shield } from 'lucide-react'
 import Image from 'next/image'
 import { FC } from 'react'
 
+import { getLandingLine, getWrittenDescription } from './landingLine'
+
 interface LandingHeroProps {
   /** From `getVisitedBrandAssetSrc('/logo.png')`. */
   logoSrc: string
@@ -23,6 +25,7 @@ export const LandingHero: FC<LandingHeroProps> = ({
   paidDomain,
   hasFitness
 }) => {
+  const line = getLandingLine({ hasFitness, isPaid: Boolean(paidDomain) })
   return (
     <div
       className="relative flex h-full min-h-[60vh] flex-col justify-between overflow-hidden px-7 py-10 text-white sm:px-14 sm:py-14"
@@ -72,8 +75,8 @@ export const LandingHero: FC<LandingHeroProps> = ({
         </h1>
         <p className="mt-4 max-w-sm text-[15px] leading-[1.5] text-white sm:text-[17px]">
           {paidDomain
-            ? paidDomain.description || 'Posts and fitness activity.'
-            : 'Posts and fitness activity, on a server you own.'}
+            ? getWrittenDescription(paidDomain.description) || line
+            : line}
         </p>
       </div>
 

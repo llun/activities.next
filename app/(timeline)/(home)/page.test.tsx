@@ -208,6 +208,8 @@ describe('(timeline)/(home) page', () => {
     mockGetBlueskyAccount.mockResolvedValue(null)
   })
 
+  afterEach(() => vi.unstubAllEnvs())
+
   it('renders Landing for logged-out visitors with preview posts when above threshold', async () => {
     mockGetCachedLocalPublicStatusesCount.mockResolvedValue(100)
     mockGetFilteredStatusPage.mockResolvedValue({ statuses: [mockStatus] })
@@ -285,6 +287,7 @@ describe('(timeline)/(home) page', () => {
         name: 'Run Club',
         description: ' Runs and\nphotos. ',
         isPaid: false,
+        disabledFeatures: [],
         ...identity
       } as unknown as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
 
@@ -328,8 +331,37 @@ describe('(timeline)/(home) page', () => {
       expect(metadata.openGraph?.images).toEqual([
         expect.objectContaining({ url: 'https://run.example/icon-512.png' })
       ])
-      expect(metadata.description).toBeUndefined()
+      expect(metadata.description).toBe('Posts and fitness activity.')
     })
+
+    const builtIn = 'Personal activity pub server with Next.js'
+    it.each([
+      [
+        { description: builtIn, name: 'Activities.next' },
+        'Posts and fitness activity on run.example.'
+      ],
+      [
+        {
+          description: builtIn,
+          name: 'Activities.next',
+          disabledFeatures: ['fitness']
+        },
+        'Posts and photos on run.example.'
+      ],
+      [
+        { description: builtIn },
+        'Posts and fitness activity, on a server you own.'
+      ]
+    ])(
+      'says something real where nobody wrote a description (%j)',
+      async (identity, description) => {
+        visit(identity)
+        const metadata = await generateMetadata()
+        expect(metadata.description).toBe(description)
+        expect(metadata.openGraph?.description).toBe(description)
+        expect(metadata.twitter?.description).toBe(description)
+      }
+    )
   })
 
   it('renders MainPageTimeline for signed-in actors', async () => {
@@ -585,7 +617,6 @@ describe('(timeline)/(home) page', () => {
         signupOpen: true,
         signupFull: false
       })
-      vi.unstubAllEnvs()
     })
 
     it('offers no sign-up while Stripe does not say what the plan costs', async () => {

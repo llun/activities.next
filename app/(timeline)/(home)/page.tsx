@@ -3,19 +3,28 @@ import { redirect } from 'next/navigation'
 
 import { MainPageTimeline } from '@/app/(timeline)/MainPageTimeline'
 import { Landing } from '@/app/(timeline)/landing/Landing'
+import {
+  getLandingLine,
+  getLandingLineFor,
+  getWrittenDescription
+} from '@/app/(timeline)/landing/landingLine'
 import { buildLandingMetadata } from '@/app/(timeline)/landing/landingMetadata'
 import { PlanLapsedNotice } from '@/lib/components/billing/PlanLapsedNotice'
 import { OfflineCacheSeeder } from '@/lib/components/offline/OfflineCacheSeeder'
 import { buildBaseURL, getConfig } from '@/lib/config'
 import { getBillingConfig } from '@/lib/config/billing'
 import { getDatabase } from '@/lib/database'
+import type { Database } from '@/lib/database/types'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { getPlanIncluded } from '@/lib/services/billing/planIncluded'
 import { BILLING_PATH } from '@/lib/services/billing/plans'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
-import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import {
+  getDomainDisplayName,
+  getDomainOwnName
+} from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedLocalDomainScope } from '@/lib/services/domains/localScope'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
@@ -61,6 +70,12 @@ const LANDING_FEED_MIN_POSTS = 100
 
 export const dynamic = 'force-dynamic'
 
+// The server's switch, minus what the visited domain turned off.
+const getHasFitness = async (database: Database | null) => {
+  const { features } = await getResolvedServerSettings(database)
+  return (await getVisitedFeatures(features)).fitness
+}
+
 /** The timeline for a member; the domain itself for everyone else. */
 export const generateMetadata = async (): Promise<Metadata> => {
   const database = getDatabase()
@@ -70,9 +85,14 @@ export const generateMetadata = async (): Promise<Metadata> => {
   if (actor) return { title: 'Timeline' }
 
   const identity = await getVisitedDomainIdentity()
+  const hasFitness = await getHasFitness(database)
   return buildLandingMetadata({
     name: getDomainDisplayName(identity),
-    description: identity.description,
+    description:
+      getWrittenDescription(identity.description) ||
+      (getDomainOwnName(identity)
+        ? getLandingLine({ hasFitness, isPaid: identity.isPaid })
+        : getLandingLineFor(identity.domain, hasFitness)),
     baseUrl: buildBaseURL(identity.domain),
     iconSrc: await getVisitedBrandAssetSrc('/icon-512.png')
   })
@@ -149,8 +169,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
       signUpDomain.open && signUpDomain.plan
         ? await getPlanPrices(signUpDomain.plan)
         : null
-    const { features } = await getResolvedServerSettings(database)
-    const { fitness: hasFitness } = await getVisitedFeatures(features)
+    const hasFitness = await getHasFitness(database)
     return (
       <Landing
         host={getNamedHost(identity)}

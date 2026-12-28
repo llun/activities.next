@@ -10,6 +10,12 @@ describe('getDomainOwnName', () => {
   ])('reads %j as %j', (name, expected) => {
     expect(getDomainOwnName({ name })).toBe(expected)
   })
+
+  it("is null while the domain's settings cannot be read", () => {
+    expect(
+      getDomainOwnName({ name: 'Field Notes', isUnresolved: true })
+    ).toBeNull()
+  })
 })
 
 describe('getDomainShortName', () => {

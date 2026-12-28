@@ -17,14 +17,20 @@ export const PRODUCT_NAME = 'Activities'
 /** The server's name until an admin (or ACTIVITIES_SERVICE_NAME) sets one. */
 export const DEFAULT_SERVER_NAME = 'Activities.next'
 
+/** Its description until then (ACTIVITIES_SERVICE_DESCRIPTION). */
+export const DEFAULT_SERVER_DESCRIPTION =
+  'Personal activity pub server with Next.js'
+
 /**
  * The name to put beside the logo and in the public footers: what the front
  * page and the page titles call the domain, or null while nobody named it (the
- * software's own name, or none), when those places say "Activities".
+ * software's own name, or none), when those places say "Activities". Null too
+ * while the domain's settings cannot be read: the name is then the primary's.
  */
 export const getDomainOwnName = (
-  identity: Pick<DomainIdentity, 'name'>
+  identity: Pick<DomainIdentity, 'name' | 'isUnresolved'>
 ): string | null => {
+  if (identity.isUnresolved) return null
   const name = identity.name.trim()
   return name && name !== DEFAULT_SERVER_NAME && name !== PRODUCT_NAME
     ? name

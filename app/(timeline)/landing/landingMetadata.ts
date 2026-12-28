@@ -3,8 +3,9 @@ import type { Metadata } from 'next'
 import { truncatePreviewDescription } from '@/lib/services/statuses/statusPreview'
 
 interface Params {
-  /** The visited domain's name (`getDomainDisplayName`) and description. */
+  /** The visited domain's name (`getDomainDisplayName`). */
   name: string
+  /** Its description, or the front page's own sentence (`getLandingLine`). */
   description: string
   /** The origin of the visited domain, whose front page this is. */
   baseUrl: string
@@ -25,7 +26,7 @@ export const buildLandingMetadata = ({
 }: Params): Metadata => {
   const card = {
     title: name,
-    description: truncatePreviewDescription(description) || undefined,
+    description: truncatePreviewDescription(description),
     images: [
       {
         url: new URL(iconSrc, baseUrl).toString(),

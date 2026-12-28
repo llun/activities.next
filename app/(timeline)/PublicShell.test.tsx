@@ -68,6 +68,10 @@ const mockRegistration = (open: boolean) =>
 // top bar with the sign-in CTAs.
 describe('PublicTopBar', () => {
   beforeEach(() => {
+    vi.mocked(getVisitedDomainIdentity).mockResolvedValue({
+      name: 'Activities.next',
+      isPaid: false
+    } as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
     mockSettings.mockReset()
     mockVisitedDomain.mockReset()
     mockGetDatabase.mockReturnValue(null)
