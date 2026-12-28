@@ -20,6 +20,7 @@ import { sanitizeStoredFileName } from '@/lib/services/medias/fileName'
 import { checkQuotaAvailable } from '@/lib/services/medias/quota'
 import { PRESIGNED_UPLOAD_SIGNED_HEADERS } from '@/lib/services/storage/presignedUpload'
 import { createStorageS3Client } from '@/lib/services/storage/s3Client'
+import { watchPresignedUpload } from '@/lib/services/storage/unusedUploads'
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
 import { Actor } from '@/lib/types/domain/actor'
 import { logger } from '@/lib/utils/logger'
@@ -37,6 +38,9 @@ import {
   PresignedFitnessUrlOutput,
   getFitnessFileType
 } from './types'
+
+// An hour: the ZIP of a Strava archive can be very large.
+const PRESIGNED_UPLOAD_TTL_SECONDS = 60 * 60
 
 const normalizeContentType = (contentType?: string) =>
   contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
@@ -284,9 +288,8 @@ export class S3FitnessStorage implements FitnessStorage {
       ContentType: 'application/zip',
       ContentLength: input.size
     })
-    // Strava archive ZIPs can be very large; allow 1 hour for the upload.
     const url = await getSignedUrl(this._client, command, {
-      expiresIn: 3600,
+      expiresIn: PRESIGNED_UPLOAD_TTL_SECONDS,
       // The presigner leaves Content-Type UNSIGNED by default, so the holder of
       // this URL could store the object as `text/html` — and an object that is
       // never completed still sits in the bucket. Signing it binds the stored
@@ -312,6 +315,10 @@ export class S3FitnessStorage implements FitnessStorage {
         'Failed to pre-create fitness file record for presigned upload'
       )
     }
+    await watchPresignedUpload(
+      { storage: 'fitness', id: storedFile.id, path: fileName },
+      PRESIGNED_UPLOAD_TTL_SECONDS
+    )
 
     return PresignedFitnessUrlOutput.parse({
       url,

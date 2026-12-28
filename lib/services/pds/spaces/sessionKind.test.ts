@@ -13,7 +13,11 @@ vi.mock('./auth', async (importOriginal) => ({
     _context: unknown,
     _access: unknown,
     run: (database: unknown, session: unknown) => Promise<Response>
-  ) => run({}, { kind: 'app-password', did: 'did:plc:owner' })
+  ) =>
+    run(
+      { consumeRateLimit: async () => ({ allowed: true }) },
+      { kind: 'app-password', did: 'did:plc:owner' }
+    )
 }))
 
 describe('a session that is not OAuth', () => {

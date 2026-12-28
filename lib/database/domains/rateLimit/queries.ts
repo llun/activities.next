@@ -34,7 +34,7 @@ let consumesSinceCleanup = Math.floor(Math.random() * CLEANUP_EVERY)
 //
 // `lastRequest` is the window end rather than the last hit on purpose:
 // better-auth prunes rows whose `lastRequest` is older than its longest window
-// (300 s), and a future value keeps a live app row (up to a one-hour window)
+// (300 s), and a future value keeps a live app row (up to a one-day window)
 // out of that prune. Our own cleanup only touches rows under `keyPrefix`.
 //
 // `id` is a fresh UUID, not the key: `key` is the conflict target, and on

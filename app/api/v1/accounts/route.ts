@@ -5,7 +5,10 @@ import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { localizeAccounts } from '@/lib/services/accounts/localizeAccount'
 import { registerAccount } from '@/lib/services/accounts/registerAccount'
-import { checkSignUpRateLimit } from '@/lib/services/auth/routeRateLimits'
+import {
+  checkDomainSignUpRateLimit,
+  checkSignUpRateLimit
+} from '@/lib/services/auth/routeRateLimits'
 import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { resolveSignUpDomain } from '@/lib/services/domains/signUpDomain'
 import {
@@ -248,8 +251,12 @@ const registerViaApi = OAuthAppGuard(
       password: form.password,
       name: form.name,
       host,
-      agreement: true
+      agreement: true,
+      checkAddressLimit: (params) => checkDomainSignUpRateLimit(req, params)
     })
+    if (result.type === 'too_many_sign_ups') {
+      return apiRateLimitedResponse(req, result.retryAfterSeconds, CORS_HEADERS)
+    }
 
     if (result.type === 'registration_closed') {
       return apiResponse({
@@ -435,8 +442,16 @@ export const POST = traceApiRoute(
       name: form.name,
       host,
       agreement: form.agreement,
-      billingInterval: form.billing_interval
+      billingInterval: form.billing_interval,
+      checkAddressLimit: (params) => checkDomainSignUpRateLimit(request, params)
     })
+    if (result.type === 'too_many_sign_ups') {
+      return apiRateLimitedResponse(
+        request,
+        result.retryAfterSeconds,
+        CORS_HEADERS
+      )
+    }
 
     // Defensive fallback: the early gate above normally prevents this branch
     // from being reached in the web-form flow, but registerAccount() re-checks

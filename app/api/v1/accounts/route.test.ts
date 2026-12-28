@@ -282,6 +282,43 @@ describe('POST /api/v1/accounts (web form / non-bearer)', () => {
     expect((await call('198.51.100.31')).status).toBe(303)
   })
 
+  it('passes on a limit of the sign-ups from one address on a domain', async () => {
+    process.env.ACTIVITIES_TRUST_PROXY_IP_HEADERS = 'true'
+    resetTrustProxyIpHeadersConfigCacheForTests()
+    vi.mocked(registerAccount).mockImplementation(
+      async ({ checkAddressLimit }) => {
+        const byAddress = await checkAddressLimit!({
+          domain: 'paid.example',
+          limit: 1
+        })
+        return byAddress.allowed
+          ? { type: 'registration_closed' }
+          : {
+              type: 'too_many_sign_ups',
+              retryAfterSeconds: byAddress.retryAfterSeconds
+            }
+      }
+    )
+    const call = (ip: string) =>
+      POST(
+        new NextRequest('http://localhost/api/v1/accounts', {
+          method: 'POST',
+          body: 'username=alice&email=alice@example.com&password=password123',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: 'text/html',
+            'x-forwarded-for': ip
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+    expect((await call('198.51.100.40')).status).not.toBe(429)
+    const limited = await call('198.51.100.40')
+    expect(limited.status).toBe(429)
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(3600)
+    expect((await call('198.51.100.41')).status).not.toBe(429)
+  })
+
   it('declines JSON API clients with 501 and does not create an account', async () => {
     const createAccount = vi.fn()
     mockDatabase = { ...(mockDatabase as object), createAccount }

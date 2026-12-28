@@ -1006,7 +1006,12 @@ export const deleteMediaForAccount = async (
         .executeTakeFirst()
       if (attached) return { status: 'in-use' }
       // So is one in a post that a check keeps back, or it could not go out.
-      if (await isMediaInOpenHeldPost(trx, { mediaId: media.id, accountId })) {
+      if (
+        await isMediaInOpenHeldPost(trx, {
+          mediaId: String(media.id),
+          accountId
+        })
+      ) {
         return { status: 'in-use' }
       }
 

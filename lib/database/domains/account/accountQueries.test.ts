@@ -634,10 +634,18 @@ describe('getActorsForAccount', () => {
       .where('id', '=', earliest)
       .execute()
     expect(await pick()).toEqual(middle)
-    await database.setDefaultActor({
-      accountId: target.accountId,
-      actorId: earliest
-    })
+    // Such a default is refused now; an older one can still be stored.
+    await expect(
+      database.setDefaultActor({
+        accountId: target.accountId,
+        actorId: earliest
+      })
+    ).resolves.toBe(false)
+    await db()
+      .updateTable('accounts')
+      .set({ defaultActorId: earliest })
+      .where('id', '=', target.accountId)
+      .execute()
     expect(await pick()).toEqual(middle)
   })
 })

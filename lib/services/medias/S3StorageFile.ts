@@ -88,12 +88,15 @@ import { extractVideoPreviewFrame } from '@/lib/services/medias/videoPreview'
 import { getAcceptedVideoDimensions } from '@/lib/services/medias/videoProbe'
 import { PRESIGNED_UPLOAD_SIGNED_HEADERS } from '@/lib/services/storage/presignedUpload'
 import { createStorageS3Client } from '@/lib/services/storage/s3Client'
+import { watchPresignedUpload } from '@/lib/services/storage/unusedUploads'
 import { MediaDetailsRecord } from '@/lib/types/database/gallery'
 import { Media } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
 import { logger } from '@/lib/utils/logger'
 import { createByteLimitTransform } from '@/lib/utils/streamLimit'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
+
+const PRESIGNED_UPLOAD_TTL_SECONDS = 10 * 60
 
 const normalizeContentType = (contentType?: string | string[]) => {
   const value = Array.isArray(contentType) ? contentType[0] : contentType
@@ -307,7 +310,7 @@ export class S3FileStorage implements MediaStorage {
       }
     })
     const url = await getSignedUrl(this._client, command, {
-      expiresIn: 600,
+      expiresIn: PRESIGNED_UPLOAD_TTL_SECONDS,
       unhoistableHeaders: PRESIGNED_UPLOAD_UNHOISTABLE_HEADERS,
       // The presigner leaves Content-Type UNSIGNED by default, so the holder of
       // this URL could store the object as `text/html` — and an object that is
@@ -338,6 +341,10 @@ export class S3FileStorage implements MediaStorage {
     if (!storedMedia) {
       return null
     }
+    await watchPresignedUpload(
+      { storage: 'media', id: `${storedMedia.id}`, path: key },
+      PRESIGNED_UPLOAD_TTL_SECONDS
+    )
     return PresignedUrlOutput.parse({
       url,
       saveFileOutput: {

@@ -102,7 +102,8 @@ export const checkProfilePictureUrls = async (
  * Checks a picture that takes the place of another in an uploaded file: a new
  * thumbnail, the photo as edited, or the original an edit goes back to. Only
  * when a post that everyone can see has the file, whose gallery or post would
- * show it at once; any other file is checked when it is posted. A post is not
+ * show it at once; any other file is checked when it is posted, and one in a
+ * post that is still kept back stays as it is. A post is not
  * marked as sensitive behind its author's back. Null when it may be used.
  */
 export const checkReplacementPicture = async (
@@ -112,6 +113,19 @@ export const checkReplacementPicture = async (
   picture: Picture
 ): Promise<PictureRefusal | null> => {
   if (!(await isChecked(database, actor))) return null
+  // What a moderator looks at is what goes out.
+  if (
+    await database.isMediaInOpenHeldPost({
+      mediaId,
+      accountId: actor.account!.id
+    })
+  ) {
+    return {
+      error:
+        'A post with this photo is being checked. You can change the photo once that is done.',
+      status: 422
+    }
+  }
   const { statusIds = [] } =
     (await database.getMediaWithAttachedStatusIds({ mediaId })) ?? {}
   const posts = (

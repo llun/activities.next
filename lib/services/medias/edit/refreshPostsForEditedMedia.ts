@@ -192,7 +192,11 @@ export const refreshPostsForEditedMedia = async ({
         post.actor,
         getStatusVisibility(result)
       ).then(Boolean, () => true)
-      await recheckIfNeeded(database, { checked: isChecked }, result)
+      await recheckIfNeeded(
+        database,
+        { checked: isChecked, mediaId: String(media.id) },
+        result
+      )
     } catch (e) {
       logger.warn({
         message: 'Failed to refresh a post for an edited photo',

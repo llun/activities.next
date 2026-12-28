@@ -19,12 +19,14 @@ export const publishPostDraft = async ({
   database,
   actor,
   draft,
-  idempotency
+  idempotency,
+  requiresPassedMedia
 }: {
   database: Database
   actor: Actor
   draft: Omit<PostDraft, 'idempotency'>
   idempotency: NonNullable<PostDraft['idempotency']>
+  requiresPassedMedia?: boolean
 }): Promise<Status | null> => {
   // Re-resolved so the post keeps its "posted via …" application.
   const client = draft.applicationId
@@ -77,6 +79,7 @@ export const publishPostDraft = async ({
     // As it was stored: a post kept back has the author's default in it.
     quoteApprovalPolicy: draft.quoteApprovalPolicy,
     attachments,
-    fitnessFileId: draft.fitnessFileId
+    fitnessFileId: draft.fitnessFileId,
+    requiresPassedMedia
   })
 }

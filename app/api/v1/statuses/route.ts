@@ -34,6 +34,7 @@ import {
   replyToBlueskyPost
 } from '@/lib/services/bluesky/reply'
 import { BLUESKY_REPLY_REFUSED_MESSAGE } from '@/lib/services/bluesky/replyWrite'
+import { MediaChangedError } from '@/lib/services/contentChecks/checkMedia'
 import {
   decideChange,
   recheckIfNeeded
@@ -1079,6 +1080,7 @@ export const POST = traceApiRoute(
             createdAt,
             idempotency,
             blueskyCrosspost: note.bluesky_crosspost,
+            requiresPassedMedia: decision.checked,
             database
           })
           await recheckIfNeeded(database, decision, status)
@@ -1158,6 +1160,15 @@ export const POST = traceApiRoute(
             allowedMethods: CORS_HEADERS,
             data: { error: error.message },
             responseStatusCode: 410
+          })
+        }
+        if (error instanceof MediaChangedError) {
+          return apiResponse({
+            req,
+            allowedMethods: CORS_HEADERS,
+            data: { error: error.message },
+            // Not a 503, which tells the composer that the post was saved.
+            responseStatusCode: 422
           })
         }
         if (error instanceof IdempotencyInProgressError) {

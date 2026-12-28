@@ -10,7 +10,11 @@ import type { BillingInterval } from '@/lib/services/billing/plans'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { resolveSignUpDomain } from '@/lib/services/domains/signUpDomain'
-import { getSignUpWindowStart } from '@/lib/services/domains/signUpLimit'
+import {
+  getAddressSignUpLimit,
+  getSignUpWindowStart
+} from '@/lib/services/domains/signUpLimit'
+import type { WindowCounterResult } from '@/lib/services/gallery/lookups/rateLimit'
 import { getLocalActorId } from '@/lib/utils/activitypubId'
 import { logger } from '@/lib/utils/logger'
 import { isEmailAllowed, normalizeEmail } from '@/lib/utils/normalizeEmail'
@@ -21,6 +25,8 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 export type RegisterAccountResult =
   | { type: 'success'; accountId: string; username: string; actorId: string }
   | { type: 'registration_closed' }
+  // The address made as many accounts here today as one may.
+  | { type: 'too_many_sign_ups'; retryAfterSeconds: number }
   | { type: 'email_not_allowed' }
   // The domain has a terms of service or privacy policy and the person did
   // not accept them.
@@ -50,6 +56,15 @@ export interface RegisterAccountParams {
   agreement?: boolean
   /** How the person wants to pay, when the domain sells a plan. */
   billingInterval?: BillingInterval
+  /**
+   * Counts the sign-up against the address it comes from, on a domain that
+   * takes only so many accounts a day. Asked last, so that a form with
+   * mistakes does not count. The routes always pass it.
+   */
+  checkAddressLimit?: (params: {
+    domain: string
+    limit: number
+  }) => Promise<WindowCounterResult>
 }
 
 export const registerAccount = async ({
@@ -60,7 +75,8 @@ export const registerAccount = async ({
   name,
   host,
   agreement,
-  billingInterval
+  billingInterval,
+  checkAddressLimit
 }: RegisterAccountParams): Promise<RegisterAccountResult> => {
   const config = getConfig()
   const signUpDomain = await resolveSignUpDomain(database, host ?? config.host)
@@ -120,6 +136,19 @@ export const registerAccount = async ({
 
   if (Object.keys(errorDetails).length > 0) {
     return { type: 'validation_failed', details: errorDetails }
+  }
+
+  if (signUpDomain.dailyLimit !== null && checkAddressLimit) {
+    const byAddress = await checkAddressLimit({
+      domain,
+      limit: getAddressSignUpLimit(signUpDomain.dailyLimit)
+    })
+    if (!byAddress.allowed) {
+      return {
+        type: 'too_many_sign_ups',
+        retryAfterSeconds: byAddress.retryAfterSeconds
+      }
+    }
   }
 
   const [keyPair, passwordHash] = await Promise.all([

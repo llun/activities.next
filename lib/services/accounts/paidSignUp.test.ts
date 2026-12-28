@@ -9,7 +9,10 @@ import {
   resolveSignUpDomain,
   resolveSignUpOpenSafely
 } from '@/lib/services/domains/signUpDomain'
-import { DEFAULT_DAILY_SIGN_UPS } from '@/lib/services/domains/signUpLimit'
+import {
+  DEFAULT_DAILY_SIGN_UPS,
+  getAddressSignUpLimit
+} from '@/lib/services/domains/signUpLimit'
 import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 
 import { registerAccount } from './registerAccount'
@@ -92,6 +95,58 @@ describe('signing up on a domain that sells a plan', () => {
       })
     }
     invalidateServerSettingsCache(database)
+  })
+
+  it('counts who makes an account against their address, on a paid domain only', async () => {
+    const checkAddressLimit = vi.fn().mockResolvedValue({ allowed: true })
+    const from = (host: string, username: string) =>
+      registerAccount({
+        database,
+        username,
+        email: `${username}@mail.example`,
+        password: 'password123',
+        host,
+        checkAddressLimit
+      })
+    await expect(from(FREE, 'freeone')).resolves.toMatchObject({
+      type: 'success'
+    })
+    expect(checkAddressLimit).not.toHaveBeenCalled()
+
+    await expect(from(PAID, 'paidone')).resolves.toMatchObject({
+      type: 'success'
+    })
+    expect(checkAddressLimit).toHaveBeenCalledExactlyOnceWith({
+      domain: PAID,
+      limit: getAddressSignUpLimit(DEFAULT_DAILY_SIGN_UPS)
+    })
+
+    // One that makes no account does not count.
+    await expect(from(PAID, 'paidone')).resolves.toMatchObject({
+      type: 'validation_failed'
+    })
+    expect(checkAddressLimit).toHaveBeenCalledTimes(1)
+
+    checkAddressLimit.mockResolvedValue({
+      allowed: false,
+      retryAfterSeconds: 60
+    })
+    await expect(from(PAID, 'paidtwo')).resolves.toEqual({
+      type: 'too_many_sign_ups',
+      retryAfterSeconds: 60
+    })
+    await expect(
+      database.isUsernameExists({ username: 'paidtwo', domain: PAID })
+    ).resolves.toBe(false)
+  })
+
+  it.each([
+    [1, 3],
+    [50, 5],
+    [59, 5],
+    [500, 50]
+  ])('lets one address take of %i sign-ups a day %i', (daily, limit) => {
+    expect(getAddressSignUpLimit(daily)).toBe(limit)
   })
 
   it('leaves the account unapproved, with a plan to pay for', async () => {

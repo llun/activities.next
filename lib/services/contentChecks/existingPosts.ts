@@ -18,12 +18,13 @@ import {
   checkContent,
   getCheckedAuthor
 } from './checkContent'
-import { getAttachmentFiles, hasUncheckedFile } from './checkMedia'
+import { getAttachmentFiles, hasUnpassedFile } from './checkMedia'
 import { reportContent } from './reportContent'
 
-// Seconds until a post that went out unchecked is checked again: after an
-// hour, six hours and a day.
-export const RECHECK_DELAYS = [3_600, 21_600, 86_400]
+// Seconds until a post that is out is checked, by attempt: at once when it
+// shows a file that did not pass, else, as after an attempt that could not be
+// made, when the checks may be up again: in an hour, six hours and a day.
+export const RECHECK_DELAYS = [0, 3_600, 21_600, 86_400]
 
 export const getStatusContent = (
   status: StatusNote | StatusPoll
@@ -81,18 +82,19 @@ export const getHistoryContent = async (
 /** @throws when nothing would check the post again. */
 export const queueRecheck = async (
   statusId: string,
-  attempt: number = 0,
+  attempt: number,
   authorActorId?: string
 ): Promise<void> => {
   const queue = getQueue()
-  if (queue.dropsDelayedJobs) {
+  const delaySeconds = RECHECK_DELAYS[attempt]
+  if (delaySeconds && queue.dropsDelayedJobs) {
     throw new Error('This queue cannot check a post again later')
   }
   await queue.publish({
     id: getHashFromString(`${statusId}#recheck/${attempt}/${Date.now()}`),
     name: RECHECK_POST_JOB_NAME,
     data: { statusId, attempt, authorActorId },
-    delaySeconds: RECHECK_DELAYS[attempt]
+    ...(delaySeconds ? { delaySeconds } : {})
   })
 }
 
@@ -102,10 +104,14 @@ export const queueRecheck = async (
  */
 export const recheckSavedPost = async (
   database: Database,
-  { actorId, statusId }: { actorId: string; statusId: string }
+  {
+    actorId,
+    statusId,
+    attempt
+  }: { actorId: string; statusId: string; attempt: number }
 ): Promise<void> => {
   try {
-    await queueRecheck(statusId, 0, actorId)
+    await queueRecheck(statusId, attempt, actorId)
   } catch (error) {
     logger.error({
       message: 'Failed to queue the check of a published post',
@@ -121,27 +127,45 @@ export const recheckSavedPost = async (
 }
 
 /**
- * Has a post that was just saved checked again when it went out unchecked, or
- * when it shows a file nobody looked at: a photo can be edited between the
- * check of its post and the post.
+ * Has a post that was just saved checked again: later when it went out
+ * unchecked, and at once when it shows a file that did not pass, because a photo
+ * can be edited between the check of its post and the post.
  */
 export const recheckIfNeeded = async (
   database: Database,
-  { checked, recheck = false }: { checked: boolean; recheck?: boolean },
+  {
+    checked,
+    recheck = false,
+    moderated = false,
+    mediaId
+  }: {
+    checked: boolean
+    recheck?: boolean
+    // A moderator let it out as it is, marked as sensitive or not.
+    moderated?: boolean
+    // The upload that changed, when nothing else did.
+    mediaId?: string
+  },
   status: Status | null | undefined,
   // Who wrote it, when the post is stored under another actor: an own Bluesky
   // post belongs to the Bluesky account's.
   authorActorId?: string
 ): Promise<void> => {
   if (!checked || !status || status.type === StatusType.enum.Announce) return
-  const needed =
-    recheck ||
+  const files = getAttachmentFiles(status.attachments).filter(
+    (file) => mediaId === undefined || file.mediaId === mediaId
+  )
+  const showsUnpassed =
+    !recheck &&
     // The post is saved, so this must not fail the request.
-    (await hasUncheckedFile(database, status.attachments).catch(() => true))
-  if (!needed) return
+    (await hasUnpassedFile(database, files, {
+      sensitive: moderated || Boolean(status.sensitive)
+    }).catch(() => true))
+  if (!recheck && !showsUnpassed) return
   await recheckSavedPost(database, {
     actorId: authorActorId ?? status.actorId,
-    statusId: status.id
+    statusId: status.id,
+    attempt: recheck ? 1 : 0
   })
 }
 
