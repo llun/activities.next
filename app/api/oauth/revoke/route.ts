@@ -2,7 +2,12 @@ import { NextRequest } from 'next/server'
 
 import { getBaseURL } from '@/lib/config'
 import { getAuth } from '@/lib/services/auth/auth'
-import { HttpMethod } from '@/lib/utils/http-headers'
+import {
+  BASIC_AUTH_ERROR_HEADERS,
+  CLIENT_REQUEST_CORS_HEADERS as CORS_HEADERS,
+  readClientRequest,
+  toForwardedClientRequest
+} from '@/lib/services/oauth/clientRequest'
 import { logger } from '@/lib/utils/logger'
 import {
   StatusCode,
@@ -12,21 +17,26 @@ import {
 } from '@/lib/utils/response'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
-const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.POST]
-
 export const OPTIONS = defaultOptions(CORS_HEADERS)
 
 export const POST = traceApiRoute('revokeToken', async (req: NextRequest) => {
   const auth = getAuth()
 
+  const read = await readClientRequest(req, 'revoke')
+  if (read.error) return read.error
+  const forwarded = await toForwardedClientRequest(
+    req,
+    'revoke',
+    read.clientRequest
+  )
+  if (forwarded.error) return forwarded.error
+
   // Rewrite the URL to better-auth's revoke endpoint
   const url = new URL('/api/auth/oauth2/revoke', getBaseURL())
   const proxyReq = new Request(url.toString(), {
     method: 'POST',
-    headers: req.headers,
-    body: req.body,
-    // @ts-expect-error duplex is needed for streaming body
-    duplex: 'half'
+    headers: forwarded.headers,
+    body: forwarded.body
   })
 
   try {
@@ -44,11 +54,21 @@ export const POST = traceApiRoute('revokeToken', async (req: NextRequest) => {
       const status = revokeResponse.status
       const mappedStatus: StatusCode =
         status in codeMap ? (status as StatusCode) : status >= 500 ? 500 : 400
+      // RFC 6749 §5.2: credentials refused from a Basic header are a 401 that
+      // names the scheme; better-auth answers 400 for the translated ones.
+      const isBasicInvalidClient =
+        read.clientRequest.basicAuth.kind === 'valid' &&
+        errData.error === 'invalid_client'
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
         data: errData,
-        responseStatusCode: mappedStatus
+        ...(isBasicInvalidClient
+          ? {
+              responseStatusCode: 401,
+              additionalHeaders: BASIC_AUTH_ERROR_HEADERS
+            }
+          : { responseStatusCode: mappedStatus })
       })
     }
   } catch (e) {
