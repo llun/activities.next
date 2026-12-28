@@ -394,6 +394,34 @@ return {
       expect(appRes).toBeDefined()
     })
 
+    it('downloads only the build files no older shell holds', async () => {
+      const held = '/_next/static/chunks/same.js'
+      const changed = '/_next/static/chunks/changed.js'
+      const old = await caches.open('activities-shell-old')
+      await old.put('/app', new Response('old app'))
+      await old.put(held, new Response('same'))
+      await old.put('/icon-192.png', new Response('old icon'))
+      mockFetch.mockImplementation(async (url: any) =>
+        url === '/app'
+          ? new Response(
+              `<script src="${held}"></script><script src="${changed}"></script>`,
+              { status: 200 }
+            )
+          : new Response(`new ${url}`, { status: 200 })
+      )
+
+      const name = await swModule.stageAppShell()
+
+      const fetched = mockFetch.mock.calls.map(([url]) => url)
+      expect(fetched).not.toContain(held)
+      expect(fetched).toContain(changed)
+      // Icons keep their address when they change.
+      expect(fetched).toContain('/icon-192.png')
+      const staged = await caches.open(name)
+      expect(await (await staged.match(held))!.text()).toBe('same')
+      expect(await (await staged.match(changed))!.text()).toBe(`new ${changed}`)
+    })
+
     it('tells every open page once the shell is complete, and not before', async () => {
       const cachesWhenTold: string[][] = []
       const page = {

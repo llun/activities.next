@@ -154,6 +154,21 @@ describe('useComposerDraft', () => {
     expect(isAppSwitchHeld()).toBe(true)
   })
 
+  it('holds an app version switch while it is still being filled', () => {
+    current = null
+    let seeding = true
+    renderHook(() =>
+      useComposerDraft({
+        composer: 'post-box',
+        isSeeding: () => seeding,
+        getContent: () => current
+      })
+    )
+    expect(isAppSwitchHeld()).toBe(true)
+    seeding = false
+    expect(isAppSwitchHeld()).toBe(false)
+  })
+
   it('saves once the debounce has passed, and not a millisecond before', async () => {
     const { result } = setup()
 

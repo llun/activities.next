@@ -6,7 +6,10 @@ import {
   requestAppShellStaging
 } from '@/lib/client/offline/appShell'
 import { isAppSwitchHeld } from '@/lib/client/offline/appSwitchHold'
-import { SHARE_PARAM } from '@/lib/client/share-target/useShareTargetIntake'
+import {
+  SHARE_PARAM,
+  SHARE_UNAVAILABLE_PARAM
+} from '@/lib/client/share-target/useShareTargetIntake'
 import { NEW_POST_QUERY_PARAM } from '@/lib/components/new-post/newPostShortcut'
 
 export const APP_SWITCH_KEY = 'activities_app_switch_at'
@@ -21,6 +24,8 @@ const RETRY_MS = 500
 // that stops the event does not hide it.
 const INTERACTION_EVENTS = [
   'pointerdown',
+  // Assistive technology can activate a control with a click alone.
+  'click',
   'touchstart',
   'keydown',
   'wheel',
@@ -40,11 +45,22 @@ const IN_USE_SELECTOR = [
 
 const isHome = () => ['/', '/app'].includes(window.location.pathname)
 
-// Opened for a task (a share, the New post shortcut), not to read Home. Both
-// leave the address once taken, so this is read when the app opens.
+// What the app is opened for when not to read Home: a share, a share that
+// failed (its notice is shown once), the New post shortcut. They leave the
+// address once taken, so this is read when the app opens.
+const TASK_PARAMS = [SHARE_PARAM, SHARE_UNAVAILABLE_PARAM, NEW_POST_QUERY_PARAM]
+
 const isOpenedForTask = () => {
   const params = new URLSearchParams(window.location.search)
-  return params.has(SHARE_PARAM) || params.has(NEW_POST_QUERY_PARAM)
+  return TASK_PARAMS.some((name) => params.has(name))
+}
+
+// The shell mounts again when the reader comes back from a post, which is not
+// opening the app: only the document's first mount is.
+let hasOpened = false
+
+export const resetAppShellSwitchForTesting = () => {
+  hasOpened = false
 }
 
 // At most one switch in ten minutes, so a shell that keeps looking new can
@@ -111,8 +127,8 @@ export const useAppShellSwitch = () => {
       if (openUntil && !retry) retry = setInterval(trySwitch, RETRY_MS)
     }
 
-    const startOpening = () => {
-      openUntil = Date.now() + APP_SWITCH_OPENING_MS
+    const startOpening = (remaining = APP_SWITCH_OPENING_MS) => {
+      openUntil = Date.now() + remaining
       void check()
     }
 
@@ -141,7 +157,12 @@ export const useAppShellSwitch = () => {
         passive: true
       })
     }
-    if (!isOpenedForTask()) startOpening()
+    // Counted from the page load, so a shell reached late through a link inside
+    // the app is no opening either.
+    if (!hasOpened && !isOpenedForTask()) {
+      startOpening(APP_SWITCH_OPENING_MS - performance.now())
+    }
+    hasOpened = true
 
     return () => {
       endOpening()

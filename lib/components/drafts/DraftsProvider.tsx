@@ -236,6 +236,12 @@ export function DraftsProvider({
   } | null>(null)
   // The text of a closed composer whose draft could not be kept.
   const [unsavedText, setUnsavedText] = useState<string | null>(null)
+  // A reload would lose the only copy of that text.
+  const hasUnsavedText = unsavedText !== null
+  useEffect(
+    () => (hasUnsavedText ? registerAppSwitchHold(() => true) : undefined),
+    [hasUnsavedText]
+  )
   // A new object each time, so a second kept-back post shows the note again.
   const [held, setHeld] = useState<{ state: HeldPost['state'] } | null>(null)
   const dismissNote = useCallback(() => setSaved(null), [])

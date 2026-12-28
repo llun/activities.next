@@ -14,6 +14,7 @@ import {
   APP_SWITCH_AWAY_MS,
   APP_SWITCH_KEY,
   APP_SWITCH_OPENING_MS,
+  resetAppShellSwitchForTesting,
   useAppShellSwitch
 } from './useAppShellSwitch'
 
@@ -27,18 +28,28 @@ const reload = vi.fn()
 let worker: EventTarget
 let visibility: DocumentVisibilityState
 let online: boolean
+let loadedAt: number
 
 const advance = (ms: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
   })
 
-const open = async (address = '/app') => {
-  const { pathname, search } = new URL(address, 'https://llun.test')
-  vi.stubGlobal('location', { pathname, search, reload })
+// Mounts the shell in the page as it is.
+const mount = async () => {
   const view = renderHook(() => useAppShellSwitch())
   await advance(0)
   return view
+}
+
+// Opens the app: a page load of its own.
+const open = async (address = '/app') => {
+  cleanup()
+  resetAppShellSwitchForTesting()
+  loadedAt = Date.now()
+  const { pathname, search } = new URL(address, 'https://llun.test')
+  vi.stubGlobal('location', { pathname, search, reload })
+  return mount()
 }
 
 // The worker finished staging the version the server runs now.
@@ -72,6 +83,7 @@ describe('useAppShellSwitch', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online)
     vi.mocked(isNewerAppShellStaged).mockReset().mockResolvedValue(false)
     vi.mocked(requestAppShellStaging).mockReset().mockResolvedValue(undefined)
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now() - loadedAt)
     reload.mockReset()
     sessionStorage.clear()
   })
@@ -111,6 +123,7 @@ describe('useAppShellSwitch', () => {
 
   it.each([
     'pointerdown',
+    'click',
     'touchstart',
     'keydown',
     'wheel',
@@ -162,15 +175,38 @@ describe('useAppShellSwitch', () => {
     release()
   })
 
-  it.each(['/app?share=share-1', '/app?new-post', '/drafts'])(
-    'does not switch when opened at %s',
-    async (address) => {
-      await open(address)
-      await stageNewVersion()
-      await advance(APP_SWITCH_OPENING_MS)
-      expect(reload).not.toHaveBeenCalled()
-    }
-  )
+  it('does not take coming back from a post for opening the app', async () => {
+    const { unmount } = await open()
+    window.dispatchEvent(new Event('pointerdown'))
+    unmount()
+    await advance(2_000)
+    await mount()
+    await stageNewVersion()
+    await advance(APP_SWITCH_OPENING_MS)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('does not take a shell first reached later through a link for one', async () => {
+    const { unmount } = await open()
+    unmount()
+    resetAppShellSwitchForTesting()
+    await advance(APP_SWITCH_OPENING_MS)
+    await mount()
+    await stageNewVersion()
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    '/app?share=share-1',
+    '/app?shareUnavailable=1',
+    '/app?new-post',
+    '/drafts'
+  ])('does not switch when opened at %s', async (address) => {
+    await open(address)
+    await stageNewVersion()
+    await advance(APP_SWITCH_OPENING_MS)
+    expect(reload).not.toHaveBeenCalled()
+  })
 
   it.each([
     ['an open dialog', '<div role="dialog"></div>'],
@@ -194,14 +230,12 @@ describe('useAppShellSwitch', () => {
   })
 
   it('switches at most once in ten minutes', async () => {
-    const first = await open()
+    await open()
     await stageNewVersion()
-    first.unmount()
     await open()
     await advance(APP_SWITCH_OPENING_MS)
     expect(reload).toHaveBeenCalledTimes(1)
 
-    cleanup()
     await advance(10 * 60 * 1000)
     await open()
     expect(reload).toHaveBeenCalledTimes(2)

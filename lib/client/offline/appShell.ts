@@ -46,15 +46,18 @@ const getBuildAssets = (page: Document): string[] =>
  */
 export const isNewerAppShellStaged = async (): Promise<boolean> => {
   try {
-    const shells = (await caches.keys()).filter((name) =>
+    const names = (await caches.keys()).filter((name) =>
       name.startsWith(SHELL_CACHE_PREFIX)
     )
-    if (shells.length !== 1) return false
     // Not `caches.open`, which would create a cache deleted since.
-    const staged = await caches.match('/app', { cacheName: shells[0] })
-    if (!staged) return false
+    const shells = (
+      await Promise.all(
+        names.map((cacheName) => caches.match('/app', { cacheName }))
+      )
+    ).filter((shell) => shell !== undefined)
+    if (shells.length !== 1) return false
     const stagedPage = new DOMParser().parseFromString(
-      await staged.text(),
+      await shells[0].text(),
       'text/html'
     )
     const running = new Set(getBuildAssets(document))

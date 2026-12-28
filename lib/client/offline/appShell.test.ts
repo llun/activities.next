@@ -74,8 +74,10 @@ describe('isNewerAppShellStaged', () => {
   const stubCaches = (shells: Record<string, string>) =>
     vi.stubGlobal('caches', {
       keys: async () => ['activities-media-v1', ...Object.keys(shells)],
-      match: async (_url: string, { cacheName }: { cacheName: string }) =>
-        shells[cacheName] ? new Response(shells[cacheName]) : undefined
+      match: async (url: string, { cacheName }: { cacheName: string }) =>
+        url === '/app' && shells[cacheName] !== undefined
+          ? new Response(shells[cacheName])
+          : undefined
     })
 
   beforeEach(() => {
@@ -110,6 +112,19 @@ describe('isNewerAppShellStaged', () => {
       'activities-shell-b': shell('main-a.js', 'app-b.js')
     })
     await expect(isNewerAppShellStaged()).resolves.toBe(false)
+  })
+
+  it('looks past a shell cache that holds no page', async () => {
+    const shells: Record<string, string> = {
+      'activities-shell-b': shell('main-a.js', 'app-b.js')
+    }
+    stubCaches(shells)
+    const { match } = caches
+    vi.stubGlobal('caches', {
+      keys: async () => ['activities-shell-a', 'activities-shell-b'],
+      match
+    })
+    await expect(isNewerAppShellStaged()).resolves.toBe(true)
   })
 
   it('is false with no shell, an empty one, or no Cache Storage', async () => {
