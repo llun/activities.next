@@ -26,6 +26,7 @@ import {
   GalleryLifeListEntry,
   GalleryLifeListFilter,
   GalleryLifeListFilters,
+  GalleryLifeListPhoto,
   GalleryLifeListResponse,
   GalleryMapResponse,
   GalleryMediaIdsResponse,
@@ -39,12 +40,17 @@ import {
   toUtcDay
 } from '@/lib/services/gallery/galleryEntities'
 import {
+  getSmallPictureUrl,
+  isCoveredAttachment
+} from '@/lib/services/gallery/galleryPicture'
+import {
   GalleryPlaceSettings,
   GalleryProjectionViewer,
   getGalleryGearIdsToResolve,
   toGalleryItemEntity,
   toGalleryMapPoint,
-  toGalleryProjectionViewer
+  toGalleryProjectionViewer,
+  toGalleryRowAttachment
 } from '@/lib/services/gallery/galleryProjection'
 import { getLifeListSpeciesPaths } from '@/lib/services/gallery/gallerySpecies'
 import {
@@ -1078,20 +1084,64 @@ interface GetGalleryLifeListParams extends GalleryQueryBase {
   // Narrows the list to a year and/or a country and adds `filters` (the
   // owner's page). Left out, the response is the plain whole list.
   filter?: GalleryLifeListFilter
+  owner: { id: string; sensitizedAt?: number | null }
+  // Adds `firstPhoto` to each entry, read for all rows at once.
+  withFirstPhotos?: boolean
 }
 
-export const getGalleryLifeList = async (
-  params: GetGalleryLifeListParams
-): Promise<GalleryLifeListResponse> => {
+export const getGalleryLifeList = async ({
+  withFirstPhotos = false,
+  ...params
+}: GetGalleryLifeListParams): Promise<GalleryLifeListResponse> => {
   const list = await buildGalleryLifeList(params)
+  const photos = withFirstPhotos
+    ? await getFirstPhotos(params, list.entries)
+    : null
   return {
     ...list,
-    // Which photo was the first sighting stays on the server: posts ask for
+    // The media id of the first sighting stays on the server: posts ask for
     // their own photos' tags (`getGalleryLifers`).
-    entries: list.entries.map(
-      ({ firstMediaId: _firstMediaId, ...entry }) => entry
+    entries: list.entries.map(({ firstMediaId, ...entry }) =>
+      photos
+        ? {
+            ...entry,
+            firstPhoto: (firstMediaId && photos.get(firstMediaId)) || null
+          }
+        : entry
     )
   }
+}
+
+/**
+ * The first-sighting pictures of a life list by media id, read in one go
+ * through the same audience the list was built for. A photo that must not be
+ * shown bare is left out, for the owner too, and reads the same as one that has
+ * no picture.
+ */
+const getFirstPhotos = async (
+  { database, owner, audience }: GetGalleryLifeListParams,
+  entries: readonly GalleryLifeListEntry[]
+): Promise<Map<string, GalleryLifeListPhoto>> => {
+  const mediaIds = entries.flatMap(({ firstMediaId }) => firstMediaId ?? [])
+  // A moderator marked everything this account posts as sensitive.
+  if (mediaIds.length === 0 || owner.sensitizedAt) return new Map()
+  const rows = await database.getGalleryMediaByIds({
+    actorId: owner.id,
+    audience,
+    mediaIds
+  })
+  const photos = new Map<string, GalleryLifeListPhoto>()
+  for (const row of rows) {
+    const attachment = toGalleryRowAttachment(row)
+    const url = getSmallPictureUrl(attachment)
+    if (!url || isCoveredAttachment(attachment)) continue
+    photos.set(row.media.id, {
+      url,
+      alt: attachment.name?.trim() || null,
+      ...(attachment.focus ? { focus: attachment.focus } : {})
+    })
+  }
+  return photos
 }
 
 /**

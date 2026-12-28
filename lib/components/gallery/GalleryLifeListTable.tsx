@@ -3,6 +3,7 @@
 import {
   ChevronRight,
   CircleHelp,
+  Image as ImageIcon,
   Images,
   Layers,
   ListChecks,
@@ -26,6 +27,7 @@ import type {
   GalleryLifeListResponse
 } from '@/lib/services/gallery/galleryEntities'
 import type { MediaSubjectCategory } from '@/lib/types/database/gallery'
+import { focalPointToCssObjectPosition } from '@/lib/utils/focalPoint'
 
 interface Props {
   data: GalleryLifeListResponse
@@ -39,6 +41,34 @@ interface Props {
   /** Filter in place (profile tab). */
   onSelectSubject?: (key: string, label: string) => void
 }
+
+/**
+ * The first sighting's photo, 44px square. One look for every row without a
+ * picture, whatever the reason: none was stored, or it is not one to show.
+ */
+const FirstPhoto: FC<{ entry: GalleryLifeListEntry; name: string }> = ({
+  entry,
+  name
+}) => (
+  <span className="bg-muted text-muted-foreground flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-none">
+    {entry.firstPhoto ? (
+      <img
+        src={entry.firstPhoto.url}
+        alt={entry.firstPhoto.alt ?? `Photo of ${name}`}
+        width={44}
+        height={44}
+        loading="lazy"
+        decoding="async"
+        className="size-full object-cover"
+        style={{
+          objectPosition: focalPointToCssObjectPosition(entry.firstPhoto.focus)
+        }}
+      />
+    ) : (
+      <ImageIcon className="size-4" aria-hidden="true" />
+    )}
+  </span>
+)
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
@@ -205,56 +235,63 @@ export const GalleryLifeListTable: FC<Props> = ({
                     )}
                   </td>
                   <td className="px-3 py-2 font-medium">
-                    {linkSubjects ? (
-                      <Link
-                        href={getGallerySubjectHref(entry.key)}
-                        prefetch={false}
-                        className={STRETCHED}
-                      >
-                        {name}
-                      </Link>
-                    ) : speciesHref ? (
-                      <Link
-                        href={speciesHref}
-                        prefetch={false}
-                        className={STRETCHED}
-                      >
-                        {name}
-                      </Link>
-                    ) : onSelectSubject ? (
-                      <button
-                        type="button"
-                        className={`text-left font-medium ${STRETCHED}`}
-                        onClick={() => onSelectSubject(entry.key, name)}
-                      >
-                        {name}
-                      </button>
-                    ) : (
-                      name
-                    )}
-                    {level !== 'species' ? (
-                      <Badge className="ml-2">{rankLabel}</Badge>
-                    ) : entry.isNew ? (
-                      <Badge tone="primary" className="ml-2">
-                        New
-                      </Badge>
-                    ) : null}
-                    {/* The Scientific name, First seen and Where columns are
+                    <div className="flex items-center gap-3">
+                      <FirstPhoto entry={entry} name={name} />
+                      <div className="min-w-0">
+                        {linkSubjects ? (
+                          <Link
+                            href={getGallerySubjectHref(entry.key)}
+                            prefetch={false}
+                            className={STRETCHED}
+                          >
+                            {name}
+                          </Link>
+                        ) : speciesHref ? (
+                          <Link
+                            href={speciesHref}
+                            prefetch={false}
+                            className={STRETCHED}
+                          >
+                            {name}
+                          </Link>
+                        ) : onSelectSubject ? (
+                          <button
+                            type="button"
+                            className={`text-left font-medium ${STRETCHED}`}
+                            onClick={() => onSelectSubject(entry.key, name)}
+                          >
+                            {name}
+                          </button>
+                        ) : (
+                          name
+                        )}
+                        {level !== 'species' ? (
+                          <Badge className="ml-2">{rankLabel}</Badge>
+                        ) : entry.isNew ? (
+                          <Badge tone="primary" className="ml-2">
+                            New
+                          </Badge>
+                        ) : null}
+                        {/* The Scientific name, First seen and Where columns are
                         hidden below `sm`, so the scientific name, the date
                         and place sit under the name and Photos stays on
                         screen. */}
-                    {entry.name && entry.scientificName ? (
-                      <span className="text-muted-foreground block text-xs font-normal italic sm:hidden">
-                        {entry.scientificName}
-                      </span>
-                    ) : null}
-                    <span className="text-muted-foreground block text-xs font-normal sm:hidden">
-                      First seen{' '}
-                      <span className="font-mono tabular-nums">
-                        {formatGalleryDate(entry.firstSeenAt)}
-                      </span>
-                      {entry.firstPlaceName ? ` · ${entry.firstPlaceName}` : ''}
-                    </span>
+                        {entry.name && entry.scientificName ? (
+                          <span className="text-muted-foreground block text-xs font-normal italic sm:hidden">
+                            {entry.scientificName}
+                          </span>
+                        ) : null}
+                        <span className="text-muted-foreground block text-xs font-normal sm:hidden">
+                          First seen{' '}
+                          <span className="font-mono tabular-nums">
+                            {formatGalleryDate(entry.firstSeenAt)}
+                          </span>
+                          {entry.firstPlaceName
+                            ? ` · ${entry.firstPlaceName}`
+                            : ''}
+                        </span>
+                      </div>
+                    </div>
                   </td>
                   <td className="text-muted-foreground hidden px-3 py-2 italic sm:table-cell">
                     {entry.name ? (entry.scientificName ?? '') : ''}

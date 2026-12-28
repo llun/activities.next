@@ -295,12 +295,25 @@ export interface GallerySubjectsResponse {
   truncated: boolean
 }
 
+/** The picture a life list row shows: the subject's first sighting. */
+export interface GalleryLifeListPhoto {
+  url: string
+  // The photo's own description, or null when it has none.
+  alt: string | null
+  focus?: { x: number; y: number } | null
+}
+
 export type GalleryLifeListEntry = Omit<GallerySubjectEntry, 'cover'> & {
   taxonRank?: string | null
   identificationLevel?: 'species' | 'group' | 'unknown'
   coverMediaId: string
   // Server only (`getGalleryLifers`): the photo of the first sighting.
   firstMediaId?: string | null
+  // Only on a list asked for with `withFirstPhotos`: the photo of the first
+  // sighting the viewer may see, or null when there is no picture to show
+  // without a cover (sensitive, behind a content warning, a video with no
+  // thumbnail).
+  firstPhoto?: GalleryLifeListPhoto | null
   // The place name of the earliest photo that has one the viewer is shown.
   firstPlaceName: string | null
   // The country code of the earliest photo that has one the viewer is shown.

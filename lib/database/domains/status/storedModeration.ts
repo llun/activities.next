@@ -33,6 +33,22 @@ export const storedBlueskyLabels = (
   return labels
 }
 
+/**
+ * Whether a stored post has a content warning. Never throws: content that
+ * cannot be read counts as one, so what leaves such posts out fails closed.
+ */
+export const hasStoredContentWarning = (content: unknown): boolean => {
+  if (content === null || content === undefined) return false
+  try {
+    const summary = getCompatibleJSON<{ summary?: unknown }>(
+      content as string | Record<string, unknown>
+    )?.summary
+    return typeof summary === 'string' && summary.trim() !== ''
+  } catch {
+    return true
+  }
+}
+
 export interface StoredPostModerationInputs {
   statusSensitive: boolean
   statusBlueskyLabels?: BlueskyLabel[]

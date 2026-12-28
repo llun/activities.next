@@ -74,7 +74,12 @@ export const GET = traceApiRoute(
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
-        data: await getGalleryLifeList({ database, owner, audience })
+        data: await getGalleryLifeList({
+          database,
+          owner,
+          audience,
+          withFirstPhotos: true
+        })
       })
     },
     // `matchMode: 'any'` because a token may legally hold `read:statuses`
