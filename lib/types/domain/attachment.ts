@@ -70,6 +70,10 @@ export const Attachment = z.object({
   // Gallery) so the client decides covers per viewer. Never set on a status's
   // own attachments; the Mastodon and ActivityPub serialisers leave them out.
   statusSensitive: z.boolean().optional(),
+  // Gallery reads only, and only when true: the post has a content warning.
+  // Read by what never covers a photo but leaves it out (link previews, the life
+  // list).
+  statusHasContentWarning: z.boolean().optional(),
   statusBlueskyLabels: BlueskyLabelSchema.array().optional(),
 
   createdAt: z.number(),

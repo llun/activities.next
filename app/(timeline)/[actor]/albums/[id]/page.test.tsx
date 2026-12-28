@@ -11,6 +11,7 @@ import { Actor } from '@/lib/types/domain/actor'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
 import { PublicGalleryAlbumView } from './PublicGalleryAlbumView'
+import { UNAVAILABLE_ALBUM_METADATA } from './galleryAlbumMetadata'
 import Page, { generateMetadata } from './page'
 
 let mockDatabase:
@@ -332,6 +333,33 @@ describe('public album page', () => {
 
   describe('the link preview', () => {
     const metadata = (id: string) => generateMetadata(params(id))
+
+    it.each([
+      {
+        description: 'suspended',
+        set: (on: boolean) =>
+          database.setActorSuspended({
+            actorId: matrix.ownerId,
+            suspended: on
+          })
+      },
+      {
+        description: 'disabled',
+        set: async (on: boolean) => {
+          const actor = await database.getActorFromId({ id: matrix.ownerId })
+          await database.setAccountDisabled({
+            accountId: actor!.account!.id,
+            disabled: on
+          })
+        }
+      }
+    ])('has no card for a $description owner', async ({ set }) => {
+      await set(true)
+      const result = await metadata(matrix.albums.mixed)
+      await set(false)
+      expect(result).toEqual(UNAVAILABLE_ALBUM_METADATA)
+      expect((await metadata(matrix.albums.mixed)).openGraph).toBeDefined()
+    })
 
     it('is the logged-out album, whoever is looking', async () => {
       const results: unknown[] = []

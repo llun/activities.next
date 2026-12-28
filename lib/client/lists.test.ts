@@ -6,6 +6,8 @@ import {
   addListAccounts,
   createList,
   deleteList,
+  getAccountLists,
+  getLists,
   listRequestBody,
   mutateListAccounts,
   removeListAccounts,
@@ -50,6 +52,26 @@ describe('client lists module', () => {
         title: 'Friends',
         exclusive: false
       })
+    })
+  })
+
+  describe('getLists and getAccountLists', () => {
+    it.each([
+      { description: 'all lists', read: getLists, path: '/api/v1/lists' },
+      {
+        description: 'the lists that hold an account',
+        read: () => getAccountLists('account:1'),
+        path: '/api/v1/accounts/account%3A1/lists'
+      }
+    ])('reads $description', async ({ read, path }) => {
+      fetchMock.mockResponseOnce(JSON.stringify([{ id: 'list-1' }]))
+      await expect(read()).resolves.toEqual([{ id: 'list-1' }])
+      expect(fetchMock.mock.calls[0][0]).toBe(path)
+    })
+
+    it('throws when the request fails, never answering "none"', async () => {
+      fetchMock.mockResponseOnce('{}', { status: 500 })
+      await expect(getLists()).rejects.toThrow('Failed to load lists')
     })
   })
 

@@ -51,24 +51,30 @@ vi.mock('./ProfileMoreMenu', () => ({
     targetName,
     feedUrl,
     canHideReposts,
+    canAddToFeed,
     reportForwardDomain,
     viewerActorId,
     blueskyHandle,
-    onReported
+    onReported,
+    onFeedsSaved
   }: {
     targetName: string
     feedUrl?: string | null
     canHideReposts: boolean
+    canAddToFeed: boolean
     reportForwardDomain?: string
     viewerActorId?: string
     blueskyHandle?: string
     onReported: (sent: { forwarded: boolean; toBluesky: boolean }) => void
+    onFeedsSaved: () => void
   }) => (
     <button
       type="button"
       data-testid="more-menu"
       data-feed-url={feedUrl ?? ''}
       data-can-hide-reposts={String(canHideReposts)}
+      data-can-add-to-feed={String(canAddToFeed)}
+      onDoubleClick={onFeedsSaved}
       data-forward-domain={reportForwardDomain}
       data-viewer={viewerActorId ?? ''}
       data-bluesky-handle={blueskyHandle ?? ''}
@@ -249,6 +255,10 @@ describe('ProfileRelationshipActions', () => {
     expect(screen.queryByTestId('bell')).not.toBeInTheDocument()
     expect(screen.getByTestId('more-menu')).toHaveAttribute(
       'data-can-hide-reposts',
+      'false'
+    )
+    expect(screen.getByTestId('more-menu')).toHaveAttribute(
+      'data-can-add-to-feed',
       'false'
     )
   })
@@ -473,6 +483,24 @@ describe('ProfileRelationshipActions messages and Report', () => {
         'Report sent. The moderators of your server will review it.'
       )
     ).toBeInTheDocument()
+  })
+
+  it('confirms custom feeds saved from the menu under the row', () => {
+    render(
+      <ProfileRelationshipActions
+        targetActorId="https://example.test/users/maya"
+        targetHandle="maya@example.test"
+        targetName="Maya"
+        isLoggedIn
+        relationship={relationship()}
+      />
+    )
+    expect(screen.getByTestId('more-menu')).toHaveAttribute(
+      'data-can-add-to-feed',
+      'true'
+    )
+    fireEvent.doubleClick(screen.getByTestId('more-menu'))
+    expect(screen.getByText('Custom feeds saved.')).toBeInTheDocument()
   })
 
   it('says where copies of a report went', () => {

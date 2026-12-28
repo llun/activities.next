@@ -315,6 +315,30 @@ describe('ActorSwitcher', () => {
       })
     })
 
+    it('opens the list after a switch on a page only the old profile has', async () => {
+      const assign = vi.fn()
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: {
+          ...originalLocation,
+          pathname: '/feeds/alices-feed',
+          assign,
+          reload: vi.fn()
+        }
+      })
+      render(<ActorSwitcher currentActor={alice} actors={[alice, bob]} />)
+      vi.mocked(switchActor).mockResolvedValue(true)
+      fireEvent.keyDown(
+        screen.getByRole('button', { name: 'Account menu for Alice' }),
+        { key: 'ArrowDown' }
+      )
+      await screen.findByRole('menu')
+      fireEvent.click(screen.getByText('Bob'))
+
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/feeds'))
+      expect(window.location.reload).not.toHaveBeenCalled()
+    })
+
     describe('with unsaved Edit profile changes', () => {
       const pickBob = async () => {
         render(<ActorSwitcher currentActor={alice} actors={[alice, bob]} />)

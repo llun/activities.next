@@ -45,7 +45,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
     database,
     owner: actor,
     audience: OWNER_GALLERY_AUDIENCE,
-    filter
+    filter,
+    withFirstPhotos: true
   })
 
   // A year or country with no sighting (an old link, a deleted photo) is not

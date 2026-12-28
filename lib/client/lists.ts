@@ -21,6 +21,21 @@ export const listRequestBody = ({
   ...(exclusive !== undefined ? { exclusive } : {})
 })
 
+// Both throw on a failed request: an empty answer means there are none.
+const readLists = async (path: string): Promise<ListEntity[]> => {
+  const response = await fetch(path, {
+    headers: { Accept: 'application/json' }
+  })
+  if (!response.ok) throw new Error('Failed to load lists')
+  return (await response.json()) as ListEntity[]
+}
+
+export const getLists = () => readLists('/api/v1/lists')
+
+/** The viewer's lists that hold the account, by its Mastodon Account id. */
+export const getAccountLists = (accountId: string) =>
+  readLists(`/api/v1/accounts/${encodeURIComponent(accountId)}/lists`)
+
 export const createList = async (
   params: ListParams
 ): Promise<ListEntity | null> => {

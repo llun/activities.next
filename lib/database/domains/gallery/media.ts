@@ -42,7 +42,10 @@ import {
   toMediaRowId
 } from '@/lib/database/domains/media/rows'
 import type { Media } from '@/lib/database/domains/media/types'
-import { storedPostModerationInputs } from '@/lib/database/domains/status/storedModeration'
+import {
+  hasStoredContentWarning,
+  storedPostModerationInputs
+} from '@/lib/database/domains/status/storedModeration'
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import { timestampValue } from '@/lib/database/kysely/dialect'
 import { chunkArray, getWhereInBatchSize } from '@/lib/database/kysely/inList'
@@ -140,7 +143,10 @@ const pickAttachments = async (
           content: row.galleryStatusContent,
           network: row.galleryStatusNetwork,
           blueskyLabels: row.galleryStatusBlueskyLabels
-        })
+        }),
+        ...(hasStoredContentWarning(row.galleryStatusContent)
+          ? { statusHasContentWarning: true }
+          : {})
       }
       const mediaId = String(row.galleryMediaId)
       const current = picked.get(mediaId)

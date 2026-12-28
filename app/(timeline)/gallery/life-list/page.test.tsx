@@ -76,6 +76,7 @@ describe('gallery/life-list page', () => {
       database,
       owner: actor,
       audience: OWNER_GALLERY_AUDIENCE,
+      withFirstPhotos: true,
       filter: { year: 2026, country: 'GB' }
     })
     expect(redirect).not.toHaveBeenCalled()

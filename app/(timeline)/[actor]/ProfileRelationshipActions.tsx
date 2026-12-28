@@ -9,6 +9,7 @@ import { BlockAction } from '@/lib/components/block-action/block-action'
 import { FollowAction } from '@/lib/components/follow-action/follow-action'
 import { OFFLINE_MESSAGE } from '@/lib/components/posts/actions/actionButtonShared'
 import type { LocalSignIn } from '@/lib/components/remote-follow/remote-follow-dialog'
+import { RssLink } from '@/lib/components/rss-link'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
@@ -18,7 +19,6 @@ import { isBlockedRelationship } from '@/lib/utils/isBlockedRelationship'
 
 import { ProfileMoreMenu } from './ProfileMoreMenu'
 import { ProfilePostAlertsButton } from './ProfilePostAlertsButton'
-import { ProfileRssLink } from './ProfileRssLink'
 
 // Only a signed-out visitor sees it, so it stays out of the profile's
 // first-load bundle (still server-rendered for that visitor).
@@ -60,6 +60,8 @@ interface ProfileRelationshipActionsProps {
    * ending the row; a signed-in one finds it in the ⋯ menu.
    */
   feedUrl?: string | null
+  /** The profile's fitness feed, in the ⋯ menu under the RSS feed. */
+  fitnessFeedUrl?: string | null
   /**
    * The signed-in actor: Mute, Block and Report of a Bluesky account say
    * whether they reach Bluesky from the actor's linked account.
@@ -81,8 +83,8 @@ const FollowTurnedOff: FC = () => (
 const FOLLOW_UNAVAILABLE_REASON_ID = 'follow-unavailable-reason'
 
 // The controls on someone else's profile: Follow (or Following), the post
-// alerts bell while following, and a ⋯ menu with Hide reposts, the RSS feed,
-// Mute, Block and Report. One line at every width, so a phone never wraps it.
+// alerts bell while following, and a ⋯ menu with Hide reposts, Add to custom
+// feed, the RSS feeds, Mute, Block and Report. One line at every width, so a phone never wraps it.
 export const ProfileRelationshipActions: FC<
   ProfileRelationshipActionsProps
 > = ({
@@ -97,6 +99,7 @@ export const ProfileRelationshipActions: FC<
   followDisabledReason,
   reportForwardDomain,
   feedUrl,
+  fitnessFeedUrl,
   viewerActorId
 }) => {
   // The row's own copy of the relationship, so the bell, the menu and Follow
@@ -171,7 +174,7 @@ export const ProfileRelationshipActions: FC<
             localSignIn={localSignIn}
           />
         )}
-        {feedUrl ? <ProfileRssLink href={feedUrl} /> : null}
+        {feedUrl ? <RssLink href={feedUrl} /> : null}
       </div>
     )
   }
@@ -240,12 +243,18 @@ export const ProfileRelationshipActions: FC<
           targetName={name}
           relationship={relationship}
           feedUrl={feedUrl}
+          fitnessFeedUrl={fitnessFeedUrl}
           canHideReposts={!bluesky}
+          // A Bluesky account's posts are synced into Timeline alone.
+          canAddToFeed={!bluesky}
           reportForwardDomain={reportForwardDomain}
           viewerActorId={viewerActorId}
           blueskyHandle={blueskyHandle}
           onChange={setRelationship}
           onError={showError}
+          onFeedsSaved={() =>
+            setNotice({ tone: 'success', title: 'Custom feeds saved.' })
+          }
           onReported={({ forwarded, toBluesky }) =>
             setNotice({
               tone: 'success',

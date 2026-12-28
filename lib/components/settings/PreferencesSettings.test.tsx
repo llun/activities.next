@@ -161,7 +161,7 @@ describe('PreferencesSettings', () => {
     expect(screen.getByTestId('context-val').textContent).toBe('true')
   })
 
-  it('shows the Home and count switches with Mastodon’s defaults and saves them', async () => {
+  it('shows the Timeline and count switches with Mastodon’s defaults and saves them', async () => {
     const Consumer = () => {
       const { showCounts } = usePlaybackPreferences()
       return <div data-testid="counts-val">{String(showCounts)}</div>
@@ -173,15 +173,15 @@ describe('PreferencesSettings', () => {
       </PlaybackPreferencesProvider>
     )
 
-    expect(screen.getByLabelText('Show my own posts in Home')).toBeChecked()
+    expect(screen.getByLabelText('Show my own posts in Timeline')).toBeChecked()
     expect(
-      screen.getByLabelText('Show my own reposts in Home')
+      screen.getByLabelText('Show my own reposts in Timeline')
     ).not.toBeChecked()
     expect(
       screen.getByLabelText('Show interaction counts in feeds')
     ).toBeChecked()
 
-    fireEvent.click(screen.getByLabelText('Show my own reposts in Home'))
+    fireEvent.click(screen.getByLabelText('Show my own reposts in Timeline'))
     fireEvent.click(screen.getByLabelText('Show interaction counts in feeds'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
