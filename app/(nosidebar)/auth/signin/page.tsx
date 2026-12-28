@@ -18,6 +18,8 @@ import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
+import { getReturnPath } from '@/lib/utils/getReturnPath'
+import { signUpHref } from '@/lib/utils/signInHref'
 import { Booleanish } from '@/lib/utils/zodBooleanish'
 
 import { CredentialForm } from './CredentialForm'
@@ -122,7 +124,10 @@ const Page: FC<Props> = async ({ searchParams }) => {
   const signUpLine = registrationOpen ? (
     <AuthCardFooter>
       Don&apos;t have an account?{' '}
-      <Link href="/auth/signup" className="text-primary-text hover:underline">
+      <Link
+        href={signUpHref(getReturnPath(params.get('redirectBack')))}
+        className="text-primary-text hover:underline"
+      >
         Create account
       </Link>
     </AuthCardFooter>

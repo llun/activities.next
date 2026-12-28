@@ -12,6 +12,8 @@ import {
 } from '@/app/(nosidebar)/AuthCard'
 import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getReturnPath } from '@/lib/utils/getReturnPath'
+import { signInHref, withRedirectBack } from '@/lib/utils/signInHref'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
@@ -22,9 +24,14 @@ export const metadata: Metadata = {
 // account cannot sign in until its link is opened, so say so, and offer to
 // send the email again. The address is not repeated here, so it never sits in
 // a URL.
-const Page: FC = async () => {
+interface Props {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
+const Page: FC<Props> = async ({ searchParams }) => {
+  const returnPath = getReturnPath((await searchParams).redirectBack)
   const session = await getServerAuthSession()
-  if (session?.user) return redirect('/')
+  if (session?.user) return redirect(returnPath ? signInHref(returnPath) : '/')
 
   return (
     <AuthCard
@@ -43,11 +50,11 @@ const Page: FC = async () => {
         </p>
       </AuthCardBody>
       <AuthCardActions>
-        <BackToSignInButton />
+        <BackToSignInButton returnPath={returnPath} />
         <AuthCardFooter>
           Didn&apos;t get it?{' '}
           <Link
-            href="/auth/confirmation/new"
+            href={withRedirectBack('/auth/confirmation/new', returnPath)}
             className="text-primary-text hover:underline"
           >
             Send it again

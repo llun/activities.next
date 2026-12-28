@@ -21,12 +21,16 @@ import {
   checkEmailConfirmationAccountRateLimit,
   checkEmailConfirmationIpRateLimit
 } from '@/lib/services/auth/routeRateLimits'
-import { isAccountConfirmationPending } from '@/lib/services/guards/accountState'
+import {
+  isAccountApprovalPending,
+  isAccountConfirmationPending
+} from '@/lib/services/guards/accountState'
 import {
   SMALL_REQUEST_BODY_MAX_BYTES,
   isRequestBodyTooLargeError,
   readRequestTextWithLimit
 } from '@/lib/utils/boundedRequestBody'
+import { getReturnPath } from '@/lib/utils/getReturnPath'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -44,7 +48,9 @@ import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 const ConfirmationEmailRequest = z.object({
   // Normalized to lowercase so the lookup matches the canonical stored email
   // however it was typed. See normalizeEmail.
-  email: z.string().trim().toLowerCase().email().max(255)
+  email: z.string().trim().toLowerCase().email().max(255),
+  // The page to come back to; anything `getReturnPath` refuses is dropped.
+  redirectBack: z.string().optional().catch(undefined)
 })
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.POST]
@@ -69,7 +75,11 @@ type PendingAccount = NonNullable<
   Awaited<ReturnType<Database['getAccountFromEmail']>>
 >
 
-const resend = async (database: Database, account: PendingAccount) => {
+const resend = async (
+  database: Database,
+  account: PendingAccount,
+  redirectBack: string | undefined
+) => {
   // A pending account always holds a code; this only narrows the type.
   const { verificationCode } = account
   if (!verificationCode) return
@@ -94,7 +104,11 @@ const resend = async (database: Database, account: PendingAccount) => {
       database,
       recipient: account.email,
       verificationCode,
-      actorDomain: actor?.domain ?? null
+      actorDomain: actor?.domain ?? null,
+      // As at sign-up: an account that has to pay goes to the pay page first.
+      returnPath: isAccountApprovalPending(account)
+        ? undefined
+        : getReturnPath(redirectBack)
     })
   } catch (error) {
     // Logged, not reported: the answer has already gone, and the person can
@@ -163,7 +177,7 @@ export const POST = traceApiRoute(
       // Everything past the lookup runs after the answer is sent, so a pending
       // account (a rate-limit write and a mail round trip) answers as fast as
       // an unknown address and the timing says nothing either.
-      after(() => resend(database, account))
+      after(() => resend(database, account, parsed.data.redirectBack))
     } catch (error) {
       logger.error(
         { err: toLoggableError(error) },

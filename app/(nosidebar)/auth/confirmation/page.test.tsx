@@ -96,6 +96,72 @@ describe('/auth/confirmation page', () => {
     expect(document.activeElement).toContainElement(screen.getByRole('status'))
   })
 
+  it('goes on to the shared post the account was made from', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+    verifyAccountMock.mockResolvedValue({ id: 'account-1' })
+    render(
+      await Page({
+        searchParams: Promise.resolve({
+          verificationCode: 'valid-code',
+          redirectBack: '/@ada@example.com/123'
+        })
+      })
+    )
+    fireEvent.click(confirmButton())
+
+    expect(
+      await screen.findByRole('link', { name: 'Continue to sign in' })
+    ).toHaveAttribute(
+      'href',
+      '/auth/signin?redirectBack=%2F%40ada%40example.com%2F123'
+    )
+  })
+
+  it('keeps the shared post for a refused code, on both ways on', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+    verifyAccountMock.mockResolvedValue(null)
+    render(
+      await Page({
+        searchParams: Promise.resolve({
+          verificationCode: 'used-code',
+          redirectBack: '/@ada/1'
+        })
+      })
+    )
+    fireEvent.click(confirmButton())
+
+    expect(
+      await screen.findByRole('link', { name: 'Send it again' })
+    ).toHaveAttribute(
+      'href',
+      '/auth/confirmation/new?redirectBack=%2F%40ada%2F1'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Back to sign in' })
+    ).toHaveAttribute('href', '/auth/signin?redirectBack=%2F%40ada%2F1')
+  })
+
+  it.each(['//evil.example', '/\\evil.example', '/api/x', '/auth/signin'])(
+    'ignores %j in the link',
+    async (redirectBack) => {
+      vi.mocked(getServerAuthSession).mockResolvedValue(null)
+      verifyAccountMock.mockResolvedValue({ id: 'account-1' })
+      render(
+        await Page({
+          searchParams: Promise.resolve({
+            verificationCode: 'valid-code',
+            redirectBack
+          })
+        })
+      )
+      fireEvent.click(confirmButton())
+
+      expect(
+        await screen.findByRole('link', { name: 'Continue to sign in' })
+      ).toHaveAttribute('href', '/auth/signin')
+    }
+  )
+
   it('offers a new link when the pressed code is not valid', async () => {
     vi.mocked(getServerAuthSession).mockResolvedValue(null)
     verifyAccountMock.mockResolvedValue(null)

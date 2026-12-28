@@ -1,6 +1,5 @@
-import Link from 'next/link'
-
 import { SignInLink } from '@/lib/components/auth/SignInLink'
+import { SignUpLink } from '@/lib/components/auth/SignUpLink'
 import { Logo } from '@/lib/components/layout/logo'
 import { Button } from '@/lib/components/ui/button'
 import { getDatabase } from '@/lib/database'
@@ -52,7 +51,7 @@ export const PublicTopBar = async () => {
           </Button>
           {registrationOpen && (
             <Button asChild size="sm">
-              <Link href="/auth/signup">Create account</Link>
+              <SignUpLink>Create account</SignUpLink>
             </Button>
           )}
         </div>

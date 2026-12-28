@@ -12,6 +12,7 @@ import { resolveDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { resolveSignUpDomain } from '@/lib/services/domains/signUpDomain'
 import { getSignUpWindowStart } from '@/lib/services/domains/signUpLimit'
 import { getLocalActorId } from '@/lib/utils/activitypubId'
+import { getReturnPath } from '@/lib/utils/getReturnPath'
 import { logger } from '@/lib/utils/logger'
 import { isEmailAllowed, normalizeEmail } from '@/lib/utils/normalizeEmail'
 import { normalizeUsername } from '@/lib/utils/normalizeUsername'
@@ -19,7 +20,14 @@ import { generateKeyPair } from '@/lib/utils/signature'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export type RegisterAccountResult =
-  | { type: 'success'; accountId: string; username: string; actorId: string }
+  | {
+      type: 'success'
+      accountId: string
+      username: string
+      actorId: string
+      /** Where to take the person once signed in; absent for Home. */
+      returnPath?: string
+    }
   | { type: 'registration_closed' }
   | { type: 'email_not_allowed' }
   // The domain has a terms of service or privacy policy and the person did
@@ -50,6 +58,12 @@ export interface RegisterAccountParams {
   agreement?: boolean
   /** How the person wants to pay, when the domain sells a plan. */
   billingInterval?: BillingInterval
+  /**
+   * The page the person signed up from, as they sent it. Checked here
+   * (`getReturnPath`) and dropped for an account that has to pay: its first
+   * page is Home, which leads to the pay page.
+   */
+  returnPath?: string
 }
 
 export const registerAccount = async ({
@@ -60,7 +74,8 @@ export const registerAccount = async ({
   name,
   host,
   agreement,
-  billingInterval
+  billingInterval,
+  returnPath: requestedReturnPath
 }: RegisterAccountParams): Promise<RegisterAccountResult> => {
   const config = getConfig()
   const signUpDomain = await resolveSignUpDomain(database, host ?? config.host)
@@ -126,6 +141,10 @@ export const registerAccount = async ({
     generateKeyPair(config.secretPhase),
     hashPassword(password)
   ])
+
+  const returnPath = signUpDomain.plan
+    ? undefined
+    : getReturnPath(requestedReturnPath)
 
   const verificationCode = config.email
     ? crypto.randomBytes(32).toString('base64url')
@@ -198,7 +217,8 @@ export const registerAccount = async ({
         database,
         recipient: email,
         verificationCode,
-        actorDomain: domain
+        actorDomain: domain,
+        returnPath
       })
     } catch (error) {
       logger.error(
@@ -214,5 +234,5 @@ export const registerAccount = async ({
   // the id OAuthGuard resolves the request actor from.
   const actorId = getLocalActorId({ domain, username })
 
-  return { type: 'success', accountId, username, actorId }
+  return { type: 'success', accountId, username, actorId, returnPath }
 }

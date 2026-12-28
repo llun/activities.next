@@ -34,6 +34,7 @@ import {
   apiResponse,
   defaultOptions
 } from '@/lib/utils/response'
+import { withRedirectBack } from '@/lib/utils/signInHref'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
@@ -435,7 +436,8 @@ export const POST = traceApiRoute(
       name: form.name,
       host,
       agreement: form.agreement,
-      billingInterval: form.billing_interval
+      billingInterval: form.billing_interval,
+      returnPath: form.redirectBack
     })
 
     // Defensive fallback: the early gate above normally prevents this branch
@@ -494,9 +496,12 @@ export const POST = traceApiRoute(
     // With email delivery the account waits for its confirmation link
     // (registerAccount just sent it), so the next page says to check email;
     // without it the account is ready, and sign-in says so.
-    const next = getConfig().email
-      ? '/auth/signup/check-email'
-      : '/auth/signin?signedUp=1'
+    const next = withRedirectBack(
+      getConfig().email
+        ? '/auth/signup/check-email'
+        : '/auth/signin?signedUp=1',
+      result.returnPath
+    )
     // The sign-up page's script asks for the page by name rather than
     // following a redirect: the redirect's absolute https URL fails to load
     // on an http origin (a dev server), which would report a created account

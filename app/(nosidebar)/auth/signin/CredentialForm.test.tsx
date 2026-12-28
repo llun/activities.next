@@ -179,6 +179,28 @@ describe('CredentialForm', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
+  it('asks for a confirmation link that comes back to the same page', async () => {
+    vi.mocked(useSearchParams).mockReturnValue(
+      new URLSearchParams({ redirectBack: '/@ada/1' }) as unknown as ReturnType<
+        typeof useSearchParams
+      >
+    )
+    vi.mocked(authClient.signIn.email).mockResolvedValue({
+      data: null,
+      error: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }
+    } as never)
+    render(<CredentialForm />)
+
+    await signIn('me@example.com', 'right')
+
+    expect(
+      await screen.findByRole('link', { name: 'send it again' })
+    ).toHaveAttribute(
+      'href',
+      '/auth/confirmation/new?redirectBack=%2F%40ada%2F1'
+    )
+  })
+
   it('drops the confirmation alert when a later try fails for another reason', async () => {
     vi.mocked(authClient.signIn.email)
       .mockResolvedValueOnce({

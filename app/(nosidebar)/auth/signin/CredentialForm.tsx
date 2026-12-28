@@ -10,7 +10,9 @@ import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import { authClient } from '@/lib/services/auth/auth-client'
+import { getReturnPath } from '@/lib/utils/getReturnPath'
 import { normalizeEmail } from '@/lib/utils/normalizeEmail'
+import { withRedirectBack } from '@/lib/utils/signInHref'
 
 import {
   resolveSignInRedirect,
@@ -202,7 +204,10 @@ export const CredentialForm: FC<Props> = ({ actions, notice }) => {
           <Alert title={EMAIL_NOT_VERIFIED_TITLE}>
             Open the link in the confirmation email, or{' '}
             <Link
-              href="/auth/confirmation/new"
+              href={withRedirectBack(
+                '/auth/confirmation/new',
+                getReturnPath(searchParams.get('redirectBack'))
+              )}
               className="text-primary-text underline"
             >
               send it again

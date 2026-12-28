@@ -1,10 +1,10 @@
 'use client'
 
-import Link from 'next/link'
 import { FC, FormEvent, useEffect, useRef, useState } from 'react'
 
 import { getRemoteFollowUrl } from '@/lib/client'
 import { SignInLink } from '@/lib/components/auth/SignInLink'
+import { SignUpLink } from '@/lib/components/auth/SignUpLink'
 import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
@@ -200,13 +200,12 @@ export const RemoteFollowDialog: FC<RemoteFollowDialogProps> = ({
                   {localSignIn.signUpOpen ? (
                     <>
                       {' · '}
-                      <Link
-                        href="/auth/signup"
+                      <SignUpLink
                         prefetch={false}
                         className="text-primary-text hover:underline"
                       >
                         Create account
-                      </Link>
+                      </SignUpLink>
                     </>
                   ) : null}
                 </p>

@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom'
 import { render, screen, within } from '@testing-library/react'
 
+import { onTestFinished } from 'vitest'
+
 import { MobileCompactHeader } from '@/lib/components/layout/mobile-compact-header'
 import { MobileNavigationTrigger } from '@/lib/components/layout/mobile-navigation-trigger'
 import { getDatabase } from '@/lib/database'
@@ -22,6 +24,12 @@ vi.mock('@/lib/services/domains/domainIdentity', () => ({
     name: 'Activities.next',
     isPaid: false
   }))
+}))
+
+const pathname = vi.hoisted(() => ({ current: '/' }))
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  usePathname: () => pathname.current
 }))
 
 vi.mock('./PublicTopBar', () => ({
@@ -113,6 +121,25 @@ describe('PublicTopBar', () => {
       screen.getByRole('link', { name: 'Sign in' }).parentElement
     ).toHaveClass('shrink-0')
     expect(screen.queryByText('Activities')).toBeNull()
+  })
+
+  it('comes back to a shared post from both CTAs', async () => {
+    pathname.current = '/@ada@example.com/123'
+    onTestFinished(() => {
+      pathname.current = '/'
+    })
+    mockRegistration(true)
+    const PublicTopBar = await loadPublicTopBar()
+    render(await PublicTopBar())
+
+    const back = 'redirectBack=%2F%40ada%40example.com%2F123'
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      `/auth/signin?${back}`
+    )
+    expect(
+      screen.getByRole('link', { name: 'Create account' })
+    ).toHaveAttribute('href', `/auth/signup?${back}`)
   })
 
   it('hides Create account while registration is closed', async () => {

@@ -9,6 +9,7 @@ import {
 } from '@/lib/services/email/layout/blocks'
 import { renderEmail } from '@/lib/services/email/layout/renderEmail'
 import { RenderedEmail } from '@/lib/services/email/types'
+import { withRedirectBack } from '@/lib/utils/signInHref'
 
 export interface VerifyEmailParams {
   recipientEmail: string
@@ -22,6 +23,8 @@ export interface VerifyEmailParams {
   domain?: string | null
   /** The visited or recipient domain's name and host; the primary's when omitted. */
   brand?: EmailBrand
+  /** The page to come back to once signed in, carried by the link. */
+  returnPath?: string
 }
 
 /**
@@ -33,7 +36,8 @@ export const buildVerifyEmail = ({
   recipientEmail,
   verificationCode,
   domain,
-  brand
+  brand,
+  returnPath
 }: VerifyEmailParams): RenderedEmail => {
   // The brand's domain wins; `domain` alone (no brand) keeps its own link and copy.
   const linkDomain = brand?.domain || domain
@@ -43,7 +47,10 @@ export const buildVerifyEmail = ({
   // https. The code is base64url, so encoding is a no-op today — it is here so
   // a future code format cannot silently produce a broken query string.
   const baseURL = linkDomain ? buildBaseURL(linkDomain) : getBaseURL()
-  const url = `${baseURL}/auth/confirmation?verificationCode=${encodeURIComponent(verificationCode)}`
+  const url = `${baseURL}${withRedirectBack(
+    `/auth/confirmation?verificationCode=${encodeURIComponent(verificationCode)}`,
+    returnPath
+  )}`
 
   return renderEmail({
     brand,

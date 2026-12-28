@@ -489,6 +489,45 @@ describe('POST /api/v1/accounts (web form / non-bearer)', () => {
     expect(await res.json()).toEqual({ next: '/auth/signin?signedUp=1' })
   })
 
+  it.each([
+    ['with email', true, '/auth/signup/check-email?redirectBack=%2F%40ada%2F1'],
+    [
+      'without email',
+      false,
+      '/auth/signin?signedUp=1&redirectBack=%2F%40ada%2F1'
+    ]
+  ])('keeps the page to come back to %s', async (_, email, next) => {
+    const config = vi.mocked(getConfig)()
+    vi.mocked(getConfig).mockReturnValue({
+      ...config,
+      email: email ? { type: 'smtp' } : undefined
+    } as ReturnType<typeof getConfig>)
+    onTestFinished(() => {
+      vi.mocked(getConfig).mockReturnValue(config)
+    })
+    vi.mocked(registerAccount).mockResolvedValueOnce({
+      type: 'success',
+      accountId: 'new-account-id',
+      username: 'alice',
+      actorId: 'https://llun.test/users/alice',
+      returnPath: '/@ada/1'
+    })
+    const req = new NextRequest('http://localhost/api/v1/accounts', {
+      method: 'POST',
+      body: 'username=alice&email=alice@example.com&password=password123&redirectBack=%2F%40ada%2F1',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'text/html',
+        'X-Sign-Up-Form': '1'
+      }
+    })
+    const res = await POST(req, { params: Promise.resolve({}) })
+    expect(await res.json()).toEqual({ next })
+    expect(vi.mocked(registerAccount).mock.lastCall?.[0].returnPath).toBe(
+      '/@ada/1'
+    )
+  })
+
   const AGREEMENT_REQUIRED = {
     error: 'Validation failed: Agreement must be accepted',
     details: {

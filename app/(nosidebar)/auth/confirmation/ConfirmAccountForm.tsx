@@ -11,6 +11,7 @@ import {
 } from '@/app/(nosidebar)/AuthCard'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
+import { signInHref, withRedirectBack } from '@/lib/utils/signInHref'
 
 import { ConfirmAccountState, confirmAccount } from './actions'
 
@@ -20,7 +21,10 @@ const INITIAL: ConfirmAccountState = { status: 'idle' }
  * The card's body and actions when the link carried no usable code. At page
  * load it is content to read (`live` off); as the answer to a press it speaks.
  */
-export const InvalidCode: FC<{ live?: boolean }> = ({ live = false }) => (
+export const InvalidCode: FC<{ live?: boolean; returnPath?: string }> = ({
+  live = false,
+  returnPath
+}) => (
   <>
     <AuthCardBody>
       <Alert live={live} title="This link doesn't work">
@@ -29,10 +33,10 @@ export const InvalidCode: FC<{ live?: boolean }> = ({ live = false }) => (
       </Alert>
     </AuthCardBody>
     <AuthCardActions>
-      <BackToSignInButton />
+      <BackToSignInButton returnPath={returnPath} />
       <AuthCardFooter>
         <Link
-          href="/auth/confirmation/new"
+          href={withRedirectBack('/auth/confirmation/new', returnPath)}
           className="text-primary-text hover:underline"
         >
           Send it again
@@ -58,15 +62,17 @@ const PressResult: FC<{ children: ReactNode }> = ({ children }) => {
 
 // One button that confirms the account. The code arrives in the link and goes
 // back in the form's POST, so only a person's press uses it up.
-export const ConfirmAccountForm: FC<{ verificationCode: string }> = ({
-  verificationCode
-}) => {
+export const ConfirmAccountForm: FC<{
+  verificationCode: string
+  /** The page to open once signed in (see `getReturnPath`). */
+  returnPath?: string
+}> = ({ verificationCode, returnPath }) => {
   const [state, formAction, isPending] = useActionState(confirmAccount, INITIAL)
 
   if (state.status === 'invalid') {
     return (
       <PressResult>
-        <InvalidCode live />
+        <InvalidCode live returnPath={returnPath} />
       </PressResult>
     )
   }
@@ -81,7 +87,7 @@ export const ConfirmAccountForm: FC<{ verificationCode: string }> = ({
         </AuthCardBody>
         <AuthCardActions>
           <Button asChild className="w-full">
-            <Link href="/auth/signin">Continue to sign in</Link>
+            <Link href={signInHref(returnPath)}>Continue to sign in</Link>
           </Button>
         </AuthCardActions>
       </PressResult>

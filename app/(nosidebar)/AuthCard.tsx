@@ -5,6 +5,7 @@ import { FC, ReactNode } from 'react'
 import { Frame } from '@/lib/components/surface/Frame'
 import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
+import { signInHref } from '@/lib/utils/signInHref'
 
 interface Props {
   /** The page's one h1: sentence case, saying what this screen is for. */
@@ -124,9 +125,12 @@ export const AuthCardFooter: FC<{ children: ReactNode }> = ({ children }) => (
 /**
  * The one way back to the sign-in page from an auth card: a full-width outline
  * button in the card's action band, the same on every page that offers it.
+ * `returnPath` (already read through `getReturnPath`) is kept for afterwards.
  */
-export const BackToSignInButton: FC = () => (
+export const BackToSignInButton: FC<{ returnPath?: string }> = ({
+  returnPath
+}) => (
   <Button asChild variant="outline" className="w-full">
-    <Link href="/auth/signin">Back to sign in</Link>
+    <Link href={signInHref(returnPath)}>Back to sign in</Link>
   </Button>
 )
