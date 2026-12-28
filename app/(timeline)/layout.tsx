@@ -29,6 +29,8 @@ import { isPausedAccess } from '@/lib/services/billing/access'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
+import { getDomainOwnName } from '@/lib/services/domains/domainDisplayName'
+import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
 import { capToPlan } from '@/lib/services/medias/uploadSizeLimit'
 import { MAX_UNREAD_COUNT } from '@/lib/services/notifications/unreadCountLimit'
@@ -204,6 +206,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   // The New post composer opens from every page, so it needs what Timeline's
   // top composer gets from the home page.
   const { host, mediaStorage } = getConfig()
+  const domainName = getDomainOwnName(await getVisitedDomainIdentity())
 
   const formattedLists = lists.map((list) => ({
     id: list.id,
@@ -259,6 +262,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                           isAdmin={isAdmin}
                           lists={formattedLists}
                           features={features}
+                          domainName={domainName}
                         />
                         <MobileNav
                           user={user}
@@ -271,6 +275,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                           isAdmin={isAdmin}
                           lists={formattedLists}
                           features={features}
+                          domainName={domainName}
                         />
                       </UnreadCountProvider>
                       <main

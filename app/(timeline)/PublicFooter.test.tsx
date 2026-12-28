@@ -54,6 +54,27 @@ describe('PublicFooter', () => {
     expect(screen.getByRole('link', { name: 'Source' })).toBeInTheDocument()
   })
 
+  it('says whose server it is on a domain with its own name', async () => {
+    await renderFooter({})
+
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+      'Run Club runs on Activities'
+    )
+    expect(screen.queryByText(/self-hosted/)).toBeNull()
+  })
+
+  it.each(['Activities.next', 'Activities', ''])(
+    'says what the server is while nobody named it (%j)',
+    async (name) => {
+      await renderFooter({ name })
+
+      expect(screen.getByRole('contentinfo')).toHaveTextContent(
+        'Activities — a self-hosted social + fitness server on the Fediverse.'
+      )
+      expect(screen.queryByText(/runs on/)).toBeNull()
+    }
+  )
+
   it('links only the document that is set', async () => {
     await renderFooter({ privacyPolicy: policy })
 

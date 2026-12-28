@@ -113,6 +113,8 @@ export interface SidebarProps {
   isAdmin?: boolean
   lists?: UserList[]
   features?: Partial<NavFeatureFlags>
+  /** The visited domain's own name, beside the logo (see `Logo`). */
+  domainName?: string | null
   isLoading?: boolean
 }
 
@@ -275,6 +277,7 @@ export function Sidebar({
   isAdmin = false,
   lists = [],
   features,
+  domainName,
   isLoading = false
 }: SidebarProps) {
   const isDrawer = variant === 'drawer'
@@ -506,7 +509,7 @@ export function Sidebar({
             isDrawer ? 'p-6 pr-14' : 'px-6 py-5'
           )}
         >
-          <Logo size="md" onNavigate={onNavigate} />
+          <Logo size="md" name={domainName} onNavigate={onNavigate} />
           {!isDrawer && <NewPostButton variant="sidebar" />}
         </div>
 
@@ -836,7 +839,7 @@ export function Sidebar({
               rail draws the logo at y 20 and its first item at y 64, so the
               extra 4px on top comes off the bottom (20 + 32 + 12 = 64). */}
           <div className="flex px-4 pt-5 pb-3">
-            <Logo showText={false} size="md" />
+            <Logo showText={false} size="md" name={domainName} />
           </div>
           <NewPostButton variant="rail" />
 

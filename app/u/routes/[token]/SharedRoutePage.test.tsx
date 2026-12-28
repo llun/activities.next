@@ -54,6 +54,7 @@ const defaultProps: SharedRoutePageProps = {
   signupOpen: true,
   signinUrl: '/auth/signin',
   signupUrl: '/auth/signup',
+  domainName: null,
   logoSrc: 'https://llun.test/logo-nav.png'
 }
 
@@ -118,6 +119,19 @@ describe('SharedRoutePage', () => {
     expect(
       screen.queryByRole('link', { name: /Create account/i })
     ).not.toBeInTheDocument()
+  })
+
+  it('names the visited domain in the top bar and the footer', () => {
+    const { rerender } = render(<SharedRoutePage {...defaultProps} />)
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(/self-hosted/)
+
+    rerender(<SharedRoutePage {...defaultProps} domainName="Field Notes" />)
+    expect(
+      screen.getByRole('link', { name: 'Field Notes home' })
+    ).toHaveTextContent('Field Notes')
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+      'Field Notes runs on Activities'
+    )
   })
 
   it('renders the top bar logo from the canonical-origin src', () => {

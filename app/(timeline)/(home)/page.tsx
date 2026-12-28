@@ -3,18 +3,22 @@ import { redirect } from 'next/navigation'
 
 import { MainPageTimeline } from '@/app/(timeline)/MainPageTimeline'
 import { Landing } from '@/app/(timeline)/landing/Landing'
+import { buildLandingMetadata } from '@/app/(timeline)/landing/landingMetadata'
 import { PlanLapsedNotice } from '@/lib/components/billing/PlanLapsedNotice'
 import { OfflineCacheSeeder } from '@/lib/components/offline/OfflineCacheSeeder'
-import { getConfig } from '@/lib/config'
+import { buildBaseURL, getConfig } from '@/lib/config'
+import { getBillingConfig } from '@/lib/config/billing'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
+import { getPlanIncluded } from '@/lib/services/billing/planIncluded'
 import { BILLING_PATH } from '@/lib/services/billing/plans'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedLocalDomainScope } from '@/lib/services/domains/localScope'
+import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
 import {
   getNamedHost,
   getVisitedBrandAssetSrc
@@ -26,6 +30,7 @@ import {
   parseComposerMediaParam
 } from '@/lib/services/gallery/composerMedia'
 import { MAX_STORED_MEDIA_ATTACHMENTS } from '@/lib/services/mastodon/constants'
+import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import {
   getFilteredStatusPage,
@@ -55,8 +60,22 @@ const LANDING_FEED_LIMIT = 20
 const LANDING_FEED_MIN_POSTS = 100
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = {
-  title: 'Timeline'
+
+/** The timeline for a member; the domain itself for everyone else. */
+export const generateMetadata = async (): Promise<Metadata> => {
+  const database = getDatabase()
+  const actor =
+    database &&
+    (await getActorFromSession(database, await getServerAuthSession()))
+  if (actor) return { title: 'Timeline' }
+
+  const identity = await getVisitedDomainIdentity()
+  return buildLandingMetadata({
+    name: getDomainDisplayName(identity),
+    description: identity.description,
+    baseUrl: buildBaseURL(identity.domain),
+    iconSrc: await getVisitedBrandAssetSrc('/icon-512.png')
+  })
 }
 
 interface PageProps {
@@ -130,6 +149,8 @@ const Page = async ({ searchParams }: PageProps = {}) => {
       signUpDomain.open && signUpDomain.plan
         ? await getPlanPrices(signUpDomain.plan)
         : null
+    const { features } = await getResolvedServerSettings(database)
+    const { fitness: hasFitness } = await getVisitedFeatures(features)
     return (
       <Landing
         host={getNamedHost(identity)}
@@ -146,6 +167,19 @@ const Page = async ({ searchParams }: PageProps = {}) => {
         }
         signupFull={signUpDomain.full}
         prices={prices}
+        included={
+          signUpDomain.plan
+            ? getPlanIncluded({
+                plan: signUpDomain.plan,
+                storageBytes: getBillingConfig().storageBytes[signUpDomain.plan]
+              })
+            : []
+        }
+        agreement={{
+          terms: Boolean(identity.termsOfService),
+          privacy: Boolean(identity.privacyPolicy)
+        }}
+        hasFitness={hasFitness}
         paidDomain={
           identity.isPaid ? { description: identity.description } : null
         }

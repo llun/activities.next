@@ -11,6 +11,26 @@ export const getDomainDisplayName = (
   identity: Pick<DomainIdentity, 'name' | 'domain'>
 ): string => identity.name.trim() || identity.domain
 
+/** What the software is called where a domain has no name of its own. */
+export const PRODUCT_NAME = 'Activities'
+
+/** The server's name until an admin (or ACTIVITIES_SERVICE_NAME) sets one. */
+export const DEFAULT_SERVER_NAME = 'Activities.next'
+
+/**
+ * The name to put beside the logo and in the public footers: what the front
+ * page and the page titles call the domain, or null while nobody named it (the
+ * software's own name, or none), when those places say "Activities".
+ */
+export const getDomainOwnName = (
+  identity: Pick<DomainIdentity, 'name'>
+): string | null => {
+  const name = identity.name.trim()
+  return name && name !== DEFAULT_SERVER_NAME && name !== PRODUCT_NAME
+    ? name
+    : null
+}
+
 /** The longest short name an admin can set (Admin › Server settings). */
 export const MAX_SHORT_NAME_LENGTH = 15
 

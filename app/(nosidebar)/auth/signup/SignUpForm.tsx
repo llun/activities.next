@@ -11,6 +11,7 @@ import {
   AuthCardFooter
 } from '@/app/(nosidebar)/AuthCard'
 import { SignUpField, signUp } from '@/lib/client'
+import { PlanIncludedList } from '@/lib/components/billing/PlanIncludedList'
 import { PlanIntervalField } from '@/lib/components/billing/PlanIntervalField'
 import { usePriceTerms } from '@/lib/components/billing/usePriceTerms'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -31,8 +32,11 @@ interface Props {
   displayName: string
   /** Which of the domain's documents the agreement names; none hides it. */
   agreement: { terms: boolean; privacy: boolean } | null
-  /** Set where an account has to be paid for, with what it costs if known. */
-  payment?: { prices: PlanPrices | null } | null
+  /**
+   * Set where an account has to be paid for, with what it costs if known and
+   * what it gives (`getPlanIncluded`).
+   */
+  payment?: { prices: PlanPrices | null; included?: string[] } | null
 }
 
 const FIELD_ORDER: SignUpField[] = [
@@ -199,12 +203,15 @@ export const SignUpForm: FC<Props> = ({
       <AuthCardBody>
         {error ? <Alert title={error} /> : null}
         {payment ? (
-          <PlanIntervalField
-            name="billing_interval"
-            value={interval}
-            onChange={setBillingInterval}
-            terms={terms}
-          />
+          <>
+            <PlanIntervalField
+              name="billing_interval"
+              value={interval}
+              onChange={setBillingInterval}
+              terms={terms}
+            />
+            <PlanIncludedList lines={payment.included ?? []} />
+          </>
         ) : null}
         {textField(
           'username',

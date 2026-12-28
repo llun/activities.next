@@ -11,7 +11,7 @@ import { Timeline } from '@/lib/services/timelines/types'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status } from '@/lib/types/domain/status'
 
-import Page from './page'
+import Page, { generateMetadata } from './page'
 
 const findElementByType = (
   node: ReactNode,
@@ -70,15 +70,7 @@ vi.mock('@/lib/services/domains/visitedSignUpDomain', () => ({
 // The landing names the domain it is visited on; answer for the primary,
 // named in Admin › Server settings (not ACTIVITIES_SERVICE_NAME, see getConfig below).
 vi.mock('@/lib/services/domains/domainIdentity', () => ({
-  getVisitedDomainIdentity: vi.fn(async () => ({
-    domain: 'test.llun.dev',
-    source: 'primary',
-    name: 'Llun Social',
-    description: '',
-    contactEmail: '',
-    termsOfService: null,
-    privacyPolicy: null
-  }))
+  getVisitedDomainIdentity: vi.fn()
 }))
 
 vi.mock('@/lib/utils/logger', () => ({
@@ -91,7 +83,8 @@ vi.mock('@/lib/utils/logger', () => ({
 
 vi.mock('@/lib/config', () => ({
   getConfig: () => mockGetConfig(),
-  getBaseURL: () => 'https://canonical.example'
+  getBaseURL: () => 'https://canonical.example',
+  buildBaseURL: (host: string) => `https://${host}`
 }))
 
 vi.mock('@/lib/services/domains/localScope', () => ({
@@ -188,8 +181,19 @@ describe('(timeline)/(home) page', () => {
     })
     mockGetUnattachedMedia.mockResolvedValue([])
     mockGetResolvedServerSettings.mockResolvedValue({
-      registrations: { open: true }
+      registrations: { open: true },
+      features: { fitness: true, explore: true, messages: true }
     })
+    vi.mocked(getVisitedDomainIdentity).mockResolvedValue({
+      domain: 'test.llun.dev',
+      source: 'primary',
+      name: 'Llun Social',
+      description: '',
+      contactEmail: '',
+      termsOfService: null,
+      privacyPolicy: null,
+      disabledFeatures: []
+    } as unknown as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
     mockGetServerAuthSession.mockResolvedValue(null)
     mockGetActorFromSession.mockResolvedValue(null)
     mockGetPayingActorFromSession.mockResolvedValue(null)
@@ -250,6 +254,82 @@ describe('(timeline)/(home) page', () => {
         message: 'Failed to load public posts for the landing page'
       })
     )
+  })
+
+  it.each([
+    ['is on', true, [], true],
+    ['is off on the server', false, [], false],
+    ['is off on the domain', true, ['fitness' as const], false]
+  ])(
+    'tells the landing whether Fitness %s',
+    async (_, fitness, disabledFeatures, hasFitness) => {
+      mockGetResolvedServerSettings.mockResolvedValue({
+        features: { fitness, explore: true, messages: true }
+      })
+      vi.mocked(getVisitedDomainIdentity).mockResolvedValue({
+        domain: 'run.example',
+        name: 'Run Club',
+        description: '',
+        disabledFeatures
+      } as unknown as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
+
+      const landing = findElementByType(await Page(), Landing)
+      expect(landing?.props.hasFitness).toBe(hasFitness)
+    }
+  )
+
+  describe('the title and link preview', () => {
+    const visit = (identity: object) =>
+      vi.mocked(getVisitedDomainIdentity).mockResolvedValue({
+        domain: 'run.example',
+        name: 'Run Club',
+        description: ' Runs and\nphotos. ',
+        isPaid: false,
+        ...identity
+      } as unknown as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
+
+    it('is Timeline for a member, with no card', async () => {
+      visit({})
+      mockGetActorFromSession.mockResolvedValue(mockActor)
+      expect(await generateMetadata()).toEqual({ title: 'Timeline' })
+    })
+
+    it('is the domain itself signed out', async () => {
+      visit({})
+      const card = {
+        title: 'Run Club',
+        description: 'Runs and photos.',
+        images: [
+          {
+            url: 'https://canonical.example/icon-512.png',
+            width: 512,
+            height: 512,
+            alt: 'Run Club'
+          }
+        ]
+      }
+      expect(await generateMetadata()).toEqual({
+        title: { absolute: 'Run Club' },
+        description: 'Runs and photos.',
+        openGraph: {
+          type: 'website',
+          siteName: 'Run Club',
+          url: 'https://run.example',
+          ...card
+        },
+        twitter: { card: 'summary', ...card }
+      })
+    })
+
+    it("does not name the server's own address on a paid domain", async () => {
+      visit({ isPaid: true, description: '' })
+      const metadata = await generateMetadata()
+      expect(JSON.stringify(metadata)).not.toContain('canonical.example')
+      expect(metadata.openGraph?.images).toEqual([
+        expect.objectContaining({ url: 'https://run.example/icon-512.png' })
+      ])
+      expect(metadata.description).toBeUndefined()
+    })
   })
 
   it('renders MainPageTimeline for signed-in actors', async () => {
@@ -479,19 +559,33 @@ describe('(timeline)/(home) page', () => {
         domain: 'paid.example',
         name: 'Paid',
         description: 'A calm place.',
-        isPaid: true
+        isPaid: true,
+        termsOfService: null,
+        privacyPolicy: { markdown: 'x', updatedAt: null, source: 'domain' }
       } as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
+      vi.stubEnv(
+        'ACTIVITIES_BILLING_SHARED_STORAGE_BYTES',
+        String(4 * 1024 ** 3)
+      )
 
       const landing = findElementByType(await Page(), Landing)
       expect(getPlanPrices).toHaveBeenCalledWith('shared')
       expect(landing?.props).toMatchObject({
         prices,
+        // The size comes from the setting, the rest from the plan.
+        included: [
+          'Photos and videos up to 4 GB',
+          'Public posts are checked before they go out',
+          'Cancel any time'
+        ],
+        agreement: { terms: false, privacy: true },
         // The paid domain itself, not the server's configured host.
         host: 'paid.example',
         paidDomain: { description: 'A calm place.' },
         signupOpen: true,
         signupFull: false
       })
+      vi.unstubAllEnvs()
     })
 
     it('offers no sign-up while Stripe does not say what the plan costs', async () => {

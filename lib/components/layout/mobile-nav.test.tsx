@@ -107,6 +107,15 @@ describe('MobileNav', () => {
     expect(closeButton).toBeInTheDocument()
   })
 
+  it("shows the domain's own name in the drawer", () => {
+    renderMobileNav(<MobileNav domainName="Field Notes" />)
+    fireEvent.click(screen.getByTestId('mobile-trigger'))
+
+    expect(
+      screen.getByRole('link', { name: 'Field Notes home' })
+    ).toHaveTextContent('Field Notes')
+  })
+
   it('renders full navigation items inside the drawer', () => {
     renderMobileNav(<MobileNav fitnessUrl="/fitness" isAdmin />)
 

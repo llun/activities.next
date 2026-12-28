@@ -4,8 +4,10 @@ import { FC } from 'react'
 
 import { AuthCard, BackToSignInButton } from '@/app/(nosidebar)/AuthCard'
 import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
+import { getBillingConfig } from '@/lib/config/billing'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { getPlanIncluded } from '@/lib/services/billing/planIncluded'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
@@ -65,7 +67,18 @@ const Page: FC = async () => {
       <SignUpForm
         domain={signUpDomain.domain}
         displayName={signUpDomain.displayName}
-        payment={signUpDomain.plan ? { prices } : null}
+        payment={
+          signUpDomain.plan
+            ? {
+                prices,
+                included: getPlanIncluded({
+                  plan: signUpDomain.plan,
+                  storageBytes:
+                    getBillingConfig().storageBytes[signUpDomain.plan]
+                })
+              }
+            : null
+        }
         agreement={
           hasAgreement
             ? {

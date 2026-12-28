@@ -1,4 +1,16 @@
-import { getDomainShortName } from './domainDisplayName'
+import { getDomainOwnName, getDomainShortName } from './domainDisplayName'
+
+describe('getDomainOwnName', () => {
+  it.each([
+    ['Field Notes', 'Field Notes'],
+    [' llun.social ', 'llun.social'],
+    ['Activities.next', null],
+    ['Activities', null],
+    ['  ', null]
+  ])('reads %j as %j', (name, expected) => {
+    expect(getDomainOwnName({ name })).toBe(expected)
+  })
+})
 
 describe('getDomainShortName', () => {
   it.each([

@@ -8,6 +8,8 @@ interface LandingHeroProps {
   serviceName: string
   /** Set on a domain that sells a plan, with its own description. */
   paidDomain?: { description: string } | null
+  /** Whether Fitness is on for this server and domain. */
+  hasFitness: boolean
 }
 
 /**
@@ -18,7 +20,8 @@ interface LandingHeroProps {
 export const LandingHero: FC<LandingHeroProps> = ({
   logoSrc,
   serviceName,
-  paidDomain
+  paidDomain,
+  hasFitness
 }) => {
   return (
     <div
@@ -83,9 +86,11 @@ export const LandingHero: FC<LandingHeroProps> = ({
             <Shield className="size-[15px]" /> Self-hosted
           </span>
         )}
-        <span className="inline-flex items-center gap-1.5">
-          <Activity className="size-[15px]" /> Fitness
-        </span>
+        {hasFitness ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Activity className="size-[15px]" /> Fitness
+          </span>
+        ) : null}
       </div>
     </div>
   )

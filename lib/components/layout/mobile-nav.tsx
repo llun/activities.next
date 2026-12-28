@@ -21,6 +21,7 @@ export interface MobileNavProps {
   isAdmin?: boolean
   lists?: UserList[]
   features?: Partial<NavFeatureFlags>
+  domainName?: string | null
 }
 
 /**
@@ -39,7 +40,8 @@ export function MobileNav({
   galleryUrl,
   isAdmin = false,
   lists,
-  features
+  features,
+  domainName
 }: MobileNavProps) {
   return (
     <MobileNavigationDrawer>
@@ -56,6 +58,7 @@ export function MobileNav({
           isAdmin={isAdmin}
           lists={lists}
           features={features}
+          domainName={domainName}
           onNavigate={onNavigate}
           onStay={onStay}
         />
