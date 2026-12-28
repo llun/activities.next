@@ -7,9 +7,12 @@ import { MobileCompactHeader } from '@/lib/components/layout/mobile-compact-head
 import { profileName } from '@/lib/components/navigation-history/backDestination'
 import { getDatabase } from '@/lib/database'
 import { Database } from '@/lib/database/types'
+import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getActorPageOrigin } from '@/lib/services/gallery/galleryAlbumUrls'
 import {
   GalleryAudience,
+  PUBLIC_GALLERY_AUDIENCE,
   isOwnerGalleryAudience
 } from '@/lib/services/gallery/galleryAudience'
 import {
@@ -27,6 +30,10 @@ import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
 import type { Actor } from '@/lib/types/domain/actor'
 
 import { PublicSpeciesView } from './PublicSpeciesView'
+import {
+  buildGallerySpeciesMetadata,
+  getSpeciesTitle
+} from './gallerySpeciesMetadata'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,6 +41,10 @@ const SHELL_PADDING = 'md:pt-8 group-data-[shell=public]/shell:md:pt-0'
 
 // The first page of the grid; "Load more" fetches the rest.
 const PAGE_SIZE = 24
+
+// How many of the newest photos the link preview looks through for one it can
+// show.
+const CARD_PHOTO_CANDIDATES = 12
 
 interface Props {
   params: Promise<{ actor: string; name: string }>
@@ -56,6 +67,34 @@ interface SpeciesLookup {
   found: NonNullable<ReturnType<typeof findLifeListSpecies>>
 }
 
+// One scan of the owner's list per audience and request. Logged out, the
+// visitor's page and its link preview read the same one, so every signed-out
+// audience is `PUBLIC_GALLERY_AUDIENCE` here.
+const loadLifeList = cache(
+  async (
+    database: Database,
+    owner: Actor,
+    // A `GalleryAudience` as JSON, so React `cache()` can key on it.
+    audienceKey: string
+  ) =>
+    getGalleryLifeList({
+      database,
+      owner,
+      audience: JSON.parse(audienceKey) as GalleryAudience
+    })
+)
+
+const toAudienceKey = (audience: GalleryAudience): string =>
+  JSON.stringify(
+    audience.kind === 'viewer' && audience.publicOnly
+      ? PUBLIC_GALLERY_AUDIENCE
+      : audience
+  )
+
+const loadOwner = cache((database: Database, actor: string) =>
+  loadGalleryOwner(database, actor)
+)
+
 /**
  * The species row this visitor may see, or null for a not-found page. A
  * species page exists only while the owner shows the life list on their
@@ -77,7 +116,7 @@ const loadSpecies = cache(
   ): Promise<SpeciesLookup | null> => {
     const slug = decodeSlug(name)
     if (!slug) return null
-    const owner = await loadGalleryOwner(database, actor)
+    const owner = await loadOwner(database, actor)
     if (!owner) return null
 
     // A suspended actor or a disabled or unconfirmed account reads as logged
@@ -92,7 +131,7 @@ const loadSpecies = cache(
     const settings = await database.getGallerySettings({ actorId: owner.id })
     if (!isOwner && !settings.lifeListPublic) return null
 
-    const list = await getGalleryLifeList({ database, owner, audience })
+    const list = await loadLifeList(database, owner, toAudienceKey(audience))
     const found = findLifeListSpecies(list, slug)
     if (!found) return null
     return {
@@ -120,19 +159,62 @@ const UNAVAILABLE_SPECIES_METADATA: Metadata = {
   robots: { index: false, follow: false }
 }
 
+// The link preview is computed for the logged-out audience only, whoever is
+// asking. A species a logged-out visitor cannot open has no card at all; a
+// visitor who can (a follower, the owner) still gets its name in the tab.
 export const generateMetadata = async ({
   params
 }: Props): Promise<Metadata> => {
   const database = getDatabase()
   if (!database) return UNAVAILABLE_SPECIES_METADATA
+  const { name } = await params
   const lookup = await loadSpeciesFromParams(database, params)
   if (!lookup) return UNAVAILABLE_SPECIES_METADATA
-  const { owner, found } = lookup
-  const name =
-    found.entry.name ?? found.entry.scientificName ?? 'Unnamed subject'
-  return {
-    title: `${name} · ${profileName(owner)}'s life list`
+  const { owner, lifeListPublic } = lookup
+  const ownerName = profileName(owner)
+  const share = lifeListPublic
+    ? findLifeListSpecies(
+        await loadLifeList(
+          database,
+          owner,
+          toAudienceKey(PUBLIC_GALLERY_AUDIENCE)
+        ),
+        decodeSlug(name) ?? ''
+      )
+    : null
+  if (!share) {
+    return {
+      ...UNAVAILABLE_SPECIES_METADATA,
+      title: getSpeciesTitle(lookup.found.entry, ownerName)
+    }
   }
+
+  const { entry } = share
+  const origin = getActorPageOrigin(owner)
+  const path = getGallerySpeciesPath({
+    handle: `@${owner.username}@${owner.domain}`,
+    scientificName: entry.scientificName
+  })
+  // The card is named after the domain it is fetched from.
+  const [identity, { items }] = await Promise.all([
+    getVisitedDomainIdentity(),
+    getGalleryMediaPage({
+      database,
+      owner,
+      audience: PUBLIC_GALLERY_AUDIENCE,
+      limit: CARD_PHOTO_CANDIDATES,
+      subjectKey: entry.key
+    })
+  ])
+  return buildGallerySpeciesMetadata({
+    entry,
+    // A moderator marked everything this account posts as sensitive.
+    items: owner.sensitizedAt ? [] : items,
+    ownerName,
+    siteName: getDomainDisplayName(identity),
+    origin,
+    pageUrl: `${origin}${path ?? ''}`
+  })
 }
 
 const Page: FC<Props> = async ({ params }) => {

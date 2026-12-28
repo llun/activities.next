@@ -21,6 +21,19 @@ vi.mock('@/lib/config', () => ({
   getConfig: () => ({ host: 'llun.test', mediaStorage: null })
 }))
 
+// The card is named after the visited domain, which needs a request.
+vi.mock('@/lib/services/domains/domainIdentity', () => ({
+  getVisitedDomainIdentity: async () => ({
+    domain: 'llun.test',
+    source: 'database',
+    name: 'Run Club',
+    description: '',
+    contactEmail: '',
+    termsOfService: null,
+    privacyPolicy: null
+  })
+}))
+
 const mockSession = vi.fn()
 // `resolveOptionalSessionActor` reads the session first: a signed-in viewer
 // needs both.
@@ -250,6 +263,158 @@ describe('public species page', () => {
     expect(await generateMetadata(params('alcedo-atthis'))).toEqual({
       title: 'Species',
       robots: { index: false, follow: false }
+    })
+  })
+
+  describe('link preview', () => {
+    const pageUrl = () =>
+      `${new URL(owner.id).origin}/@${owner.username}@${owner.domain}/species`
+
+    // A later photo of the same species, on a post of its own.
+    const addKingfisher = async (
+      name: string,
+      to: string[],
+      post: { sensitive?: boolean; summary?: string } = {}
+    ) => {
+      const media = await database.createMedia({
+        actorId: matrix.ownerId,
+        original: {
+          path: `/test/${name}.jpg`,
+          bytes: 1000,
+          mimeType: 'image/jpeg',
+          metaData: { width: 400, height: 300 }
+        },
+        details: {
+          inGallery: true,
+          subjectName: 'Common Kingfisher',
+          subjectScientificName: 'Alcedo atthis',
+          subjectCategory: 'bird',
+          takenAt: Date.UTC(2026, 10, 1)
+        }
+      })
+      const statusId = `${matrix.ownerId}/statuses/${name}`
+      await database.createNote({
+        id: statusId,
+        url: statusId,
+        actorId: matrix.ownerId,
+        to,
+        cc: [],
+        text: name,
+        ...post
+      })
+      await database.createAttachment({
+        actorId: matrix.ownerId,
+        statusId,
+        mediaType: 'image/jpeg',
+        url: `https://media.test/${name}.jpg`,
+        width: 400,
+        height: 300,
+        mediaId: media!.id
+      })
+      return () => database.deleteStatus({ statusId })
+    }
+
+    it('names, describes and pictures the species as a visitor sees it', async () => {
+      const metadata = await generateMetadata(params('alcedo-atthis'))
+      const title = metadata.title as string
+      expect(metadata).toEqual({
+        title,
+        description: expect.stringMatching(
+          /^Alcedo atthis · 1 photo · first seen 10 Jan 2026 · United Kingdom · by .+$/
+        ),
+        alternates: { canonical: `${pageUrl()}/alcedo-atthis` },
+        openGraph: {
+          type: 'website',
+          title,
+          description: metadata.description,
+          siteName: 'Run Club',
+          url: `${pageUrl()}/alcedo-atthis`,
+          images: [
+            {
+              url: 'https://media.test/matrix-public.jpg',
+              width: 400,
+              height: 300,
+              alt: 'Common Kingfisher'
+            }
+          ]
+        },
+        twitter: expect.objectContaining({
+          card: 'summary_large_image',
+          title,
+          images: [
+            expect.objectContaining({
+              url: 'https://media.test/matrix-public.jpg'
+            })
+          ]
+        })
+      })
+    })
+
+    it.each([
+      ['followers-only', false, {}],
+      ['sensitive', true, { sensitive: true }],
+      ['content warning', true, { summary: 'Dead bird' }]
+    ])(
+      'never pictures a %s photo, whoever asks',
+      async (_kind, isPublic, post) => {
+        const remove = await addKingfisher(
+          `card-${isPublic}-${JSON.stringify(post).length}`,
+          isPublic
+            ? ['https://www.w3.org/ns/activitystreams#Public']
+            : [`${matrix.ownerId}/followers`],
+          post
+        )
+        try {
+          const loggedOut = await generateMetadata(params('alcedo-atthis'))
+          expect(loggedOut.openGraph?.images).toEqual([
+            expect.objectContaining({
+              url: 'https://media.test/matrix-public.jpg'
+            })
+          ])
+          for (const viewer of [owner, matrix.viewers.follower]) {
+            signIn(viewer)
+            expect(await generateMetadata(params('alcedo-atthis'))).toEqual(
+              loggedOut
+            )
+          }
+        } finally {
+          await remove()
+        }
+      }
+    )
+
+    it('gives no picture for an account marked sensitive', async () => {
+      const read = vi
+        .spyOn(database, 'getActorFromUsername')
+        .mockResolvedValue({ ...owner, sensitizedAt: 1 })
+      try {
+        const metadata = await generateMetadata(params('alcedo-atthis'))
+        expect(metadata.title).toMatch(/^Common Kingfisher/)
+        expect(metadata.openGraph?.images).toBeUndefined()
+        expect(metadata.twitter).toMatchObject({ card: 'summary' })
+      } finally {
+        read.mockRestore()
+      }
+    })
+
+    it('has no card for a species only a follower can open', async () => {
+      signIn(matrix.viewers.follower)
+      const metadata = await generateMetadata(params('ardea-cinerea'))
+      expect(metadata).toEqual({
+        title: expect.stringMatching(/^Grey Heron · /),
+        robots: { index: false, follow: false }
+      })
+    })
+
+    it('has no card while the life list is not on the profile', async () => {
+      await database.updateGallerySettings({
+        actorId: matrix.ownerId,
+        lifeListPublic: false
+      })
+      signIn(owner)
+      const metadata = await generateMetadata(params('alcedo-atthis'))
+      expect(metadata.openGraph).toBeUndefined()
+      expect(metadata.robots).toEqual({ index: false, follow: false })
     })
   })
 })
