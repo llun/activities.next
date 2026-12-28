@@ -225,6 +225,39 @@ describe('sendNotificationAlerts', () => {
     })
   })
 
+  it.each([
+    ['an address nobody has confirmed', false, 0],
+    ['a confirmed address', true, 1]
+  ])('sends to %s: %s', async (_, emailVerified, mails) => {
+    const db = {
+      ...makeDb(),
+      getActorFromId: vi.fn().mockResolvedValue({
+        id: 'actor1',
+        domain: 'llun.test',
+        account: { verificationCode: 'code', emailVerified }
+      })
+    } as unknown as Database
+    sendNotificationAlerts({
+      database: db,
+      actorId: 'actor1',
+      sourceActorId: 'source1',
+      sourceActor,
+      events: [
+        {
+          type: NotificationType.enum.follow_request,
+          emailContent: {
+            recipientEmail: 'user@example.com',
+            subject: 'Follow request',
+            text: 'text',
+            html: '<p>html</p>'
+          }
+        }
+      ]
+    })
+    await flushPromises()
+    expect(sendMail).toHaveBeenCalledTimes(mails)
+  })
+
   it('sends under the name of the recipient actor’s domain', async () => {
     const { setServedDomainsForTests, resetServedDomainsForTests } =
       await import('@/lib/services/domains/servedDomainSnapshot')

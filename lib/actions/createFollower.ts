@@ -2,9 +2,14 @@ import { recordActorIfNeeded } from '@/lib/actions/utils'
 import { acceptFollow, rejectFollow } from '@/lib/activities'
 import { FollowRequest } from '@/lib/activities/followAction'
 import { Database } from '@/lib/database/types'
+import {
+  isActorApprovalPending,
+  isActorConfirmationPending
+} from '@/lib/services/guards/accountState'
 import { notifyLocalFollow } from '@/lib/services/notifications/notifyLocalFollow'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { actorIdsMatch } from '@/lib/utils/activitypub'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { BLUESKY_BRIDGE_ACTOR_ID } from '@/lib/utils/blueskySharing'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 
@@ -77,12 +82,21 @@ export const createFollower = async ({
     return followRequest
   }
 
+  // Nobody has shown yet that this account is theirs (unconfirmed), or it may
+  // not act yet (not approved: on a paid domain, not paid). It must not sign an
+  // Accept, so the follow waits as a request, whatever the settings say. The
+  // request is a notification with Approve and Reject once its owner is in.
+  const mayNotActYet =
+    isActorConfirmationPending(targetActor) ||
+    isActorApprovalPending(targetActor)
+
   // Check if target actor requires manual approval for followers
   const settings = await database.getActorSettings({
     actorId: targetActor.id
   })
   const manuallyApprovesFollowers = settings?.manuallyApprovesFollowers ?? true
   const bridgeSharingEnabled =
+    !mayNotActYet &&
     followerActor.id === BLUESKY_BRIDGE_ACTOR_ID &&
     Boolean(
       await database.getAcceptedOrRequestedFollow({
@@ -101,10 +115,41 @@ export const createFollower = async ({
       targetActorId: targetActor.id.replace(/\/+$/, '')
     }))
 
+  // Mastodon: a silenced account only ever asks to follow (FollowService).
+  const mustApprove =
+    mayNotActYet ||
+    Boolean(followerActor.silencedAt) ||
+    (manuallyApprovesFollowers && !bridgeSharingEnabled)
+
   if (existingFollow) {
+    // A member of this server: `followActor` stored the row before it sent this
+    // Follow, which is named after it, so nobody has answered it yet. A row of
+    // anybody else is one this handler made, and the Follow a retry.
+    const isUnanswered =
+      existingFollow.status === FollowStatus.enum.Requested &&
+      isLocalAccountActor(followerActor) &&
+      followRequest.id ===
+        `https://${followerActor.domain}/${existingFollow.id}`
+
+    if (isUnanswered && mustApprove) {
+      const notified = await database.getNotificationFromFollowId({
+        followId: existingFollow.id
+      })
+      if (!notified) {
+        await notifyLocalFollow({
+          database,
+          targetActor,
+          followerActor,
+          followId: existingFollow.id,
+          type: 'follow_request'
+        })
+      }
+      return followRequest
+    }
     if (
-      bridgeSharingEnabled &&
-      existingFollow.status === FollowStatus.enum.Requested
+      isUnanswered ||
+      (bridgeSharingEnabled &&
+        existingFollow.status === FollowStatus.enum.Requested)
     ) {
       await database.updateFollowStatus({
         followId: existingFollow.id,
@@ -120,7 +165,8 @@ export const createFollower = async ({
     }
     if (
       bridgeSharingEnabled ||
-      existingFollow.status === FollowStatus.enum.Accepted
+      isUnanswered ||
+      (existingFollow.status === FollowStatus.enum.Accepted && !mayNotActYet)
     ) {
       await acceptFollow(targetActor, followerActor.inboxUrl, followRequest)
     }
@@ -145,7 +191,7 @@ export const createFollower = async ({
   // A server may use the id again after an Undo or a Reject.
   const followId = sameActivity ? undefined : inboundFollowId
 
-  if (manuallyApprovesFollowers && !bridgeSharingEnabled) {
+  if (mustApprove) {
     // Create follow with Requested status, don't auto-accept
     const { follow, inserted } = await database.createFollowIfAbsent({
       id: followId,

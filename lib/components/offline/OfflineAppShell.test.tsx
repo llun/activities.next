@@ -81,11 +81,16 @@ vi.mock('@/lib/client/bootstrap', () => ({
 }))
 
 vi.mock('@/lib/components/layout/sidebar', () => ({
-  Sidebar: (props: { isLoading?: boolean; openReportCount?: number }) => (
+  Sidebar: (props: {
+    isLoading?: boolean
+    openReportCount?: number
+    domainName?: string | null
+  }) => (
     <nav
       data-testid="desktop-sidebar"
       data-loading={props.isLoading ? 'true' : undefined}
       data-open-reports={props.openReportCount}
+      data-domain-name={props.domainName}
     >
       Sidebar
     </nav>
@@ -111,8 +116,15 @@ vi.mock('@/lib/components/layout/unread-count-context', () => ({
 }))
 
 vi.mock('@/lib/components/layout/mobile-nav', () => ({
-  MobileNav: (props: { openReportCount?: number }) => (
-    <nav data-testid="mobile-nav" data-open-reports={props.openReportCount}>
+  MobileNav: (props: {
+    openReportCount?: number
+    domainName?: string | null
+  }) => (
+    <nav
+      data-testid="mobile-nav"
+      data-open-reports={props.openReportCount}
+      data-domain-name={props.domainName}
+    >
       MobileNav
     </nav>
   )
@@ -169,14 +181,17 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({
     accountId,
     actorId,
+    heldPostIds,
     children
   }: {
     accountId: string
     actorId: string
+    heldPostIds?: string[]
     children: ReactNode
   }) => (
     <div
       data-testid="drafts-provider"
+      data-held-posts={heldPostIds?.join()}
       data-account-id={accountId}
       data-actor-id={actorId}
     >
@@ -294,7 +309,7 @@ describe('OfflineAppShell', () => {
 
   it('renders skeleton in loading state while reading IndexedDB', () => {
     mockGetActiveOfflineSession.mockReturnValue(new Promise(() => {}))
-    render(<OfflineAppShell />)
+    render(<OfflineAppShell domainName="Field Notes" />)
 
     const loadingRegion = screen.getByRole('status', {
       name: 'Loading offline timeline'
@@ -307,6 +322,8 @@ describe('OfflineAppShell', () => {
 
     const mobileNav = screen.getByTestId('mobile-nav')
     expect(mobileNav).toBeInTheDocument()
+    expect(sidebar).toHaveAttribute('data-domain-name', 'Field Notes')
+    expect(mobileNav).toHaveAttribute('data-domain-name', 'Field Notes')
 
     const main = screen.getByRole('main')
     expect(main).toHaveClass('md:pl-[72px]', 'xl:pl-[280px]')
@@ -385,7 +402,8 @@ describe('OfflineAppShell', () => {
     mockGetClientBootstrapSnapshot.mockResolvedValueOnce({
       ...dummyBootstrap,
       isAdmin: true,
-      openReportCount: 6
+      openReportCount: 6,
+      heldPostIds: ['held-1', 'held-2']
     })
     render(<OfflineAppShell />)
     await screen.findByTestId('main-timeline')
@@ -396,6 +414,10 @@ describe('OfflineAppShell', () => {
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute(
       'data-open-reports',
       '6'
+    )
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      'held-1,held-2'
     )
   })
 

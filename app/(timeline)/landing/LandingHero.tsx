@@ -2,12 +2,16 @@ import { Activity, Globe, Shield } from 'lucide-react'
 import Image from 'next/image'
 import { FC } from 'react'
 
+import { getLandingLine, getWrittenDescription } from './landingLine'
+
 interface LandingHeroProps {
   /** From `getVisitedBrandAssetSrc('/logo.png')`. */
   logoSrc: string
   serviceName: string
   /** Set on a domain that sells a plan, with its own description. */
   paidDomain?: { description: string } | null
+  /** Whether Fitness is on for this server and domain. */
+  hasFitness: boolean
 }
 
 /**
@@ -18,8 +22,10 @@ interface LandingHeroProps {
 export const LandingHero: FC<LandingHeroProps> = ({
   logoSrc,
   serviceName,
-  paidDomain
+  paidDomain,
+  hasFitness
 }) => {
+  const line = getLandingLine({ hasFitness, isPaid: Boolean(paidDomain) })
   return (
     <div
       className="relative flex h-full min-h-[60vh] flex-col justify-between overflow-hidden px-7 py-10 text-white sm:px-14 sm:py-14"
@@ -69,8 +75,8 @@ export const LandingHero: FC<LandingHeroProps> = ({
         </h1>
         <p className="mt-4 max-w-sm text-[15px] leading-[1.5] text-white sm:text-[17px]">
           {paidDomain
-            ? paidDomain.description || 'Posts and fitness activity.'
-            : 'Posts and fitness activity, on a server you own.'}
+            ? getWrittenDescription(paidDomain.description) || line
+            : line}
         </p>
       </div>
 
@@ -83,9 +89,11 @@ export const LandingHero: FC<LandingHeroProps> = ({
             <Shield className="size-[15px]" /> Self-hosted
           </span>
         )}
-        <span className="inline-flex items-center gap-1.5">
-          <Activity className="size-[15px]" /> Fitness
-        </span>
+        {hasFitness ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Activity className="size-[15px]" /> Fitness
+          </span>
+        ) : null}
       </div>
     </div>
   )

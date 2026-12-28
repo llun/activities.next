@@ -16,6 +16,7 @@ import {
 } from '@/lib/services/domains/signUpLimit'
 import type { WindowCounterResult } from '@/lib/services/gallery/lookups/rateLimit'
 import { getLocalActorId } from '@/lib/utils/activitypubId'
+import { getReturnPath } from '@/lib/utils/getReturnPath'
 import { logger } from '@/lib/utils/logger'
 import { isEmailAllowed, normalizeEmail } from '@/lib/utils/normalizeEmail'
 import { normalizeUsername } from '@/lib/utils/normalizeUsername'
@@ -23,7 +24,14 @@ import { generateKeyPair } from '@/lib/utils/signature'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
 export type RegisterAccountResult =
-  | { type: 'success'; accountId: string; username: string; actorId: string }
+  | {
+      type: 'success'
+      accountId: string
+      username: string
+      actorId: string
+      /** Where to take the person once signed in; absent for Home. */
+      returnPath?: string
+    }
   | { type: 'registration_closed' }
   // The address made as many accounts here today as one may.
   | { type: 'too_many_sign_ups'; retryAfterSeconds: number }
@@ -65,6 +73,12 @@ export interface RegisterAccountParams {
     domain: string
     limit: number
   }) => Promise<WindowCounterResult>
+  /**
+   * The page the person signed up from, as they sent it. Checked here
+   * (`getReturnPath`) and dropped for an account that has to pay: its first
+   * page is Home, which leads to the pay page.
+   */
+  returnPath?: string
 }
 
 export const registerAccount = async ({
@@ -76,7 +90,8 @@ export const registerAccount = async ({
   host,
   agreement,
   billingInterval,
-  checkAddressLimit
+  checkAddressLimit,
+  returnPath: requestedReturnPath
 }: RegisterAccountParams): Promise<RegisterAccountResult> => {
   const config = getConfig()
   const signUpDomain = await resolveSignUpDomain(database, host ?? config.host)
@@ -156,6 +171,10 @@ export const registerAccount = async ({
     hashPassword(password)
   ])
 
+  const returnPath = signUpDomain.plan
+    ? undefined
+    : getReturnPath(requestedReturnPath)
+
   const verificationCode = config.email
     ? crypto.randomBytes(32).toString('base64url')
     : null
@@ -227,7 +246,8 @@ export const registerAccount = async ({
         database,
         recipient: email,
         verificationCode,
-        actorDomain: domain
+        actorDomain: domain,
+        returnPath
       })
     } catch (error) {
       logger.error(
@@ -243,5 +263,5 @@ export const registerAccount = async ({
   // the id OAuthGuard resolves the request actor from.
   const actorId = getLocalActorId({ domain, username })
 
-  return { type: 'success', accountId, username, actorId }
+  return { type: 'success', accountId, username, actorId, returnPath }
 }

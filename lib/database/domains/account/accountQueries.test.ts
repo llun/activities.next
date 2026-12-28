@@ -8,6 +8,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CounterKey } from '@/lib/database/utils/counter'
 import { TEST_PASSWORD_HASH } from '@/lib/stub/const'
 import { getLocalActorId } from '@/lib/utils/activitypubId'
+import { getPersonFromActor } from '@/lib/utils/getPersonFromActor'
 import { selectAccountActor } from '@/lib/utils/selectAccountActor'
 
 // Every `where` in the account queries, each pinned with a neighbouring row the
@@ -392,6 +393,78 @@ describe('sessions', () => {
   })
 })
 
+describe('follow approval of a local profile', () => {
+  // Every reader of the flag: the settings pages (session and by id), the
+  // follow handler, the Mastodon entity and the ActivityPub document.
+  const approvesFollowers = async (accountId: string, actorId: string) => {
+    const [sessionActor, actor, settings, mastodonActor] = await Promise.all([
+      database
+        .getActorsForAccount({ accountId })
+        .then((actors) => actors.find(({ id }) => id === actorId)),
+      database.getActorFromId({ id: actorId }),
+      database.getActorSettings({ actorId }),
+      database.getMastodonActorFromId({ id: actorId })
+    ])
+    return {
+      session: sessionActor?.manuallyApprovesFollowers,
+      stored: settings?.manuallyApprovesFollowers,
+      locked: mastodonActor?.locked,
+      person: actor && getPersonFromActor(actor).manuallyApprovesFollowers
+    }
+  }
+
+  it('is off on the first and every later profile an account makes', async () => {
+    const { accountId, username, actorId } = await newAccount('open')
+    const secondActorId = await database.createActorForAccount({
+      accountId,
+      username: `second-${username}`,
+      domain: DOMAIN,
+      privateKey: 'private',
+      publicKey: 'public'
+    })
+
+    const open = { session: false, stored: false, locked: false, person: false }
+    expect(await approvesFollowers(accountId, actorId)).toEqual(open)
+    expect(await approvesFollowers(accountId, secondActorId)).toEqual(open)
+  })
+
+  it('stays on for a profile made before the flag was written', async () => {
+    const { accountId, actorId } = await newAccount('unset')
+    const settings = await database.getActorSettings({ actorId })
+    const { manuallyApprovesFollowers: _flag, ...unset } = settings ?? {}
+    await db()
+      .updateTable('actors')
+      .set({ settings: JSON.stringify(unset) })
+      .where('id', '=', actorId)
+      .execute()
+
+    expect(await approvesFollowers(accountId, actorId)).toEqual({
+      session: true,
+      stored: undefined,
+      locked: true,
+      person: true
+    })
+
+    // Saving something else does not write the new default into it.
+    await database.updateActor({ actorId, name: 'Renamed' })
+    expect(await approvesFollowers(accountId, actorId)).toMatchObject({
+      stored: undefined,
+      locked: true
+    })
+  })
+
+  it('keeps an approval setting saved after the profile was made', async () => {
+    const { accountId, actorId } = await newAccount('locked')
+    await database.updateActor({ actorId, manuallyApprovesFollowers: true })
+    expect(await approvesFollowers(accountId, actorId)).toEqual({
+      session: true,
+      stored: true,
+      locked: true,
+      person: true
+    })
+  })
+})
+
 describe('createActorForAccount with a profile limit', () => {
   it('lets only one of two requests at once take the last place', async () => {
     const { accountId, username } = await newAccount('profile-limit')
@@ -475,8 +548,7 @@ describe('getActorsForAccount', () => {
       followingCount: 0,
       statusCount: 2,
       lastStatusAt: 2_000_000,
-      // A new actor's settings carry no flag: it reads as locked.
-      manuallyApprovesFollowers: true,
+      manuallyApprovesFollowers: false,
       account: { id: target.accountId, email: target.email }
     })
     expect(byId.get(secondActorId)).toMatchObject({

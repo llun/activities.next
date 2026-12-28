@@ -612,9 +612,16 @@ describe('drainQueue', () => {
       attempted: 1,
       sent: 0,
       failed: 0,
-      held: 'held'
+      held: [{ id: 'held-1', state: 'held' }]
     })
     expect(await getDraft('kept')).toBeUndefined()
+
+    await store(draft('kept-2'))
+    await store(draft('kept-3'))
+    await expect(drain(makeDeps({ createNote }))).resolves.toMatchObject({
+      attempted: 2,
+      held: [{ id: 'held-1' }, { id: 'held-1' }]
+    })
     expect(deps.deleteUnpostedMedia).not.toHaveBeenCalled()
   })
 

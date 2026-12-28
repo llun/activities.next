@@ -3,7 +3,10 @@ import { cache } from 'react'
 import { getBaseURL } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getRoutePoints } from '@/lib/fitness/plannedRoute/geometry'
-import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import {
+  getDomainDisplayName,
+  getDomainOwnName
+} from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { isActorModerationBlocked } from '@/lib/services/guards/accountState'
@@ -14,6 +17,8 @@ export interface SharedRoutePageData {
   view: SharedRouteView
   /** The visited domain's name, for the card's `og:site_name`. */
   siteName: string
+  /** Its own name, for the logo and the footer; null while it has none. */
+  domainName: string | null
   /** Whether the page offers a sign-up call to action. */
   signupOpen: boolean
 }
@@ -69,6 +74,7 @@ export const loadSharedRoute = cache(
         token
       }),
       siteName: getDomainDisplayName(identity),
+      domainName: getDomainOwnName(identity),
       signupOpen: signUpDomain.open
     }
   }

@@ -29,6 +29,9 @@ import { isPausedAccess } from '@/lib/services/billing/access'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
+import { getUnsentHeldPostIds } from '@/lib/services/contentChecks/unsentHeldPosts'
+import { getDomainOwnName } from '@/lib/services/domains/domainDisplayName'
+import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
 import { capToPlan } from '@/lib/services/medias/uploadSizeLimit'
 import { MAX_UNREAD_COUNT } from '@/lib/services/notifications/unreadCountLimit'
@@ -175,21 +178,31 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   // sidebar, and the navigation the user customized (their order, and the items
   // they tucked under "More"), which every nav surface — and the settings
   // manager that edits them — starts from.
+  // The posts a check keeps back are part of the Drafts badge; only an account
+  // on a plan has any, so only it is queried.
+  //
   // The linked Bluesky account decides whose label preferences apply, and its
   // posts are the viewer's own (never covered).
-  const [unreadCount, openReportCount, lists, actorSettings, blueskyAccount] =
-    await Promise.all([
-      database.getNotificationsCount({
-        actorId: actor.id,
-        onlyUnread: true,
-        excludeTypes: notificationExcludeTypesFor(actor),
-        limit: MAX_UNREAD_COUNT
-      }),
-      isAdmin ? database.countOpenReports({ limit: 100 }) : 0,
-      database.getLists({ actorId: actor.id }),
-      database.getActorSettings({ actorId: actor.id }),
-      database.getBlueskyAccount({ actorId: actor.id })
-    ])
+  const [
+    unreadCount,
+    openReportCount,
+    lists,
+    actorSettings,
+    blueskyAccount,
+    heldPostIds
+  ] = await Promise.all([
+    database.getNotificationsCount({
+      actorId: actor.id,
+      onlyUnread: true,
+      excludeTypes: notificationExcludeTypesFor(actor),
+      limit: MAX_UNREAD_COUNT
+    }),
+    isAdmin ? database.countOpenReports({ limit: 100 }) : 0,
+    database.getLists({ actorId: actor.id }),
+    database.getActorSettings({ actorId: actor.id }),
+    database.getBlueskyAccount({ actorId: actor.id }),
+    getUnsentHeldPostIds(database, actor.id, plan)
+  ])
 
   const formattedActors = actors.map((a) => ({
     id: a.id,
@@ -204,6 +217,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
   // The New post composer opens from every page, so it needs what Timeline's
   // top composer gets from the home page.
   const { host, mediaStorage } = getConfig()
+  const domainName = getDomainOwnName(await getVisitedDomainIdentity())
 
   const formattedLists = lists.map((list) => ({
     id: list.id,
@@ -236,6 +250,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                 <DraftsProvider
                   accountId={actor.account?.id ?? ''}
                   actorId={actor.id}
+                  heldPostIds={heldPostIds}
                 >
                   <NewPostProvider
                     host={host}
@@ -259,6 +274,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                           isAdmin={isAdmin}
                           lists={formattedLists}
                           features={features}
+                          domainName={domainName}
                         />
                         <MobileNav
                           user={user}
@@ -271,6 +287,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                           isAdmin={isAdmin}
                           lists={formattedLists}
                           features={features}
+                          domainName={domainName}
                         />
                       </UnreadCountProvider>
                       <main

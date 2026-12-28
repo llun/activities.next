@@ -18,6 +18,7 @@ const mockGetActorSettings = vi.fn()
 const mockCountOpenReports = vi.fn()
 const mockGetBlueskyAccount = vi.fn()
 const mockGetBillingSubscription = vi.fn()
+const mockGetHeldPostIds = vi.fn()
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -33,15 +34,18 @@ vi.mock('@/lib/database', () => ({
     getActorSettings: mockGetActorSettings,
     countOpenReports: mockCountOpenReports,
     getBlueskyAccount: mockGetBlueskyAccount,
-    getBillingSubscription: mockGetBillingSubscription
+    getBillingSubscription: mockGetBillingSubscription,
+    getHeldPostIds: mockGetHeldPostIds
   }))
 }))
 
 // The visited domain's own switches (Admin › Served domains): none turned off unless
 // a test says so.
 const mockDisabledFeatures = vi.hoisted(() => ({ list: [] as string[] }))
+const mockIdentityName = vi.hoisted(() => ({ value: 'Activities.next' }))
 vi.mock('@/lib/services/domains/domainIdentity', () => ({
   getVisitedDomainIdentity: vi.fn(async () => ({
+    name: mockIdentityName.value,
     disabledFeatures: mockDisabledFeatures.list
   }))
 }))
@@ -157,14 +161,17 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({
     accountId,
     actorId,
+    heldPostIds,
     children
   }: {
     accountId: string
     actorId: string
+    heldPostIds?: string[]
     children: ReactNode
   }) => (
     <div
       data-testid="drafts-provider"
+      data-held-posts={heldPostIds?.join()}
       data-account-id={accountId}
       data-actor-id={actorId}
     >
@@ -176,13 +183,16 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
 vi.mock('@/lib/components/layout/sidebar', () => ({
   Sidebar: ({
     fitnessUrl,
-    openReportCount
+    openReportCount,
+    domainName
   }: {
     fitnessUrl?: string
     openReportCount?: number
+    domainName?: string | null
   }) => (
     <div
       data-testid="sidebar"
+      data-domain-name={domainName ?? ''}
       data-fitness={fitnessUrl ?? ''}
       data-open-reports={openReportCount}
     />
@@ -194,13 +204,16 @@ vi.mock('@/lib/components/session-keep-alive', () => ({
 vi.mock('@/lib/components/layout/mobile-nav', () => ({
   MobileNav: ({
     unreadCount,
-    openReportCount
+    openReportCount,
+    domainName
   }: {
     unreadCount?: number
     openReportCount?: number
+    domainName?: string | null
   }) => (
     <div
       data-testid="mobile-nav"
+      data-domain-name={domainName ?? ''}
       data-unread={unreadCount}
       data-open-reports={openReportCount}
     />
@@ -258,6 +271,7 @@ describe('(timeline) Layout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockDisabledFeatures.list = []
+    mockIdentityName.value = 'Activities.next'
     mockGetServerAuthSession.mockResolvedValue(null)
     mockGetActorsForAccount.mockResolvedValue([])
     mockGetNotificationsCount.mockResolvedValue(0)
@@ -298,6 +312,26 @@ describe('(timeline) Layout', () => {
     expect(screen.getByTestId('child')).toBeInTheDocument()
   })
 
+  it.each([
+    ['Field Notes', 'Field Notes'],
+    ['Activities.next', '']
+  ])('hands both navs the own name of %s', async (name, own) => {
+    mockIdentityName.value = name
+    mockGetServerAuthSession.mockResolvedValue({
+      user: { email: 'test@example.com' }
+    } as Awaited<ReturnType<typeof getServerAuthSession>>)
+    mockGetActorFromSession.mockResolvedValue(
+      signedInActor as unknown as Awaited<
+        ReturnType<typeof getActorFromSession>
+      >
+    )
+    await renderLayout()
+
+    for (const nav of ['sidebar', 'mobile-nav']) {
+      expect(screen.getByTestId(nav)).toHaveAttribute('data-domain-name', own)
+    }
+  })
+
   it('counts the open reports for an admin and hands the count to both navs', async () => {
     mockGetActorFromSession.mockResolvedValue({
       ...signedInActor,
@@ -314,6 +348,37 @@ describe('(timeline) Layout', () => {
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute(
       'data-open-reports',
       '3'
+    )
+  })
+
+  it('reads the posts being checked for an account on a plan only', async () => {
+    mockGetActorFromSession.mockResolvedValue(signedInActor as never)
+    mockGetHeldPostIds.mockResolvedValue(['held-1', 'held-2'])
+
+    const { unmount } = render(await Layout({ children: null }))
+    expect(mockGetHeldPostIds).not.toHaveBeenCalled()
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      ''
+    )
+    unmount()
+
+    mockGetBillingSubscription.mockResolvedValue({
+      plan: 'shared',
+      status: 'active',
+      provider: 'stripe',
+      billingInterval: 'month',
+      lapsedAt: null
+    })
+    await renderLayout()
+    expect(mockGetHeldPostIds).toHaveBeenCalledWith({
+      actorId: signedInActor.id,
+      states: ['waiting', 'held', 'released', 'failed'],
+      limit: 40
+    })
+    expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
+      'data-held-posts',
+      'held-1,held-2'
     )
   })
 

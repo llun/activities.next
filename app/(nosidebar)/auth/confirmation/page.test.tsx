@@ -96,6 +96,72 @@ describe('/auth/confirmation page', () => {
     expect(document.activeElement).toContainElement(screen.getByRole('status'))
   })
 
+  it('goes on to the shared post the account was made from', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+    verifyAccountMock.mockResolvedValue({ id: 'account-1' })
+    render(
+      await Page({
+        searchParams: Promise.resolve({
+          verificationCode: 'valid-code',
+          redirectBack: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+        })
+      })
+    )
+    fireEvent.click(confirmButton())
+
+    expect(
+      await screen.findByRole('link', { name: 'Continue to sign in' })
+    ).toHaveAttribute(
+      'href',
+      '/auth/signin?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
+  })
+
+  it('keeps the shared post for a refused code on the way to sign in, not in a new email', async () => {
+    vi.mocked(getServerAuthSession).mockResolvedValue(null)
+    verifyAccountMock.mockResolvedValue(null)
+    render(
+      await Page({
+        searchParams: Promise.resolve({
+          verificationCode: 'used-code',
+          redirectBack: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+        })
+      })
+    )
+    fireEvent.click(confirmButton())
+
+    expect(
+      await screen.findByRole('link', { name: 'Send it again' })
+    ).toHaveAttribute('href', '/auth/confirmation/new')
+    expect(
+      screen.getByRole('link', { name: 'Back to sign in' })
+    ).toHaveAttribute(
+      'href',
+      '/auth/signin?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
+  })
+
+  it.each(['//evil.example', '/\\evil.example', '/api/x', '/auth/signin'])(
+    'ignores %j in the link',
+    async (redirectBack) => {
+      vi.mocked(getServerAuthSession).mockResolvedValue(null)
+      verifyAccountMock.mockResolvedValue({ id: 'account-1' })
+      render(
+        await Page({
+          searchParams: Promise.resolve({
+            verificationCode: 'valid-code',
+            redirectBack
+          })
+        })
+      )
+      fireEvent.click(confirmButton())
+
+      expect(
+        await screen.findByRole('link', { name: 'Continue to sign in' })
+      ).toHaveAttribute('href', '/auth/signin')
+    }
+  )
+
   it('offers a new link when the pressed code is not valid', async () => {
     vi.mocked(getServerAuthSession).mockResolvedValue(null)
     verifyAccountMock.mockResolvedValue(null)

@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 import { getBaseURL, getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
+import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import Page from './page'
@@ -397,6 +399,34 @@ describe('/auth/signin heading', () => {
     const element = await render()
 
     expect(element.props.title).toBe(`Sign in to ${expected}`)
+  })
+
+  // An app's own request is not carried into an email.
+  it.each([
+    [
+      '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab',
+      '/auth/signup?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    ],
+    ['/oauth/authorize?client_id=1', '/auth/signup'],
+    ['//evil.example', '/auth/signup']
+  ])('Create account keeps %j when it is a page', async (path, href) => {
+    vi.mocked(getVisitedSignUpDomain).mockResolvedValueOnce({
+      open: true
+    } as Awaited<ReturnType<typeof getVisitedSignUpDomain>>)
+    vi.mocked(getVisitedDomainIdentity).mockResolvedValue(
+      anIdentity('Run Club', 'run.example')
+    )
+    const element = (await Page({
+      searchParams: Promise.resolve({ redirectBack: path })
+    })) as {
+      props: {
+        children: {
+          props: { actions: { props: { children: ReactElement[] } } }
+        }
+      }
+    }
+    const [, signUpLine] = element.props.children.props.actions.props.children
+    expect(renderToStaticMarkup(signUpLine)).toContain(`href="${href}"`)
   })
 
   it.each([

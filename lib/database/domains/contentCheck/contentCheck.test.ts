@@ -2,7 +2,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { CONTENT_OK } from '@/lib/services/contentChecks/verdict'
 import * as contentChecksMigration from '@/migrations/20261223100500_add_content_checks'
 
-import type { MediaCheck, PostDraft } from './types'
+import type { HeldPostState, MediaCheck, PostDraft } from './types'
 
 const draft: PostDraft = {
   text: 'Hello',
@@ -151,6 +151,34 @@ describe('ContentCheckDatabase', () => {
         limit: 10
       })
     ).resolves.toEqual([])
+  })
+
+  it('reads the ids of posts of one author in the states asked for', async () => {
+    const { actorId: authorId } = await createActor('counted')
+    const read = async (states: HeldPostState[], limit = 10) =>
+      new Set(
+        await database.getHeldPostIds({ actorId: authorId, states, limit })
+      )
+    await expect(read(['held'])).resolves.toEqual(new Set())
+
+    const one = await hold({ actorId: authorId })
+    const two = await hold({ actorId: authorId })
+    const waiting = await hold({
+      actorId: authorId,
+      state: 'waiting',
+      reasons: []
+    })
+    await hold({ actorId: otherId })
+
+    await expect(read(['held'])).resolves.toEqual(new Set([one.id, two.id]))
+    await expect(read(['waiting', 'held'])).resolves.toEqual(
+      new Set([one.id, two.id, waiting.id])
+    )
+    await expect(read(['waiting', 'held'], 2)).resolves.toHaveProperty(
+      'size',
+      2
+    )
+    await expect(read(['upheld'])).resolves.toEqual(new Set())
   })
 
   it('moves a post on only from the states it is asked to', async () => {

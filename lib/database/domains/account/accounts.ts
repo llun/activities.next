@@ -80,7 +80,11 @@ const getLocalActorRow = ({
   const actorSettings: ActorSettings = {
     followersUrl: getLocalActorFollowersId(actorId),
     inboxUrl: getLocalActorInboxId(actorId),
-    sharedInboxUrl: getLocalActorSharedInboxId(domain)
+    sharedInboxUrl: getLocalActorSharedInboxId(domain),
+    // A new profile takes followers at once, as on Mastodon. Written out,
+    // because an unset flag still reads as true: that is what every profile
+    // made before this was written has, and those keep holding followers.
+    manuallyApprovesFollowers: false
   }
   return {
     id: actorId,

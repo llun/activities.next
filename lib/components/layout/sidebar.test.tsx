@@ -1389,6 +1389,50 @@ describe('Sidebar', () => {
       expect(within(link).getByText('(3 unsent)')).toHaveClass('sr-only')
     })
 
+    it('counts the posts a check keeps back too, and says which is which', async () => {
+      for (const id of ['d0', 'd1']) {
+        await saveDraft(draft(id), { expectedRevision: 0, epoch: 0 })
+      }
+      renderSidebar(
+        <DraftsProvider
+          accountId="account-1"
+          actorId="actor-1"
+          heldPostIds={['a', 'b', 'c']}
+        >
+          <Sidebar lists={[]} />
+        </DraftsProvider>
+      )
+
+      const [nav, rail] = screen.getAllByRole('navigation')
+      const link = await within(nav).findByRole('link', {
+        name: /Drafts\s*\(2 unsent, 3 being checked\)/
+      })
+      expect(within(link).getByText('5')).toHaveAttribute('data-tone', 'gray')
+      expect(
+        within(rail).getByRole('link', {
+          name: 'Drafts (2 unsent, 3 being checked)'
+        })
+      ).toBeInTheDocument()
+    })
+
+    it('shows the badge for a post being checked with no draft saved', async () => {
+      renderSidebar(
+        <DraftsProvider
+          accountId="account-1"
+          actorId="actor-1"
+          heldPostIds={['a']}
+        >
+          <Sidebar lists={[]} />
+        </DraftsProvider>
+      )
+
+      const nav = screen.getAllByRole('navigation')[0]
+      const link = await within(nav).findByRole('link', {
+        name: /Drafts\s*\(1 being checked\)/
+      })
+      expect(within(link).getByText('1')).toBeInTheDocument()
+    })
+
     it('shows the badge in the phone drawer', async () => {
       await renderWithDrafts(<Sidebar variant="drawer" lists={[]} />, 2)
 
@@ -1431,6 +1475,39 @@ describe('Sidebar', () => {
       const link = screen.getByRole('link', { name: 'Drafts' })
       expect(within(link).queryByText('2')).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('Sidebar logo', () => {
+  const homeLinks = (domainName?: string | null) => {
+    render(
+      <NavPreferencesProvider>
+        <Sidebar domainName={domainName} />
+      </NavPreferencesProvider>
+    )
+    // The full sidebar's, then the rail's (jsdom hides neither).
+    return screen.getAllByRole('link', { name: / home$/, hidden: true })
+  }
+
+  it("shows the domain's own name, and names the rail's logo with it", () => {
+    const [full, rail] = homeLinks('Field Notes of a Very Long Winter')
+
+    expect(full).toHaveAccessibleName('Field Notes of a Very Long Winter home')
+    expect(full).toHaveClass('min-w-0')
+    // Cut short beside the New post keycap, which never shrinks.
+    expect(
+      within(full).getByText('Field Notes of a Very Long Winter')
+    ).toHaveClass('truncate')
+    expect(rail).toHaveAccessibleName('Field Notes of a Very Long Winter home')
+    expect(rail).toHaveTextContent('')
+  })
+
+  it('says Activities where nobody named the domain', () => {
+    const [full, rail] = homeLinks(null)
+
+    expect(full).toHaveTextContent('Activities')
+    expect(full).toHaveAccessibleName('Activities home')
+    expect(rail).toHaveAccessibleName('Activities home')
   })
 })
 

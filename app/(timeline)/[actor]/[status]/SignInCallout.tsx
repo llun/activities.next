@@ -1,7 +1,7 @@
-import Link from 'next/link'
 import { FC } from 'react'
 
 import { SignInLink } from '@/lib/components/auth/SignInLink'
+import { SignUpLink } from '@/lib/components/auth/SignUpLink'
 import { Button } from '@/lib/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -30,7 +30,7 @@ export const SignInCallout: FC<Props> = ({
         </Button>
         {registrationOpen && (
           <Button asChild size="sm">
-            <Link href="/auth/signup">Create account</Link>
+            <SignUpLink>Create account</SignUpLink>
           </Button>
         )}
       </div>

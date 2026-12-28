@@ -69,6 +69,9 @@ export const exportedActorSettings = (
   for (const key of EXPORTED_ACTOR_SETTING_KEYS) {
     if (settings[key] !== undefined) kept[key] = settings[key]
   }
+  // Unset means the profile approves its followers by hand, which a new profile
+  // does not: the archive has to say so to survive being imported into one.
+  kept.manuallyApprovesFollowers ??= true
   return kept
 }
 

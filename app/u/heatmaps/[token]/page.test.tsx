@@ -99,6 +99,18 @@ describe('shared heatmap page', () => {
     mockDb.getFitnessRouteHeatmapPyramid.mockResolvedValue(null)
   })
 
+  it('comes back here from signing in and from a new account', async () => {
+    mockDb.getFitnessRouteHeatmapByShareToken.mockResolvedValue(heatmap(''))
+    const element = (await render()) as {
+      props: { signinUrl: string; signupUrl: string }
+    }
+
+    expect(element.props).toMatchObject({
+      signinUrl: `/auth/signin?redirectBack=%2Fu%2Fheatmaps%2F${token}`,
+      signupUrl: `/auth/signup?redirectBack=%2Fu%2Fheatmaps%2F${token}`
+    })
+  })
+
   it.each([
     {
       description: 'a rectangle rounding had collapsed',

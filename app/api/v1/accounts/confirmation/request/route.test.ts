@@ -114,6 +114,23 @@ describe('POST /api/v1/accounts/confirmation/request', () => {
     })
   })
 
+  // Anybody can ask for this email to somebody else's address.
+  it('puts nothing of the request in the email', async () => {
+    mockDb.getAccountFromEmail.mockResolvedValue(pendingAccount)
+
+    await expectSameAnswer(
+      await POST(
+        request({
+          email: 'ana@example.com',
+          redirectBack: '/@ada@example.com'
+        })
+      )
+    )
+    expect(
+      vi.mocked(sendConfirmationEmail).mock.calls[0][0]
+    ).not.toHaveProperty('returnPath')
+  })
+
   it.each([
     ['no account', null],
     ['a confirmed account', { ...pendingAccount, verificationCode: '' }],

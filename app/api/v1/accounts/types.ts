@@ -23,6 +23,9 @@ export const CreateAccountRequest = z.object({
   agreement: Booleanish.optional(),
   // How a sign-up that has to be paid for is charged. Asked by the sign-up form
   // of a domain that sells a plan; no other sign-up has it.
-  billing_interval: z.enum(BILLING_INTERVALS).optional()
+  billing_interval: z.enum(BILLING_INTERVALS).optional(),
+  // The page the web form was opened from. Whatever it holds never refuses a
+  // sign-up: registerAccount keeps it only if `getReturnPath` does.
+  redirectBack: z.string().optional().catch(undefined)
 })
 export type CreateAccountRequest = z.infer<typeof CreateAccountRequest>

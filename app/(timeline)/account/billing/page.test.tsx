@@ -139,11 +139,13 @@ describe('Plan & payment page', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('$36 a year')).toBeInTheDocument()
     expect(
-      screen.getByText('1 profile, with 4 GB for photos and videos')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Public posts are checked before they go out')
-    ).toBeInTheDocument()
+      screen.getAllByRole('listitem').map((item) => item.textContent)
+    ).toEqual([
+      '1 profile',
+      'Photos and videos up to 4 GB',
+      'Public posts are checked before they go out',
+      'Cancel any time'
+    ])
     // Unpaid sign-ups are purged after 48 hours.
     expect(screen.getByText(/3 Jan 2027/)).toBeInTheDocument()
     expect(getMemberCharges).not.toHaveBeenCalled()

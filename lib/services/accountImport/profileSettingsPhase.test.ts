@@ -925,6 +925,58 @@ describe('account import profile and settings phases', () => {
     )
   })
 
+  it.each([
+    ['no word on it', {}, true],
+    ['an unusable value', { manuallyApprovesFollowers: 'no' }, true],
+    ['approval off', { manuallyApprovesFollowers: false }, false],
+    ['approval on', { manuallyApprovesFollowers: true }, true]
+  ])(
+    'restores who approves followers from an archive with %s',
+    async (name, archived, expected) => {
+      const sourceActorId = 'https://source.test/users/archive'
+      const sourceExtrasDir = planArchiveActors(
+        [{ id: sourceActorId, username: 'archive', domain: 'source.test' }],
+        sourceActorId
+      )[0].dir
+      const archive = buildZip([
+        {
+          name: `${sourceExtrasDir}/profile.json`,
+          data: Buffer.from(
+            JSON.stringify({
+              id: sourceActorId,
+              isDefault: true,
+              settings: archived
+            })
+          )
+        }
+      ])
+      const accountImport = await createImport(
+        `import-settings-approval-${name.replaceAll(' ', '-')}`,
+        '{"settings":true}',
+        'activities.next'
+      )
+      // As a new profile has it, or the opposite of what is expected.
+      await database.updateActor({
+        actorId,
+        manuallyApprovesFollowers: !expected
+      })
+
+      await runSettingsPhase(makeContext(accountImport, archive), {
+        ...createInitialImportProgress(),
+        sourceActorId
+      })
+
+      expect(
+        (await database.getActorFromId({ id: actorId }))
+          ?.manuallyApprovesFollowers
+      ).toBe(expected)
+      await database.updateAccountImport({
+        id: accountImport.id,
+        status: 'done'
+      })
+    }
+  )
+
   it('restores no settings for a Mastodon archive or a disabled option', async () => {
     const settingsBefore = (await database.getActorSettings({ actorId }))!
     const galleryBefore = await database.getGallerySettings({ actorId })

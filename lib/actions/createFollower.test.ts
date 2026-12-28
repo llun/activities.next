@@ -127,6 +127,104 @@ describe('createFollower', () => {
     )
   })
 
+  it('accepts a follower of a new account at once, with no setting saved', async () => {
+    const request = MockFollowRequest({
+      actorId: 'https://another.network/users/friend-of-new-account',
+      targetActorId: actor.id
+    })
+    await createFollower({ database, followRequest: request })
+
+    const follow = await database.getAcceptedOrRequestedFollow({
+      actorId: 'https://another.network/users/friend-of-new-account',
+      targetActorId: actor.id
+    })
+    expect(follow?.status).toBe(FollowStatus.enum.Accepted)
+  })
+
+  it('holds a silenced follower of an account that approves nobody', async () => {
+    const actorId = 'https://another.network/users/silenced-friend'
+    await createFollower({
+      database,
+      followRequest: MockFollowRequest({ actorId, targetActorId: actor.id })
+    })
+    const first = await database.getAcceptedOrRequestedFollow({
+      actorId,
+      targetActorId: actor.id
+    })
+    await database.updateFollowStatus({ followId: first!.id, status: 'Undo' })
+    await database.setActorSilenced({ actorId, silenced: true })
+    await createFollower({
+      database,
+      followRequest: {
+        ...MockFollowRequest({ actorId, targetActorId: actor.id }),
+        id: `${actorId}#follows/again`
+      }
+    })
+
+    const follow = await database.getAcceptedOrRequestedFollow({
+      actorId,
+      targetActorId: actor.id
+    })
+    expect(follow?.status).toBe(FollowStatus.enum.Requested)
+  })
+
+  it('holds a follower of a profile whose setting was never written', async () => {
+    getActorSettingsSpy = vi
+      .spyOn(database, 'getActorSettings')
+      .mockResolvedValueOnce({
+        followersUrl: actor.followersUrl,
+        inboxUrl: actor.inboxUrl,
+        sharedInboxUrl: actor.sharedInboxUrl
+      })
+    const request = MockFollowRequest({
+      actorId: 'https://another.network/users/friend-of-old-account',
+      targetActorId: actor.id
+    })
+    await createFollower({ database, followRequest: request })
+
+    const follow = await database.getAcceptedOrRequestedFollow({
+      actorId: 'https://another.network/users/friend-of-old-account',
+      targetActorId: actor.id
+    })
+    expect(follow?.status).toBe(FollowStatus.enum.Requested)
+  })
+
+  describe.each([
+    ['unconfirmed', { verificationCode: 'code', emailVerified: false }],
+    ['not approved or not paid for', { approvedAt: null }]
+  ])('to an account that is %s', (name, pending) => {
+    const friendId = `https://another.network/users/friend-of-${name.replaceAll(' ', '-')}`
+
+    it('waits as a request that its owner is told of', async () => {
+      const spy = vi.spyOn(database, 'getActorFromId')
+      spy.mockImplementationOnce(async () => ({
+        ...actor,
+        account: { ...actor.account!, ...pending }
+      }))
+      const request = MockFollowRequest({
+        actorId: friendId,
+        targetActorId: actor.id
+      })
+      await createFollower({ database, followRequest: request })
+      spy.mockRestore()
+
+      expect(acceptFollow).not.toHaveBeenCalled()
+      const follow = await database.getAcceptedOrRequestedFollow({
+        actorId: friendId,
+        targetActorId: actor.id
+      })
+      expect(follow?.status).toBe(FollowStatus.enum.Requested)
+      const notifications = await database.getNotifications({
+        actorId: actor.id,
+        types: ['follow_request'],
+        limit: 20
+      })
+      expect(notifications).toContainEqual(
+        expect.objectContaining({ sourceActorId: friendId, filtered: false })
+      )
+    })
+  })
+
   it(`returns null and don't do anything`, async () => {
     const request = MockFollowRequest({
       actorId: 'https://another.network/users/friend',

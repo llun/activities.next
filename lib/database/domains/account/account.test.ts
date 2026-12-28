@@ -104,7 +104,7 @@ describe('AccountDatabase', () => {
         avatar_static: '',
         header: '',
         header_static: '',
-        locked: true,
+        locked: false,
         fields: [],
         emojis: [],
         bot: false,
@@ -171,7 +171,7 @@ describe('AccountDatabase', () => {
         avatar_static: '',
         header: '',
         header_static: '',
-        locked: true,
+        locked: false,
         fields: [],
         emojis: [],
         bot: false

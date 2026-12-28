@@ -113,6 +113,8 @@ export interface SidebarProps {
   isAdmin?: boolean
   lists?: UserList[]
   features?: Partial<NavFeatureFlags>
+  /** The visited domain's own name, beside the logo (see `Logo`). */
+  domainName?: string | null
   isLoading?: boolean
 }
 
@@ -275,12 +277,23 @@ export function Sidebar({
   isAdmin = false,
   lists = [],
   features,
+  domainName,
   isLoading = false
 }: SidebarProps) {
   const isDrawer = variant === 'drawer'
   const pathname = usePathname()
-  const draftsCount = useDrafts()?.count ?? 0
   const unreadCount = useUnreadCount(renderedUnreadCount)
+  const drafts = useDrafts()
+  const unsentCount = drafts?.count ?? 0
+  const heldPostCount = drafts?.heldPostCount ?? 0
+  // The Drafts page lists both.
+  const draftsCount = unsentCount + heldPostCount
+  const draftsCountLabel = [
+    unsentCount > 0 ? `${unsentCount} unsent` : null,
+    heldPostCount > 0 ? `${heldPostCount} being checked` : null
+  ]
+    .filter(Boolean)
+    .join(', ')
   const { order, hidden, hideItem, showItem, move, moveTo, commit } =
     useNavPreferences()
   const profileUrl = currentActor
@@ -375,10 +388,10 @@ export function Sidebar({
   }, [isMoreSectionActive])
 
   // The count an item carries wherever it is listed, hidden under More too:
-  // unsent drafts on Drafts, unresolved reports on Admin, unread on
-  // Notifications (which is pinned, so never under More).
+  // unsent drafts and posts being checked on Drafts, unresolved reports on
+  // Admin, unread on Notifications (which is pinned, so never under More).
   const itemCountLabel = (id: NavItemId): string | null => {
-    if (id === 'drafts' && draftsCount > 0) return `${draftsCount} unsent`
+    if (id === 'drafts' && draftsCount > 0) return draftsCountLabel
     if (id === 'admin' && openReportCount > 0) {
       return `${openReportCount} ${openReportCount === 1 ? 'unresolved report' : 'unresolved reports'}`
     }
@@ -506,7 +519,7 @@ export function Sidebar({
             isDrawer ? 'p-6 pr-14' : 'px-6 py-5'
           )}
         >
-          <Logo size="md" onNavigate={onNavigate} />
+          <Logo size="md" name={domainName} onNavigate={onNavigate} />
           {!isDrawer && <NewPostButton variant="sidebar" />}
         </div>
 
@@ -652,7 +665,7 @@ export function Sidebar({
                     {item.id === 'drafts' && draftsCount > 0 && (
                       <>
                         <DraftsBadge count={draftsCount} className="ml-auto" />
-                        <span className="sr-only"> ({draftsCount} unsent)</span>
+                        <span className="sr-only"> ({draftsCountLabel})</span>
                       </>
                     )}
                     {isNotifications && unreadCount > 0 && (
@@ -836,7 +849,7 @@ export function Sidebar({
               rail draws the logo at y 20 and its first item at y 64, so the
               extra 4px on top comes off the bottom (20 + 32 + 12 = 64). */}
           <div className="flex px-4 pt-5 pb-3">
-            <Logo showText={false} size="md" />
+            <Logo showText={false} size="md" name={domainName} />
           </div>
           <NewPostButton variant="rail" />
 

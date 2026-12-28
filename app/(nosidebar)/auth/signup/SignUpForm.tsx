@@ -11,6 +11,7 @@ import {
   AuthCardFooter
 } from '@/app/(nosidebar)/AuthCard'
 import { SignUpField, signUp } from '@/lib/client'
+import { PlanIncludedList } from '@/lib/components/billing/PlanIncludedList'
 import { PlanIntervalField } from '@/lib/components/billing/PlanIntervalField'
 import { usePriceTerms } from '@/lib/components/billing/usePriceTerms'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -21,6 +22,7 @@ import { Input } from '@/lib/components/ui/input'
 import { formatPlanPrice } from '@/lib/services/billing/planPrice'
 import type { BillingInterval, PlanPrices } from '@/lib/services/billing/plans'
 import { normalizeUsername } from '@/lib/utils/normalizeUsername'
+import { signInHref } from '@/lib/utils/signInHref'
 
 import { AgreementLabel } from './AgreementLabel'
 
@@ -31,8 +33,13 @@ interface Props {
   displayName: string
   /** Which of the domain's documents the agreement names; none hides it. */
   agreement: { terms: boolean; privacy: boolean } | null
-  /** Set where an account has to be paid for, with what it costs if known. */
-  payment?: { prices: PlanPrices | null } | null
+  /**
+   * Set where an account has to be paid for, with what it costs if known and
+   * what it gives (`getPlanIncluded`).
+   */
+  payment?: { prices: PlanPrices | null; included?: string[] } | null
+  /** The page to come back to with the new account (see `getReturnPath`). */
+  returnPath?: string
 }
 
 const FIELD_ORDER: SignUpField[] = [
@@ -83,7 +90,8 @@ export const SignUpForm: FC<Props> = ({
   domain,
   displayName,
   agreement,
-  payment = null
+  payment = null,
+  returnPath
 }) => {
   const router = useRouter()
   const terms = usePriceTerms(payment?.prices ?? null)
@@ -196,15 +204,21 @@ export const SignUpForm: FC<Props> = ({
       action="/api/v1/accounts"
       onSubmit={handleSubmit}
     >
+      {returnPath ? (
+        <input type="hidden" name="redirectBack" value={returnPath} />
+      ) : null}
       <AuthCardBody>
         {error ? <Alert title={error} /> : null}
         {payment ? (
-          <PlanIntervalField
-            name="billing_interval"
-            value={interval}
-            onChange={setBillingInterval}
-            terms={terms}
-          />
+          <>
+            <PlanIntervalField
+              name="billing_interval"
+              value={interval}
+              onChange={setBillingInterval}
+              terms={terms}
+            />
+            <PlanIncludedList lines={payment.included ?? []} />
+          </>
         ) : null}
         {textField(
           'username',
@@ -294,7 +308,7 @@ export const SignUpForm: FC<Props> = ({
         <AuthCardFooter>
           Already have an account?{' '}
           <Link
-            href="/auth/signin"
+            href={signInHref(returnPath)}
             className="text-primary-text hover:underline"
           >
             Sign in

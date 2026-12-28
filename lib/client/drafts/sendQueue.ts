@@ -89,11 +89,14 @@ export interface SendQueueDeps {
   now: () => number
 }
 
+/** What the server says of a post a check kept back (`getHeldPost`). */
+type KeptPost = Pick<HeldPost, 'id' | 'state'>
+
 /** How one send attempt ended; `drainQueue` turns it into a queue write. */
 export type Outcome =
   | { kind: 'sent' }
   /** A check kept the post back: the server has it, as it has a sent one. */
-  | { kind: 'held'; state: HeldPost['state'] }
+  | { kind: 'held'; post: KeptPost }
   /** Nothing was sent (pre-flight or upload failed): try again later. */
   | { kind: 'waiting'; nextAttemptAt: number; uploadRefused?: true }
   /** A POST may have landed: only the same key is sent again. */
@@ -112,8 +115,8 @@ export interface DrainResult {
   /** Items this drain claimed. */
   attempted: number
   sent: number
-  /** The last post of this drain that a check kept back. */
-  held?: HeldPost['state']
+  /** The posts of this drain that a check kept back, in order. */
+  held?: KeptPost[]
   needsReview: number
   failed: number
   paused: number
@@ -651,7 +654,7 @@ const sendOne = async (
   } catch (error) {
     const heldPost = posting ? getHeldPost(error) : null
     if (heldPost) {
-      return { draft, outcome: { kind: 'held', state: heldPost.state } }
+      return { draft, outcome: { kind: 'held', post: heldPost } }
     }
     if (!signal.aborted) deps.reportRequestFailure(error)
     return {
@@ -865,7 +868,7 @@ export const drainQueue = async ({
         .deleteDraftIfRevision(draft.id, draft.revision)
         .catch(() => undefined)
       if (outcome.kind === 'sent') result.sent += 1
-      else result.held = outcome.state
+      else result.held = [...(result.held ?? []), outcome.post]
       deps.announce(draft.id)
       continue
     }
