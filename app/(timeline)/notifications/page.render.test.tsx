@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
+import type { Notification } from '@/lib/types/database/operations'
+
 import Page from './page'
 
 const mockRefresh = vi.fn()
@@ -28,6 +30,12 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 vi.mock('@/lib/utils/getActorFromSession', () => ({
   getActorFromSession: () =>
     Promise.resolve({ id: 'https://llun.social/users/llun' })
+}))
+
+const mockMarkNotificationsRead = vi.fn()
+vi.mock('@/lib/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/client')>()),
+  markNotificationsRead: (params: unknown) => mockMarkNotificationsRead(params)
 }))
 
 const emptyDatabase = {
@@ -86,5 +94,92 @@ describe('notifications page when there is nothing to show', () => {
     ).toBeTruthy()
     fireEvent.click(refreshButton)
     expect(mockRefresh).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('unread notifications on the notifications page', () => {
+  const notification = (id: string, isRead: boolean): Notification => ({
+    id,
+    actorId: 'https://llun.social/users/llun',
+    type: 'like',
+    sourceActorId: 'https://remote.example/users/bob',
+    isRead,
+    filtered: false,
+    createdAt: 1_750_000_000_000,
+    updatedAt: 1_750_000_000_000
+  })
+  const pageWith = (
+    notifications: Notification[],
+    searchParams: { page?: string; type?: string } = {}
+  ) => {
+    mockGetDatabase.mockReturnValue({
+      getNotifications: vi.fn().mockResolvedValue(notifications),
+      getNotificationsCount: vi.fn().mockResolvedValue(50),
+      getMastodonActorFromId: vi.fn().mockResolvedValue(null)
+    })
+    return Page({ searchParams: Promise.resolve(searchParams) })
+  }
+  const markedRows = () =>
+    screen
+      .queryAllByText('Unread')
+      .map((label) =>
+        label
+          .closest('[data-notification-id]')
+          ?.getAttribute('data-notification-id')
+      )
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe = vi.fn()
+        disconnect = vi.fn()
+      }
+    )
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps a row marked and counted across pages and tabs once the server has it read', async () => {
+    const { rerender } = render(
+      await pageWith([notification('new', false), notification('old', true)])
+    )
+    expect(markedRows()).toEqual(['new'])
+    expect(screen.getByText('1', { selector: 'span' })).toHaveTextContent(
+      '1 unread'
+    )
+
+    rerender(await pageWith([notification('older', true)], { page: '2' }))
+    expect(markedRows()).toEqual([])
+    rerender(
+      await pageWith([notification('mention', true)], { type: 'mentions' })
+    )
+
+    rerender(
+      await pageWith([notification('new', true), notification('old', true)])
+    )
+    expect(markedRows()).toEqual(['new'])
+    expect(screen.getByText('1', { selector: 'span' })).toHaveTextContent(
+      '1 unread'
+    )
+  })
+
+  it('sends only what is unread when Mark all read is pressed', async () => {
+    mockMarkNotificationsRead.mockResolvedValue(true)
+    render(
+      await pageWith([notification('new', false), notification('old', true)])
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
+
+    expect(markedRows()).toEqual([])
+    await vi.waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+    expect(mockMarkNotificationsRead).toHaveBeenCalledExactlyOnceWith({
+      notificationIds: ['new']
+    })
   })
 })

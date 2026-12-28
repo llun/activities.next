@@ -48,6 +48,7 @@ import { MobileNav } from '@/lib/components/layout/mobile-nav'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import { UnreadCountProvider } from '@/lib/components/layout/unread-count-context'
 import { NETWORK_LABELS } from '@/lib/components/network-labels'
 import { NewPostProvider } from '@/lib/components/new-post/NewPostProvider'
 import { PageHeader } from '@/lib/components/page-header'
@@ -575,30 +576,36 @@ export function OfflineAppShell({ logoSrc }: Props = {}) {
                       isMediaUploadEnabled={bootstrap.isMediaUploadEnabled}
                     >
                       <div className="min-h-dvh">
-                        <Sidebar
-                          user={user}
-                          currentActor={currentActor}
-                          actors={formattedActors}
-                          unreadCount={bootstrap.unreadCount}
-                          openReportCount={bootstrap.openReportCount ?? 0}
-                          fitnessUrl={bootstrap.fitnessUrl}
-                          galleryUrl={bootstrap.galleryUrl}
-                          isAdmin={bootstrap.isAdmin}
-                          lists={formattedLists}
-                          features={bootstrap.features}
-                        />
-                        <MobileNav
-                          user={user}
-                          currentActor={currentActor}
-                          actors={formattedActors}
-                          unreadCount={bootstrap.unreadCount}
-                          openReportCount={bootstrap.openReportCount ?? 0}
-                          fitnessUrl={bootstrap.fitnessUrl}
-                          galleryUrl={bootstrap.galleryUrl}
-                          isAdmin={bootstrap.isAdmin}
-                          lists={formattedLists}
-                          features={bootstrap.features}
-                        />
+                        <UnreadCountProvider
+                          actorId={bootstrap.actorId}
+                          count={bootstrap.unreadCount}
+                          renderedAt={bootstrap.currentTime}
+                        >
+                          <Sidebar
+                            user={user}
+                            currentActor={currentActor}
+                            actors={formattedActors}
+                            unreadCount={bootstrap.unreadCount}
+                            openReportCount={bootstrap.openReportCount ?? 0}
+                            fitnessUrl={bootstrap.fitnessUrl}
+                            galleryUrl={bootstrap.galleryUrl}
+                            isAdmin={bootstrap.isAdmin}
+                            lists={formattedLists}
+                            features={bootstrap.features}
+                          />
+                          <MobileNav
+                            user={user}
+                            currentActor={currentActor}
+                            actors={formattedActors}
+                            unreadCount={bootstrap.unreadCount}
+                            openReportCount={bootstrap.openReportCount ?? 0}
+                            fitnessUrl={bootstrap.fitnessUrl}
+                            galleryUrl={bootstrap.galleryUrl}
+                            isAdmin={bootstrap.isAdmin}
+                            lists={formattedLists}
+                            features={bootstrap.features}
+                          />
+                        </UnreadCountProvider>
                         <main
                           id={MAIN_CONTENT_ID}
                           data-app-shell=""

@@ -5,30 +5,34 @@ import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
 
 import { useReportNotificationFailure } from '@/app/(timeline)/notifications/NotificationFailures'
+import { useUnreadMarks } from '@/app/(timeline)/notifications/UnreadMarks'
 import { markNotificationsRead } from '@/lib/client'
 import { Badge } from '@/lib/components/ui/badge'
 import { Button } from '@/lib/components/ui/button'
 
 interface Props {
-  // Unread notification ids in the loaded feed (expanded to grouped ids), which
-  // the button marks read in one request.
+  // The ids of each loaded row (a grouped row holds several). The rows still
+  // marked unread are the count beside the button, and what it clears.
+  rowIds: string[][]
+  // The loaded ids the server still has unread, which the button marks read in
+  // one request. Empty once every row has been seen, while the rows keep their
+  // marks: the button then only clears those.
   unreadIds: string[]
-  // Number of unread notifications in the loaded feed, shown as a badge. Kept in
-  // step with unreadIds so the count, the label, and what the button clears all
-  // describe the same set (the global unread total lives on the sidebar bell).
-  unreadCount: number
 }
 
-export const MarkAllReadButton: FC<Props> = ({ unreadIds, unreadCount }) => {
+export const MarkAllReadButton: FC<Props> = ({ rowIds, unreadIds }) => {
   const router = useRouter()
+  const { isMarked, setMarked } = useUnreadMarks()
   const [isLoading, setIsLoading] = useState(false)
   // A failure is said in the page's one Alert, above the list.
   const report = useReportNotificationFailure()
+  const markedCount = rowIds.filter(isMarked).length
 
   const handleClick = async () => {
+    report('mark-all-read', null)
+    setMarked(rowIds.flat(), false)
     if (unreadIds.length === 0) return
     setIsLoading(true)
-    report('mark-all-read', null)
     const ok = await (async () => {
       try {
         return await markNotificationsRead({ notificationIds: unreadIds })
@@ -41,6 +45,8 @@ export const MarkAllReadButton: FC<Props> = ({ unreadIds, unreadCount }) => {
       router.refresh()
       return
     }
+    // Still unread on the server, so they look it again.
+    setMarked(unreadIds, true)
     report('mark-all-read', {
       message: "Couldn't mark all notifications read.",
       onRetry: () => void handleClick()
@@ -49,9 +55,9 @@ export const MarkAllReadButton: FC<Props> = ({ unreadIds, unreadCount }) => {
 
   return (
     <div className="flex items-center gap-2">
-      {unreadCount > 0 && (
+      {markedCount > 0 && (
         <Badge tone="primary">
-          {unreadCount > 99 ? '99+' : unreadCount}
+          {markedCount > 99 ? '99+' : markedCount}
           <span className="sr-only"> unread</span>
         </Badge>
       )}
@@ -60,7 +66,7 @@ export const MarkAllReadButton: FC<Props> = ({ unreadIds, unreadCount }) => {
         size="sm"
         className="text-muted-foreground"
         onClick={handleClick}
-        disabled={isLoading || unreadIds.length === 0}
+        disabled={isLoading || (unreadIds.length === 0 && markedCount === 0)}
       >
         <Check className="size-4" />
         Mark all read

@@ -2,18 +2,13 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import {
-  cleanup,
-  fireEvent,
-  render as rtlRender,
-  screen
-} from '@testing-library/react'
-import { type ReactElement } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import {
   NotificationFailureAlert,
   NotificationFailuresProvider
 } from '@/app/(timeline)/notifications/NotificationFailures'
+import { UnreadMarksProvider } from '@/app/(timeline)/notifications/UnreadMarks'
 import { createDeferred } from '@/lib/testing/deferred'
 
 import { MarkAllReadButton } from './MarkAllReadButton'
@@ -30,11 +25,18 @@ vi.mock('@/lib/client', () => ({
 }))
 
 // Failures are said in the page's one Alert, as on the Notifications page.
-const render = (ui: ReactElement) =>
-  rtlRender(
+// `rowIds` are the loaded rows, each of them marked unread; `unreadIds` what
+// the server still has unread.
+const renderButton = (
+  unreadIds: string[],
+  rowIds = unreadIds.map((id) => [id])
+) =>
+  render(
     <NotificationFailuresProvider>
-      <NotificationFailureAlert />
-      {ui}
+      <UnreadMarksProvider unreadIds={rowIds.flat()}>
+        <NotificationFailureAlert />
+        <MarkAllReadButton rowIds={rowIds} unreadIds={unreadIds} />
+      </UnreadMarksProvider>
     </NotificationFailuresProvider>
   )
 
@@ -51,7 +53,7 @@ describe('MarkAllReadButton', () => {
   })
 
   it('marks all unread ids read in one request and refreshes the page', async () => {
-    render(<MarkAllReadButton unreadIds={['a', 'b', 'c']} unreadCount={3} />)
+    renderButton(['a', 'b', 'c'])
 
     fireEvent.click(screen.getByRole('button', { name: /mark all read/i }))
 
@@ -63,7 +65,7 @@ describe('MarkAllReadButton', () => {
   })
 
   it('is disabled when there is nothing unread', () => {
-    render(<MarkAllReadButton unreadIds={[]} unreadCount={0} />)
+    renderButton([])
 
     expect(
       screen.getByRole('button', { name: /mark all read/i })
@@ -73,7 +75,7 @@ describe('MarkAllReadButton', () => {
   it('disables the button while the request is in flight', async () => {
     const deferred = createDeferred<boolean>()
     mockMarkNotificationsRead.mockReturnValue(deferred.promise)
-    render(<MarkAllReadButton unreadIds={['a']} unreadCount={1} />)
+    renderButton(['a'])
     const button = screen.getByRole('button', { name: /mark all read/i })
 
     fireEvent.click(button)
@@ -88,7 +90,7 @@ describe('MarkAllReadButton', () => {
     ['the request throws', () => Promise.reject(new Error('offline'))]
   ])('shows an error and does not refresh when %s', async (_, impl) => {
     mockMarkNotificationsRead.mockImplementation(impl)
-    render(<MarkAllReadButton unreadIds={['a']} unreadCount={1} />)
+    renderButton(['a'])
 
     fireEvent.click(screen.getByRole('button', { name: /mark all read/i }))
 
@@ -102,7 +104,7 @@ describe('MarkAllReadButton', () => {
 
   it('clears the error when a retry succeeds', async () => {
     mockMarkNotificationsRead.mockResolvedValueOnce(false)
-    render(<MarkAllReadButton unreadIds={['a']} unreadCount={1} />)
+    renderButton(['a'])
     const button = screen.getByRole('button', { name: /mark all read/i })
 
     fireEvent.click(button)
@@ -115,7 +117,7 @@ describe('MarkAllReadButton', () => {
   })
 
   it('hides the badge when nothing is unread', () => {
-    render(<MarkAllReadButton unreadIds={['a']} unreadCount={0} />)
+    renderButton([])
 
     expect(screen.queryByText(/^\d+\+?$/)).not.toBeInTheDocument()
   })
@@ -124,8 +126,12 @@ describe('MarkAllReadButton', () => {
     [5, '5'],
     [99, '99'],
     [100, '99+']
-  ])('shows unread count %s as badge %s', (unreadCount, badge) => {
-    render(<MarkAllReadButton unreadIds={['a']} unreadCount={unreadCount} />)
+  ])('shows %s rows marked unread as badge %s', (rowCount, badge) => {
+    // Each row a group of two: the count is of rows, not of notifications.
+    renderButton(
+      [],
+      Array.from({ length: rowCount }, (_, index) => [`${index}`, `${index}b`])
+    )
 
     // The kit's Badge, not a hand-made pill, with the noun for a reader.
     const count = screen.getByText(badge)

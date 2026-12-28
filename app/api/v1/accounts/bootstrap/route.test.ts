@@ -223,7 +223,8 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     expect(data.unreadCount).toBe(7)
     expect(mockDatabase.getNotificationsCount).toHaveBeenCalledWith({
       actorId: 'https://llun.test/users/alice',
-      onlyUnread: true
+      onlyUnread: true,
+      limit: 1000
     })
 
     expect(data.lists).toEqual([{ id: 'list-1', title: 'Close Friends' }])

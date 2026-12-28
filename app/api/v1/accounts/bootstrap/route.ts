@@ -13,6 +13,7 @@ import {
   sanitizeNavHidden,
   sanitizeNavOrder
 } from '@/lib/services/navigation/navPreferences'
+import { MAX_UNREAD_COUNT } from '@/lib/services/notifications/unreadCountLimit'
 import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { Scope } from '@/lib/types/database/operations'
@@ -67,7 +68,8 @@ export const GET = traceApiRoute(
           database.getNotificationsCount({
             actorId: currentActor.id,
             onlyUnread: true,
-            excludeTypes: notificationExcludeTypesFor(currentActor)
+            excludeTypes: notificationExcludeTypesFor(currentActor),
+            limit: MAX_UNREAD_COUNT
           }),
           // The Admin item's unresolved report count, for first-party admins.
           !isFirstParty
