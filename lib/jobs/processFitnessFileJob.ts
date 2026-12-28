@@ -783,6 +783,40 @@ const processFitnessFileJobUnlocked = createJobHandle(
         })
       }
 
+      // A first import's Create carries the map. A map that could not be removed
+      // is still there: its retry sends the Update. Before the `completed`
+      // write, so that a run that goes well never offers the owner the retry.
+      // Contained like finishFirstImport, for the same reason.
+      if (!publishSendNote && !failedToRemoveMap) {
+        try {
+          const removedAttachmentIds = previousMapAttachments.map(
+            ({ id }) => id
+          )
+          await sendRouteMapUpdate({
+            database,
+            actorId,
+            statusId,
+            addedAttachmentIds: newMapAttachmentId ? [newMapAttachmentId] : [],
+            removedAttachmentIds,
+            changed: Boolean(newMapAttachmentId) || removedMap,
+            // Some callers use one job id for every run over a file.
+            messageId: [
+              message.id,
+              newMapAttachmentId,
+              ...removedAttachmentIds
+            ].join(':')
+          })
+        } catch (error) {
+          logger.error({
+            message: 'Failed to queue the Update for a changed route map',
+            actorId,
+            statusId,
+            fitnessFileId,
+            err: toLoggableError(error)
+          })
+        }
+      }
+
       // `completed` even when the map failed: the file parsed, the stats are
       // stored and the post is live, so every surface gated on `completed` —
       // the detail dashboard, the stat grid, the overview, the rollups — should
@@ -868,39 +902,6 @@ const processFitnessFileJobUnlocked = createJobHandle(
         publishSendNote,
         blueskyCrosspost
       })
-
-      // A first import's Create carries the map. A map that could not be removed
-      // is still there: its retry sends the Update. Contained like
-      // finishFirstImport, for the same reason.
-      if (!publishSendNote && !failedToRemoveMap) {
-        try {
-          const removedAttachmentIds = previousMapAttachments.map(
-            ({ id }) => id
-          )
-          await sendRouteMapUpdate({
-            database,
-            actorId,
-            statusId,
-            addedAttachmentIds: newMapAttachmentId ? [newMapAttachmentId] : [],
-            removedAttachmentIds,
-            changed: Boolean(newMapAttachmentId) || removedMap,
-            // Some callers use one job id for every run over a file.
-            messageId: [
-              message.id,
-              newMapAttachmentId,
-              ...removedAttachmentIds
-            ].join(':')
-          })
-        } catch (error) {
-          logger.error({
-            message: 'Failed to queue the Update for a changed route map',
-            actorId,
-            statusId,
-            fitnessFileId,
-            err: toLoggableError(error)
-          })
-        }
-      }
 
       // Route heatmaps are intentionally NOT regenerated here. Importing an
       // activity only creates its status and route map; the memory-heavy

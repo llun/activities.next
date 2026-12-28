@@ -61,6 +61,11 @@ export const sendRouteMapUpdate = async ({
     })
   }
   if (!stillOwed) {
-    await database.setStatusRouteMapUpdateOwed({ statusId, owed: false })
+    await database.setStatusRouteMapUpdateOwed({
+      statusId,
+      owed: false,
+      // Sent since the read above, perhaps with the old map: still owed then.
+      onlyWhileUnsent: status.createdUnsent
+    })
   }
 }

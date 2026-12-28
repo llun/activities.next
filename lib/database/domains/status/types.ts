@@ -694,6 +694,8 @@ export interface StatusWriteDatabase {
   setStatusRouteMapUpdateOwed(params: {
     statusId: string
     owed: boolean
+    // Leaves a post alone that is no longer `createdUnsent`.
+    onlyWhileUnsent?: boolean
   }): Promise<void>
   updateNoteVisibility(
     params: UpdateNoteVisibilityParams

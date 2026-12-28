@@ -60,14 +60,19 @@ const callRetry = (statusId: string) =>
     { params: Promise.resolve({ id: urlToId(statusId) }) }
   )
 
-const seedFitnessStatus = async (database: Database, suffix: string) => {
+const seedFitnessStatus = async (
+  database: Database,
+  suffix: string,
+  { createdUnsent }: { createdUnsent?: boolean } = {}
+) => {
   const status = await database.createNote({
     id: `${ACTOR1_ID}/statuses/retry-fitness-${suffix}`,
     url: `${ACTOR1_ID}/statuses/retry-fitness-${suffix}`,
     actorId: ACTOR1_ID,
     text: 'Fitness activity',
     to: [ACTIVITY_STREAM_PUBLIC],
-    cc: [ACTOR1_FOLLOWER_URL]
+    cc: [ACTOR1_FOLLOWER_URL],
+    createdUnsent
   })
   const file = await database.createFitnessFile({
     actorId: ACTOR1_ID,
@@ -298,6 +303,22 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
         data: expect.objectContaining({ retryingMapFailure: true })
       })
     )
+  })
+
+  it('offers no retry for a post that never left this server', async () => {
+    const { status, file } = await seedFitnessStatus(database, 'map-unsent', {
+      createdUnsent: true
+    })
+    await database.updateFitnessFileProcessingStatus(file.id, 'completed')
+    await database.setStatusRouteMapUpdateOwed({
+      statusId: status.id,
+      owed: true
+    })
+
+    expect(
+      await database.getStatus({ statusId: status.id })
+    ).not.toHaveProperty('fitness.mapFailure')
+    expect((await callRetry(status.id)).status).toBe(422)
   })
 
   it('does not mark an ordinary failed retry as a map failure', async () => {

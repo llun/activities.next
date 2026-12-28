@@ -776,6 +776,23 @@ describe('processFitnessFileJob', () => {
         ).toBeUndefined()
       })
 
+      it('offers no retry while a run that goes well is still going', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        await run('job-map-gap-first', ids)
+        await database.updateFitnessFileProcessingStatus(
+          ids.fitnessFileId,
+          'processing'
+        )
+        let during: unknown
+        vi.mocked(getQueue().publish).mockImplementationOnce(async () => {
+          during = await database.getStatus({ statusId: ids.statusId })
+        })
+        await run('job-map-gap-second', ids, reprocess)
+
+        expect(during).toHaveProperty('fitness.processingStatus', 'processing')
+        expect(during).not.toHaveProperty('fitness.mapFailure')
+      })
+
       it('queues none for a post never sent, and owes none once it is', async () => {
         const ids = await createStatusWithFitnessFile({
           text: 'Morning run',
@@ -860,17 +877,16 @@ describe('processFitnessFileJob', () => {
             coordinates: [],
             trackPoints: []
           })
-          const setStatus =
-            database.updateFitnessFileProcessingStatus.bind(database)
+          const setData = database.updateFitnessFileActivityData.bind(database)
           let stop = true
           const spy = vi
-            .spyOn(database, 'updateFitnessFileProcessingStatus')
-            .mockImplementation(async (id, status, ...rest) => {
-              if (stop && status === 'completed') {
+            .spyOn(database, 'updateFitnessFileActivityData')
+            .mockImplementation(async (id, data) => {
+              if (stop && data.hasMapData === false) {
                 stop = false
                 throw new Error('database gone')
               }
-              return setStatus(id, status, ...rest)
+              return setData(id, data)
             })
           await run(`job-map-stop-second-${retryingMapFailure}`, ids, {
             ...reprocess,

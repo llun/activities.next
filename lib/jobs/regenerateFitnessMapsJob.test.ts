@@ -1080,6 +1080,23 @@ describe('regenerateFitnessMapsJob', () => {
       expect(await readNote(statusId)).not.toHaveProperty('routeMapUpdateOwed')
     })
 
+    it('is owed before a new map is added', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      const createAttachment = database.createAttachment.bind(database)
+      let owed: unknown
+      vi.spyOn(database, 'createAttachment').mockImplementationOnce(
+        async (params) => {
+          owed = await readNote(statusId)
+          return createAttachment(params)
+        }
+      )
+
+      await run('job-edit-add-order', [fitnessFileId])
+
+      expect(owed).toHaveProperty('routeMapUpdateOwed', true)
+      expect(await readNote(statusId)).not.toHaveProperty('routeMapUpdateOwed')
+    })
+
     it.each([
       { kind: 'a hidden route', isPrimary: true },
       { kind: 'the stray map of a second recording', isPrimary: false }

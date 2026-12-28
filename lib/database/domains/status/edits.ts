@@ -547,9 +547,20 @@ export const clearStatusCreatedUnsent = (
 
 export const setStatusRouteMapUpdateOwed = (
   db: Db,
-  { statusId, owed }: { statusId: string; owed: boolean }
+  {
+    statusId,
+    owed,
+    onlyWhileUnsent
+  }: { statusId: string; owed: boolean; onlyWhileUnsent?: boolean }
 ): Promise<void> =>
   inTransaction(db, async (trx) => {
+    if (onlyWhileUnsent) {
+      const row = await selectStatusRowForUpdate(trx, statusId)
+      const content = getCompatibleJSON<Record<string, unknown>>(
+        row?.content ?? {}
+      )
+      if (!content?.createdUnsent) return
+    }
     await setContentMarker(trx, statusId, 'routeMapUpdateOwed', owed)
   })
 
