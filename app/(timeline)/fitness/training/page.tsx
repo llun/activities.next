@@ -5,6 +5,10 @@ import { FC } from 'react'
 import { PageHeader } from '@/lib/components/page-header'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import {
+  RANGE_ADDRESS_PARAMS,
+  pickAddressParams
+} from '@/lib/utils/addressParams'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { TrainingView } from './TrainingView'
@@ -15,7 +19,11 @@ export const metadata: Metadata = {
   title: 'Fitness training'
 }
 
-const Page: FC = async () => {
+interface Props {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
+const Page: FC<Props> = async ({ searchParams }) => {
   const database = getDatabase()
   if (!database) {
     throw new Error('Fail to load database')
@@ -33,7 +41,12 @@ const Page: FC = async () => {
         title="Training"
         description="Fitness, fatigue and form from your training load. Only you can see it."
       />
-      <TrainingView />
+      <TrainingView
+        initialParams={pickAddressParams(
+          await searchParams,
+          RANGE_ADDRESS_PARAMS
+        )}
+      />
     </div>
   )
 }

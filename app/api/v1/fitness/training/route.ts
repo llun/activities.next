@@ -1,7 +1,10 @@
 import { z } from 'zod'
 
 import { isNamedTimeZone } from '@/lib/fitness/calendar/localDay'
-import { FITNESS_TRAINING_RANGES } from '@/lib/fitness/trainingSummary'
+import {
+  DEFAULT_FITNESS_TRAINING_RANGE,
+  FITNESS_TRAINING_RANGES
+} from '@/lib/fitness/trainingSummary'
 import { getFitnessTrainingSummary } from '@/lib/services/fitness-files/trainingSummary'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
 import {
@@ -12,7 +15,9 @@ import {
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const TrainingQuery = z.object({
-  range: z.enum(FITNESS_TRAINING_RANGES).default('6m'),
+  range: z
+    .enum(FITNESS_TRAINING_RANGES)
+    .default(DEFAULT_FITNESS_TRAINING_RANGE),
   // The viewer's zone: the days and weeks are theirs, which only the browser
   // knows. Named IANA zones only, as the calendar takes them.
   time_zone: z.string().refine(isNamedTimeZone)

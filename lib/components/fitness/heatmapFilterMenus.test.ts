@@ -1,5 +1,6 @@
 import {
   isFilteredSelection,
+  resolveHeatmapSelection,
   selectionScope,
   sportMenuOptions,
   yearMenuOptions
@@ -56,5 +57,17 @@ describe('heatmapFilterMenus', () => {
     expect(yearMenuOptions(options, 'swimming').map((o) => o.label)).toEqual([
       'All time'
     ])
+  })
+
+  it.each([
+    { sport: 'cycling', year: '2024', expected: ['cycling', 2024] },
+    { sport: null, year: '2025', expected: [undefined, 2025] },
+    // Cycling has no routes that year.
+    { sport: 'cycling', year: '2025', expected: ['cycling', null] },
+    { sport: 'swimming', year: '1999', expected: [undefined, null] },
+    { sport: null, year: null, expected: [undefined, null] }
+  ])('reads $sport and $year from an address', ({ sport, year, expected }) => {
+    const selection = resolveHeatmapSelection(options, { sport, year })
+    expect([selection.activityType, selection.year]).toEqual(expected)
   })
 })
