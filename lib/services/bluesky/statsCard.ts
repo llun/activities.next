@@ -9,7 +9,8 @@ import { StatusFitnessFile } from '@/lib/types/domain/statusFitnessFile'
 import {
   formatFitnessDistance,
   formatFitnessElevation,
-  getFitnessPaceOrSpeed
+  getFitnessPaceOrSpeed,
+  isSwimActivityType
 } from '@/lib/utils/fitness'
 
 /**
@@ -46,10 +47,10 @@ export interface StatsCardContent {
   domain: string
 }
 
-// "42.7 km" -> ["42.7", "km"]: the helpers in lib/utils/fitness.ts end every
-// value with one unit after its last space.
+// "42.7 km" -> ["42.7", "km"], "1:45 /100 m" -> ["1:45", "/100 m"]: the helpers
+// in lib/utils/fitness.ts print the figure, a space and its unit.
 const splitUnit = (value: string): StatsCardFigure['parts'] => {
-  const at = value.lastIndexOf(' ')
+  const at = value.indexOf(' ')
   if (at < 0) return [{ text: value }]
   return [
     { text: value.slice(0, at) },
@@ -100,9 +101,6 @@ const EMOJI_PATTERN =
 
 const withoutEmoji = (title: string) =>
   title.replace(EMOJI_PATTERN, '').replace(/\s+/g, ' ').trim()
-
-const isSwim = (activityType?: string) =>
-  (activityType ?? '').toLowerCase().includes('swim')
 
 // The noun the app's own chips use ("Ride", "Run"), else the caption a
 // published post uses for sports with no gear ("Swimming").
@@ -168,7 +166,7 @@ export const getStatsCardContent = ({
   }
 
   // Swims have no climbing; nor does an activity that recorded none.
-  const climbing = isSwim(fitness.activityType)
+  const climbing = isSwimActivityType(fitness.activityType)
     ? null
     : formatFitnessElevation(fitness.elevationGainMeters)
   if (climbing) figures.push(figure('Climbing', splitUnit(climbing)))

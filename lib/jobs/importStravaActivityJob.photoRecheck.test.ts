@@ -12,6 +12,7 @@ import {
   mockGetQueue,
   mockGetStravaActivityPhotos,
   mockImportFitnessFiles,
+  mockSaveMedia,
   resetStravaImportMocks
 } from './importStravaActivityJob.testUtils'
 
@@ -117,12 +118,14 @@ describe('importStravaActivityJob photo re-check', () => {
     await runImport({ publishSendNote: true })
 
     expect(database.createAttachment).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Strava photo 1' })
+      expect.objectContaining({ name: 'Morning Run' })
     )
+    expect(mockSaveMedia.mock.calls[0][2].file.name).toBe('strava-123-1.jpg')
   })
 
   it('keeps an id-less photo on a re-import once its id-named neighbour is seen', async () => {
-    // Named by its place in Strava's list on the first import.
+    // Named by its place in Strava's list on an import from before photos were
+    // described by their activity.
     database.getAttachments.mockResolvedValue([
       { name: 'Strava photo p1' },
       { name: 'Strava photo 2' }

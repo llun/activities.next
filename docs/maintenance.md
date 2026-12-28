@@ -697,6 +697,35 @@ NODE_ENV=production ./scripts/maintenance/fixAttachmentUrls.ts \
 - `--correct-host <host>` — The replacement host (defaults to `ACTIVITIES_HOST` read from configuration).
 - `--dry-run` — Print rows that would be modified without updating the database.
 
+## Describing Old Strava Photos
+
+New photos from Strava are described with the activity's name, or with its sport when it has none (see [Processing Pipeline](fitness-file-storage.md#processing-pipeline)). Photos imported before that read `Strava photo <id>`, or the photo's file name when they came from an archive. `describeStravaPhotos.ts` gives those the activity's name when readers can already see it with the post: the post's text contains it, or the title shown for the activity does. Otherwise, for example when the owner edited the name out or the import withheld it, the photo gets the sport wording. These are counted apart, for imports and for archives.
+
+It is a dry run unless you pass `--apply`, and it only changes a description that is still exactly what the import wrote, so one that somebody edited is left alone. A photo of a profile on this server whose stored file does not carry its Strava id, or that has no media record any more, is also left, and counted: a later import recognises it by that description only, and would attach it again. It writes to this database and its search index only. Other servers are not told, and keep the description they have. Running it again changes nothing more.
+
+### Usage
+
+```bash
+# Counts and up to 20 examples; changes nothing (run this first)
+NODE_ENV=production ./scripts/maintenance/describeStravaPhotos.ts
+
+# Write the new descriptions; the old ones are saved to a file first
+NODE_ENV=production ./scripts/maintenance/describeStravaPhotos.ts --apply
+
+# Put the old descriptions back (leave out --apply to preview)
+NODE_ENV=production ./scripts/maintenance/describeStravaPhotos.ts \
+  --undo backups/strava-photo-descriptions-<time>.jsonl --apply
+```
+
+`--undo` skips a description that has changed since the script wrote it. A last line that a stopped run left half written is ignored: its change never reached the database.
+
+### Options
+
+- `--apply` — Write the changes. Without it the script only reports.
+- `--actor <id>` — Only this actor's photos.
+- `--save-to <file>` — Where to save the old descriptions (default: `backups/strava-photo-descriptions-<time>.jsonl`). The file must not exist yet. It holds activity names, private ones too, so only its owner can read it: keep it until you are happy with the result, then delete it.
+- `--undo <file>` — Put back the descriptions saved in this file.
+
 ## Other Scripts
 
 ### Create Mock User

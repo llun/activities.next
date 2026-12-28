@@ -28,6 +28,7 @@ import type {
   FitnessRouteHeatmapRegionNameData,
   FitnessRouteHeatmapSummaryData
 } from '@/lib/client'
+import { deserializeRegions, regionAddressKey } from '@/lib/fitness/regions'
 import { createDeferred } from '@/lib/testing/deferred'
 import { loadMaplibreModule } from '@/lib/utils/maplibre'
 
@@ -271,6 +272,8 @@ const createFitBoundsCapturingModule = () => {
 
 describe('FitnessHeatmapView', () => {
   beforeEach(() => {
+    // The view keeps its filters here, and jsdom keeps it between tests.
+    window.history.replaceState(null, '', '/fitness')
     vi.clearAllMocks()
     mockGetFitnessRouteHeatmap.mockResolvedValue(null)
     mockGetFitnessRouteHeatmaps.mockResolvedValue([])
@@ -1383,6 +1386,68 @@ describe('FitnessHeatmapView', () => {
         async ({ activityType, periodType, periodKey }) =>
           rows[`${activityType ?? ''}:${periodType}:${periodKey}`] ?? null
       )
+
+    it('keeps the open region, sport and year in the address', async () => {
+      renderWithFilters()
+      await openWorldRegion()
+      expect(window.location.search).toBe('?region=world')
+
+      pick('Year', '2026')
+      pick('Sport', 'cycling')
+      expect(window.location.search).toBe(
+        '?region=world&year=2026&sport=cycling'
+      )
+
+      pick('Year', '')
+      expect(window.location.search).toBe('?region=world&sport=cycling')
+      await flushEffects()
+    })
+
+    it('opens the region, sport and year the address names', async () => {
+      const rect = 'rect:52.60,5.60,52.00,6.20'
+      mockGetFitnessRouteHeatmaps.mockResolvedValue([
+        worldSummary({ id: 'hm-rect', region: rect, status: 'completed' })
+      ])
+      const region = regionAddressKey(deserializeRegions(rect)[0])
+      // The area can hold someone's home: its place stays out of the link.
+      expect(region).toMatch(/^area-[0-9a-f]{8}$/)
+      window.history.replaceState(
+        null,
+        '',
+        `/fitness/heatmap?region=${region}&sport=running&year=2025`
+      )
+      renderWithFilters()
+
+      expect(await screen.findByRole('combobox', { name: 'Year' })).toHaveValue(
+        '2025'
+      )
+      expect(screen.getByRole('combobox', { name: 'Sport' })).toHaveValue(
+        'running'
+      )
+      expect(mockGetFitnessRouteHeatmap).toHaveBeenCalledWith(
+        expect.objectContaining({
+          region: rect,
+          activityType: 'running',
+          periodType: 'yearly',
+          periodKey: '2025'
+        })
+      )
+      await flushEffects()
+    })
+
+    it('shows the list for a region the owner does not have', async () => {
+      window.history.replaceState(
+        null,
+        '',
+        '/fitness/heatmap?region=area-00000000&sport=polo&year=1990'
+      )
+      renderWithFilters()
+      await openWorldRegion()
+
+      expect(screen.getByRole('combobox', { name: 'Sport' })).toHaveValue('')
+      expect(screen.getByRole('combobox', { name: 'Year' })).toHaveValue('')
+      await flushEffects()
+    })
 
     it('offers only sports and years with routes, each narrowing the other', async () => {
       renderWithFilters()

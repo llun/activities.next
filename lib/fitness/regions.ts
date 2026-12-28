@@ -196,6 +196,22 @@ export const serializeRegions = (regions: HeatmapRegion[]): string => {
 export const serializeRegion = (region: HeatmapRegion): string =>
   serializeRegions([region])
 
+/**
+ * How the Heatmaps page's address names an open region: `world`, or a short
+ * hash of the region's key. Never the key itself, whose coordinates can box in
+ * someone's home, in a link that gets shared.
+ */
+export const regionAddressKey = (region: HeatmapRegion): string => {
+  const key = serializeRegion(region)
+  if (key === '') return 'world'
+  // FNV-1a, 32 bits: only told apart from the owner's few other regions.
+  let hash = 0x811c9dc5
+  for (let index = 0; index < key.length; index += 1) {
+    hash = Math.imul(hash ^ key.charCodeAt(index), 0x01000193)
+  }
+  return `area-${(hash >>> 0).toString(16).padStart(8, '0')}`
+}
+
 const parseRectToken = (token: string): RectRegion | null => {
   const rawParts = token.slice('rect:'.length).split(',')
   // Reject empty/whitespace coordinates explicitly: Number('') and Number(' ')

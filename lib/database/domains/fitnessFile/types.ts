@@ -109,6 +109,9 @@ export interface GetFitnessFilesByActorParams {
   offset?: number
   processingStatus?: string
   isPrimary?: boolean
+  // Only files that still belong to a post: deleting a post keeps its files,
+  // with no `statusId`.
+  hasStatus?: true
   activityType?: string | null
   startDate?: Date
   endDate?: Date

@@ -655,6 +655,30 @@ describe('FitnessStatusDetail', () => {
     }
   )
 
+  it('shows a swim’s pace per 100 m', () => {
+    mockGetFitnessRouteData.mockImplementation(() => new Promise(() => {}))
+    renderDetail({
+      status: buildStatus({
+        fitness: {
+          ...buildStatus().fitness,
+          activityType: 'swim',
+          totalDistanceMeters: 1500,
+          totalDurationSeconds: 1575,
+          movingTimeSeconds: 1575
+        }
+      } as unknown as Partial<StatusNote>)
+    })
+
+    // The figure and its unit apart in the band, together in Overview.
+    expect(screen.getByText('1:45')).toBeInTheDocument()
+    expect(screen.getByText('/100 m')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'Overview' })).getByText(
+        '1:45 /100 m'
+      )
+    ).toBeInTheDocument()
+  })
+
   it('leaves out the overview rows the activity has nothing for', async () => {
     renderDetail()
 

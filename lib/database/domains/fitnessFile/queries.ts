@@ -84,6 +84,7 @@ const fitnessFilesByActor = (
     actorId,
     processingStatus,
     isPrimary,
+    hasStatus,
     activityType,
     startDate,
     endDate
@@ -99,6 +100,7 @@ const fitnessFilesByActor = (
     .$if(isPrimary !== undefined, (qb) =>
       qb.where('isPrimary', '=', isPrimary!)
     )
+    .$if(Boolean(hasStatus), (qb) => qb.where('statusId', 'is not', null))
     .$if(activityType !== undefined, (qb) =>
       activityType === null
         ? qb.where('activityType', 'is', null)

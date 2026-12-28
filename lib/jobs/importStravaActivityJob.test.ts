@@ -886,7 +886,7 @@ describe('importStravaActivityJob', () => {
       expect(database.createAttachment).toHaveBeenCalledWith(
         expect.objectContaining({
           statusId: 'status-new',
-          name: 'Strava photo photo-1'
+          name: 'Morning Run'
         })
       )
     } finally {

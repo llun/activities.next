@@ -266,6 +266,14 @@ export const isFitnessRecordsRange = (
   (FITNESS_RECORDS_RANGES as readonly string[]).includes(value) ||
   isFitnessRecordsYear(value)
 
+/** The range the Records page's address asks for, all time unless it is one. */
+export const resolveFitnessRecordsRange = (
+  value: string | null
+): FitnessRecordsRange =>
+  value !== null && (value === '90d' || isFitnessRecordsYear(value))
+    ? (value as FitnessRecordsRange)
+    : 'all'
+
 /** The activity that holds a record, as the Records page links it. */
 export interface FitnessRecordActivity {
   statusId: string

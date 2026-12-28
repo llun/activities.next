@@ -5,7 +5,12 @@ import '@testing-library/jest-dom'
 import { render, screen, within } from '@testing-library/react'
 
 import {
+  FORM_BAND_FILL,
+  FORM_BAND_SWATCH,
   FitnessFatigueChart,
+  SPORT_FILL,
+  SPORT_SWATCH,
+  TREND_MARKS,
   WeeklyVolumeChart,
   formatSigned
 } from './TrainingCharts'
@@ -41,23 +46,37 @@ describe('FitnessFatigueChart', () => {
     const { container } = render(<FitnessFatigueChart days={DAYS} />)
     const fills = Array.from(container.querySelectorAll('rect'))
       .map((rect) => rect.getAttribute('class'))
-      .filter((name) => name?.startsWith('fill-') && !name.includes('/'))
+      .filter((name) => name !== TREND_MARKS.load.mark)
     // Forms 12, -2, -20 and -40: one day in each band, in date order.
     expect(fills).toEqual([
-      'fill-info',
-      'fill-muted-foreground',
-      'fill-success',
-      'fill-destructive'
+      FORM_BAND_FILL.fresh,
+      FORM_BAND_FILL.neutral,
+      FORM_BAND_FILL.productive,
+      FORM_BAND_FILL.overreaching
     ])
     for (const [band, swatch] of [
-      ['Fresh', 'bg-info'],
-      ['Neutral', 'bg-muted-foreground'],
-      ['Productive', 'bg-success'],
-      ['Overreaching', 'bg-destructive']
+      ['Fresh', FORM_BAND_SWATCH.fresh],
+      ['Neutral', FORM_BAND_SWATCH.neutral],
+      ['Productive', FORM_BAND_SWATCH.productive],
+      ['Overreaching', FORM_BAND_SWATCH.overreaching]
     ]) {
       const item = screen.getByText(band).closest('li')
       expect(item?.querySelector('span')).toHaveClass(swatch)
     }
+  })
+
+  it('marks both axes in round steps', () => {
+    const { container } = render(<FitnessFatigueChart days={DAYS} />)
+    const labels = Array.from(container.querySelectorAll('svg text')).map(
+      (text) => text.textContent
+    )
+    // Fatigue tops out at 80; form runs from -40 to 12, at least -30 to 20.
+    expect(labels).toEqual([
+      ...['0', '20', '40', '60', '80'],
+      'Form',
+      ...['-40', '-20', '0', '20'],
+      'Dec'
+    ])
   })
 })
 
@@ -79,8 +98,8 @@ describe('WeeklyVolumeChart', () => {
       lastWeek[lastWeek.length - 1].querySelectorAll('rect')
     )
     expect(bars.map((bar) => bar.getAttribute('class'))).toEqual([
-      'fill-primary',
-      'fill-success'
+      SPORT_FILL.ride,
+      SPORT_FILL.run
     ])
     expect(screen.getByText('Ride')).toBeInTheDocument()
     expect(screen.getByText('Run')).toBeInTheDocument()
@@ -88,6 +107,19 @@ describe('WeeklyVolumeChart', () => {
     expect(
       within(container).getByText('Hours per week · last 2 weeks')
     ).toBeInTheDocument()
+  })
+
+  it('marks the hours in round steps', () => {
+    const { container } = render(
+      <WeeklyVolumeChart
+        weeks={[{ weekStart: '2026-11-30', seconds: { ride: 7.4 * 3600 } }]}
+      />
+    )
+    expect(
+      Array.from(container.querySelectorAll('svg text')).map(
+        (text) => text.textContent
+      )
+    ).toEqual(['0h', '2h', '4h', '6h', '8h'])
   })
 
   it('gives walk and other their own colours, in the stacking order', () => {
@@ -104,16 +136,16 @@ describe('WeeklyVolumeChart', () => {
     const weeks = container.querySelectorAll('svg g')
     const bars = Array.from(weeks[weeks.length - 1].querySelectorAll('rect'))
     expect(bars.map((bar) => bar.getAttribute('class'))).toEqual([
-      'fill-primary',
-      'fill-success',
-      'fill-chart-2',
-      'fill-muted-foreground/50'
+      SPORT_FILL.ride,
+      SPORT_FILL.run,
+      SPORT_FILL.walk,
+      SPORT_FILL.other
     ])
     for (const [sport, swatch] of [
-      ['Ride', 'bg-primary'],
-      ['Run', 'bg-success'],
-      ['Walk', 'bg-chart-2'],
-      ['Other', 'bg-muted-foreground/50']
+      ['Ride', SPORT_SWATCH.ride],
+      ['Run', SPORT_SWATCH.run],
+      ['Walk', SPORT_SWATCH.walk],
+      ['Other', SPORT_SWATCH.other]
     ]) {
       const item = screen.getByText(sport).closest('li')
       expect(item?.querySelector('span')).toHaveClass(swatch)

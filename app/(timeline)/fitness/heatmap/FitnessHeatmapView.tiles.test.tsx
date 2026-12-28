@@ -90,6 +90,8 @@ const row = (
 
 describe('FitnessHeatmapView tile loader', () => {
   beforeEach(() => {
+    // The view keeps its filters here, and jsdom keeps it between tests.
+    window.history.replaceState(null, '', '/fitness')
     vi.clearAllMocks()
     captured.fetchTiles = undefined
     mockGetFitnessRouteHeatmaps.mockResolvedValue([])

@@ -27,6 +27,7 @@ import {
   getArchiveMediaMimeType,
   toStravaArchiveFitnessFilePayload
 } from '@/lib/services/strava/archiveReader'
+import { getImportedPhotoDescription } from '@/lib/services/strava/getImportedPhotoDescription'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 
 import { printDatabaseBanner } from './describeConnection'
@@ -358,15 +359,14 @@ async function importStravaArchive(args = process.argv.slice(2)) {
       const allFinalFiles = await database.getFitnessFilesByIds({
         fitnessFileIds: savedFiles.map((f) => f.fitnessFileId)
       })
-      const fitnessFileStatusMap = new Map(
-        allFinalFiles.filter((f) => f.statusId).map((f) => [f.id, f.statusId!])
-      )
+      const fitnessFileMap = new Map(allFinalFiles.map((f) => [f.id, f]))
 
       let mediaAttached = 0
       let mediaFailed = 0
 
       for (const activity of activitiesWithMedia) {
-        const statusId = fitnessFileStatusMap.get(activity.fitnessFileId)
+        const file = fitnessFileMap.get(activity.fitnessFileId)
+        const statusId = file?.statusId
         if (!statusId) {
           console.warn(
             `  ✗ No status for activity ${activity.activityId} — skipping media`
@@ -375,15 +375,13 @@ async function importStravaArchive(args = process.argv.slice(2)) {
         }
 
         const existingAttachments = await database.getAttachments({ statusId })
-        const attachmentNames = new Set(
-          existingAttachments
-            .map((a) => a.name ?? '')
-            .filter((n) => n.length > 0)
-        )
         let remainingSlots = Math.max(
           0,
           MAX_IMPORTED_ACTIVITY_ATTACHMENTS - existingAttachments.length
         )
+
+        // Checked once, and only for an activity that has a photo to store.
+        let description: string | undefined
 
         for (const mediaPath of activity.mediaPaths) {
           if (remainingSlots <= 0) break
@@ -405,39 +403,18 @@ async function importStravaArchive(args = process.argv.slice(2)) {
               { type: mimeType }
             )
 
+            description ??= await getImportedPhotoDescription({
+              database,
+              actor,
+              statusId,
+              activityName: activity.activityName,
+              activityType: file?.activityType
+            })
             const storedMedia = await saveMedia(database, actor, {
               file: mediaFile,
-              description: activity.activityName || 'Strava archive media'
+              description
             })
             if (!storedMedia) continue
-
-            const ATTACHMENT_NAME_LIMIT = 150
-            const originalName = path.basename(mediaPath)
-            let attachmentName =
-              originalName.length <= ATTACHMENT_NAME_LIMIT
-                ? originalName
-                : originalName.slice(0, ATTACHMENT_NAME_LIMIT)
-            if (attachmentNames.has(attachmentName)) {
-              const ext = path.extname(originalName)
-              const stem = path.basename(originalName, ext)
-              let resolved = false
-              for (let suffix = 2; suffix <= 999; suffix += 1) {
-                const s = ` (${suffix})`
-                const maxStem = ATTACHMENT_NAME_LIMIT - ext.length - s.length
-                const candidate = `${stem.slice(0, maxStem)}${s}${ext}`
-                if (!attachmentNames.has(candidate)) {
-                  attachmentName = candidate
-                  resolved = true
-                  break
-                }
-              }
-              if (!resolved) {
-                const s = `-${Date.now().toString(36).slice(-4)}`
-                const maxStem = ATTACHMENT_NAME_LIMIT - ext.length - s.length
-                attachmentName = `${stem.slice(0, maxStem)}${s}${ext}`
-              }
-            }
-            attachmentNames.add(attachmentName)
 
             await database.createAttachment({
               actorId: actor.id,
@@ -446,7 +423,7 @@ async function importStravaArchive(args = process.argv.slice(2)) {
               url: storedMedia.url,
               width: storedMedia.meta.original.width,
               height: storedMedia.meta.original.height,
-              name: attachmentName,
+              name: description,
               mediaId: storedMedia.id,
               ...getSavedMediaAttachmentMetadata(storedMedia)
             })

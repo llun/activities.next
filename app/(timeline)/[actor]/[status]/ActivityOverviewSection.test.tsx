@@ -73,14 +73,15 @@ describe('ActivityOverviewSection', () => {
     )
   })
 
-  it('never wraps a row label: the value gives way, truncated with a title', () => {
+  it('never wraps a row label and never cuts a value: a long one moves under it', () => {
     render(<ActivityOverviewSection map={null} groups={sampleGroups} />)
 
     const label = screen.getByText('Elapsed time')
     expect(label).toHaveClass('whitespace-nowrap', 'shrink-0')
     const value = label.nextElementSibling as HTMLElement
-    expect(value).toHaveClass('min-w-0', 'truncate')
-    expect(value).toHaveAttribute('title', value.textContent)
+    expect(value).not.toHaveClass('truncate')
+    expect(value).toHaveClass('ml-auto', 'text-right')
+    expect(label.parentElement).toHaveClass('flex-wrap')
   })
 
   it('renders only populated rows without forced min-height once loading completes', () => {

@@ -81,6 +81,8 @@ const records = (
 
 describe('PersonalRecordsView', () => {
   beforeEach(() => {
+    // The view keeps its filters here, and jsdom keeps it between tests.
+    window.history.replaceState(null, '', '/fitness')
     vi.mocked(getFitnessRecords).mockReset()
     vi.mocked(getFitnessGeneralSettings).mockReset()
     vi.mocked(updateFitnessGeneralSettings).mockReset()
@@ -111,6 +113,48 @@ describe('PersonalRecordsView', () => {
     )
     expect(getFitnessRecords).toHaveBeenCalledTimes(2)
   })
+
+  it('keeps the season in the address and opens the one it names', async () => {
+    vi.mocked(getFitnessRecords).mockResolvedValue({
+      ...records('2024'),
+      years: [2025, 2024]
+    })
+    window.history.replaceState(null, '', '/fitness/records?range=2024')
+    render(<PersonalRecordsView initialParams={{ range: '2024' }} />)
+
+    // Picked before the first load has said which years there are.
+    expect(screen.getByRole('radio', { name: '2024' })).toBeChecked()
+    await screen.findByRole('radio', { name: '2025' })
+    expect(vi.mocked(getFitnessRecords).mock.calls).toEqual([
+      ['2024', 'Europe/Ljubljana']
+    ])
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Last 90 days' }))
+    expect(window.location.search).toBe('?range=90d')
+    fireEvent.click(screen.getByRole('radio', { name: 'All time' }))
+    expect(window.location.search).toBe('')
+  })
+
+  it.each(['1998', '20x4', 'year'])(
+    'shows all time for ?range=%s',
+    async (range) => {
+      vi.mocked(getFitnessRecords).mockImplementation(async (asked) => ({
+        ...records(asked),
+        years: [2025]
+      }))
+      window.history.replaceState(null, '', `/fitness/records?range=${range}`)
+      render(<PersonalRecordsView initialParams={{ range }} />)
+
+      await waitFor(() =>
+        expect(getFitnessRecords).toHaveBeenLastCalledWith(
+          'all',
+          'Europe/Ljubljana'
+        )
+      )
+      expect(await screen.findByRole('radio', { name: '2025' })).toBeVisible()
+      expect(screen.getByRole('radio', { name: 'All time' })).toBeChecked()
+    }
+  )
 
   it('lists both records with their activities and a dash for each missing row', async () => {
     vi.mocked(getFitnessRecords).mockResolvedValue(

@@ -100,7 +100,7 @@ const getStats = (fitness?: FitnessFile): EmailStat[] => {
   const duration = formatFitnessDuration(fitness.totalDurationSeconds)
   if (duration) stats.push({ label: 'Time', value: duration })
 
-  // Returns 'Pace' for a run or walk and 'Avg speed' for a ride, so the column
+  // Returns 'Pace' for a run, walk or swim and 'Avg speed' for a ride, so the column
   // heading follows the activity rather than being hardcoded.
   const paceOrSpeed = getFitnessPaceOrSpeed({
     distanceMeters: fitness.totalDistanceMeters,

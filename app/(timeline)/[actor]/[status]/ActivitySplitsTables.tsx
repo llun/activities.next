@@ -10,7 +10,7 @@ import { ANALYSIS_SERIES_COLOURS } from '@/lib/components/fitness/palette'
 import { Section } from '@/lib/components/surface/Section'
 import { TABLE_HEAD_ROW_CLASS } from '@/lib/components/surface/TableFrame'
 import { cn } from '@/lib/utils'
-import { formatFitnessPace } from '@/lib/utils/fitness'
+import { type FitnessPaceUnit, formatFitnessPace } from '@/lib/utils/fitness'
 
 import type { ActivitySplit } from './fitnessActivityMetrics'
 import { formatDuration } from './fitnessChartData'
@@ -85,8 +85,8 @@ interface SplitsTableProps {
    * the name and two); the rest fold into a line under the name.
    */
   phoneColumns: SplitColumnKey[]
-  /** Pace (min/km) instead of speed, for runs and walks. */
-  usesPace: boolean
+  /** Pace in this unit instead of speed, for runs, walks and swims. */
+  paceUnit: FitnessPaceUnit | null
   selectedKey: string | null
   onSelect: (key: string) => void
   /** The highest average power across both tables, for the power bars. */
@@ -102,7 +102,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
   rows,
   columns,
   phoneColumns,
-  usesPace,
+  paceUnit,
   selectedKey,
   onSelect,
   peakPower
@@ -111,7 +111,7 @@ const SplitsTable: FC<SplitsTableProps> = ({
   const headers: Record<SplitColumnKey, string> = {
     time: 'Time',
     distance: 'Distance',
-    speed: usesPace ? 'Pace' : 'Speed',
+    speed: paceUnit ? 'Pace' : 'Speed',
     power: 'Power',
     heartRate: 'HR',
     cadence: 'Cadence',
@@ -125,8 +125,10 @@ const SplitsTable: FC<SplitsTableProps> = ({
       case 'distance':
         return `${(value / 1000).toFixed(1)} km`
       case 'speed':
-        return usesPace
-          ? (formatFitnessPace(value > 0 ? 3600 / value : undefined) ?? '–')
+        return paceUnit
+          ? (formatFitnessPace(value > 0 ? 3600 / value : undefined, {
+              unit: paceUnit
+            }) ?? '–')
           : `${value.toFixed(1)} km/h`
       case 'power':
         return `${Math.round(value)} W`
@@ -291,7 +293,7 @@ export interface ActivitySplitsTablesProps {
   climbs: ActivitySplit[]
   /** "6 · every 5 km": the Laps heading's note. */
   lapsMeta: string
-  usesPace: boolean
+  paceUnit: FitnessPaceUnit | null
   selectedKey: string | null
   onSelect: (key: string) => void
 }
@@ -307,7 +309,7 @@ export const ActivitySplitsTables: FC<ActivitySplitsTablesProps> = ({
   laps,
   climbs,
   lapsMeta,
-  usesPace,
+  paceUnit,
   selectedKey,
   onSelect
 }) => {
@@ -317,7 +319,7 @@ export const ActivitySplitsTables: FC<ActivitySplitsTablesProps> = ({
     1,
     ...[...laps, ...climbs].map((split) => split.avgPower ?? 0)
   )
-  const shared = { columns, usesPace, selectedKey, onSelect, peakPower }
+  const shared = { columns, paceUnit, selectedKey, onSelect, peakPower }
   return (
     <>
       {laps.length > 0 ? (

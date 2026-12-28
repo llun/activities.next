@@ -28,9 +28,9 @@ import {
 import { RegionHeatmapDetail } from '@/lib/components/fitness/RegionHeatmapDetail'
 import {
   ALL_FILTER_VALUE,
-  FULL_MAP_SELECTION,
-  HeatmapFilterSelection,
+  HEATMAP_ADDRESS_PARAMS,
   isFilteredSelection,
+  resolveHeatmapSelection,
   selectionScope,
   sportMenuOptions,
   yearMenuOptions
@@ -40,10 +40,13 @@ import { Section } from '@/lib/components/surface/Section'
 import {
   HeatmapRegion,
   deserializeRegions,
+  regionAddressKey,
   serializeRegion
 } from '@/lib/fitness/regions'
 import { formatRelativeTime } from '@/lib/fitness/relativeTime'
+import { useAddressParams } from '@/lib/hooks/useAddressParams'
 import type { RouteHeatmapFilterOptions } from '@/lib/types/database/fitnessRouteHeatmap'
+import type { AddressParams } from '@/lib/utils/addressParams'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
 // Re-exported so existing imports/tests keep resolving the route map from here.
@@ -58,6 +61,8 @@ interface Props {
   embedOrigin: string
   /** The sports and years the Sport and Year menus offer. */
   filterOptions: RouteHeatmapFilterOptions
+  /** The open region, sport and year the address names. */
+  initialParams?: AddressParams<(typeof HEATMAP_ADDRESS_PARAMS)[number]>
 }
 
 const ROUTE_HEATMAP_POLLING_INTERVAL_MS = 5000
@@ -190,12 +195,16 @@ export const FitnessHeatmapView: FC<Props> = ({
   actorId,
   mapProvider,
   embedOrigin,
-  filterOptions
+  filterOptions,
+  initialParams
 }) => {
+  const [params, setParams] = useAddressParams(
+    HEATMAP_ADDRESS_PARAMS,
+    initialParams
+  )
   // Static id for the default so the initial SSR render and client hydration
   // produce identical state (a dynamically generated id would differ).
   const [regions, setRegions] = useState<PickerRegion[]>(() => [WORLD_REGION])
-  const [openRegionId, setOpenRegionId] = useState<string | null>(null)
 
   const [heatmaps, setHeatmaps] = useState<FitnessRouteHeatmapSummaryData[]>([])
   const [heatmapData, setHeatmapData] =
@@ -214,8 +223,10 @@ export const FitnessHeatmapView: FC<Props> = ({
   const [currentTime, setCurrentTime] = useState<number>(() => Date.now())
   // The Sport and Year menus. It stays as picked while the owner moves between
   // regions in this visit.
-  const [selection, setSelection] =
-    useState<HeatmapFilterSelection>(FULL_MAP_SELECTION)
+  const selection = useMemo(
+    () => resolveHeatmapSelection(filterOptions, params),
+    [filterOptions, params]
+  )
   // The focus key whose row the last successful load returned, so the first
   // open of a filtered map can tell "no row" from "not loaded yet".
   const [loadedFocusKey, setLoadedFocusKey] = useState('')
@@ -293,7 +304,6 @@ export const FitnessHeatmapView: FC<Props> = ({
   // — it dedupes by canonical region key).
   useEffect(() => {
     setRegions([WORLD_REGION])
-    setOpenRegionId(null)
     setListError(false)
 
     let cancelled = false
@@ -319,9 +329,17 @@ export const FitnessHeatmapView: FC<Props> = ({
     }
   }, [actorId, loadAttempt])
 
+  // A region the address names opens once the list holding it has loaded; one
+  // the owner does not have leaves the list on screen.
   const openRegion = useMemo(
-    () => regions.find((region) => region.id === openRegionId) ?? null,
-    [regions, openRegionId]
+    () =>
+      params.region === null
+        ? null
+        : (regions.find(
+            (region) =>
+              regionAddressKey(toHeatmapRegion(region)) === params.region
+          ) ?? null),
+    [regions, params.region]
   )
   const openRegionKey = openRegion
     ? serializeRegion(toHeatmapRegion(openRegion))
@@ -424,7 +442,7 @@ export const FitnessHeatmapView: FC<Props> = ({
   )
 
   const fetchFocused = useCallback(async () => {
-    if (!openRegionId || openRegionKey === null) return
+    if (openRegionKey === null) return
     const requestId = fetchRequestIdRef.current + 1
     fetchRequestIdRef.current = requestId
     const key = focusKeyRef.current
@@ -457,7 +475,6 @@ export const FitnessHeatmapView: FC<Props> = ({
     }
   }, [
     actorId,
-    openRegionId,
     openRegionKey,
     scopeActivityType,
     scopePeriodType,
@@ -474,7 +491,7 @@ export const FitnessHeatmapView: FC<Props> = ({
   // another region's run: keep reading until they are done.
   const tilesBuilding = heatmapData?.tileBuild?.status === 'generating'
   const shouldPollFocused =
-    Boolean(openRegionId) &&
+    openRegionKey !== null &&
     (focusedInFlight || tilesBuilding) &&
     !pollingStalled
   // The focused region runs its own stall-aware polling, so exclude it here.
@@ -609,7 +626,7 @@ export const FitnessHeatmapView: FC<Props> = ({
 
   const enqueueGeneration = useCallback(
     async (retry: boolean) => {
-      if (!openRegionId || openRegionKey === null) return
+      if (openRegionKey === null) return
       const key = focusKeyRef.current
       const success = await triggerFitnessRouteHeatmap({
         actorId,
@@ -642,7 +659,6 @@ export const FitnessHeatmapView: FC<Props> = ({
     },
     [
       actorId,
-      openRegionId,
       openRegionKey,
       scopeActivityType,
       scopePeriodType,
@@ -695,7 +711,7 @@ export const FitnessHeatmapView: FC<Props> = ({
   }, [isFiltered, focusKey, loadedFocusKey, heatmapData, runGeneration])
 
   const handleCancel = useCallback(async () => {
-    if (!openRegionId || openRegionKey === null) return
+    if (openRegionKey === null) return
     // Capture the focused selection so a slow request that resolves after the
     // user switched/closed regions does not apply its result elsewhere.
     const key = focusKeyRef.current
@@ -731,7 +747,6 @@ export const FitnessHeatmapView: FC<Props> = ({
     }
   }, [
     actorId,
-    openRegionId,
     openRegionKey,
     scopeActivityType,
     scopePeriodType,
@@ -770,7 +785,7 @@ export const FitnessHeatmapView: FC<Props> = ({
   )
 
   const handleShare = useCallback(async () => {
-    if (!openRegionId || openRegionKey === null) return
+    if (openRegionKey === null) return
     // Capture the region so a slow request that resolves after the user
     // switched or closed regions does not apply its result to another region.
     const regionKey = openRegionKey
@@ -790,10 +805,10 @@ export const FitnessHeatmapView: FC<Props> = ({
     } finally {
       setIsSharing(false)
     }
-  }, [actorId, openRegionId, openRegionKey, applyShareToken])
+  }, [actorId, openRegionKey, applyShareToken])
 
   const handleUnshare = useCallback(async () => {
-    if (!openRegionId || openRegionKey === null) return
+    if (openRegionKey === null) return
     const regionKey = openRegionKey
     setIsSharing(true)
     setError(null)
@@ -811,7 +826,7 @@ export const FitnessHeatmapView: FC<Props> = ({
     } finally {
       setIsSharing(false)
     }
-  }, [actorId, openRegionId, openRegionKey, applyShareToken])
+  }, [actorId, openRegionKey, applyShareToken])
 
   const handleRegionRemoved = useCallback(
     async (region: PickerRegion) => {
@@ -937,10 +952,7 @@ export const FitnessHeatmapView: FC<Props> = ({
             value: selection.activityType ?? ALL_FILTER_VALUE,
             options: sportMenuOptions(filterOptions, selection.year),
             onChange: (value) =>
-              setSelection((current) => ({
-                ...current,
-                activityType: value === ALL_FILTER_VALUE ? undefined : value
-              }))
+              setParams({ sport: value === ALL_FILTER_VALUE ? null : value })
           },
           year: {
             value:
@@ -949,10 +961,7 @@ export const FitnessHeatmapView: FC<Props> = ({
                 : String(selection.year),
             options: yearMenuOptions(filterOptions, selection.activityType),
             onChange: (value) =>
-              setSelection((current) => ({
-                ...current,
-                year: value === ALL_FILTER_VALUE ? null : Number(value)
-              }))
+              setParams({ year: value === ALL_FILTER_VALUE ? null : value })
           }
         }}
         heatmap={heatmapData}
@@ -987,7 +996,7 @@ export const FitnessHeatmapView: FC<Props> = ({
         isCancelling={isCancelling}
         generationQueued={generationPending}
         error={error}
-        onBack={() => setOpenRegionId(null)}
+        onBack={() => setParams({ region: null })}
         onGenerate={runGeneration}
         onRetry={runGeneration}
         onCancel={handleCancel}
@@ -1023,7 +1032,9 @@ export const FitnessHeatmapView: FC<Props> = ({
           value={regions}
           onChange={setRegions}
           mapProvider={mapProvider}
-          onOpen={(region) => setOpenRegionId(region.id)}
+          onOpen={(region) =>
+            setParams({ region: regionAddressKey(toHeatmapRegion(region)) })
+          }
           getRegionStatus={getRegionStatus}
           onRegionRemoved={handleRegionRemoved}
           onRegionSaved={handleRegionSaved}

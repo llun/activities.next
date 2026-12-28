@@ -671,6 +671,56 @@ describe('Post', () => {
     expect(fileName).toHaveClass('text-muted-foreground', 'font-mono')
   })
 
+  it('puts the date, gear and file on full rows under the first row on a phone', () => {
+    render(
+      <Post
+        host="activities.local"
+        currentTime={currentTime}
+        status={{
+          ...status,
+          summary: null,
+          fitness: {
+            ...fitnessBase,
+            activityType: 'ride',
+            gearId: 'gear-1',
+            gearName: 'Moots'
+          }
+        }}
+        onShowAttachment={vi.fn()}
+        onOpenStatus={vi.fn()}
+      />
+    )
+
+    // Row one, in reading order: the sport, the link, the file type.
+    const inOrder = [
+      screen.getByText('Ride', { selector: 'p' }),
+      screen.getByRole('link', { name: 'View activity' }),
+      screen.getByText(fitnessBase.fileType as string),
+      screen.getByTestId('fitness-card-meta'),
+      screen.getByText(fitnessBase.fileName as string)
+    ]
+    for (const [index, element] of inOrder.slice(1).entries()) {
+      expect(
+        inOrder[index].compareDocumentPosition(element) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
+    // jsdom lays nothing out. Up to `sm` the card has no third column, so the
+    // last two take the rest of the width, and row one is a line that wraps:
+    // the link and file type drop under a long sport, which is never cut.
+    const firstRow = inOrder[0].parentElement!
+    expect(firstRow).toHaveClass('flex', 'flex-wrap', 'sm:contents')
+    expect(firstRow).toContainElement(inOrder[1])
+    expect(firstRow).toContainElement(inOrder[2])
+    expect(inOrder[0]).toHaveClass('sm:truncate')
+    expect(inOrder[0]).not.toHaveClass('truncate')
+    expect(firstRow.parentElement).toHaveClass('grid-cols-[auto_minmax(0,1fr)]')
+    for (const row of inOrder.slice(3)) {
+      expect(row.parentElement).toBe(firstRow.parentElement)
+      expect(row).toHaveClass('col-start-2')
+    }
+  })
+
   it('drops stat cells whose metric the file does not provide', () => {
     render(
       <Post

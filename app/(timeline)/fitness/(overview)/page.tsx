@@ -14,6 +14,7 @@ import {
 } from '@/app/(timeline)/fitness/UnfinishedActivitiesNotice'
 import {
   readActivityTypeParam,
+  readRecentLimitParam,
   resolveActivityTypeFilter
 } from '@/app/(timeline)/fitness/activityFilter'
 import { PageHeader } from '@/lib/components/page-header'
@@ -28,7 +29,6 @@ import {
 } from '@/lib/services/fitness-files/unfinishedState'
 import { prepareStatusesForWeb } from '@/lib/services/statuses/prepareWebStatuses'
 import { getActorProfile } from '@/lib/types/domain/actor'
-import type { Status } from '@/lib/types/domain/status'
 import { cleanJson } from '@/lib/utils/cleanJson'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { MAX_SEARCH_QUERY_LENGTH } from '@/lib/utils/searchQueryLimits'
@@ -39,7 +39,6 @@ export const metadata: Metadata = {
   title: 'Fitness'
 }
 
-const RECENT_LIMIT = 5
 // The notice names how many activities are not counted yet; past this many the
 // count is still a fair picture and Files lists them all.
 const UNFINISHED_LIMIT = 200
@@ -134,8 +133,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
   // A `?activity=` value is honoured only when it names one of this actor's own
   // stored activity types — see `resolveActivityTypeFilter` for why an unchecked
   // one is not merely useless but unsafe. The extra read is paid for only by a
-  // request that asked for a filter; the unfiltered page runs the same two
-  // queries it always did.
+  // request that asked for a filter.
   const resolvedSearchParams = await searchParams
   const requestedActivityType = readActivityTypeParam(resolvedSearchParams)
   // `?q=`: words the recent activities must match (type, description, gear).
@@ -143,6 +141,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
   const activityQuery = (Array.isArray(rawQuery) ? rawQuery[0] : rawQuery)
     ?.trim()
     .slice(0, MAX_SEARCH_QUERY_LENGTH)
+  // `?show=`: how many of them "Show more" has reached.
+  const recentLimit = readRecentLimitParam(resolvedSearchParams)
   const readRecentStatuses = async () => {
     const activityType = requestedActivityType
       ? resolveActivityTypeFilter(
@@ -152,11 +152,13 @@ const Page: FC<Props> = async ({ searchParams }) => {
           })
         )
       : undefined
-    const recentFiles = await database.getFitnessFilesByActor({
+    const filters = {
       actorId: currentActor.id,
-      limit: RECENT_LIMIT,
       processingStatus: 'completed',
       isPrimary: true,
+      // Each row is drawn as its post, so one whose post was deleted would only
+      // leave a hole in the list and in "5 of 49".
+      hasStatus: true as const,
       // Spread rather than a plain key so "no filter" passes no `activityType` at
       // all. The database method happens to read an explicit `undefined` the same
       // way, but `null` means something else entirely there — "activities with no
@@ -164,7 +166,16 @@ const Page: FC<Props> = async ({ searchParams }) => {
       // when it means it.
       ...(activityType ? { activityType } : {}),
       ...(activityQuery ? { query: activityQuery } : {})
+    }
+    const recentFiles = await database.getFitnessFilesByActor({
+      ...filters,
+      limit: recentLimit
     })
+    // A page that is not full already holds every match.
+    const total =
+      recentFiles.length < recentLimit
+        ? recentFiles.length
+        : await database.countFitnessFilesByActor(filters)
     const statusIds = Array.from(
       new Set(
         recentFiles
@@ -172,32 +183,31 @@ const Page: FC<Props> = async ({ searchParams }) => {
           .filter((id): id is string => Boolean(id))
       )
     )
-    const loadedStatuses = await Promise.all(
-      statusIds.map((statusId) =>
-        database
-          // This page is signed-in only, and these statuses render the same
-          // interactive chips as everywhere else — without the viewer their
-          // reaction (and like/bookmark) state reads false.
-          .getStatus({ statusId, currentActorId: currentActor.id })
-          .catch(() => null)
-      )
-    )
-    const statuses = loadedStatuses.filter(
-      (status): status is Status => status !== null
-    )
-    return { activityType, statuses }
+    // This page is signed-in only, and these statuses render the same
+    // interactive chips as everywhere else — without the viewer their reaction
+    // (and like/bookmark) state reads false.
+    const statuses =
+      statusIds.length > 0
+        ? await database.getStatusesByIds({
+            statusIds,
+            currentActorId: currentActor.id
+          })
+        : []
+    return { activityType, statuses, total }
   }
 
   // The year chooser's bounds do not depend on the recent activities, so the
   // two are read together rather than one round trip after the other.
-  const [{ activityType, statuses }, { earliest: earliestActivityTime }] =
-    await Promise.all([
-      readRecentStatuses(),
-      // Bounds the year chooser: the earliest year with a countable activity.
-      // An epoch-millisecond number, not a Date, because it crosses into a
-      // Client Component.
-      database.getFitnessActivityTimeBounds({ actorId: currentActor.id })
-    ])
+  const [
+    { activityType, statuses, total },
+    { earliest: earliestActivityTime }
+  ] = await Promise.all([
+    readRecentStatuses(),
+    // Bounds the year chooser: the earliest year with a countable activity.
+    // An epoch-millisecond number, not a Date, because it crosses into a
+    // Client Component.
+    database.getFitnessActivityTimeBounds({ actorId: currentActor.id })
+  ])
 
   const currentTime = now
   const host = getConfig().host
@@ -262,6 +272,8 @@ const Page: FC<Props> = async ({ searchParams }) => {
         )}
         activityType={activityType}
         query={activityQuery}
+        limit={recentLimit}
+        total={total}
       />
     </div>
   )
