@@ -863,6 +863,52 @@ describe('deleteActorJob', () => {
       expect(await database.getActorFromId({ id: actorId })).toBeNull()
     })
 
+    it.each([
+      ['a delayed', new Date(Date.now() - 1000)],
+      ['an immediate', null]
+    ])(
+      'leaves the profile when a suspension came after %s deletion was asked for',
+      async (label, scheduledAt) => {
+        const actorId = await createScheduled(
+          `suspended-${label.replace(' ', '-')}`,
+          scheduledAt
+        )
+
+        await database.setActorSuspended({ actorId, suspended: true })
+        await run(actorId, scheduledAt?.getTime())
+        expect(await database.getActorFromId({ id: actorId })).not.toBeNull()
+
+        // Lifting it does not bring the deletion back.
+        await database.setActorSuspended({ actorId, suspended: false })
+        await expect(
+          database.getActorDeletionStatus({ id: actorId })
+        ).resolves.toEqual({ status: null, scheduledAt: null })
+        await expect(
+          db
+            .selectFrom('search_documents')
+            .select('discoverable')
+            .where('entityType', '=', 'account')
+            .where('entityId', '=', actorId)
+            .executeTakeFirst()
+            .then((row) => Boolean(row?.discoverable))
+        ).resolves.toBe(true)
+      }
+    )
+
+    it('runs the deletion an admin asks for once the actor is suspended', async () => {
+      const actorId = await createScheduled(
+        'admin',
+        new Date(Date.now() + 60_000)
+      )
+      await database.setActorSuspended({ actorId, suspended: true })
+      await database.scheduleActorDeletion({ actorId, scheduledAt: null })
+      // Suspending twice leaves it alone.
+      await database.setActorSuspended({ actorId, suspended: true })
+
+      await run(actorId)
+      expect(await database.getActorFromId({ id: actorId })).toBeNull()
+    })
+
     it('does not delete an actor before its scheduled time', async () => {
       const scheduledAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
       const actorId = await createScheduled('early', scheduledAt)

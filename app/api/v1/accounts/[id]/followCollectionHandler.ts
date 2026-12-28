@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { getFollowListBlockedActorIds } from '@/app/(timeline)/[actor]/getFollowListBlockedActorIds'
 import { Database } from '@/lib/database/types'
+import { areFollowListsHidden } from '@/lib/services/accounts/followListsHidden'
 import {
   type BlueskyGraphDirection,
   blueskyDidOf,
@@ -62,6 +63,9 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 // `search` and `accounts/lookup` draw around `resolve=true`. Every failure on
 // the remote path (blocked domain, unreachable server, hidden collection)
 // also falls back to the local rows, so today's behaviour is the floor.
+//
+// A LOCAL actor who set `hide_collections` answers an empty list to everyone
+// but themselves, as Mastodon does.
 //
 // A BLUESKY account's list is read live from the AppView for a signed-in
 // caller `canReadBlueskyGraph` allows (lib/services/bluesky/graph.ts); anyone
@@ -215,6 +219,11 @@ export const handleFollowCollectionRequest = async ({
       path
     })
     if (remote) return remote
+  }
+
+  // Mastodon answers an empty list, not an error, for lists their owner hides.
+  if (await areFollowListsHidden(database, actor.id, currentActor?.id)) {
+    return apiResponse({ req, allowedMethods: CORS_HEADERS, data: [] })
   }
 
   // A remote page URL is meaningless against the follow-row ids the local path

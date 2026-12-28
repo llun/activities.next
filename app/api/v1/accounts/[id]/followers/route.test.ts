@@ -7,7 +7,7 @@ import { getRemoteFollowCollectionPage } from '@/lib/services/mastodon/remoteFol
 import { seedDatabase } from '@/lib/stub/database'
 import { actorPublicId } from '@/lib/stub/publicIds'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
-import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
+import { ACTOR2_ID, seedActor2 } from '@/lib/stub/seed/actor2'
 import { EXTERNAL_ACTOR1 } from '@/lib/stub/seed/external1'
 import { urlToId } from '@/lib/utils/urlToId'
 
@@ -88,6 +88,30 @@ describe('GET /api/v1/accounts/:id/followers', () => {
     expect(data.length).toBeGreaterThanOrEqual(2)
     expect(data[0]).toHaveProperty('id')
     expect(data[0]).toHaveProperty('acct')
+  })
+
+  it('answers an empty list to others when the owner hides it', async () => {
+    await database.updateActor({ actorId: ACTOR2_ID, hideCollections: true })
+    const read = async () => {
+      const response = await GET(createRequest(ACTOR2_ID), {
+        params: Promise.resolve({ id: urlToId(ACTOR2_ID) })
+      })
+      expect(response.status).toBe(200)
+      return (await response.json()) as unknown[]
+    }
+    try {
+      expect(await read()).toEqual([])
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor1.email }
+      })
+      expect(await read()).toEqual([])
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor2.email }
+      })
+      expect((await read()).length).toBeGreaterThanOrEqual(2)
+    } finally {
+      await database.updateActor({ actorId: ACTOR2_ID, hideCollections: false })
+    }
   })
 
   it('emits Mastodon Link pagination headers', async () => {

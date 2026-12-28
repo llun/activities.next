@@ -53,6 +53,21 @@ describe('/api/oauth/authorize redirect host', () => {
     )
   })
 
+  it('POST refuses a body over the cap with 413', async () => {
+    vi.mocked(resolveAuthBaseURL).mockReturnValue('https://alias.local')
+    const post = (state: string) =>
+      POST(
+        new NextRequest('https://alias.local/api/oauth/authorize', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: `client_id=abc&state=${state}`
+        })
+      )
+
+    expect((await post('ok')).status).toBe(302)
+    expect((await post('x'.repeat(64 * 1024))).status).toBe(413)
+  })
+
   it('falls back to the host resolveAuthBaseURL returns for an untrusted request host', async () => {
     // selectHeaderHost (inside resolveAuthBaseURL) falls back to the configured
     // host for untrusted hosts; the route just uses whatever it returns.

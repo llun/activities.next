@@ -66,10 +66,6 @@ describe('better-auth endpoints for an account that has not paid', () => {
     ],
     ['change its name', () => call('POST', '/update-user', { name: 'Paid' })],
     ['add a passkey', () => call('GET', '/passkey/generate-register-options')],
-    [
-      'register an app',
-      () => call('POST', '/oauth2/create-client', { redirect_uris: [REDIRECT] })
-    ],
     ['list its sessions', () => call('GET', '/list-sessions')],
     ['sign in to another site', () => call('GET', authorizePath)]
   ]
@@ -122,6 +118,13 @@ describe('better-auth endpoints for an account that has not paid', () => {
     await expect(response.json()).resolves.toMatchObject({
       message: 'This account is not active yet'
     })
+  })
+
+  it('has no way to register an app here, approved or not', async () => {
+    const response = await call('POST', '/oauth2/create-client', {
+      redirect_uris: [REDIRECT]
+    })
+    expect(response.status).toBe(404)
   })
 
   it('lets it read its session', async () => {

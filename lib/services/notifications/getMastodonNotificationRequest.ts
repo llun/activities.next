@@ -28,8 +28,9 @@ export const getMastodonNotificationRequest = async (
 
   let lastStatus: Mastodon.Status | undefined
   if (request.lastNotification.statusId) {
-    const statusData = await database.getStatus({
-      statusId: request.lastNotification.statusId,
+    const [statusData] = await database.getStatusesByIds({
+      statusIds: [request.lastNotification.statusId],
+      visibleToActorId: currentActorId ?? request.lastNotification.actorId,
       withReplies: false
     })
     if (statusData) {

@@ -2,6 +2,7 @@ import {
   getTestSQLDatabase,
   getTestSQLDatabaseWithInstance
 } from '@/lib/database/testUtils'
+import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Scope } from '@/lib/types/database/operations'
@@ -91,6 +92,47 @@ describe('OAuthGuard', () => {
   })
 
   describe('moderation state gating', () => {
+    test.each([
+      ['OAuthGuard', OAuthGuard],
+      ['OAuthAppGuard', OAuthAppGuard]
+    ])(
+      '%s returns 403 for bearer tokens whose email is no longer allowed',
+      async (_, guard) => {
+        mockGetServerSession.mockResolvedValue(null)
+        const primaryActor = await database.getActorFromEmail({
+          email: seedActor1.email
+        })
+        mockStoredTokens.set(hashToken('disallowed-email-token'), {
+          referenceId: primaryActor?.id,
+          expiresAt: Date.now() + 3600000,
+          scopes: JSON.stringify(['read'])
+        })
+        const call = () =>
+          guard([Scope.enum.read], mockHandler)(
+            createRequest({ Authorization: 'Bearer disallowed-email-token' }),
+            { params: Promise.resolve({}) }
+          )
+
+        const allowEmails = async (value: string[]) => {
+          await database.setServerSettings([
+            { key: 'registrations.allowEmails', value }
+          ])
+          invalidateServerSettingsCache(database)
+        }
+
+        await allowEmails(['someone-else@llun.test'])
+        try {
+          expect((await call()).status).toBe(403)
+          expect(mockHandler).not.toHaveBeenCalled()
+
+          await allowEmails([seedActor1.email])
+          expect((await call()).status).toBe(200)
+        } finally {
+          await allowEmails([])
+        }
+      }
+    )
+
     test('returns 403 for bearer tokens whose actor is suspended', async () => {
       mockGetServerSession.mockResolvedValue(null)
       const primaryActor = await database.getActorFromEmail({

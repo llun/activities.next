@@ -1,3 +1,7 @@
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH
+} from '@/lib/services/auth/constants'
 import { isSafeInternalPath } from '@/lib/utils/isSafeInternalPath'
 
 import { throwApiError } from './http'
@@ -214,7 +218,8 @@ const signUpFieldMessage = (
       return "This server doesn't take sign-ups from this email address."
     return 'Enter a full email address, like name@example.com.'
   }
-  if (field === 'password') return 'Use at least 8 characters.'
+  if (field === 'password')
+    return `Use ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters.`
   if (field === 'agreement') return 'Agree to the terms to sign up.'
   if (field === 'name') return 'Use 255 characters or fewer.'
   if (code === 'ERR_TAKEN') return 'This username is taken. Try another one.'

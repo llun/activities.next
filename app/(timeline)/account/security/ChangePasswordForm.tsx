@@ -8,6 +8,7 @@ import { Frame } from '@/lib/components/surface/Frame'
 import { SaveBar } from '@/lib/components/surface/SaveBar'
 import { Checkbox } from '@/lib/components/ui/checkbox'
 import { Input } from '@/lib/components/ui/input'
+import { PASSWORD_MAX_LENGTH } from '@/lib/services/auth/constants'
 
 export const ChangePasswordForm: FC = () => {
   const [currentPassword, setCurrentPassword] = useState('')
@@ -37,6 +38,13 @@ export const ChangePasswordForm: FC = () => {
 
     if (newPassword.length < 8) {
       setError('Password must be at least 8 characters long')
+      return
+    }
+
+    if (newPassword.length > PASSWORD_MAX_LENGTH) {
+      setError(
+        `Password must be at most ${PASSWORD_MAX_LENGTH} characters long`
+      )
       return
     }
 

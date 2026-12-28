@@ -338,7 +338,7 @@ export const verifyAccount = async (
   if (!account) return null
 
   const currentTime = new Date()
-  await db
+  const result = await db
     .updateTable('accounts')
     .set({
       verificationCode: '',
@@ -348,7 +348,13 @@ export const verifyAccount = async (
       updatedAt: currentTime
     })
     .where('id', '=', account.id)
-    .execute()
+    // The code proves one address, and `repointUnconfirmedAccountEmail` swaps
+    // the two together: a swap that lands after the read above must make this
+    // match nothing, or the new address counts as confirmed unproven.
+    .where('verificationCode', '=', verificationCode)
+    .where('disabledAt', 'is', null)
+    .executeTakeFirst()
+  if (Number(result.numUpdatedRows) === 0) return null
   return getAccountFromId(db, { id: account.id })
 }
 

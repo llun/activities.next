@@ -9,6 +9,7 @@ import { Alert } from '@/lib/components/surface/Alert'
 import { FormRow } from '@/lib/components/surface/FormRow'
 import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
+import { PASSWORD_MAX_LENGTH } from '@/lib/services/auth/constants'
 
 type Props = {
   initialCode?: string
@@ -58,6 +59,15 @@ export const ResetPasswordForm: FC<Props> = ({ initialCode, footer }) => {
       setFieldError({
         field: 'newPassword',
         message: 'Password must be at least 8 characters long'
+      })
+      newPasswordInputRef.current?.focus()
+      return
+    }
+
+    if (newPassword.length > PASSWORD_MAX_LENGTH) {
+      setFieldError({
+        field: 'newPassword',
+        message: `Password must be at most ${PASSWORD_MAX_LENGTH} characters long`
       })
       newPasswordInputRef.current?.focus()
       return

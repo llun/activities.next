@@ -79,9 +79,14 @@ export const OAUTH_ACCESS_TOKEN_SLIDE_INTERVAL_SECONDS = 24 * 60 * 60
 // client's grants per request (`clientAllowsGrant`) for `authorization_code`
 // and `client_credentials`, which those rows still list, and the only path that
 // re-validates a stored registration against this list — its own update-client
-// endpoints — is unreachable for them (no owning `userId`, no
-// `clientReference`/`clientPrivileges` configured).
+// endpoints — is off (`DISABLED_AUTH_PATHS` and `clientPrivileges` in
+// `auth.ts`).
 export const OAUTH_GRANT_TYPES = [
   'authorization_code',
   'client_credentials'
 ] as const
+
+// better-auth refuses to sign in with a longer password (`maxPasswordLength`
+// in `auth.ts`), so none may be set: it would lock its owner out.
+export const PASSWORD_MIN_LENGTH = 8
+export const PASSWORD_MAX_LENGTH = 128

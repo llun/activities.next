@@ -22,6 +22,7 @@ import Page, { generateMetadata } from './page'
 
 const mockDatabase = {
   getFollowing: vi.fn(),
+  getActorSettings: vi.fn(),
   getActorsFromIds: vi.fn(),
   getActorFromId: vi.fn(),
   // No merge row: the profile has one network.

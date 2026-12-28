@@ -120,6 +120,14 @@ describe('better-auth rate limits', () => {
     )
   }
 
+  it('refuses a body over the cap with 413 before better-auth reads it', async () => {
+    const response = await postAuth('/sign-in/email', {
+      email: EMAIL,
+      password: 'x'.repeat(64 * 1024)
+    })
+    expect(response.status).toBe(413)
+  })
+
   it('answers 429 on /sign-in/email after 25 attempts from one IP while another IP still passes', async () => {
     for (let i = 0; i < SIGN_IN_PER_IP_LIMIT; i += 1) {
       const attempt = await postAuth(
@@ -297,7 +305,19 @@ describe('better-auth rate limits', () => {
       method: 'GET' as const,
       path: '/token',
       body: {}
-    }
+    },
+    ...[
+      '/oauth2/create-client',
+      '/admin/oauth2/create-client',
+      '/admin/oauth2/update-client',
+      '/oauth2/update-client',
+      '/oauth2/delete-client',
+      '/oauth2/client/rotate-secret',
+      '/oauth2/introspect'
+    ].map((path) => ({ method: 'POST' as const, path, body: {} })),
+    ...['/oauth2/get-client', '/oauth2/get-clients', '/oauth2/userinfo'].map(
+      (path) => ({ method: 'GET' as const, path, body: {} })
+    )
   ])(
     'answers 404 for disabled better-auth endpoint $method $path',
     async ({ method, path, body }) => {

@@ -121,6 +121,32 @@ describe('GET /api/v1/notifications/requests/[id]', () => {
     })
   })
 
+  it('leaves out a last post the viewer may not read', async () => {
+    const statusId = `${ACTOR2_ID}/statuses/request-detail-direct`
+    await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: ACTOR2_ID,
+      text: 'Not for you',
+      to: [ACTOR3_ID],
+      cc: []
+    })
+    await database.createNotification({
+      actorId: ACTOR1_ID,
+      type: NotificationType.enum.mention,
+      sourceActorId: ACTOR2_ID,
+      statusId,
+      filtered: true
+    })
+
+    const response = await get(await actorPublicId(database, ACTOR2_ID))
+
+    expect(response.status).toBe(200)
+    const data = await response.json()
+    expect(data.notifications_count).toBe('1')
+    expect(data.last_status).toBeUndefined()
+  })
+
   it('accepts the sender as a raw actor uri', async () => {
     await database.createNotification({
       actorId: ACTOR1_ID,

@@ -8,12 +8,21 @@ import { headerHost } from '@/lib/services/guards/headerHost'
 import { getQueue } from '@/lib/services/queue'
 import { jobLogFields } from '@/lib/services/queue/jobLogFields'
 import { JobMessage } from '@/lib/services/queue/type'
+import {
+  isRequestBodyTooLargeError,
+  readRequestTextWithLimit
+} from '@/lib/utils/boundedRequestBody'
 import { dynamicImport } from '@/lib/utils/dynamicImport'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import { apiErrorResponse, apiResponse } from '@/lib/utils/response'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
+
+// The signature covers the body, so the body is read before the caller is
+// known to be QStash. 10 MiB is the largest message a pay-as-you-go QStash plan
+// carries, far above any job this app publishes.
+const QSTASH_MAX_BODY_BYTES = 10 * 1024 * 1024
 
 const getReceiver = memoize(async (config: Config): Promise<Receiver> => {
   const { Receiver: QStashReceiver } = await dynamicImport<{
@@ -35,9 +44,20 @@ export const POST = traceApiRoute(
       return apiErrorResponse(404)
     }
 
+    const signature = request.headers.get('upstash-signature')
+    if (!signature) {
+      return apiErrorResponse(400)
+    }
+
+    let body: string
+    try {
+      body = await readRequestTextWithLimit(request, QSTASH_MAX_BODY_BYTES)
+    } catch (error) {
+      if (!isRequestBodyTooLargeError(error)) throw error
+      return apiErrorResponse(413)
+    }
+
     const receiver = await getReceiver(config)
-    const body = await request.text()
-    const signature = request.headers.get('upstash-signature') ?? ''
 
     const isValid = await receiver.verify({
       body,

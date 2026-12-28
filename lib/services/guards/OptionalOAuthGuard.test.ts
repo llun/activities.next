@@ -2,7 +2,9 @@ import {
   getTestSQLDatabase,
   getTestSQLDatabaseWithInstance
 } from '@/lib/database/testUtils'
+import { invalidateServerSettingsCache } from '@/lib/services/serverSettings'
 import { seedDatabase } from '@/lib/stub/database'
+import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Scope } from '@/lib/types/database/operations'
 
 import { OptionalOAuthGuard } from './OAuthGuard'
@@ -134,6 +136,45 @@ describe('OAuthGuard', () => {
         expect.anything(),
         expect.objectContaining({ currentActor: null })
       )
+    })
+
+    test('serves a token whose email is no longer allowed as anonymous, like its web session', async () => {
+      mockGetServerSession.mockResolvedValue(null)
+      const actor = await database.getActorFromEmail({
+        email: seedActor1.email
+      })
+      mockStoredTokens.set(hashToken('optional-disallowed-token'), {
+        referenceId: actor!.id,
+        clientId: 'client-app-1',
+        expiresAt: Date.now() + 3600000,
+        scopes: JSON.stringify(['read'])
+      })
+      const allowEmails = async (value: string[]) => {
+        await database.setServerSettings([
+          { key: 'registrations.allowEmails', value }
+        ])
+        invalidateServerSettingsCache(database)
+      }
+
+      await allowEmails(['someone-else@llun.test'])
+      try {
+        const response = await OptionalOAuthGuard(
+          [Scope.enum.read],
+          mockHandler
+        )(
+          createRequest({ Authorization: 'Bearer optional-disallowed-token' }),
+          {
+            params: Promise.resolve({})
+          }
+        )
+        expect(response.status).toBe(200)
+        expect(mockHandler).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ currentActor: null })
+        )
+      } finally {
+        await allowEmails([])
+      }
     })
 
     test('downgrades an unconfirmed cookie session too, not just a bearer token', async () => {

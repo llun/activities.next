@@ -204,6 +204,41 @@ describe('processForwardedActivityJob', () => {
     }
   )
 
+  // The origin answers 404 for a post the instance actor may not read, whether
+  // or not it still exists, so a forged Delete must not rely on it.
+  it.each([
+    { audience: 'followers-only', to: [`${AUTHOR}/followers`] },
+    { audience: 'direct', to: ['https://llun.test/users/test1'] }
+  ])(
+    'keeps a stored $audience status when origin answers 404',
+    async ({ to }) => {
+      await database.createNote({
+        id: NOTE_ID,
+        url: NOTE_ID,
+        actorId: AUTHOR,
+        text: 'x',
+        to,
+        cc: []
+      })
+      fetchMock.mockResponseOnce('', { status: 404 })
+
+      await processForwardedActivityJob(
+        database,
+        jobMessage(forwardedActivity('Delete', NOTE_ID))
+      )
+
+      expect(await database.getStatus({ statusId: NOTE_ID })).not.toBeNull()
+
+      // A 410 says it is gone, not that it is hidden.
+      fetchMock.mockResponseOnce('', { status: 410 })
+      await processForwardedActivityJob(
+        database,
+        jobMessage(forwardedActivity('Delete', NOTE_ID))
+      )
+      expect(await database.getStatus({ statusId: NOTE_ID })).toBeNull()
+    }
+  )
+
   it('deletes a stored status when origin serves a Tombstone', async () => {
     await database.createNote({
       id: NOTE_ID,

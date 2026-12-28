@@ -97,6 +97,24 @@ describe('GET /api/v1/accounts/familiar_followers', () => {
     expect(accountIds).not.toContain(await actorPublicId(ACTOR1_ID))
   })
 
+  it.each([
+    { who: 'the requested account hides its lists', actorId: ACTOR2_ID },
+    { who: 'the familiar follower hides whom it follows', actorId: ACTOR3_ID }
+  ])('names nobody when $who', async ({ actorId }) => {
+    await database.updateActor({ actorId, hideCollections: true })
+    try {
+      const response = await GET(createRequest(`id[]=${urlToId(ACTOR2_ID)}`), {
+        params: Promise.resolve({})
+      })
+      expect(response.status).toBe(200)
+      const [{ accounts }] = await response.json()
+      const names = accounts.map(({ id }: { id: string }) => id)
+      expect(names).not.toContain(await actorPublicId(ACTOR3_ID))
+    } finally {
+      await database.updateActor({ actorId, hideCollections: false })
+    }
+  })
+
   it('returns an entry with empty accounts when there are no mutuals', async () => {
     // Actor3's only follower is Actor1 (the current user), who is excluded, so
     // there are no familiar followers.

@@ -1,3 +1,4 @@
+import { areFollowListsHidden } from '@/lib/services/accounts/followListsHidden'
 import {
   OAuthGuardAnyScope,
   corsErrorResponse
@@ -60,6 +61,11 @@ export const GET = traceApiRoute(
           const targetActorId = resolvedIds[index]
           const target = await database.getActorFromId({ id: targetActorId })
           if (!target) return { id: encodedId, familiarIds: [] as string[] }
+          if (
+            await areFollowListsHidden(database, target.id, currentActor.id)
+          ) {
+            return { id: getClientActorId(target), familiarIds: [] as string[] }
+          }
 
           // The target's followers (accounts whose `actorId` follows target)...
           const followers = await database.getFollowers({
@@ -98,8 +104,10 @@ export const GET = traceApiRoute(
         id: target.id,
         accounts: target.familiarIds
           .map((id) => accountsById.get(id))
-          .filter((account): account is NonNullable<typeof account> =>
-            Boolean(account)
+          // An account that hides whom it follows is not named here either.
+          .filter(
+            (account): account is NonNullable<typeof account> =>
+              Boolean(account) && !account?.hide_collections
           )
       }))
 

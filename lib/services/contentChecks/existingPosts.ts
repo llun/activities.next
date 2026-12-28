@@ -81,7 +81,8 @@ export const getHistoryContent = async (
 /** @throws when nothing would check the post again. */
 export const queueRecheck = async (
   statusId: string,
-  attempt: number = 0
+  attempt: number = 0,
+  authorActorId?: string
 ): Promise<void> => {
   const queue = getQueue()
   if (queue.dropsDelayedJobs) {
@@ -90,7 +91,7 @@ export const queueRecheck = async (
   await queue.publish({
     id: getHashFromString(`${statusId}#recheck/${attempt}/${Date.now()}`),
     name: RECHECK_POST_JOB_NAME,
-    data: { statusId, attempt },
+    data: { statusId, attempt, authorActorId },
     delaySeconds: RECHECK_DELAYS[attempt]
   })
 }
@@ -104,7 +105,7 @@ export const recheckSavedPost = async (
   { actorId, statusId }: { actorId: string; statusId: string }
 ): Promise<void> => {
   try {
-    await queueRecheck(statusId)
+    await queueRecheck(statusId, 0, actorId)
   } catch (error) {
     logger.error({
       message: 'Failed to queue the check of a published post',
@@ -127,7 +128,10 @@ export const recheckSavedPost = async (
 export const recheckIfNeeded = async (
   database: Database,
   { checked, recheck = false }: { checked: boolean; recheck?: boolean },
-  status: Status | null | undefined
+  status: Status | null | undefined,
+  // Who wrote it, when the post is stored under another actor: an own Bluesky
+  // post belongs to the Bluesky account's.
+  authorActorId?: string
 ): Promise<void> => {
   if (!checked || !status || status.type === StatusType.enum.Announce) return
   const needed =
@@ -136,7 +140,7 @@ export const recheckIfNeeded = async (
     (await hasUncheckedFile(database, status.attachments).catch(() => true))
   if (!needed) return
   await recheckSavedPost(database, {
-    actorId: status.actorId,
+    actorId: authorActorId ?? status.actorId,
     statusId: status.id
   })
 }

@@ -255,6 +255,28 @@ describe('POST /api/v1/accounts/password/reset', () => {
     expect(data).toEqual({ error: 'Invalid or expired reset code' })
   })
 
+  it('returns 422 for a password too long to sign in with', async () => {
+    const response = await POST(
+      new NextRequest('https://llun.test/api/v1/accounts/password/reset', {
+        method: 'POST',
+        body: JSON.stringify({ code: 'code', newPassword: 'x'.repeat(129) })
+      }),
+      { params: Promise.resolve({}) }
+    )
+    expect(response.status).toBe(422)
+  })
+
+  it('refuses a body over the cap', async () => {
+    const response = await POST(
+      new NextRequest('https://llun.test/api/v1/accounts/password/reset', {
+        method: 'POST',
+        body: JSON.stringify({ code: 'x'.repeat(64 * 1024), newPassword: 'x' })
+      }),
+      { params: Promise.resolve({}) }
+    )
+    expect(response.status).toBe(413)
+  })
+
   it('returns 422 when password is less than 8 characters', async () => {
     const request = new NextRequest(
       'http://llun.test/api/v1/accounts/password/reset',

@@ -97,6 +97,17 @@ export const POST = traceApiRoute(
       })
     }
 
+    // A suspended profile is the moderators' to delete or restore (as in
+    // cancel-deletion); its owner must not be able to remove what they review.
+    if (actorToDelete.suspendedAt) {
+      return apiResponse({
+        req,
+        allowedMethods: ['POST'],
+        data: { error: 'A suspended profile cannot be deleted' },
+        responseStatusCode: HTTP_STATUS.FORBIDDEN
+      })
+    }
+
     // Check if this is the default actor
     if (currentActor.account.defaultActorId === actorId) {
       logger.warn({

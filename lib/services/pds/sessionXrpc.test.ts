@@ -348,6 +348,15 @@ describe('PDS session XRPC handlers', () => {
       expect(res.body.error).toBe('InvalidRequest')
     })
 
+    it('refuses a body over the cap before parsing it', async () => {
+      const res = await createSession({
+        identifier: 'x',
+        password: 'x'.repeat(64 * 1024)
+      })
+      expect(res.status).toBe(413)
+      expect(res.body.error).toBe('PayloadTooLarge')
+    })
+
     it('stops an identifier after repeated failures, before any bcrypt', async () => {
       const { handle, password } = await hosted('xrpc-failures')
       for (let i = 0; i < PDS_LOGIN_FAILURE_LIMIT; i += 1) {

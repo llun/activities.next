@@ -203,7 +203,7 @@ describe('accountSettings client module', () => {
         fieldErrors: {
           username: 'This username is taken. Try another one.',
           email: 'Enter a full email address, like name@example.com.',
-          password: 'Use at least 8 characters.',
+          password: 'Use 8 to 128 characters.',
           agreement: 'Agree to the terms to sign up.'
         }
       })
@@ -239,7 +239,7 @@ describe('accountSettings client module', () => {
         type: 'invalid',
         fieldErrors: {
           username: 'Use 50 characters or fewer.',
-          password: 'Use at least 8 characters.'
+          password: 'Use 8 to 128 characters.'
         }
       })
     })

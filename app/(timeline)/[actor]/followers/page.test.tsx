@@ -22,6 +22,7 @@ import Page, { generateMetadata } from './page'
 
 const mockDatabase = {
   getFollowers: vi.fn(),
+  getActorSettings: vi.fn(),
   getActorsFromIds: vi.fn(),
   getActorFromId: vi.fn(),
   // No merge row: the profile has one network.
@@ -204,6 +205,36 @@ describe('[actor] followers page', () => {
     const followList = screen.getByTestId('follow-list')
     expect(followList).toBeInTheDocument()
     expect(followList).toHaveAttribute('data-empty-message', 'No followers yet')
+  })
+
+  it('says so when the owner hides the list, and never reads it', async () => {
+    mockGetServerAuthSession.mockResolvedValue(null)
+    mockIsLocalFederationDomain.mockResolvedValue(true)
+    mockGetProfileIdentity.mockResolvedValue({
+      person: {
+        id: 'https://llun.test/users/llun',
+        preferredUsername: 'llun'
+      } as never,
+      followingCount: 0,
+      followersCount: 42,
+      isInternalAccount: true
+    })
+    mockDatabase.getActorSettings.mockResolvedValueOnce({
+      hideCollections: true
+    })
+
+    const result = await Page({
+      params: Promise.resolve({ actor: '@llun@llun.test' })
+    })
+
+    const { render, screen } = await import('@testing-library/react')
+    render(result as React.ReactElement)
+
+    expect(mockDatabase.getFollowers).not.toHaveBeenCalled()
+    expect(screen.getByTestId('follow-list')).toHaveAttribute(
+      'data-empty-message',
+      'This list is hidden'
+    )
   })
 
   it('renders PageHeader when user is logged in', async () => {

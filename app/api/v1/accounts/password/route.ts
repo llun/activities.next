@@ -1,5 +1,9 @@
 import { z } from 'zod'
 
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH
+} from '@/lib/services/auth/constants'
 import { comparePassword, hashPassword } from '@/lib/services/auth/passwordHash'
 import { checkPasswordChangeRateLimit } from '@/lib/services/auth/routeRateLimits'
 import { AuthenticatedGuard } from '@/lib/services/guards/AuthenticatedGuard'
@@ -15,7 +19,7 @@ import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const PasswordChangeRequest = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(8),
+  newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
   // Signing connected apps out is the default: a password change is the
   // moment to end tokens an attacker may hold. The settings form lets the
   // owner keep them.

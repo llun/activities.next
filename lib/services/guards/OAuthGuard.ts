@@ -10,6 +10,7 @@ import {
 } from '@/lib/services/auth/constants'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { refuseReadOnlyWrite } from '@/lib/services/billing/readOnlyWrites'
+import { isEmailAllowedForAccount } from '@/lib/services/domains/signUpDomain'
 import { oauthLogger } from '@/lib/services/oauth/logging'
 import { Scope } from '@/lib/types/database/operations'
 import { Actor } from '@/lib/types/domain/actor'
@@ -517,6 +518,25 @@ const resolveAuthenticatedContext = async <P>({
         }
       }
 
+      // The allowed emails decide who may sign in; a token issued before an
+      // address was taken off them stops with the web session
+      // (`getAccountFromSession`). One still to confirm its address may change
+      // it to an allowed one.
+      const { account } = parsedActor
+      if (
+        !pendingReason &&
+        account &&
+        !(await isEmailAllowedForAccount(database, account.email, account.id))
+      ) {
+        if (unconfirmedAccount === 'anonymous') return { authenticated: false }
+        return {
+          authenticated: false,
+          response: rejectBearer('email_not_allowed', 403, {
+            actor_id: parsedActor.id
+          })
+        }
+      }
+
       await extendAccessTokenIfDue(database, slide)
 
       annotateAuthSuccess({
@@ -718,6 +738,14 @@ export const OAuthAppGuard =
         const pendingReason = getPendingReason(currentActor)
         if (options.unconfirmedAccount !== 'allow' && pendingReason) {
           return fail(rejectBearer(pendingReason, 403))
+        }
+        const { account } = currentActor
+        if (
+          !pendingReason &&
+          account &&
+          !(await isEmailAllowedForAccount(database, account.email, account.id))
+        ) {
+          return fail(rejectBearer('email_not_allowed', 403))
         }
       }
 

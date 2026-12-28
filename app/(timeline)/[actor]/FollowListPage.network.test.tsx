@@ -52,6 +52,7 @@ const sam = {
 const mockDatabase = {
   getFollowers: vi.fn().mockResolvedValue([]),
   getFollowing: vi.fn().mockResolvedValue([]),
+  getActorSettings: vi.fn(),
   getActorsFromIds: vi.fn(),
   getActorFromId: vi.fn(),
   getActorFromUsername: vi.fn(),

@@ -100,21 +100,22 @@ describe('ResetPasswordForm', () => {
     expect(mockResetPassword).not.toHaveBeenCalled()
   })
 
-  it('validates minimum password length before calling API', async () => {
+  it.each([
+    ['short', 'Password must be at least 8 characters long'],
+    ['x'.repeat(129), 'Password must be at most 128 characters long']
+  ])('validates password length before calling API', (value, message) => {
     render(<ResetPasswordForm initialCode="valid-code" />)
 
     fireEvent.change(screen.getByLabelText(/^new password/i), {
-      target: { value: 'short' }
+      target: { value }
     })
     fireEvent.change(screen.getByLabelText(/confirm new password/i), {
-      target: { value: 'short' }
+      target: { value }
     })
 
     fireEvent.click(screen.getByRole('button', { name: /reset password/i }))
 
-    expect(
-      screen.getByText('Password must be at least 8 characters long')
-    ).toBeInTheDocument()
+    expect(screen.getByText(message)).toBeInTheDocument()
     expect(mockResetPassword).not.toHaveBeenCalled()
   })
 

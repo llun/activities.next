@@ -5,6 +5,7 @@ import { getDatabase } from '@/lib/database'
 import type { PdsRepo } from '@/lib/database/domains/pds/types'
 import type { Database } from '@/lib/database/types'
 import { isAccountConfirmationPending } from '@/lib/services/guards/accountState'
+import { SMALL_REQUEST_BODY_MAX_BYTES } from '@/lib/utils/boundedRequestBody'
 import { normalizeServedDomainChoice } from '@/lib/utils/host'
 
 import {
@@ -33,6 +34,7 @@ import {
   recordPdsLoginFailure
 } from './rateLimit'
 import { INVALID_HANDLE, buildPdsDidDoc } from './reads'
+import { readPdsRequestBody } from './serviceProxy'
 import {
   type PdsSessionTokens,
   createPdsSession,
@@ -52,6 +54,14 @@ import {
 // The `com.atproto.server.*` session methods the Bluesky apps sign in with:
 // app passwords only (the site password is never a PDS password), handle or
 // DID on this PDS domain only (never an email address).
+
+const parseJsonBody = (bytes: Uint8Array): unknown => {
+  try {
+    return JSON.parse(Buffer.from(bytes).toString('utf8'))
+  } catch {
+    return null
+  }
+}
 
 const CreateSessionBody = z.object({
   identifier: z.string().trim().min(1).max(512),
@@ -203,9 +213,17 @@ export const handleCreateSession: PdsXrpcHandler = async ({
     }
     rateLimit = pickTighterXrpcRateLimit(rateLimit, client)
 
-    const parsed = CreateSessionBody.safeParse(
-      await req.json().catch(() => null)
-    )
+    const body = await readPdsRequestBody(req, SMALL_REQUEST_BODY_MAX_BYTES)
+    if (!body) {
+      return respond(
+        xrpcErrorResponse({
+          error: 'PayloadTooLarge',
+          message: `Request body is larger than ${SMALL_REQUEST_BODY_MAX_BYTES} bytes`,
+          status: 413
+        })
+      )
+    }
+    const parsed = CreateSessionBody.safeParse(parseJsonBody(body))
     if (!parsed.success) {
       return respond(
         xrpcErrorResponse({

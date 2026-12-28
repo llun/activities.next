@@ -95,6 +95,33 @@ describe('POST /api/v1/queue/qstash', () => {
     expect(mockHandle).not.toHaveBeenCalled()
   })
 
+  it('refuses an unsigned message without reading its body', async () => {
+    const request = new NextRequest(
+      'https://activities.local/api/v1/queue/qstash',
+      { method: 'POST', body: JSON.stringify({ name: 'test' }) }
+    )
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+    expect(response.status).toBe(400)
+    expect(request.bodyUsed).toBe(false)
+    expect(mockVerify).not.toHaveBeenCalled()
+  })
+
+  it('refuses a body over the cap before checking its signature', async () => {
+    const request = new NextRequest(
+      'https://activities.local/api/v1/queue/qstash',
+      {
+        method: 'POST',
+        body: 'x'.repeat(10 * 1024 * 1024 + 1),
+        headers: { 'upstash-signature': 'any' }
+      }
+    )
+
+    const response = await POST(request, { params: Promise.resolve({}) })
+    expect(response.status).toBe(413)
+    expect(mockVerify).not.toHaveBeenCalled()
+  })
+
   it('handles message and returns 200 on success', async () => {
     mockVerify.mockResolvedValue(true)
     mockHandle.mockResolvedValue(undefined)

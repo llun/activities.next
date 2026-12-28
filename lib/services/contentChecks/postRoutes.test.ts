@@ -12,6 +12,7 @@ import {
 import { processHeldPostJob } from '@/lib/jobs/processHeldPostJob'
 import { publishScheduledStatusJob } from '@/lib/jobs/publishScheduledStatusJob'
 import { recheckPostJob } from '@/lib/jobs/recheckPostJob'
+import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
@@ -577,6 +578,56 @@ describe('content checks of posts', () => {
         status: 422
       })
     })
+  })
+
+  it('reads the edit of the profile’s own Bluesky post', async () => {
+    const did = `did:plc:${'f'.repeat(24)}`
+    const actorId = (await database.upsertBlueskyActor({
+      did,
+      handle: 'own.bsky.social'
+    })) as string
+    const { statusId } = (await database.upsertBlueskyPost({
+      uri: `at://${did}/app.bsky.feed.post/own`,
+      cid: 'cid-own',
+      did,
+      rkey: 'own',
+      actorId,
+      text: '<p>Hello</p>',
+      createdAt: Date.now(),
+      attachments: []
+    }))!
+    await database.saveBlueskyAccount({
+      actorId: actor.id,
+      did,
+      handle: 'own.bsky.social',
+      pdsUrl: 'https://pds.example.net/',
+      authType: 'app_password',
+      domainHandle: false
+    })
+    try {
+      checkServices.text = 'hold'
+      await expect(
+        change(urlToId(statusId), { status: 'Threat' })
+      ).resolves.toMatchObject({
+        status: 422,
+        body: { error: expect.stringContaining('Reason: violence') }
+      })
+      expect(JSON.parse(requestsTo('text')[0].body).input).toContain('Threat')
+
+      // One that went out unchecked is checked, and reported, as the profile's.
+      await recheckIfNeeded(
+        database,
+        { checked: true, recheck: true },
+        await database.getStatus({ statusId }),
+        actor.id
+      )
+      await recheckPostJob(database, jobs(RECHECK_POST_JOB_NAME)[0])
+      await expect(reports()).resolves.toMatchObject([
+        { targetActorId: actor.id }
+      ])
+    } finally {
+      await database.deleteBlueskyAccount({ actorId: actor.id })
+    }
   })
 
   it('refuses a reply to a Bluesky post at once', async () => {

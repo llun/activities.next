@@ -20,11 +20,18 @@ import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildResetPasswordEmail } from '@/lib/services/email/templates/resetPassword'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import type { Account } from '@/lib/types/domain/account'
+import {
+  SMALL_REQUEST_BODY_MAX_BYTES,
+  isRequestBodyTooLargeError,
+  readRequestTextWithLimit
+} from '@/lib/utils/boundedRequestBody'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
   ERROR_400,
   ERROR_500,
+  HTTP_STATUS,
+  apiCorsError,
   apiRateLimitedResponse,
   apiResponse,
   defaultOptions
@@ -116,8 +123,18 @@ export const POST = traceApiRoute(
 
     let body: unknown
     try {
-      body = await request.json()
-    } catch {
+      // Unauthenticated: bound the body before it is buffered and parsed.
+      body = JSON.parse(
+        await readRequestTextWithLimit(request, SMALL_REQUEST_BODY_MAX_BYTES)
+      )
+    } catch (error) {
+      if (isRequestBodyTooLargeError(error)) {
+        return apiCorsError(
+          request,
+          CORS_HEADERS,
+          HTTP_STATUS.PAYLOAD_TOO_LARGE
+        )
+      }
       return badRequestResponse(request)
     }
 

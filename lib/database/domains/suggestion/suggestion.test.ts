@@ -280,6 +280,32 @@ describe('getFriendsOfFriendsSuggestions', () => {
     })
   })
 
+  it('draws on no account that hides its follows', async () => {
+    await withFreshDatabase(async (database, db) => {
+      await seedFriendGraph(database)
+      const hide = (id: string, hideCollections: boolean) =>
+        db
+          .insertInto('actors')
+          .values({
+            id,
+            username: id.split('/').pop()!,
+            domain: 'suggestions.test',
+            publicKey: 'pub',
+            settings: JSON.stringify({ hideCollections })
+          })
+          .execute()
+      await hide(ACTOR_A_ID, true)
+      await hide(ACTOR_B_ID, false)
+
+      expect(
+        await database.getFriendsOfFriendsSuggestions({
+          actorId: ACTOR1_ID,
+          limit: 10
+        })
+      ).toEqual([{ targetActorId: ACTOR_C_ID, mutuals: 1 }])
+    })
+  })
+
   it('excludes local and remote candidates with discoverable=false while keeping true, unset, null, and non-false settings', async () => {
     await withFreshDatabase(async (database, db) => {
       const insertCandidate = async (

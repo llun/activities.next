@@ -10,6 +10,12 @@ import {
   sanitizeHeaders,
   sanitizeParams
 } from '@/lib/services/oauth/logging'
+import {
+  SMALL_REQUEST_BODY_MAX_BYTES,
+  isRequestBodyTooLargeError,
+  readRequestTextWithLimit
+} from '@/lib/utils/boundedRequestBody'
+import { apiErrorResponse } from '@/lib/utils/response'
 
 // Log the authorize params we forward to better-auth. The authorize endpoint
 // itself returns a redirect (302); a downstream 400 is raised by better-auth's
@@ -62,12 +68,16 @@ export const POST = async (req: NextRequest) => {
   try {
     const contentType = req.headers.get('content-type') ?? ''
     if (contentType.includes('application/x-www-form-urlencoded')) {
-      const body = await req.text()
+      const body = await readRequestTextWithLimit(
+        req,
+        SMALL_REQUEST_BODY_MAX_BYTES
+      )
       new URLSearchParams(body).forEach((value, key) =>
         url.searchParams.set(key, value)
       )
     }
   } catch (e) {
+    if (isRequestBodyTooLargeError(e)) return apiErrorResponse(413)
     oauthLogger.error(
       { endpoint: 'authorize', method: 'POST', err: e },
       'Failed to parse authorize POST body'

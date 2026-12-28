@@ -146,9 +146,20 @@ export const jsonFlagIsTrue = (db: Db, column: string, key: string) =>
 // strictly against `'false'::jsonb`. `key` is spliced in as a literal, so it
 // must be a fixed name.
 export const jsonFlagIsNotFalse = (db: Db, column: string, key: string) =>
+  jsonFlagIsNot(db, column, key, 'false')
+
+export const jsonFlagIsNotTrue = (db: Db, column: string, key: string) =>
+  jsonFlagIsNot(db, column, key, 'true')
+
+const jsonFlagIsNot = (
+  db: Db,
+  column: string,
+  key: string,
+  value: 'true' | 'false'
+) =>
   getDialectName(db) === 'sqlite'
-    ? sql<SqlBool>`(case when json_valid(${sql.ref(column)}) = 1 then json_type(${sql.ref(column)}, ${sql.lit(`$.${key}`)}) is not 'false' else 1 end)`
-    : sql<SqlBool>`((${sql.ref(column)}::jsonb -> ${sql.lit(key)}) is distinct from 'false'::jsonb)`
+    ? sql<SqlBool>`(case when json_valid(${sql.ref(column)}) = 1 then json_type(${sql.ref(column)}, ${sql.lit(`$.${key}`)}) is not ${sql.lit(value)} else 1 end)`
+    : sql<SqlBool>`((${sql.ref(column)}::jsonb -> ${sql.lit(key)}) is distinct from ${sql.lit(value)}::jsonb)`
 
 // The hashtag name in `column` (a qualified tags.nameNormalized reference)
 // with its leading `#`s stripped and lowercased, so a tag stored as `name` and

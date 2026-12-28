@@ -1,6 +1,7 @@
 import { APIError } from 'better-auth/api'
 
 import { Database } from '@/lib/database/types'
+import { isEmailAllowedForAccount } from '@/lib/services/domains/signUpDomain'
 import { isAccountApprovalPending } from '@/lib/services/guards/accountState'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { logger } from '@/lib/utils/logger'
@@ -69,6 +70,16 @@ export const resolveConsentReferenceId = async ({
     if (account && isAccountApprovalPending(account)) {
       throw new APIError('FORBIDDEN', {
         message: 'This account is not active yet'
+      })
+    }
+    // The web session of an address taken off the allowed emails already
+    // answers as signed out; it must not get a token either.
+    if (
+      account &&
+      !(await isEmailAllowedForAccount(database, account.email, account.id))
+    ) {
+      throw new APIError('FORBIDDEN', {
+        message: 'This account may not sign in on this server'
       })
     }
     if (session.actorId) {

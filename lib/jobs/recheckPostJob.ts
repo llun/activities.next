@@ -18,7 +18,9 @@ import { RECHECK_POST_JOB_NAME } from './names'
 
 const JobData = z.object({
   statusId: z.string(),
-  attempt: z.number().int().nonnegative()
+  attempt: z.number().int().nonnegative(),
+  // The profile that wrote it, when it is not the post's own actor.
+  authorActorId: z.string().optional()
 })
 
 /**
@@ -28,10 +30,12 @@ const JobData = z.object({
 export const recheckPostJob = createJobHandle(
   RECHECK_POST_JOB_NAME,
   async (database, message) => {
-    const { statusId, attempt } = JobData.parse(message.data)
+    const { statusId, attempt, authorActorId } = JobData.parse(message.data)
     const status = await database.getStatus({ statusId })
     if (!status || status.type === StatusType.enum.Announce) return
-    const actor = await database.getActorFromId({ id: status.actorId })
+    const actor = await database.getActorFromId({
+      id: authorActorId ?? status.actorId
+    })
     if (!actor) return
     if (
       !(await getCheckedAuthor(database, actor, getStatusVisibility(status)))
@@ -41,7 +45,7 @@ export const recheckPostJob = createJobHandle(
 
     const result = await checkContent(database, actor, getStatusContent(status))
     if (!result.complete && RECHECK_DELAYS[attempt + 1]) {
-      await queueRecheck(statusId, attempt + 1)
+      await queueRecheck(statusId, attempt + 1, authorActorId)
       return
     }
     const reason = !result.complete

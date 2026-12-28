@@ -19,6 +19,10 @@ import { resolveActorIdParams } from '@/lib/services/mastodon/resolveClientId'
 import { issueAccessToken } from '@/lib/services/oauth/issueAccessToken'
 import { Scope } from '@/lib/types/database/operations'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
+import {
+  SMALL_REQUEST_BODY_MAX_BYTES,
+  isRequestBodyTooLargeError
+} from '@/lib/utils/boundedRequestBody'
 import { getRequestBody } from '@/lib/utils/getRequestBody'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
@@ -194,8 +198,13 @@ const registerViaApi = OAuthAppGuard(
 
     let body: Record<string, unknown>
     try {
-      body = await getRequestBody(req)
-    } catch {
+      body = await getRequestBody(req, {
+        maxBytes: SMALL_REQUEST_BODY_MAX_BYTES
+      })
+    } catch (error) {
+      if (isRequestBodyTooLargeError(error)) {
+        return apiCorsError(req, CORS_HEADERS, HTTP_STATUS.PAYLOAD_TOO_LARGE)
+      }
       return apiResponse({
         req,
         allowedMethods: CORS_HEADERS,
@@ -385,8 +394,17 @@ export const POST = traceApiRoute(
     // The web sign-up form posts urlencoded/multipart form data.
     let body: Record<string, unknown>
     try {
-      body = await getRequestBody(request)
-    } catch {
+      body = await getRequestBody(request, {
+        maxBytes: SMALL_REQUEST_BODY_MAX_BYTES
+      })
+    } catch (error) {
+      if (isRequestBodyTooLargeError(error)) {
+        return apiCorsError(
+          request,
+          CORS_HEADERS,
+          HTTP_STATUS.PAYLOAD_TOO_LARGE
+        )
+      }
       return apiResponse({
         req: request,
         allowedMethods: CORS_HEADERS,
