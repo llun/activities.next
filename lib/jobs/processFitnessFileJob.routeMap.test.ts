@@ -2,7 +2,9 @@ import sharp from 'sharp'
 
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { importFitnessFilesJob } from '@/lib/jobs/importFitnessFilesJob'
 import {
+  IMPORT_FITNESS_FILES_JOB_NAME,
   PROCESS_FITNESS_FILE_JOB_NAME,
   SEND_NOTE_JOB_NAME,
   SEND_UPDATE_NOTE_JOB_NAME
@@ -715,6 +717,60 @@ describe('processFitnessFileJob', () => {
         // Nothing is left to take away.
         await run('job-map-hidden-third', ids, reprocess)
         expect(getUpdates(ids.statusId)).toHaveLength(1)
+      })
+
+      it.each([
+        { kind: 'replaces the map', name: 'shown', hidden: false },
+        {
+          kind: 'removes the map of a route hidden since',
+          name: 'gone',
+          hidden: true
+        }
+      ])('$kind when the file is imported again', async ({ name, hidden }) => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockSaveMedia
+          .mockResolvedValueOnce(await storeMapMedia(`medias/${name}-1.webp`))
+          .mockResolvedValueOnce(await storeMapMedia(`medias/${name}-2.webp`))
+        await run(`job-map-reimport-${name}`, ids)
+
+        // The queue drops a job whose id it has seen, so the redraw counts only
+        // when each import gives it an id of its own.
+        const importFile = async (id: string) => {
+          await importFitnessFilesJob(database, {
+            id,
+            name: IMPORT_FITNESS_FILES_JOB_NAME,
+            data: {
+              actorId: actor.id,
+              batchId: `reimport-${name}`,
+              fitnessFileIds: [ids.fitnessFileId]
+            }
+          })
+          return vi
+            .mocked(getQueue().publish)
+            .mock.calls.map(([job]) => job)
+            .findLast((job) => job.name === PROCESS_FITNESS_FILE_JOB_NAME)!
+        }
+        const first = await importFile(`import-${name}-1`)
+        expect((await importFile(`import-${name}-1`)).id).toBe(first.id)
+
+        if (hidden) {
+          mockParseFitnessFile.mockResolvedValue({
+            ...defaultActivityData,
+            coordinates: [],
+            trackPoints: []
+          })
+        }
+        const again = await importFile(`import-${name}-2`)
+        expect(again.id).not.toBe(first.id)
+        await processFitnessFileJob(database, again)
+
+        const status = await database.getStatus({ statusId: ids.statusId })
+        if (status?.type !== StatusType.enum.Note) fail('Expected a note')
+        expect(status.attachments.map(({ url }) => url)).toEqual(
+          hidden ? [] : [expect.stringContaining(`${name}-2.webp`)]
+        )
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        await expectOneEditWithoutMedia(ids.statusId)
       })
 
       it('queues the Update when a retry adds the map a live post was missing', async () => {
