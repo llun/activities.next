@@ -422,6 +422,63 @@ return {
       expect(await (await staged.match(changed))!.text()).toBe(`new ${changed}`)
     })
 
+    describe('with more files than one batch', () => {
+      const chunks = Array.from(
+        { length: 20 },
+        (_, i) => `/_next/static/chunks/c${i}.js`
+      )
+      const html = chunks
+        .map((src) => `<script src="${src}"></script>`)
+        .join('')
+      const serve = (refused?: string) =>
+        mockFetch.mockImplementation(async (url: any) =>
+          url === refused
+            ? new Response('', { status: 500 })
+            : new Response(url === '/app' ? html : 'asset', { status: 200 })
+        )
+
+      it('stages every one of them', async () => {
+        serve()
+        const name = await swModule.stageAppShell()
+        expect(Array.from(cacheStore.get(name)!.keys()).sort()).toEqual(
+          ['/app', ...swModule.extractAppShellAssets(html)].sort()
+        )
+      })
+
+      it('keeps the old shell when the last one fails', async () => {
+        const page = { postMessage: vi.fn() }
+        mockClients.matchAll.mockResolvedValue([page])
+        await (
+          await caches.open('activities-shell-old')
+        ).put('/app', new Response('old app'))
+        serve(swModule.extractAppShellAssets(html).at(-1))
+
+        await expect(swModule.stageAppShell()).resolves.toBeNull()
+
+        expect(await caches.keys()).toEqual(['activities-shell-old'])
+        expect(page.postMessage).not.toHaveBeenCalled()
+      })
+    })
+
+    it('runs once for several asks at the same time, and again later', async () => {
+      fetchShellFrom(SHELL_HTML)
+      const shellRequests = () =>
+        mockFetch.mock.calls.filter(([url]) => url === '/app').length
+
+      const names = await Promise.all([
+        swModule.stageAppShell(),
+        swModule.stageAppShell()
+      ])
+      expect(names).toEqual([
+        'activities-shell-build-789',
+        'activities-shell-build-789'
+      ])
+      expect(shellRequests()).toBe(1)
+
+      await swModule.stageAppShell()
+      expect(shellRequests()).toBe(2)
+    })
+
     it('tells every open page once the shell is complete, and not before', async () => {
       const cachesWhenTold: string[][] = []
       const page = {

@@ -188,7 +188,18 @@ async function stageAsset(targetCache, assetUrl) {
   return true
 }
 
-async function stageAppShell() {
+// The install, a launch and a page can all ask at once. They share one run: a
+// second one that failed would delete the shell the first had just finished.
+let stagingRun = null
+
+function stageAppShell() {
+  stagingRun ??= runStaging().finally(() => {
+    stagingRun = null
+  })
+  return stagingRun
+}
+
+async function runStaging() {
   try {
     const currentActiveCacheKey = await getCurrentShellCacheKey()
 
