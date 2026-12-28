@@ -1,5 +1,6 @@
 import { Database } from '@/lib/database/types'
-import { Status, StatusType } from '@/lib/types/domain/status'
+import { Status } from '@/lib/types/domain/status'
+import { getOriginalStatus } from '@/lib/types/domain/statusHelpers'
 
 /**
  * Call it before the ActivityPub form of `statuses` leaves this server, in a
@@ -12,8 +13,9 @@ export const clearCreatedUnsent = async (
   database: Database,
   statuses: Status[]
 ): Promise<void> => {
-  for (const status of statuses) {
-    if (status.type !== StatusType.enum.Announce && status.createdUnsent) {
+  // The answer for a boost holds the boosted post.
+  for (const status of statuses.map(getOriginalStatus)) {
+    if (status.createdUnsent) {
       await database.clearStatusCreatedUnsent({ statusId: status.id })
     }
   }

@@ -215,12 +215,12 @@ describe('importFitnessFilesJob', () => {
 
       const publish = getProcessJobs().at(-1)
       expect(publish?.data.publishSendNote).toBe(expected)
-      // A post no Create goes out for says so, for Regenerate maps.
+      // Until a Create goes out, the post says so, for its map's Updates.
       const status = (await database.getStatus({
         statusId: String(publish?.data.statusId),
         withReplies: false
       })) as StatusNote
-      expect(Boolean(status.createdUnsent)).toBe(!expected)
+      expect(status.createdUnsent).toBe(true)
     })
 
     it('does not federate again when the import re-runs over an existing status', async () => {

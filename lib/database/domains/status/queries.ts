@@ -7,6 +7,7 @@ import {
 import {
   appendStatusHistory,
   clearStatusCreatedUnsent,
+  setStatusRouteMapUpdateOwed,
   updateNote,
   updateNoteVisibility,
   updatePoll,
@@ -180,6 +181,7 @@ export const createStatusQueries = (
     params: UpdateStatusQuoteApprovalPolicyParams
   ) => updateStatusQuoteApprovalPolicy(db, hydrationFor(db), params),
   clearStatusCreatedUnsent,
+  setStatusRouteMapUpdateOwed,
   updateNoteVisibility: (db: Db, params: UpdateNoteVisibilityParams) =>
     updateNoteVisibility(db, hydrationFor(db), params),
   updatePoll: (db: Db, params: UpdatePollParams) =>

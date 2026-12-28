@@ -21,7 +21,7 @@ export const StatusFitnessFile = z.object({
   // the owner reads that on their own fitness files page. `missing`: none could
   // be produced. `stale`: the previous one is still shown, because the run that
   // should have replaced it failed.
-  mapFailure: z.enum(['missing', 'stale']).optional(),
+  mapFailure: z.enum(['missing', 'stale', 'not-sent']).optional(),
   totalDistanceMeters: z.number().optional(),
   totalDurationSeconds: z.number().optional(),
   movingTimeSeconds: z.number().optional(),

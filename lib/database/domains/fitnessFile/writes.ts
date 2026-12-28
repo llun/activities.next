@@ -399,7 +399,7 @@ export const assignFitnessFilesToImportedStatus = async (
  * its map:
  *
  * - The flag itself: every other file of the status is demoted, the target is
- *   promoted. A demoted file's `mapError` moves with it: a secondary owns
+ *   promoted. A demoted file's `mapError` is cleared with it: a secondary owns
  *   no map, so a reason recorded against one would read as a map failure.
  * - Gear the target does not have yet, copied from the file it replaces with
  *   `assignFitnessFileGearIfUnset` (the guarded write the importer uses when it
@@ -490,13 +490,7 @@ export const makeFitnessFilePrimary = (
       .execute()
     await trx
       .updateTable('fitness_files')
-      // The reason moves with the flag: it can say that other servers were not
-      // told about a changed map, which the target's own run then does.
-      .set({
-        isPrimary: true,
-        ...(previous?.mapError ? { mapError: previous.mapError } : {}),
-        updatedAt: now
-      })
+      .set({ isPrimary: true, updatedAt: now })
       .where('id', '=', target.id)
       .execute()
 

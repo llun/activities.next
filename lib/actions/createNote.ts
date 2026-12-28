@@ -1027,6 +1027,8 @@ export const createNoteFromUserInput = async ({
         applicationName: application?.name ?? null,
         applicationWebsite: application?.website ?? null,
         createdAt,
+        // Its Create waits for the fitness file, and never goes out if that fails.
+        ...(fitnessFileId ? { createdUnsent: true } : {}),
         ...(idempotency ? { idempotency } : {})
       }
       if (idempotency) {

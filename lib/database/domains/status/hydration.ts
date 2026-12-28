@@ -102,6 +102,7 @@ import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { isRouteMapAttachment } from '@/lib/utils/routeMapAttachmentName'
+import { ROUTE_MAP_UPDATE_ERROR } from '@/lib/utils/routeMapUpdateError'
 
 // Status hydration: a `statuses` row read into the domain Status, with its
 // recipients, author, attachments, tags, counters, edits, poll, fitness file,
@@ -1318,6 +1319,7 @@ export const hydrateStatusRow = async (
     // hidden local-only record while the account was moved.
     ...(content.createdWhileMoved ? { createdWhileMoved: true } : {}),
     ...(content.createdUnsent ? { createdUnsent: true } : {}),
+    ...(content.routeMapUpdateOwed ? { routeMapUpdateOwed: true } : {}),
     totalLikes,
     totalShares,
     reactions,
@@ -1368,9 +1370,12 @@ export const hydrateStatusRow = async (
             // The kind of problem, never the reason — see StatusFitnessFile.
             ...(fitnessFile.mapError
               ? {
-                  mapFailure: fitnessFile.hasMapData
-                    ? ('stale' as const)
-                    : ('missing' as const)
+                  mapFailure:
+                    fitnessFile.mapError === ROUTE_MAP_UPDATE_ERROR
+                      ? ('not-sent' as const)
+                      : fitnessFile.hasMapData
+                        ? ('stale' as const)
+                        : ('missing' as const)
                 }
               : {}),
             ...(typeof fitnessFile.totalDistanceMeters === 'number'

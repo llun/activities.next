@@ -233,6 +233,8 @@ describe('Create note action with attachments', () => {
         database
       })) as StatusNote
 
+      // Its Create goes out only after the file is processed.
+      expect(status.createdUnsent).toBe(true)
       expect(status.fitness).toMatchObject({
         id: storedFitnessFile!.id,
         fileName: 'morning-run.fit',

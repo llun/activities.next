@@ -38,12 +38,7 @@ import {
   getFitnessPrivacyLocations,
   getVisibleSegments
 } from '@/lib/services/fitness-files/privacy'
-import {
-  ROUTE_MAP_REMOVAL_ERROR,
-  ROUTE_MAP_UPDATE_ERROR,
-  owesRouteMapUpdate,
-  sendRouteMapUpdate
-} from '@/lib/services/fitness-files/sendRouteMapUpdate'
+import { sendRouteMapUpdate } from '@/lib/services/fitness-files/sendRouteMapUpdate'
 import { normalizeActivityTypeToSportKey } from '@/lib/services/fitness-files/sportTypes'
 import { saveFitnessFileLoad } from '@/lib/services/fitness-files/trainingLoad'
 import { linkFitnessFileDeviceGear } from '@/lib/services/fitness-gears/resolveDeviceGear'
@@ -257,9 +252,6 @@ const processFitnessFileJobUnlocked = createJobHandle(
       'processing'
     )
 
-    // What `mapError` must keep saying until other servers are told about a
-    // changed map, through a crash or a failure of this run.
-    let owedUpdateError: string | null = null
     try {
       const [actor, fitnessFile, status] = await Promise.all([
         database.getActorFromId({ id: actorId }),
@@ -277,9 +269,6 @@ const processFitnessFileJobUnlocked = createJobHandle(
       ) {
         throw new Error('Fitness file does not belong to the target status')
       }
-
-      const changedEarlier = owesRouteMapUpdate(fitnessFile.mapError)
-      if (changedEarlier) owedUpdateError = ROUTE_MAP_UPDATE_ERROR
 
       const fitnessBuffer = await getFitnessFileBuffer(database, fitnessFileId)
       if (!isParseableFitnessFileType(fitnessFile.fileType)) {
@@ -439,11 +428,11 @@ const processFitnessFileJobUnlocked = createJobHandle(
         maxHeartRate: activityData.maxHeartRate ?? null,
         totalWorkKj: activityData.totalWorkKj ?? null,
         elevationSeries: activityData.elevationSeries ?? null,
-        // Cleared up front (unless an Update is owed) so a re-run never shows the previous run's map
+        // Cleared up front so a re-run never shows the previous run's map
         // failure while it is busy producing a map. The map columns themselves
         // are NOT reset here: until a replacement exists, the map this file
         // already has is the best it has.
-        mapError: owedUpdateError,
+        mapError: null,
         // Only overwrite each device field when parsing found a value for it.
         // Preserves device info already set from other sources (e.g. Strava import).
         // Each field is guarded independently so a file with manufacturer-but-no-product-name
@@ -670,6 +659,9 @@ const processFitnessFileJobUnlocked = createJobHandle(
             throw new Error('Failed to store generated route map image')
           }
 
+          if (!publishSendNote) {
+            await database.setStatusRouteMapUpdateOwed({ statusId, owed: true })
+          }
           const newMapAttachment = await database.createAttachment({
             actorId,
             statusId,
@@ -686,20 +678,11 @@ const processFitnessFileJobUnlocked = createJobHandle(
             ...getSavedMediaAttachmentMetadata(storedMap)
           })
           newMapAttachmentId = newMapAttachment.id
-          // The post missed only its map, or shows another one elsewhere. A
-          // first import does neither: its Create carries the map.
-          if (
-            !publishSendNote &&
-            (previousMapAttachments.length > 0 || retryingMapFailure)
-          ) {
-            owedUpdateError = ROUTE_MAP_UPDATE_ERROR
-          }
 
           await database.updateFitnessFileActivityData(fitnessFileId, {
             hasMapData: true,
             mapImagePath: getAttachmentMediaPath(storedMap.url),
-            mapImageEmailPath: null,
-            mapError: owedUpdateError
+            mapImageEmailPath: null
           })
 
           // The replacement is stored and attached, so the previous map can go.
@@ -752,10 +735,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
         // in the privacy case it is the very route the owner just hid, so the
         // pointer to it is kept unless the removal actually succeeded.
         if (!publishSendNote && previousMapAttachments.length > 0) {
-          owedUpdateError = ROUTE_MAP_UPDATE_ERROR
-          await database.updateFitnessFileActivityData(fitnessFileId, {
-            mapError: owedUpdateError
-          })
+          await database.setStatusRouteMapUpdateOwed({ statusId, owed: true })
         }
         if (await dropPreviousMap()) {
           await database.updateFitnessFileActivityData(fitnessFileId, {
@@ -771,7 +751,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
           // so the owner reads it as "could not be updated", which is what it
           // is.
           failedToRemoveMap = true
-          mapErrorMessage = ROUTE_MAP_REMOVAL_ERROR
+          mapErrorMessage = 'Failed to remove the route map'
           await database
             .updateFitnessFileActivityData(fitnessFileId, {
               mapError: mapErrorMessage
@@ -887,16 +867,14 @@ const processFitnessFileJobUnlocked = createJobHandle(
         blueskyCrosspost
       })
 
-      // A map that could not be removed is still there: its retry sends the
-      // Update. Contained like finishFirstImport, for the same reason.
-      if (!publishSendNote && owedUpdateError && !failedToRemoveMap) {
+      // A first import's Create carries the map. A map that could not be removed
+      // is still there: its retry sends the Update. Contained like finishFirstImport, for the same reason.
+      if (!publishSendNote && !failedToRemoveMap) {
         try {
           await sendRouteMapUpdate({
             database,
             actorId,
             statusId,
-            fitnessFileIds: [fitnessFileId],
-            changedEarlier,
             addedAttachmentIds: newMapAttachmentId ? [newMapAttachmentId] : [],
             removedAttachmentIds: previousMapAttachments.map(({ id }) => id),
             messageId: message.id
@@ -946,7 +924,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
       if (retryingMapFailure) {
         try {
           await database.updateFitnessFileActivityData(fitnessFileId, {
-            mapError: owedUpdateError ?? errorMessage
+            mapError: errorMessage
           })
           await database.updateFitnessFileProcessingStatus(
             fitnessFileId,
@@ -977,10 +955,9 @@ const processFitnessFileJobUnlocked = createJobHandle(
       // A whole-activity failure supersedes any map reason: the file's own
       // status now carries the diagnostic, and leaving both set makes the
       // fitness files page report a missing map instead of a failed import.
-      // Except an owed Update, which the next run must still send.
       try {
         await database.updateFitnessFileActivityData(fitnessFileId, {
-          mapError: owedUpdateError
+          mapError: null
         })
       } catch (writeError) {
         logger.error({

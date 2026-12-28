@@ -20,7 +20,7 @@ export const recordAttachmentsEdit = async ({
   addedAttachmentIds,
   removedAttachmentIds = [],
   editKey,
-  changedEarlier = false
+  force = false
 }: {
   database: Database
   statusId: string
@@ -28,8 +28,8 @@ export const recordAttachmentsEdit = async ({
   removedAttachmentIds?: string[]
   // The same on a retry of the job, so that it adds no second revision.
   editKey: string
-  // A run that stopped before it could record its change left this one to do it.
-  changedEarlier?: boolean
+  // For a change the ids may not show: a run that stopped left it to this one.
+  force?: boolean
 }): Promise<void> => {
   try {
     const status = await database.getStatus({ statusId, withReplies: false })
@@ -37,7 +37,7 @@ export const recordAttachmentsEdit = async ({
 
     const currentIds = status.attachments.map(({ id }) => id)
     const changed =
-      changedEarlier ||
+      force ||
       addedAttachmentIds.some((id) => currentIds.includes(id)) ||
       removedAttachmentIds.some((id) => !currentIds.includes(id))
     if (!changed) return

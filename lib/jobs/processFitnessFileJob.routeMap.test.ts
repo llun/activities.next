@@ -12,7 +12,6 @@ import { generateRouteAltText } from '@/lib/services/altText/openai'
 import { addElevationBand } from '@/lib/services/fitness-files/elevationBand'
 import { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/services/fitness-files/mapAttachments'
 import { isRetriableFitnessFile } from '@/lib/services/fitness-files/retryImports'
-import { ROUTE_MAP_UPDATE_ERROR } from '@/lib/services/fitness-files/sendRouteMapUpdate'
 import { getQueue } from '@/lib/services/queue'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
@@ -20,6 +19,7 @@ import { Actor } from '@/lib/types/domain/actor'
 import { StatusType } from '@/lib/types/domain/status'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
+import { ROUTE_MAP_UPDATE_ERROR } from '@/lib/utils/routeMapUpdateError'
 
 import {
   createProcessFileHelpers,
@@ -729,13 +729,12 @@ describe('processFitnessFileJob', () => {
         await expectOneEditWithoutMedia(ids.statusId)
       })
 
-      it('queues none when the new map fails, or for a first import', async () => {
+      it('queues none for a post never sent, or when the new map fails', async () => {
         const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
         mockSaveMedia.mockResolvedValueOnce(
           await storeMapMedia('medias/kept-1.webp')
         )
-        await run('job-map-none-first', ids, { publishSendNote: false })
-        expect(getUpdates(ids.statusId)).toEqual([])
+        await run('job-map-none-first', ids)
 
         mockGenerateMapImage.mockRejectedValueOnce(new Error('tiles down'))
         await run('job-map-none-second', ids, reprocess)
@@ -766,6 +765,10 @@ describe('processFitnessFileJob', () => {
           processingStatus: 'completed',
           mapError: ROUTE_MAP_UPDATE_ERROR
         })
+        // What the owner is told on the post.
+        expect(
+          await database.getStatus({ statusId: ids.statusId })
+        ).toHaveProperty('fitness.mapFailure', 'not-sent')
 
         vi.mocked(getQueue().publish).mockClear()
         await run('job-map-queue-third', ids, reprocess)
@@ -773,6 +776,45 @@ describe('processFitnessFileJob', () => {
         expect(
           (await database.getFitnessFile({ id: ids.fitnessFileId }))?.mapError
         ).toBeUndefined()
+
+        const unsent = await createStatusWithFitnessFile({
+          text: 'Morning run',
+          createdUnsent: true
+        })
+        await run('job-map-none-import', unsent, { publishSendNote: false })
+        await run('job-map-none-import-again', unsent, reprocess)
+        expect(getUpdates(unsent.statusId)).toEqual([])
+      })
+
+      it('sends none while the old map cannot be removed, then one', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockSaveMedia.mockResolvedValueOnce(
+          await storeMapMedia('medias/kept-2.webp')
+        )
+        await run('job-map-kept-first', ids)
+        mockParseFitnessFile.mockResolvedValue({
+          ...defaultActivityData,
+          coordinates: [],
+          trackPoints: []
+        })
+        // A killed worker leaves the same: the post owes the Update already.
+        let owed: unknown
+        vi.spyOn(database, 'deleteAttachmentsByIds').mockImplementationOnce(
+          async () => {
+            owed = await database.getStatus({ statusId: ids.statusId })
+            throw new Error('database gone')
+          }
+        )
+        await run('job-map-kept-second', ids, reprocess)
+        expect(owed).toHaveProperty('routeMapUpdateOwed', true)
+        expect(getUpdates(ids.statusId)).toEqual([])
+
+        await run('job-map-kept-third', ids, reprocess)
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        await expectOneEditWithoutMedia(ids.statusId)
+        expect(
+          await database.getStatus({ statusId: ids.statusId })
+        ).not.toHaveProperty('routeMapUpdateOwed')
       })
 
       it.each([
@@ -809,8 +851,8 @@ describe('processFitnessFileJob', () => {
 
           expect(getUpdates(ids.statusId)).toEqual([])
           expect(
-            (await database.getFitnessFile({ id: ids.fitnessFileId }))?.mapError
-          ).toBe(ROUTE_MAP_UPDATE_ERROR)
+            await database.getStatus({ statusId: ids.statusId })
+          ).toHaveProperty('routeMapUpdateOwed', true)
 
           await run(`job-map-stop-third-${retryingMapFailure}`, ids, reprocess)
 

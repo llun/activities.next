@@ -1836,6 +1836,39 @@ describe('updateNote', () => {
     expect(Boolean(rows[attachments.changed].isRouteMap)).toBe(true)
     expect(Boolean(rows[attachments.kept].isRouteMap)).toBe(false)
   })
+  it('takes the markers from the locked row, not from its earlier read', async () => {
+    const { id } = await setup()
+    const setMarkers = (markers: Record<string, boolean>) =>
+      db
+        .updateTable('statuses')
+        .set({
+          content: JSON.stringify({ url: id, text: 'before', ...markers })
+        })
+        .where('id', '=', id)
+        .execute()
+    await setMarkers({ createdUnsent: true })
+    let changed = false
+
+    await updateNote(
+      db,
+      {
+        ...hydration,
+        getStatus: async (params) => {
+          const status = await hydration.getStatus(params)
+          // Meanwhile a delivery sends the post and a job changes its map.
+          if (!changed) await setMarkers({ routeMapUpdateOwed: true })
+          changed = true
+          return status
+        }
+      },
+      { statusId: id, text: 'after', summary: null }
+    )
+
+    const content = JSON.parse((await statusRow(id))!.content!)
+    expect(content).toMatchObject({ text: 'after', routeMapUpdateOwed: true })
+    expect(content).not.toHaveProperty('createdUnsent')
+  })
+
   it('keeps the flags it is not given and the attachments when none are given', async () => {
     const { id } = await setup()
     const attachmentsBefore = await attachmentsOf(id)
@@ -1857,6 +1890,7 @@ describe('updateNote', () => {
     expect(await attachmentsOf(id)).toEqual(attachmentsBefore)
     expect(transactionSteps(statements)).toEqual([
       'begin',
+      'lock status',
       'insert history',
       'update status',
       'commit'
@@ -1877,6 +1911,7 @@ describe('updateNote', () => {
     expect(await attachmentsOf(id)).toEqual(attachmentsBefore)
     expect(transactionSteps(statements)).toEqual([
       'begin',
+      'lock status',
       'insert history',
       'update status',
       'commit'
@@ -1900,6 +1935,7 @@ describe('updateNote', () => {
     )
     expect(transactionSteps(statements)).toEqual([
       'begin',
+      'lock status',
       'insert history',
       'update status',
       'delete attachments',

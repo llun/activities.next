@@ -41,7 +41,7 @@ import { widensStatusAudience } from '@/lib/utils/widensStatusAudience'
 // through the injected hydration before their transactions, and each reads the
 // raw row inside its own transaction only around the moved-time marker:
 // updateNote drops a marker a concurrent visibility change cleared, and
-// updateNoteVisibility — in clearCreationMarker, only when the status is
+// updateNoteVisibility — in setContentMarker, only when the status is
 // marked and the audience changed — clears it as a compare-and-set on the
 // content. updatePoll and updateStatusQuoteApprovalPolicy read its row here,
 // and each edit returns it re-read through that hydration after. The three
@@ -154,48 +154,38 @@ export const updateNote = async (
     pollOptions: null
   }
   const currentTime = new Date()
-  const content = {
+  const content: Record<string, unknown> = {
     url: status.url,
     text,
     summary,
     // Preserve the existing flags unless the caller explicitly overrides them.
     sensitive: sensitive === undefined ? status.sensitive : sensitive,
-    language: language === undefined ? status.language : language,
-    // The blob is rebuilt here, so the creation markers must be re-added or
-    // an edit would strip them — and the fitness processing job itself edits
-    // the caption right after creating the status.
-    ...(status.createdWhileMoved ? { createdWhileMoved: true } : {}),
-    ...(status.createdUnsent ? { createdUnsent: true } : {})
+    language: language === undefined ? status.language : language
+    // The markers are added under the row lock below.
   }
-  let statusContent = JSON.stringify(content)
   const searchStatus: StatusSearchRow = {
     id: status.id,
     actorId: status.actorId,
     type: status.type,
-    content: statusContent,
+    content: JSON.stringify(content),
     createdAt: status.createdAt
   }
   await inTransaction(db, async (trx) => {
-    // The hydrated read above may predate a visibility change or a delivery
-    // that cleared a marker; keep it only while the row inside this transaction still
-    // has it, or the edit would put it back on an ordinary post. The read
-    // locks the row (a no-op on SQLite), so on PostgreSQL it waits for a
-    // concurrent change to commit and reads its content.
-    const markers = CREATION_MARKERS.filter((marker) => status[marker])
-    if (markers.length > 0) {
-      const existingRow = await selectStatusRowForUpdate(trx, status.id)
-      const existingContent = getCompatibleJSON<Record<string, unknown>>(
-        existingRow?.content ?? {}
-      )
-      const cleared = markers.filter(
-        (marker) => existingContent === null || !(marker in existingContent)
-      )
-      if (cleared.length > 0) {
-        for (const marker of cleared) delete content[marker]
-        statusContent = JSON.stringify(content)
-        searchStatus.content = statusContent
-      }
+    // The blob is rebuilt here, so the markers must be re-added or an edit
+    // would strip them — and the fitness processing job itself edits the
+    // caption right after creating the status. They come from this row, not
+    // from the hydrated read above, which may predate a visibility change, a
+    // delivery or a job that changed one. The read locks the row (a no-op on
+    // SQLite), so on PostgreSQL it waits for a concurrent change to commit.
+    const existingRow = await selectStatusRowForUpdate(trx, status.id)
+    const existingContent = getCompatibleJSON<Record<string, unknown>>(
+      existingRow?.content ?? {}
+    )
+    for (const marker of CONTENT_MARKERS) {
+      if (existingContent?.[marker]) content[marker] = true
     }
+    const statusContent = JSON.stringify(content)
+    searchStatus.content = statusContent
     await trx
       .insertInto('status_history')
       .values({
@@ -404,10 +394,11 @@ export const updateNoteVisibility = async (
   const widensAudience = widensStatusAudience(status, { to, cc })
   await inTransaction(db, async (trx) => {
     if (status.createdWhileMoved && !sameAudience) {
-      const cleared = await clearCreationMarker(
+      const cleared = await setContentMarker(
         trx,
         status.id,
-        'createdWhileMoved'
+        'createdWhileMoved',
+        false
       )
       if (!cleared) {
         logger.warn(
@@ -499,23 +490,29 @@ const sameRecipients = (left: string[], right: string[]) => {
   )
 }
 
-// What an import records in the content blob about how it created the status.
-const CREATION_MARKERS = ['createdWhileMoved', 'createdUnsent'] as const
+// Flags in the content blob that a rebuild of it must keep.
+const CONTENT_MARKERS = [
+  'createdWhileMoved',
+  'createdUnsent',
+  'routeMapUpdateOwed'
+] as const
 
-// Drops one creation marker from the content blob, keeping every other field, as a compare-and-set: the write lands only while the content
-// is still the one that was read inside this transaction, so a concurrent
-// edit that rebuilt the blob (updateNote) is never overwritten with a stale
-// copy. The row lock (PostgreSQL) and the serialized transactions (SQLite)
-// mean no other writer can commit between that read and this write, so the
-// compare-and-set always matches on the first attempt; the conditional
-// update and the one retry are kept only as a second guard. A miss keeps
-// the marker. For `createdWhileMoved` that has no effect: by then the status has recipients, so it
-// is not isolated, and the next audience change — including a change to
+// Sets or drops one marker in the content blob, keeping every other field, as
+// a compare-and-set: the write lands only while the content is still the one
+// that was read inside this transaction, so a concurrent edit that rebuilt the
+// blob (updateNote) is never overwritten with a stale copy. The row lock
+// (PostgreSQL) and the serialized transactions (SQLite) mean no other writer
+// can commit between that read and this write, so the compare-and-set always
+// matches on the first attempt; the conditional update and the one retry are
+// kept only as a second guard. A miss keeps the content. For
+// `createdWhileMoved` that has no effect: by then the status has recipients,
+// so it is not isolated, and the next audience change — including a change to
 // direct — clears it.
-const clearCreationMarker = async (
+const setContentMarker = async (
   trx: Db,
   statusId: string,
-  marker: (typeof CREATION_MARKERS)[number]
+  marker: (typeof CONTENT_MARKERS)[number],
+  value: boolean
 ) => {
   for (let attempt = 0; attempt < 2; attempt++) {
     const existingRow = await selectStatusRowForUpdate(trx, statusId)
@@ -523,9 +520,12 @@ const clearCreationMarker = async (
     const existingContent = getCompatibleJSON<Record<string, unknown>>(
       existingRow.content ?? {}
     )
-    if (existingContent === null || !(marker in existingContent)) return true
+    if (existingContent === null || marker in existingContent === value) {
+      return true
+    }
     const content = { ...existingContent }
-    delete content[marker]
+    if (value) content[marker] = true
+    else delete content[marker]
     const result = await trx
       .updateTable('statuses')
       .set({ content: JSON.stringify(content) })
@@ -537,14 +537,20 @@ const clearCreationMarker = async (
   return false
 }
 
-// A Create or an Update of the status is going out, so other servers may have
-// it from now on.
 export const clearStatusCreatedUnsent = (
   db: Db,
   { statusId }: { statusId: string }
 ): Promise<void> =>
   inTransaction(db, async (trx) => {
-    await clearCreationMarker(trx, statusId, 'createdUnsent')
+    await setContentMarker(trx, statusId, 'createdUnsent', false)
+  })
+
+export const setStatusRouteMapUpdateOwed = (
+  db: Db,
+  { statusId, owed }: { statusId: string; owed: boolean }
+): Promise<void> =>
+  inTransaction(db, async (trx) => {
+    await setContentMarker(trx, statusId, 'routeMapUpdateOwed', owed)
   })
 
 export const updatePoll = async (
