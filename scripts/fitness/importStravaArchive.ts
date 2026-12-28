@@ -380,13 +380,8 @@ async function importStravaArchive(args = process.argv.slice(2)) {
           MAX_IMPORTED_ACTIVITY_ATTACHMENTS - existingAttachments.length
         )
 
-        const description = await getImportedPhotoDescription({
-          database,
-          actor,
-          statusId,
-          activityName: activity.activityName,
-          activityType: file?.activityType
-        })
+        // Checked once, and only for an activity that has a photo to store.
+        let description: string | undefined
 
         for (const mediaPath of activity.mediaPaths) {
           if (remainingSlots <= 0) break
@@ -408,6 +403,13 @@ async function importStravaArchive(args = process.argv.slice(2)) {
               { type: mimeType }
             )
 
+            description ??= await getImportedPhotoDescription({
+              database,
+              actor,
+              statusId,
+              activityName: activity.activityName,
+              activityType: file?.activityType
+            })
             const storedMedia = await saveMedia(database, actor, {
               file: mediaFile,
               description
