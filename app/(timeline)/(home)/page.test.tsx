@@ -11,7 +11,6 @@ import { Timeline } from '@/lib/services/timelines/types'
 import { Actor } from '@/lib/types/domain/actor'
 import { Status } from '@/lib/types/domain/status'
 
-import { LazyGetStarted } from './LazyGetStarted'
 import Page, { generateMetadata } from './page'
 
 const findElementByType = (
