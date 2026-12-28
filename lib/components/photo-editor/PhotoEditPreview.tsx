@@ -12,6 +12,7 @@ import {
   revertMediaEdit
 } from '@/lib/client/mediaEdit'
 import { StorageFullText } from '@/lib/components/billing/StorageFullText'
+import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
@@ -226,12 +227,14 @@ export const PhotoEditPreview: FC<Props> = ({ item, children, onEdited }) => {
       ) : null}
 
       {open ? (
-        <PhotoEditorDialog
-          mediaId={item.id}
-          details={details}
-          onClose={() => setOpen(false)}
-          onSaved={finish}
-        />
+        <LazyChunkBoundary>
+          <PhotoEditorDialog
+            mediaId={item.id}
+            details={details}
+            onClose={() => setOpen(false)}
+            onSaved={finish}
+          />
+        </LazyChunkBoundary>
       ) : null}
 
       <ConfirmDialog

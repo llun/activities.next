@@ -6,6 +6,11 @@ import { Alert } from '@/lib/components/surface/Alert'
 
 interface Props {
   children: ReactNode
+  /**
+   * Drawn instead of the message; null for something the page does without,
+   * such as a passing note.
+   */
+  fallback?: ReactNode
   /** Classes for the inline message, for a spot that needs it positioned. */
   className?: string
   /**
@@ -53,6 +58,7 @@ export class LazyChunkBoundary extends Component<Props, State> {
     const { error } = this.state
     if (error === null) return this.props.children
     if (!isChunkLoadError(error)) throw error
+    if (this.props.fallback !== undefined) return this.props.fallback
     const alert = (
       <Alert title="Couldn't load" className={this.props.className}>
         Reload the page to try again.

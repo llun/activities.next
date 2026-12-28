@@ -65,6 +65,7 @@ import type {
   MediaDetailsSavedItem
 } from '@/lib/components/media-details/media-details-dialog'
 import { ContentWarning } from '@/lib/components/posts/content-warning'
+import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { withRefreshedStatusBody } from '@/lib/components/posts/statusArray'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
@@ -3440,24 +3441,26 @@ export const PostBox: FC<Props> = ({
         />
       </form>
       {activeDetailsId ? (
-        <MediaDetailsDialog
-          items={detailsDialogItems}
-          initialId={activeDetailsId}
-          settings={gallerySettings}
-          onClose={closeDetails}
-          onSaved={onDetailsSaved}
-          onMediaEdited={onMediaEdited}
-          onDetailsRefreshed={(id, patch, details) =>
-            // Merged into the latest details, not replaced by the dialog's
-            // copy, so two refreshes that finish out of order both land.
-            setDetailsById((current) => ({
-              ...current,
-              [id]: current[id] ? { ...current[id], ...patch } : details
-            }))
-          }
-          suggestionsPending={suggestionsPending}
-          ownerId={profile.id}
-        />
+        <LazyChunkBoundary>
+          <MediaDetailsDialog
+            items={detailsDialogItems}
+            initialId={activeDetailsId}
+            settings={gallerySettings}
+            onClose={closeDetails}
+            onSaved={onDetailsSaved}
+            onMediaEdited={onMediaEdited}
+            onDetailsRefreshed={(id, patch, details) =>
+              // Merged into the latest details, not replaced by the dialog's
+              // copy, so two refreshes that finish out of order both land.
+              setDetailsById((current) => ({
+                ...current,
+                [id]: current[id] ? { ...current[id], ...patch } : details
+              }))
+            }
+            suggestionsPending={suggestionsPending}
+            ownerId={profile.id}
+          />
+        </LazyChunkBoundary>
       ) : null}
     </>
   )

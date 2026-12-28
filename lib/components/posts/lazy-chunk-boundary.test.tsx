@@ -17,6 +17,32 @@ describe('LazyChunkBoundary', () => {
     vi.restoreAllMocks()
   })
 
+  it('draws the fallback instead of the alert, but still rethrows other errors', async () => {
+    const Lazy = lazy(() =>
+      Promise.reject(new Error('Loading chunk 42 failed'))
+    )
+    render(
+      <LazyChunkBoundary fallback={<p>Without it</p>}>
+        <Suspense fallback={null}>
+          <Lazy />
+        </Suspense>
+      </LazyChunkBoundary>
+    )
+    expect(await screen.findByText('Without it')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    const Broken = (): ReactNode => {
+      throw new Error('A real bug')
+    }
+    expect(() =>
+      render(
+        <LazyChunkBoundary fallback={null}>
+          <Broken />
+        </LazyChunkBoundary>
+      )
+    ).toThrow('A real bug')
+  })
+
   it('shows an inline alert when a lazy import rejects', async () => {
     // What the App Router's `next/dynamic` is built on: the rejection surfaces
     // as a render error.

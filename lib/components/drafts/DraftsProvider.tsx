@@ -35,6 +35,7 @@ import type {
 } from '@/lib/client/drafts/types'
 import { registerAppSwitchHold } from '@/lib/client/offline/appSwitchHold'
 import { NotSavedToDraftsNote } from '@/lib/components/drafts/NotSavedToDraftsNote'
+import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { isUnsentHeldPost } from '@/lib/services/contentChecks/unsentHeldPosts'
 import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 
@@ -751,17 +752,21 @@ export function DraftsProvider({
         {children}
       </SendQueueContext.Provider>
       {value && held && unsavedText === null ? (
-        <HeldPostNote held={held} onDismiss={dismissHeld} />
+        <LazyChunkBoundary fallback={null}>
+          <HeldPostNote held={held} onDismiss={dismissHeld} />
+        </LazyChunkBoundary>
       ) : null}
       {value && saved && !held && unsavedText === null ? (
-        <SavedToDraftsNote
-          draftId={saved.id}
-          revision={saved.revision}
-          accountId={accountId}
-          actorId={actorId}
-          queued={saved.queued}
-          onDismiss={dismissNote}
-        />
+        <LazyChunkBoundary fallback={null}>
+          <SavedToDraftsNote
+            draftId={saved.id}
+            revision={saved.revision}
+            accountId={accountId}
+            actorId={actorId}
+            queued={saved.queued}
+            onDismiss={dismissNote}
+          />
+        </LazyChunkBoundary>
       ) : null}
       {value && unsavedText !== null ? (
         <NotSavedToDraftsNote text={unsavedText} onDismiss={dismissUnsaved} />

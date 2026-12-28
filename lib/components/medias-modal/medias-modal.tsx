@@ -8,9 +8,9 @@ import {
   Play,
   X
 } from 'lucide-react'
-import dynamic from 'next/dynamic'
 import {
   FC,
+  ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -22,7 +22,7 @@ import { createPortal } from 'react-dom'
 
 import { getMediaPublicDetails } from '@/lib/client'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
-import { MediaAlbumsPillSkeleton } from '@/lib/components/gallery/MediaAlbumsPillSkeleton'
+import { LazyMediaAlbumsControl } from '@/lib/components/gallery/LazyMediaAlbumsControl'
 import { ALBUMS_MENU_SELECTOR } from '@/lib/components/gallery/mediaAlbumsUi'
 import {
   MediaDetailsPanel,
@@ -37,17 +37,6 @@ import type { Attachment } from '@/lib/types/domain/attachment'
 import type { Tag } from '@/lib/types/domain/tag'
 import { cn } from '@/lib/utils'
 import { isHttpUrl } from '@/lib/utils/isHttpUrl'
-
-// Only the owner's lightbox shows the albums button, and it carries the menu,
-// the New album dialog and the album picker behind it: keep that out of every
-// timeline page's initial bundle. The placeholder is the button's size.
-const MediaAlbumsControl = dynamic(
-  () =>
-    import('@/lib/components/gallery/MediaAlbumsControl').then(
-      (module) => module.MediaAlbumsControl
-    ),
-  { ssr: false, loading: () => <MediaAlbumsPillSkeleton /> }
-)
 
 // What Tab can reach inside the viewer, for keeping focus within it.
 const TABBABLE_SELECTOR =
@@ -111,6 +100,8 @@ interface Props {
    * media id (a file without one has no details to edit).
    */
   canEdit?: (media: Attachment) => boolean
+  /** A message from the caller, over the top of the photo. */
+  notice?: ReactNode
   onClosed: () => void
 }
 
@@ -123,6 +114,7 @@ export const MediasModal: FC<Props> = ({
   onAlbumsChange,
   onEdit,
   canEdit,
+  notice,
   onClosed
 }) => {
   const [modalGifPlaying, setModalGifPlaying] = useState<boolean | null>(null)
@@ -584,6 +576,7 @@ export const MediasModal: FC<Props> = ({
           </Button>
           {albumsOwnerId && currentMediaId ? (
             <div
+              className="empty:hidden"
               onFocus={() => {
                 focusInAlbums.current = true
               }}
@@ -594,7 +587,7 @@ export const MediasModal: FC<Props> = ({
                 })
               }}
             >
-              <MediaAlbumsControl
+              <LazyMediaAlbumsControl
                 key={currentMediaId}
                 mediaId={currentMediaId}
                 ownerId={albumsOwnerId}
@@ -660,6 +653,14 @@ export const MediasModal: FC<Props> = ({
 
       {/* Main content */}
       <div className="relative flex flex-1 items-center justify-center px-4 md:px-16">
+        {notice ? (
+          <div
+            className="absolute inset-x-3 top-3 z-30 md:left-auto md:w-96"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {notice}
+          </div>
+        ) : null}
         {currentMedia ? (
           <div
             ref={overlayRef}
