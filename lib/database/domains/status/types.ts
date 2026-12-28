@@ -352,6 +352,11 @@ export type AppendStatusHistoryParams = {
   statusId: string
   // Any order; they are written in `supersededAt` order.
   revisions: AppendStatusHistoryRevision[]
+  // Marks a live edit rather than an archived one, and names it: it is written
+  // once per key (a retried job passes the same one), and its `supersededAt` is
+  // moved past the stored `updatedAt` when it is not already later, because
+  // other servers ignore an Update whose `updated` is not newer.
+  editKey?: string
 }
 
 export type CreateTagParams = {
@@ -688,8 +693,9 @@ export interface StatusWriteDatabase {
   // Appends superseded revisions to status_history with their own archived
   // transition times (createdAt/updatedAt = supersededAt) and bumps
   // statuses.updatedAt to the newest one, so the Mastodon API shows the
-  // archived edited_at. Archive-import only: it changes no status content and
-  // federates, notifies and reindexes nothing.
+  // archived edited_at. It changes no status content and federates, notifies
+  // and reindexes nothing. For the archive import, and (through
+  // recordAttachmentsEdit) for jobs that changed a post's media themselves.
   appendStatusHistory(params: AppendStatusHistoryParams): Promise<void>
   createTag(params: CreateTagParams): Promise<Tag>
   deleteStatusTagsByType(params: DeleteStatusTagsByTypeParams): Promise<void>

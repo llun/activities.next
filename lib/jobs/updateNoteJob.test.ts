@@ -75,7 +75,11 @@ describe('updateNoteJob', () => {
   })
 
   it('updates note in database', async () => {
-    const note = MockMastodonActivityPubNote({ content: '<p>Hello</p>' })
+    const note = MockMastodonActivityPubNote({
+      id: `${EXTERNAL_ACTOR1}/statuses/plain-edit`,
+      from: EXTERNAL_ACTOR1,
+      content: '<p>Hello</p>'
+    })
     await createNoteJob(database, {
       id: 'id',
       name: CREATE_NOTE_JOB_NAME,
@@ -457,6 +461,8 @@ describe('updateNoteJob', () => {
     'applies an edit carrying sensitive $edit to a note stored as $initial',
     async ({ initial, edit, expected }) => {
       const note = MockMastodonActivityPubNote({
+        id: `${EXTERNAL_ACTOR1}/statuses/sensitive-${initial}-${edit}`,
+        from: EXTERNAL_ACTOR1,
         content: '<p>Media</p>',
         sensitive: initial
       })
@@ -904,6 +910,35 @@ describe('updateNoteJob', () => {
       0
     )
   })
+  it('ignores our own Update delivered back to us', async () => {
+    const id = `${ACTOR1_ID}/statuses/loopback`
+    await database.createNote({
+      id,
+      url: id,
+      actorId: ACTOR1_ID,
+      text: 'Newer text',
+      summary: null,
+      to: [ACTIVITY_STREAM_PUBLIC],
+      cc: [`${ACTOR1_ID}/followers`],
+      reply: ''
+    })
+    const before = await database.getStatus({ statusId: id })
+
+    await updateNoteJob(database, {
+      id: 'loopback',
+      name: UPDATE_NOTE_JOB_NAME,
+      verifiedSenderActorId: ACTOR1_ID,
+      data: MockMastodonActivityPubNote({
+        id,
+        from: ACTOR1_ID,
+        content: '<p>Older text</p>'
+      })
+    })
+
+    expect(await database.getStatus({ statusId: id })).toEqual(before)
+    expect(await database.getStatusEditHistory({ statusId: id })).toEqual([])
+  })
+
   it('refuses an Update for a status the sender does not author', async () => {
     // Routing only checks the payload's attributedTo against the SIGNER, which
     // an attacker satisfies by attributing it to themselves while pointing `id`

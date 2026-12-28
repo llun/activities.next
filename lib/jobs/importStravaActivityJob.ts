@@ -32,6 +32,7 @@ import { createNotificationWithPolicy } from '@/lib/services/notifications/creat
 import { sendNotificationAlerts } from '@/lib/services/notifications/sendNotificationAlerts'
 import { getQueue } from '@/lib/services/queue'
 import { JobMessage } from '@/lib/services/queue/type'
+import { recordAttachmentsEdit } from '@/lib/services/statuses/recordAttachmentsEdit'
 import {
   StravaActivity,
   buildGpxFromStravaStreams,
@@ -815,7 +816,11 @@ export const importStravaActivityJob = createJobHandle(
     // Separately contained from the caption: a photo failure must not skip the
     // caption, and neither may take down the import now that the file is past
     // the point where a retry could find it.
-    let photoResult = { attachedCount: 0, seenPhotoIds: [] as string[] }
+    let photoResult: Awaited<ReturnType<typeof attachStravaPhotosToStatus>> = {
+      attachedCount: 0,
+      seenPhotoIds: [],
+      addedAttachmentIds: []
+    }
     try {
       photoResult = await attachStravaPhotosToStatus({
         database,
@@ -856,6 +861,11 @@ export const importStravaActivityJob = createJobHandle(
     // marked failed and whose retry (through retryImports, which does not opt
     // in) never sends a Create of its own.
     //
+    // And gated on the primary file having been processed, as the re-check is:
+    // until then the Create is still to come and carries these photos itself,
+    // and an Update ahead of it would have Mastodon make the post from a version
+    // without the route map and then ignore the Create.
+    //
     // The id carries the Strava activity so a merged sibling's photos get their
     // own Update rather than being deduplicated against the primary's, while a
     // redelivery of the same webhook still collapses.
@@ -869,13 +879,26 @@ export const importStravaActivityJob = createJobHandle(
       !processJobPublishFailed
     ) {
       try {
-        await getQueue().publish({
-          id: getHashFromString(
-            `${importedFitnessFile.statusId}:${stravaActivityId}:${message.id}:strava-photos:send-update-note`
-          ),
-          name: SEND_UPDATE_NOTE_JOB_NAME,
-          data: { actorId, statusId: importedFitnessFile.statusId }
-        })
+        const { statusId } = importedFitnessFile
+        const primaryFile = (
+          await database.getFitnessFilesByStatus({ statusId })
+        ).find((file) => file.isPrimary !== false)
+        if (primaryFile?.processingStatus === 'completed') {
+          const updateId = getHashFromString(
+            `${statusId}:${stravaActivityId}:${message.id}:strava-photos:send-update-note`
+          )
+          await recordAttachmentsEdit({
+            database,
+            statusId,
+            addedAttachmentIds: photoResult.addedAttachmentIds,
+            editKey: updateId
+          })
+          await getQueue().publish({
+            id: updateId,
+            name: SEND_UPDATE_NOTE_JOB_NAME,
+            data: { actorId, statusId }
+          })
+        }
       } catch (error) {
         logger.error({
           message: 'Failed to queue the update for late Strava photos',

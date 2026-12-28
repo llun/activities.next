@@ -33,6 +33,7 @@ import {
 import { saveMedia } from '@/lib/services/medias'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { getQueue } from '@/lib/services/queue'
+import { recordAttachmentsEdit } from '@/lib/services/statuses/recordAttachmentsEdit'
 import { StatusType } from '@/lib/types/domain/status'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
@@ -90,6 +91,10 @@ export const regenerateFitnessMapsJob = createJobHandle(
     const privacyLocation = getFitnessPrivacyLocations(privacySettings)
 
     const statusesNeedingUpdate = new Set<string>()
+    // Per status, the route maps this run attached, and the ones it replaced
+    // or removed.
+    const newMapAttachmentIds = new Map<string, string[]>()
+    const oldMapAttachmentIds = new Map<string, string[]>()
 
     for (const fitnessFileId of fitnessFileIds) {
       try {
@@ -121,6 +126,10 @@ export const regenerateFitnessMapsJob = createJobHandle(
         })
         const oldAttachmentIds = oldMapAttachments.map((item) => item.id)
         const oldMediaIds = getAttachmentMediaIds(oldMapAttachments)
+        oldMapAttachmentIds.set(statusId, [
+          ...(oldMapAttachmentIds.get(statusId) ?? []),
+          ...oldAttachmentIds
+        ])
 
         // A status carries at most one route map, owned by its primary fitness
         // file. A non-primary file (e.g. the second device of a merged
@@ -266,7 +275,7 @@ export const regenerateFitnessMapsJob = createJobHandle(
               throw new Error('Failed to store generated route map image')
             }
 
-            await database.createAttachment({
+            const newMapAttachment = await database.createAttachment({
               actorId,
               statusId,
               mediaType: storedMap.mime_type,
@@ -281,6 +290,10 @@ export const regenerateFitnessMapsJob = createJobHandle(
               mediaId: storedMap.id,
               ...getSavedMediaAttachmentMetadata(storedMap)
             })
+            newMapAttachmentIds.set(statusId, [
+              ...(newMapAttachmentIds.get(statusId) ?? []),
+              newMapAttachment.id
+            ])
 
             await database.updateFitnessFileActivityData(fitnessFileId, {
               hasMapData: true,
@@ -448,11 +461,19 @@ export const regenerateFitnessMapsJob = createJobHandle(
     }
 
     await Promise.all(
-      [...statusesNeedingUpdate].map((statusId) => {
-        return getQueue().publish({
-          id: getHashFromString(
-            `${statusId}:${message.id}:send-update-note:fitness-map`
-          ),
+      [...statusesNeedingUpdate].map(async (statusId) => {
+        const updateId = getHashFromString(
+          `${statusId}:${message.id}:send-update-note:fitness-map`
+        )
+        await recordAttachmentsEdit({
+          database,
+          statusId,
+          addedAttachmentIds: newMapAttachmentIds.get(statusId) ?? [],
+          removedAttachmentIds: oldMapAttachmentIds.get(statusId),
+          editKey: updateId
+        })
+        await getQueue().publish({
+          id: updateId,
           name: SEND_UPDATE_NOTE_JOB_NAME,
           data: {
             actorId,

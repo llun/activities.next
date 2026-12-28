@@ -338,6 +338,7 @@ Forwarding is always on (as in Mastodon, there is no switch; the former `ACTIVIT
 
 - **Forwarding Criteria**:
   - **Direct Delivery Only**: Inbound activity arrived via direct HTTP signature delivery from the original author (`verifiedSenderActorId === author`). Inbound forwarded deliveries and relay announces are excluded to prevent forwarding loops.
+  - **Remote Author**: A local author's own Create or Update, delivered back because a local account follows them, is dropped by its job before forwarding.
   - **Public Audience**: Note/activity includes `as:Public` or the ActivityStreams public IRI in `to` or `cc`.
   - **Target Condition**: Inbound activity is in-reply-to a status authored by a local user, or explicitly mentions a local user in `tag`, `to`, or `cc`.
 - **Follower Inbox Resolution & Deduplication**:

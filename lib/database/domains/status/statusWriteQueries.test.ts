@@ -3307,6 +3307,36 @@ describe('appendStatusHistory', () => {
     expect(hydrationCalls).toEqual([])
   })
 
+  it('records a live edit once per editKey, always later than the stored updatedAt', async () => {
+    const { id } = await setup()
+    const stored = Number((await statusRow(id))?.updatedAt)
+    const live = (editKey: string, text: string, supersededAt: number) =>
+      appendStatusHistory(db, {
+        statusId: id,
+        editKey,
+        revisions: [revision({ text, supersededAt })]
+      })
+
+    // Not later than the version already sent, so it is moved past it.
+    await live('job-1', 'first', stored)
+    expect(await statusRow(id)).toMatchObject({ updatedAt: stored + 1 })
+
+    // A retry of the same job changes nothing.
+    await live('job-1', 'again', stored + 500)
+    expect(await statusRow(id)).toMatchObject({ updatedAt: stored + 1 })
+
+    await live('job-2', 'second', stored + 1_000)
+    expect(await statusRow(id)).toMatchObject({ updatedAt: stored + 1_000 })
+    expect(
+      (await testDb.database.getStatusEditHistory({ statusId: id })).map(
+        ({ text, supersededAt }) => [text, supersededAt]
+      )
+    ).toEqual([
+      ['first', stored + 1],
+      ['second', stored + 1_000]
+    ])
+  })
+
   it('refuses a supersede time later than now plus the skew, or not finite', async () => {
     const { id } = await setup()
     const rowBefore = await statusRow(id)

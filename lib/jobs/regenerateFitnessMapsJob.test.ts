@@ -1,5 +1,6 @@
 import sharp from 'sharp'
 
+import { buildUpdateNoteActivity } from '@/lib/activities'
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import {
@@ -17,7 +18,7 @@ import { getQueue } from '@/lib/services/queue'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Actor } from '@/lib/types/domain/actor'
-import { StatusNote } from '@/lib/types/domain/status'
+import { Status, StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -950,6 +951,117 @@ describe('regenerateFitnessMapsJob', () => {
         (attachment) => attachment.name === 'Activity route map'
       )
     ).toHaveLength(1)
+  })
+
+  describe('the edit other servers apply the new map from', () => {
+    const run = (id: string, fitnessFileIds: string[]) =>
+      regenerateFitnessMapsJob(database, {
+        id,
+        name: REGENERATE_FITNESS_MAPS_JOB_NAME,
+        data: { actorId: actor.id, fitnessFileIds }
+      })
+    const readNote = async (statusId: string) =>
+      (await database.getStatus({ statusId, withReplies: false })) as StatusNote
+    const getUpdated = (status: Status) =>
+      (buildUpdateNoteActivity({ status })?.object as { updated: string })
+        .updated
+    const hideRoute = () =>
+      mockParseFitnessFile.mockResolvedValueOnce({
+        coordinates: [],
+        trackPoints: [],
+        totalDistanceMeters: 0,
+        totalDurationSeconds: 600,
+        activityType: 'running'
+      })
+
+    it('is newer than the last version, keeps the old map out of the history and is recorded once across a retry', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      await database.createAttachment({
+        actorId: actor.id,
+        statusId,
+        mediaType: 'image/jpeg',
+        url: 'https://llun.test/api/v1/files/medias/ride-photo.jpg',
+        name: 'Strava photo p1'
+      })
+      const before = await readNote(statusId)
+      const photo = before.attachments.filter(
+        (attachment) => !attachment.isRouteMap
+      )
+      expect(photo).toHaveLength(1)
+      // NoQueue builds the Update as it is queued.
+      let queuedUpdated = ''
+      vi.mocked(getQueue().publish).mockImplementationOnce(async () => {
+        queuedUpdated = getUpdated(await readNote(statusId))
+      })
+
+      await run('job-edit', [fitnessFileId])
+
+      const after = await readNote(statusId)
+      expect(queuedUpdated).toBe(getUpdated(after))
+      expect(getUpdated(after) > getUpdated(before)).toBe(true)
+      const history = await database.getStatusEditHistory({ statusId })
+      expect(history).toHaveLength(1)
+      expect(history[0]).toMatchObject({
+        text: 'Old route map',
+        attachments: [expect.objectContaining({ id: photo[0].id })],
+        supersededAt: after.updatedAt
+      })
+
+      await run('job-edit', [fitnessFileId])
+
+      expect(await database.getStatusEditHistory({ statusId })).toHaveLength(1)
+      expect((await readNote(statusId)).updatedAt).toBe(after.updatedAt)
+
+      // A later regeneration is an edit of its own.
+      await run('job-edit-again', [fitnessFileId])
+
+      expect(await database.getStatusEditHistory({ statusId })).toHaveLength(2)
+    })
+
+    it('is recorded when a hidden route takes the map away', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      const before = await readNote(statusId)
+      hideRoute()
+
+      await run('job-edit-hidden', [fitnessFileId])
+
+      const after = await readNote(statusId)
+      expect(after.attachments).toEqual([])
+      expect(getUpdated(after) > getUpdated(before)).toBe(true)
+      const history = await database.getStatusEditHistory({ statusId })
+      expect(history).toHaveLength(1)
+      expect(JSON.stringify(history)).not.toContain('old-route-map')
+    })
+
+    it('is one edit for a post with several files', async () => {
+      const { statusId, entries } = await setupStatusWithMultipleOldMaps()
+
+      await run(
+        'job-edit-multi',
+        entries.map((entry) => entry.fitnessFileId)
+      )
+
+      const history = await database.getStatusEditHistory({ statusId })
+      expect(history).toHaveLength(1)
+      expect(history[0].attachments).toEqual([])
+    })
+
+    it('is not recorded when the maps did not change', async () => {
+      const { statusId, fitnessFileId } = await setupStatusWithOldMap()
+      const before = await readNote(statusId)
+      mockGenerateMapImage.mockRejectedValueOnce(new Error('tiles down'))
+
+      await run('job-edit-failed', [fitnessFileId])
+
+      hideRoute()
+      vi.spyOn(database, 'deleteAttachmentsByIds').mockRejectedValueOnce(
+        new Error('attachment delete failed')
+      )
+      await run('job-edit-not-removed', [fitnessFileId])
+
+      expect((await readNote(statusId)).updatedAt).toBe(before.updatedAt)
+      expect(await database.getStatusEditHistory({ statusId })).toEqual([])
+    })
   })
 
   it('heals a non-primary file by removing its stray map instead of regenerating', async () => {
