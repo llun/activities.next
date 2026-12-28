@@ -15,6 +15,7 @@ import { bookmarkStatus, getBookmarks, undoBookmarkStatus } from '@/lib/client'
 import { fileStatusInBookmarkFolder } from '@/lib/client/bookmarkFolders'
 import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import { setBookmarkFolders } from '@/lib/components/bookmarks/bookmarkFolderStore'
+import { createDeferred } from '@/lib/testing/deferred'
 import {
   installFakeNavigation,
   uninstallFakeNavigation
@@ -256,6 +257,79 @@ describe('BookmarksTimeline', () => {
       act(() => navigation.go(-1))
       render(page)
       expect(screen.getByText('Bookmarked post')).toBeInTheDocument()
+    } finally {
+      uninstallFakeNavigation()
+    }
+  })
+
+  it('lists a post on Back whose Undo was answered after the page was left', async () => {
+    const pending = createDeferred<boolean>()
+    ;(bookmarkStatus as jest.Mock).mockReturnValue(pending.promise)
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/saved')
+    try {
+      const page = (
+        <BookmarksTimeline
+          host="activities.local"
+          currentActor={actor}
+          currentTime={currentTime}
+          statuses={[bookmarkedStatus]}
+          initialNextMaxBookmarkId={null}
+        />
+      )
+      const { unmount } = render(page)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from saved' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+      act(() => {
+        navigation.push('/post')
+        unmount()
+      })
+      await act(async () => pending.resolve(true))
+      act(() => navigation.go(-1))
+      render(page)
+      expect(screen.getByText('Bookmarked post')).toBeInTheDocument()
+    } finally {
+      uninstallFakeNavigation()
+    }
+  })
+
+  it('does not list a post on Back that was left unsaved', async () => {
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/saved')
+    try {
+      const page = (
+        <BookmarksTimeline
+          host="activities.local"
+          currentActor={actor}
+          currentTime={currentTime}
+          statuses={[
+            bookmarkedStatus,
+            {
+              ...bookmarkedStatus,
+              id: 'https://remote.example/users/author/statuses/another',
+              text: 'Another post'
+            }
+          ]}
+          initialNextMaxBookmarkId={null}
+        />
+      )
+      const { unmount } = render(page)
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Remove from saved' })[0]
+      )
+      await screen.findByRole('button', { name: 'Undo' })
+
+      act(() => {
+        navigation.push('/post')
+        unmount()
+      })
+      act(() => navigation.go(-1))
+      render(page)
+      expect(screen.getByText('Another post')).toBeInTheDocument()
+      expect(screen.queryByText('Bookmarked post')).not.toBeInTheDocument()
     } finally {
       uninstallFakeNavigation()
     }

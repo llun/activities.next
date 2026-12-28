@@ -88,6 +88,10 @@ describe('BookmarksTimeline on Back', () => {
 
     // One unsaved in the list, one moved to another folder and one unsaved on
     // their own pages.
+    // The real button tells the kept lists too.
+    updateListPlaces(saved('1').id, (target) =>
+      withBookmarkChange(target, false)
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Unsave 1' }))
     act(() => {
       navigation.push('/post')

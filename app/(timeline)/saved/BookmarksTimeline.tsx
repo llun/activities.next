@@ -198,7 +198,9 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
   const [unsaved, setUnsaved] = useState<ReadonlyMap<string, string | null>>(
     () => new Map()
   )
-  // Undo rows are not kept, and neither is a view still on its way.
+  // A post still unsaved is kept as unsaved, which the list leaves out on Back,
+  // unless an Undo that is still running saves it again by then. A view still
+  // on its way is not kept.
   useKeepListPlace({
     ...place,
     getContent: () =>
@@ -207,9 +209,7 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
         : {
             feeds: {
               main: {
-                statuses: currentStatuses.filter(
-                  (status) => !unsaved.has(getOriginalStatus(status).id)
-                ),
+                statuses: currentStatuses,
                 cursor: lastBookmarkIdRef.current
               }
             },

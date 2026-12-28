@@ -96,15 +96,15 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
     () => new Set()
   )
 
-  // Undo rows last until the page is left, so they are not kept.
+  // Undo rows last until the page is left: a post still unliked is kept as
+  // unliked, which the list leaves out on Back, unless an Undo that is still
+  // running likes it again by then.
   useKeepListPlace({
     ...place,
     getContent: () => ({
       feeds: {
         main: {
-          statuses: currentStatuses.filter(
-            (status) => !unlikedIds.has(getOriginalStatus(status).id)
-          ),
+          statuses: currentStatuses,
           cursor: lastFavouriteIdRef.current
         }
       },
@@ -119,7 +119,8 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
         setCurrentStatuses((previousStatuses) =>
           updateMatchingStatus(previousStatuses, status.id, (target) => ({
             ...target,
-            isActorLiked: false
+            isActorLiked: false,
+            totalLikes: Math.max(0, target.totalLikes - 1)
           }))
         )
       } else {
@@ -150,7 +151,8 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
       setCurrentStatuses((previousStatuses) =>
         updateMatchingStatus(previousStatuses, statusId, (target) => ({
           ...target,
-          isActorLiked: true
+          isActorLiked: true,
+          totalLikes: target.totalLikes + Number(!target.isActorLiked)
         }))
       )
       setUnlikedIds((previous) => {
