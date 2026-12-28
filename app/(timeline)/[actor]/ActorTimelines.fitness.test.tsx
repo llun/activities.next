@@ -108,8 +108,9 @@ describe('ActorTimelines Fitness tab', () => {
 
     expect(await screen.findByText(run(1))).toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: 'Fitness RSS feed' })?.getAttribute('href') ??
-        null
+      screen
+        .queryByRole('link', { name: 'Fitness RSS feed' })
+        ?.getAttribute('href') ?? null
     ).toBe(feedUrl)
   })
 

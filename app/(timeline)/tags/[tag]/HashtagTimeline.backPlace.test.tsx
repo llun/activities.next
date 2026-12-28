@@ -34,6 +34,7 @@ const renderPage = (tag = 'trail') =>
   render(
     <HashtagTimeline
       tag={tag}
+      feedUrl={`https://local.example/tags/${tag}.rss`}
       host="local.example"
       statuses={[one]}
       nextMaxStatusId={one.id}
