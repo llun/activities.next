@@ -59,11 +59,13 @@ import {
   prepareStatusForWeb,
   prepareStatusesForWeb
 } from '@/lib/services/statuses/prepareWebStatuses'
+import { getStatusPageTitle } from '@/lib/services/statuses/statusPageTitle'
 import {
   buildLocalStatusPreviewMetadata,
   getAttachmentPreviewSourceUrl,
   getLocalAttachmentMediaPath,
   getPublicLocalStatusPreviewContext,
+  getServerFilterVerdictForPublicStatus,
   selectPreviewAttachment
 } from '@/lib/services/statuses/statusPreview'
 import {
@@ -192,6 +194,36 @@ const getAuthorCanonicalUrl = (
   return `${getAuthorBaseUrl(actualStatus, baseUrl)}/${getActorMentionPathSegment(actualStatus.actor)}`
 }
 
+// The title of another server's public post, or of a boost across servers, under
+// the rules a local post's preview applies: nothing of it for a post a server
+// filter hides or a suspended author, and no text of a sensitive one.
+const getRemoteStatusTitle = async (
+  database: NonNullable<ReturnType<typeof getDatabase>>,
+  status: Status,
+  host: string
+): Promise<string | null> => {
+  const actualStatus = getOriginalStatus(status)
+  try {
+    const [author, verdict] = await Promise.all([
+      database.getActorFromId({ id: actualStatus.actorId }),
+      getServerFilterVerdictForPublicStatus(database, status)
+    ])
+    if (!author || author.suspendedAt || verdict.hidden) return null
+    return getStatusPageTitle({
+      status: actualStatus,
+      author,
+      host,
+      isSensitive:
+        Boolean(actualStatus.sensitive) ||
+        Boolean(author.sensitizedAt) ||
+        verdict.blurred
+    })
+  } catch {
+    // Best-effort, like the description: the neutral title stays.
+    return null
+  }
+}
+
 // The `fediverse:creator` meta of another server's boost of a post by a profile
 // this server hosts.
 const getBoostedCreatorMetadata = async (
@@ -236,7 +268,9 @@ export const generateMetadata = async ({
   )
 
   const siteName = getDomainDisplayName(identity)
-  const title = `${decodedActor} post`
+  // What every post says that not everyone may read. Only a public or unlisted
+  // one is titled with its author's name and first words, below.
+  let title = `${decodedActor} post`
   let description = `View ${decodedActor}'s post on ${siteName}`
   let canonicalUrl: string | undefined = isRemoteActorHandle
     ? undefined
@@ -290,6 +324,12 @@ export const generateMetadata = async ({
           resolved.status.isLocalActor && actualStatus?.isLocalActor
         )
 
+        if (!isLocalPost) {
+          title =
+            (await getRemoteStatusTitle(database, resolved.status, baseHost)) ??
+            title
+        }
+
         if (isLocalPost) {
           const preview = await getPublicLocalStatusPreviewContext(
             database,
@@ -303,6 +343,13 @@ export const generateMetadata = async ({
             shouldNoIndex = true
           } else {
             creatorMetadata = getFediverseCreatorMetadata(preview.author)
+            title =
+              getStatusPageTitle({
+                status: preview.actualStatus,
+                author: preview.author,
+                host: baseHost || preview.author.domain,
+                isSensitive: preview.isSensitive
+              }) ?? title
             const resolvedCanonical = getCanonicalStatusUrl(
               preview.actualStatus,
               pageUrl,

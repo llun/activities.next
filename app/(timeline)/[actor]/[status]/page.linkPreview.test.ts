@@ -230,8 +230,8 @@ describe('local status page link previews (generateMetadata)', () => {
       alt: 'Orange sunrise over mountains'
     }
 
-    // The page's own <title> is not part of the card and stays as it was.
-    expect(metadata.title).toBe(`@${seedActor1.username}@${LOCAL_DOMAIN} post`)
+    // The page's own <title> is not part of the card.
+    expect(metadata.title).toBe('Alice Runner: Morning sunrise over the ridge')
     expect(metadata.description).toBe('Morning sunrise over the ridge')
     expect(metadata.openGraph).toMatchObject({
       type: 'article',
@@ -944,6 +944,103 @@ describe('local status page link previews (generateMetadata)', () => {
         }
       })
     }
+  })
+
+  describe('page title', () => {
+    const actorHandle = `@${seedActor1.username}@${LOCAL_DOMAIN}`
+    const neutralTitle = `${actorHandle} post`
+    const getTitle = async (actor: string, status: string) =>
+      (await generateMetadata({ params: Promise.resolve({ actor, status }) }))
+        .title
+
+    it.each([
+      {
+        description: 'an unlisted post by its words',
+        post: {
+          text: 'Quiet lap',
+          to: [`${ACTOR1_ID}/followers`],
+          cc: [ACTIVITY_STREAM_PUBLIC]
+        },
+        title: 'Alice Runner: Quiet lap'
+      },
+      {
+        description: 'a post behind a content warning by the warning alone',
+        post: { text: 'The killer is known', summary: 'Film ending' },
+        title: 'Alice Runner: Film ending'
+      },
+      {
+        description: 'a sensitive post neutrally',
+        post: { text: 'Words not to show', sensitive: true },
+        title: neutralTitle
+      },
+      {
+        description: 'a followers-only post neutrally',
+        post: { text: 'Secret words', to: [`${ACTOR1_ID}/followers`] },
+        title: neutralTitle
+      },
+      {
+        description: 'a direct post neutrally',
+        post: { text: 'Secret words', to: [ACTOR2_ID] },
+        title: neutralTitle
+      }
+    ])('titles $description', async ({ post, title }) => {
+      const { note } = await createLocalNote(post)
+      expect(await getTitle(actorHandle, note.publicId!)).toBe(title)
+    })
+
+    describe('of a remote post', () => {
+      const remoteActor = `@${EXTERNAL_ACTOR1.split('/').pop()}@${new URL(EXTERNAL_ACTOR1).host}`
+      const createRemoteNote = async (options: {
+        text: string
+        sensitive?: boolean
+        to?: string[]
+      }) => {
+        const slug = nextId('remote-title')
+        const note = await database.createNote({
+          id: `${EXTERNAL_ACTOR1}/statuses/${slug}`,
+          url: `https://somewhere.test/@test1/${slug}`,
+          actorId: EXTERNAL_ACTOR1,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          ...options
+        })
+        return note.publicId!
+      }
+
+      it('is its author and first words', async () => {
+        const status = await createRemoteNote({
+          text: '<p>Hi <span class="h-card"><a href="https://a.test/@sam">@<span>sam</span></a></span>, a note</p>'
+        })
+        expect(await getTitle(remoteActor, status)).toMatch(
+          /: Hi @sam, a note$/
+        )
+      })
+
+      it.each([
+        { description: 'sensitive', options: { sensitive: true } },
+        {
+          description: 'followers-only',
+          options: { to: [`${EXTERNAL_ACTOR1}/followers`] }
+        }
+      ])('stays neutral for a $description one', async ({ options }) => {
+        const status = await createRemoteNote({ text: 'Hidden', ...options })
+        expect(await getTitle(remoteActor, status)).toBe(`${remoteActor} post`)
+      })
+
+      it('stays neutral for one a server filter hides', async () => {
+        const filter = await database.createServerFilter({
+          title: 'Block remoteword',
+          context: ['public', 'thread'],
+          filterAction: 'hide',
+          expiresAt: null,
+          keywords: [{ keyword: 'remoteblockedword', wholeWord: true }]
+        })
+        const status = await createRemoteNote({ text: 'A remoteblockedword' })
+        const title = await getTitle(remoteActor, status)
+        await database.deleteServerFilter({ id: filter.id })
+        expect(title).toBe(`${remoteActor} post`)
+      })
+    })
   })
 
   it('does not add OG or Twitter cards for remote posts', async () => {

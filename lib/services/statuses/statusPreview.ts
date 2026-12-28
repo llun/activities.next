@@ -135,7 +135,7 @@ interface PublicStatusFilterVerdict {
  * `thread` context a status detail view uses. Per-account filters are never
  * read here, because there is no account.
  */
-const getServerFilterVerdictForPublicStatus = async (
+export const getServerFilterVerdictForPublicStatus = async (
   database: Database,
   status: Status
 ): Promise<PublicStatusFilterVerdict> => {
