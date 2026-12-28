@@ -5,6 +5,7 @@ import {
   getMastodonConversationAccounts,
   getMastodonConversations
 } from '@/lib/services/mastodon/getMastodonConversation'
+import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
 import { TimelineFormat } from '@/lib/services/timelines/const'
 import { Scope } from '@/lib/types/database/operations'
 import { cleanJson } from '@/lib/utils/cleanJson'
@@ -34,6 +35,12 @@ export const GET = traceApiRoute(
       Scope.enum['read:statuses']
     ],
     async (req, { database, currentActor }) => {
+      const actorMismatch = expectedActorMismatchResponse(
+        req,
+        currentActor.id,
+        CORS_HEADERS
+      )
+      if (actorMismatch) return actorMismatch
       const url = new URL(req.url)
       const limit = normalizeLimit(url.searchParams.get('limit'))
       const minId =

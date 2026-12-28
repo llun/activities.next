@@ -74,19 +74,16 @@ const OverviewGroupFrame: FC<{
       <dl className="divide-y">
         {group.rows.map((row) =>
           row.value !== null ? (
-            // The label never wraps; a long value gives way instead, truncated
-            // with its full text in the title.
+            // The label never wraps and the value is never cut: one too long
+            // to sit beside its label takes the line under it.
             <div
               key={row.label}
-              className="flex items-baseline justify-between gap-2 px-3 py-[7px] tabular-nums"
+              className="flex flex-wrap items-baseline justify-between gap-x-2 px-3 py-[7px] tabular-nums"
             >
               <dt className="shrink-0 font-mono text-xs tracking-wide whitespace-nowrap text-muted-foreground uppercase">
                 {row.label}
               </dt>
-              <dd
-                className="min-w-0 truncate text-right font-semibold"
-                title={row.value}
-              >
+              <dd className="ml-auto min-w-0 text-right font-semibold">
                 {row.value}
               </dd>
             </div>

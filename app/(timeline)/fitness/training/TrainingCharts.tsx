@@ -2,6 +2,8 @@
 
 import { FC, PointerEvent, RefObject, useEffect, useRef, useState } from 'react'
 
+import { TRAINING_COLOURS } from '@/lib/components/fitness/palette'
+import { roundAxisTicks } from '@/lib/fitness/axisTicks'
 import type { TrainingTrendDay } from '@/lib/fitness/trainingLoad'
 import {
   TRAINING_SPORT_GROUPS,
@@ -12,20 +14,22 @@ import {
 } from '@/lib/fitness/trainingSummary'
 import { cn } from '@/lib/utils'
 
-// Theme tokens, not data palette hues: each series is one of the design's
-// chart or status colours, so it follows light and dark with the rest.
+// The design's brand and status colours where one fits, and the data palette
+// for the rest. The status fills are dark surfaces in dark mode, so there the
+// bars wear the lighter text step of the same colour. Every mark clears 3:1
+// against the Frame in both themes (`TrainingCharts.contrast.test.ts`).
 export const FORM_BAND_FILL: Record<TrainingFormBand, string> = {
-  fresh: 'fill-info',
+  fresh: 'fill-info dark:fill-info-text',
   neutral: 'fill-muted-foreground',
-  productive: 'fill-success',
-  overreaching: 'fill-destructive'
+  productive: 'fill-success dark:fill-success-text',
+  overreaching: 'fill-destructive dark:fill-destructive-text'
 }
 
 export const FORM_BAND_SWATCH: Record<TrainingFormBand, string> = {
-  fresh: 'bg-info',
+  fresh: 'bg-info dark:bg-info-text',
   neutral: 'bg-muted-foreground',
-  productive: 'bg-success',
-  overreaching: 'bg-destructive'
+  productive: 'bg-success dark:bg-success-text',
+  overreaching: 'bg-destructive dark:bg-destructive-text'
 }
 
 export const FORM_BAND_LABEL: Record<TrainingFormBand, string> = {
@@ -37,16 +41,16 @@ export const FORM_BAND_LABEL: Record<TrainingFormBand, string> = {
 
 export const SPORT_FILL: Record<TrainingSportGroup, string> = {
   ride: 'fill-primary',
-  run: 'fill-success',
-  walk: 'fill-chart-2',
-  other: 'fill-muted-foreground/50'
+  run: 'fill-success dark:fill-success-text',
+  walk: TRAINING_COLOURS.walk.fill,
+  other: 'fill-muted-foreground'
 }
 
 export const SPORT_SWATCH: Record<TrainingSportGroup, string> = {
   ride: 'bg-primary',
-  run: 'bg-success',
-  walk: 'bg-chart-2',
-  other: 'bg-muted-foreground/50'
+  run: 'bg-success dark:bg-success-text',
+  walk: TRAINING_COLOURS.walk.bg,
+  other: 'bg-muted-foreground'
 }
 
 export const SPORT_LABEL: Record<TrainingSportGroup, string> = {
@@ -56,8 +60,21 @@ export const SPORT_LABEL: Record<TrainingSportGroup, string> = {
   other: 'Other'
 }
 
+/** The two lines and the daily bars: what each is drawn and keyed with. */
+export const TREND_MARKS = {
+  fitness: { mark: 'stroke-primary-text', swatch: 'bg-primary-text' },
+  fatigue: {
+    mark: TRAINING_COLOURS.fatigue.stroke,
+    swatch: TRAINING_COLOURS.fatigue.bg
+  },
+  load: { mark: TRAINING_COLOURS.load.fill, swatch: TRAINING_COLOURS.load.bg }
+}
+
+/** The faint area under the fitness line, which the line itself outlines. */
+export const FITNESS_AREA = 'fill-primary/15'
+
 const AXIS_WIDTH = 36
-const AXIS_TEXT = 'fill-muted-foreground font-mono text-[10px]'
+export const AXIS_TEXT = 'fill-muted-foreground font-mono text-[10px]'
 const GRID = 'stroke-border'
 
 /** The element's own width, kept up to date, so the charts draw at 1:1. */
@@ -76,10 +93,6 @@ const useWidth = (ref: RefObject<HTMLElement | null>) => {
   }, [ref])
   return width
 }
-
-/** A round top for an axis: 40, 80, 120... or 5h, 10h... */
-const niceMax = (value: number, step: number) =>
-  Math.max(step, Math.ceil(value / step) * step)
 
 const dayDate = (key: string) => new Date(`${key}T00:00:00Z`)
 
@@ -157,18 +170,23 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
   // Fitness and fatigue set the axis. One long day's load can be ten times
   // either, so the daily bars get their own scale (the tallest bar fills the
   // plot) instead of flattening both lines; the readout gives the real load.
-  const top = niceMax(
-    Math.max(0, ...days.flatMap((day) => [day.fitness, day.fatigue])),
-    20
+  const ticks = roundAxisTicks(
+    0,
+    Math.max(20, ...days.flatMap((day) => [day.fitness, day.fatigue]))
   )
+  const top = ticks[ticks.length - 1]
   const yAt = (value: number) =>
     mainHeight - (Math.min(value, top) / top) * (mainHeight - 8)
   const loadTop = Math.max(1, ...days.map((day) => day.load))
   const loadY = (value: number) =>
     mainHeight - (value / loadTop) * (mainHeight - 8)
 
-  const formTop = Math.max(20, ...days.map((day) => day.form))
-  const formBottom = Math.min(-30, ...days.map((day) => day.form))
+  const formTicks = roundAxisTicks(
+    Math.min(-30, ...days.map((day) => day.form)),
+    Math.max(20, ...days.map((day) => day.form))
+  )
+  const formBottom = formTicks[0]
+  const formTop = formTicks[formTicks.length - 1]
   const formY = (value: number) =>
     4 + ((formTop - value) / (formTop - formBottom)) * (formHeight - 8)
 
@@ -205,11 +223,19 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
       <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <Legend
           items={[
-            { label: 'Fitness (42-day load)', swatch: 'bg-primary/30' },
-            { label: 'Fatigue (7-day load)', swatch: 'bg-chart-4', line: true },
+            {
+              label: 'Fitness (42-day load)',
+              swatch: TREND_MARKS.fitness.swatch,
+              line: true
+            },
+            {
+              label: 'Fatigue (7-day load)',
+              swatch: TREND_MARKS.fatigue.swatch,
+              line: true
+            },
             {
               label: 'Daily load (own scale)',
-              swatch: 'bg-muted-foreground/40'
+              swatch: TREND_MARKS.load.swatch
             }
           ]}
         />
@@ -232,7 +258,7 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
             onPointerMove={onPointerMove}
             onPointerLeave={() => setHover(null)}
           >
-            {[0, top / 3, (2 * top) / 3, top].map((tick) => (
+            {ticks.map((tick) => (
               <g key={`y-${tick}`}>
                 <line
                   x1={AXIS_WIDTH}
@@ -247,7 +273,7 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
                   textAnchor="end"
                   className={AXIS_TEXT}
                 >
-                  {Math.round(tick)}
+                  {tick}
                 </text>
               </g>
             ))}
@@ -259,19 +285,19 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
                   y={loadY(day.load)}
                   width={barWidth}
                   height={mainHeight - loadY(day.load)}
-                  className="fill-muted-foreground/30"
+                  className={TREND_MARKS.load.mark}
                 />
               ) : null
             )}
-            <path d={fitnessArea} className="fill-primary/15" />
+            <path d={fitnessArea} className={FITNESS_AREA} />
             <path
               d={fitnessLine}
-              className="stroke-primary fill-none"
+              className={cn('fill-none', TREND_MARKS.fitness.mark)}
               strokeWidth={2}
             />
             <path
               d={fatigueLine}
-              className="stroke-chart-4 fill-none"
+              className={cn('fill-none', TREND_MARKS.fatigue.mark)}
               strokeWidth={1.5}
             />
 
@@ -283,7 +309,7 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
               >
                 Form
               </text>
-              {[formTop, 0, formBottom].map((tick) => (
+              {formTicks.map((tick) => (
                 <g key={`form-${tick}`}>
                   <line
                     x1={AXIS_WIDTH}
@@ -299,7 +325,7 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
                     textAnchor="end"
                     className={AXIS_TEXT}
                   >
-                    {Math.round(tick)}
+                    {tick}
                   </text>
                 </g>
               ))}
@@ -335,7 +361,7 @@ export const FitnessFatigueChart: FC<{ days: TrainingTrendDay[] }> = ({
                 x2={xAt(hover)}
                 y1={0}
                 y2={mainHeight + 28 + formHeight}
-                className="stroke-foreground/40"
+                className="stroke-foreground/60"
               />
             ) : null}
           </svg>
@@ -371,7 +397,11 @@ export const WeeklyVolumeChart: FC<{ weeks: TrainingWeek[] }> = ({ weeks }) => {
       0
     )
   )
-  const topHours = niceMax(Math.max(0, ...totals) / 3600, 5)
+  const ticks = roundAxisTicks(
+    0,
+    Math.max(5, ...totals.map((total) => total / 3600))
+  )
+  const topHours = ticks[ticks.length - 1]
   const yAt = (hours: number) => height - (hours / topHours) * (height - 8)
   const groups = TRAINING_SPORT_GROUPS.filter((group) =>
     weeks.some((week) => (week.seconds[group] ?? 0) > 0)
@@ -391,7 +421,7 @@ export const WeeklyVolumeChart: FC<{ weeks: TrainingWeek[] }> = ({ weeks }) => {
             height={height + 4}
             className="block"
           >
-            {[0, topHours / 2, topHours].map((tick) => (
+            {ticks.map((tick) => (
               <g key={`y-${tick}`}>
                 <line
                   x1={AXIS_WIDTH}
@@ -406,7 +436,7 @@ export const WeeklyVolumeChart: FC<{ weeks: TrainingWeek[] }> = ({ weeks }) => {
                   textAnchor="end"
                   className={AXIS_TEXT}
                 >
-                  {`${Math.round(tick)}h`}
+                  {`${tick}h`}
                 </text>
               </g>
             ))}

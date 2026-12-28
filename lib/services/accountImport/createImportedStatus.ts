@@ -310,7 +310,10 @@ export const createImportedStatus = async (
         pollType: input.poll.pollType,
         hideTotals: input.poll.hideTotals
       })
-    : await database.createNoteWithResult(createParams)
+    : await database.createNoteWithResult({
+        ...createParams,
+        createdUnsent: true
+      })
   if (!result.isNew) return result.status
 
   // The status and everything hanging off it (tags, attachments, history,

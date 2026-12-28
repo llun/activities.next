@@ -233,79 +233,86 @@ export const PostBody: FC<PostBodyProps> = ({
       </TranslateContent>
       {fitnessFile ? (
         <div className="mt-2 max-w-full rounded-lg border bg-background p-3 text-xs">
-          <div className="flex max-w-full items-start gap-2">
+          {/* The headline is what the activity was and when; the file it came
+              from is a muted last line, not the card's title. On a phone the
+              date and gear, and the file, each take the card's full width
+              under the first row; from `sm` they stack beside the link and
+              the file type. */}
+          <div className="grid max-w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
             <Activity
               className="mt-0.5 size-4 shrink-0 text-primary"
               aria-hidden="true"
             />
-            {/* The headline is what the activity was and when; the file it
-                came from is a muted second line, not the card's title. */}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-foreground">
+            {/* On a phone the link and the file type drop under a sport that
+                leaves them no room, so it is never cut. */}
+            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 sm:contents">
+              <p className="min-w-0 text-sm font-semibold break-words text-foreground sm:truncate">
                 <span className="sr-only">Fitness activity: </span>
                 {fitnessActivityLabel}
               </p>
-              <p
-                data-testid="fitness-card-meta"
-                className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
-              >
-                <FormattedTime value={fitnessActivityTime} format="dateTime" />
-                {fitnessGearName ? (
-                  // The "·" moves with the gear when the line wraps.
-                  <span className="inline-flex min-w-0 max-w-full items-center gap-x-1.5">
-                    <span aria-hidden="true">·</span>
-                    <span className="sr-only">Gear: </span>
-                    <span className="truncate" title={fitnessGearName}>
-                      {fitnessGearName}
-                    </span>
-                  </span>
+              <div className="flex items-start gap-2 sm:row-span-3">
+                {/* In a feed the finished activity has its own way in, besides
+                  the small timestamp. */}
+                {onOpenStatus && isFitnessCompleted ? (
+                  <StatusDetailLink
+                    status={status}
+                    onOpenStatus={onOpenStatus}
+                    aria-describedby={fitnessFileNameId}
+                    className="inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-1.5 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  >
+                    View activity
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-3.5 text-primary"
+                    />
+                  </StatusDetailLink>
                 ) : null}
-              </p>
-              {/* The download is owner-only: `fitnessFile.url` serves the
-                  ORIGINAL upload, which still holds the ends a privacy location
-                  trims off the route map and the route data, so the endpoint
-                  404s for everyone else and a link here would only ever 404.
-                  The name stays for every viewer. */}
-              {isOwner ? (
-                <a
-                  href={fitnessFile.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  id={fitnessFileNameId}
-                  className="block truncate font-mono text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                  title={fitnessFile.fileName}
-                >
-                  {fitnessFile.fileName}
-                </a>
-              ) : (
-                <span
-                  id={fitnessFileNameId}
-                  className="block truncate font-mono text-[11px] text-muted-foreground"
-                  title={fitnessFile.fileName}
-                >
-                  {fitnessFile.fileName}
-                </span>
-              )}
+                <Badge className="shrink-0 px-2 text-[11px]">
+                  {fitnessFile.fileType}
+                </Badge>
+              </div>
             </div>
-            {/* In a feed the finished activity has its own way in, besides
-                the small timestamp. */}
-            {onOpenStatus && isFitnessCompleted ? (
-              <StatusDetailLink
-                status={status}
-                onOpenStatus={onOpenStatus}
-                aria-describedby={fitnessFileNameId}
-                className="inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-sm px-1 -my-1.5 text-xs font-medium text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            <p
+              data-testid="fitness-card-meta"
+              className="col-start-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
+            >
+              <FormattedTime value={fitnessActivityTime} format="dateTime" />
+              {fitnessGearName ? (
+                // The "·" moves with the gear when the line wraps.
+                <span className="inline-flex min-w-0 max-w-full items-center gap-x-1.5">
+                  <span aria-hidden="true">·</span>
+                  <span className="sr-only">Gear: </span>
+                  <span className="truncate" title={fitnessGearName}>
+                    {fitnessGearName}
+                  </span>
+                </span>
+              ) : null}
+            </p>
+            {/* The download is owner-only: `fitnessFile.url` serves the
+                ORIGINAL upload, which still holds the ends a privacy location
+                trims off the route map and the route data, so the endpoint
+                404s for everyone else and a link here would only ever 404.
+                The name stays for every viewer. */}
+            {isOwner ? (
+              <a
+                href={fitnessFile.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                id={fitnessFileNameId}
+                className="col-start-2 block truncate font-mono text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                title={fitnessFile.fileName}
               >
-                View activity
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-3.5 text-primary"
-                />
-              </StatusDetailLink>
-            ) : null}
-            <Badge className="shrink-0 px-2 text-[11px]">
-              {fitnessFile.fileType}
-            </Badge>
+                {fitnessFile.fileName}
+              </a>
+            ) : (
+              <span
+                id={fitnessFileNameId}
+                className="col-start-2 block truncate font-mono text-[11px] text-muted-foreground"
+                title={fitnessFile.fileName}
+              >
+                {fitnessFile.fileName}
+              </span>
+            )}
           </div>
 
           {ownerWaitedFrom !== 'none' ? (

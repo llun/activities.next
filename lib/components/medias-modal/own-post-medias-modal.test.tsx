@@ -8,6 +8,7 @@ import type { GalleryItemEntity } from '@/lib/services/gallery/galleryEntities'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { urlToId } from '@/lib/utils/urlToId'
 
+import { preloadMediasModal } from './lazy-medias-modal'
 import { OwnPostMediasModal } from './own-post-medias-modal'
 
 const OWNER = 'https://activities.local/users/llun'
@@ -57,8 +58,10 @@ vi.mock('@/lib/components/gallery/GalleryEditDetailsDialog', () => ({
   }
 }))
 
-// The edit dialog is loaded lazily (next/dynamic); resolve it before the tests.
+// The viewer and the edit dialog are loaded lazily; resolve them before the
+// tests, so the viewer renders synchronously.
 beforeAll(async () => {
+  await preloadMediasModal()
   await import('@/lib/components/gallery/GalleryEditDetailsDialog')
 })
 

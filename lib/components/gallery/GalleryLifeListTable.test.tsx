@@ -75,6 +75,42 @@ describe('GalleryLifeListTable', () => {
     expect(within(rows[1]).getByText('No place')).toBeInTheDocument()
   })
 
+  it('shows the photo of the first sighting, and one placeholder for every row without one', () => {
+    const [kingfisher, fox, mystery] = data.entries
+    render(
+      <GalleryLifeListTable
+        data={{
+          ...data,
+          entries: [
+            {
+              ...kingfisher,
+              firstPhoto: { url: 'https://media.test/k.jpg', alt: 'On a reed' }
+            },
+            {
+              ...fox,
+              firstPhoto: { url: 'https://media.test/f.jpg', alt: null }
+            },
+            { ...mystery, firstPhoto: null }
+          ]
+        }}
+      />
+    )
+
+    const image = screen.getByRole('img', { name: 'On a reed' })
+    expect(image).toHaveAttribute('src', 'https://media.test/k.jpg')
+    expect(image).toHaveAttribute('loading', 'lazy')
+    expect(image).toHaveAttribute('width', '44')
+    expect(image).toHaveAttribute('height', '44')
+    // A photo with no description is named after its row.
+    expect(
+      screen.getByRole('img', { name: 'Photo of Red Fox' })
+    ).toBeInTheDocument()
+
+    const row = screen.getAllByRole('row')[3]
+    expect(within(row).queryByRole('img')).toBeNull()
+    expect(within(row).queryByText(/sensitive|hidden|private/i)).toBeNull()
+  })
+
   it('labels the columns', () => {
     render(<GalleryLifeListTable data={data} />)
     for (const name of [

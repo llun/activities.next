@@ -74,6 +74,21 @@ const toUnpostedAttachment = (media: GalleryMediaRow['media']): Attachment => {
   }
 }
 
+/** The attachment a gallery row is shown through, posted or not. */
+export const toGalleryRowAttachment = (row: GalleryMediaRow): Attachment =>
+  row.attachment === null
+    ? toUnpostedAttachment(row.media)
+    : {
+        ...row.attachment,
+        // The attachment row snapshots the media's geometry but not its frame
+        // count; the media row is right here, so the photo editor can still
+        // tell an animated image from a still one.
+        ...(row.media.original?.metaData?.pages &&
+        row.media.original.metaData.pages > 1
+          ? { pages: row.media.original.metaData.pages }
+          : {})
+      }
+
 // The ONLY place that decides what of a gallery row leaves the server. The
 // database layer decides which rows a viewer may see at all; this decides how
 // much of each one they learn. Everything public goes through
@@ -164,19 +179,7 @@ export const toGalleryItemEntity = (
   return {
     mediaId: row.media.id,
     statusId: toRowStatusId(row),
-    attachment:
-      row.attachment === null
-        ? toUnpostedAttachment(row.media)
-        : {
-            ...row.attachment,
-            // The attachment row snapshots the media's geometry but not its
-            // frame count; the media row is right here, so the photo editor
-            // can still tell an animated image from a still one.
-            ...(row.media.original?.metaData?.pages &&
-            row.media.original.metaData.pages > 1
-              ? { pages: row.media.original.metaData.pages }
-              : {})
-          },
+    attachment: toGalleryRowAttachment(row),
     subject: toSubjectEntity(details),
     takenAt: toTakenAtIso(details.takenAt),
     camera: toGear(details.cameraGearId),

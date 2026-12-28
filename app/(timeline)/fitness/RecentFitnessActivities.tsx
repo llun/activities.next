@@ -10,7 +10,10 @@ import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 
 import { FitnessActivitySearch } from './FitnessActivitySearch'
+import { RecentActivitiesShowMore } from './RecentActivitiesShowMore'
 import {
+  RECENT_ACTIVITIES_LIMIT,
+  RECENT_ACTIVITIES_MAX,
   getClearActivityFilterHref,
   getClearSearchHref
 } from './activityFilter'
@@ -30,6 +33,10 @@ interface Props {
   activityType?: string
   // The `?q=` words the list was narrowed by, if any.
   query?: string
+  /** How many activities the page asked for. */
+  limit: number
+  /** How many match in all. */
+  total: number
 }
 
 /**
@@ -45,7 +52,9 @@ export const RecentFitnessActivities: FC<Props> = ({
   currentActor,
   statuses,
   activityType,
-  query
+  query,
+  limit,
+  total
 }) => {
   const label = activityType ? formatActivityTypeLabel(activityType) : null
   const activeQuery = query?.trim() || undefined
@@ -184,6 +193,21 @@ export const RecentFitnessActivities: FC<Props> = ({
               className={RECENT_LIST_INSET_CLASS}
             />
           )}
+          {statuses.length > 0 && total > RECENT_ACTIVITIES_LIMIT ? (
+            <div className="flex flex-col items-center gap-2 py-1 text-xs text-muted-foreground">
+              {/* A live region of its own, so "15 of 49" is read out after a
+                  Show more, which leaves the scope above unchanged. */}
+              <p role="status" className="tabular-nums">
+                {`${statuses.length} of ${total}`}
+                <span className="sr-only"> activities</span>
+              </p>
+              {total <= limit ? null : limit < RECENT_ACTIVITIES_MAX ? (
+                <RecentActivitiesShowMore limit={limit} />
+              ) : (
+                <p>Search to find older activities.</p>
+              )}
+            </div>
+          ) : null}
         </>
       )}
     </section>

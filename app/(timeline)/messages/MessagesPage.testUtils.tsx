@@ -83,7 +83,9 @@ export const conversation = ({
   actorId: currentActor.id,
   conversationId: `conversation-${id}`,
   rootStatusId: `root-${id}`,
-  participantActorIds: [`https://example.com/users/${participantName}`],
+  participantActorIds: [
+    `https://example.com/users/${participantName.toLowerCase()}`
+  ],
   lastStatusId: `last-${id}`,
   lastStatus: status(`last-${id}`, `Last ${participantName}`),
   lastStatusCreatedAt: currentTime,
@@ -105,6 +107,7 @@ export const renderMessagesPage = (
   render(
     <MessagesPage
       host="example.com"
+      visitedHost="second.example"
       conversations={conversations}
       initialConversationId={initialConversationId}
       initialStatuses={initialStatuses}

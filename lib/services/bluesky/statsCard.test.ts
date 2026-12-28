@@ -114,6 +114,11 @@ describe('getStatsCardContent', () => {
       'Moving time',
       'Avg pace'
     ])
+    // Swimmers count per 100 m; the whole unit is drawn small.
+    expect(swim?.figures[2].parts).toEqual([
+      { text: '2:00' },
+      { text: '/100 m', unit: true }
+    ])
     expect(
       content(ride({ elevationGainMeters: undefined }))?.figures.map(
         (entry) => entry.label

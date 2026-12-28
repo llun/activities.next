@@ -11,6 +11,7 @@ import { selectInChunks } from '@/lib/database/kysely/inList'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import { getCompatibleTime } from '@/lib/database/utils/getCompatibleTime'
 import { Attachment } from '@/lib/types/domain/attachment'
+import { isRouteMapAttachment } from '@/lib/utils/routeMapAttachmentName'
 
 const parseStatusEditRevision = (
   row: Selectable<StatusHistory>
@@ -42,7 +43,13 @@ const parseStatusEditRevision = (
     summary: typeof content?.summary === 'string' ? content.summary : null,
     sensitive:
       typeof content?.sensitive === 'boolean' ? content.sensitive : null,
-    attachments: attachments.success ? attachments.data : null,
+    // A revision written before the writers left route maps out still has one,
+    // and this history is as public as the post.
+    attachments: attachments.success
+      ? attachments.data.filter(
+          (attachment) => !isRouteMapAttachment(attachment)
+        )
+      : null,
     pollOptions,
     // A NULL timestamp throws here (getCompatibleTime(null)).
     createdAt: getCompatibleTime(row.createdAt as number),

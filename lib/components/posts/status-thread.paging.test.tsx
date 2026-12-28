@@ -61,6 +61,11 @@ const buildReply = (parent: Status, name: string, minutes: number) =>
     createdAt: BASE_TIME + minutes * MINUTE
   })
 
+// The photo viewer's chunk is fetched at idle, which these tests never reach.
+vi.mock('@/lib/components/medias-modal/lazy-medias-modal', () => ({
+  MediasModal: () => null
+}))
+
 describe('StatusThread paging', () => {
   afterEach(() => cleanup())
 

@@ -3,6 +3,14 @@ import type { TrainingTrendDay } from '@/lib/fitness/trainingLoad'
 /** The Training page's range switch. */
 export const FITNESS_TRAINING_RANGES = ['90d', '6m', '1y'] as const
 export type FitnessTrainingRange = (typeof FITNESS_TRAINING_RANGES)[number]
+export const DEFAULT_FITNESS_TRAINING_RANGE: FitnessTrainingRange = '6m'
+
+/** The range an address asks for; the default for one there is not. */
+export const resolveFitnessTrainingRange = (
+  value: string | null
+): FitnessTrainingRange =>
+  FITNESS_TRAINING_RANGES.find((range) => range === value) ??
+  DEFAULT_FITNESS_TRAINING_RANGE
 
 /** Days each range shows, today included: 13, 26 and 52 whole weeks. */
 export const FITNESS_TRAINING_RANGE_DAYS: Record<FitnessTrainingRange, number> =

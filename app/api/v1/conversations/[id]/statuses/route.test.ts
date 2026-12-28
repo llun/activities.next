@@ -7,6 +7,7 @@ const mockCurrentActor = {
 }
 
 const mockDatabase = {
+  getDirectConversation: vi.fn(),
   getDirectConversationStatuses: vi.fn(),
   getActiveFiltersForActor: vi.fn().mockResolvedValue([]),
   getActiveServerFilters: vi.fn().mockResolvedValue([]),
@@ -66,6 +67,50 @@ describe('GET /api/v1/conversations/[id]/statuses', () => {
         .find((part) => part.includes(`rel="${rel}"`))!
         .match(/<([^>]+)>/)![1]
     ).searchParams.get(param)
+
+  const get = (headers?: Record<string, string>) =>
+    GET(
+      new NextRequest(
+        'https://llun.test/api/v1/conversations/7/statuses?format=activities_next',
+        { headers }
+      ),
+      { params: Promise.resolve({ id: '7' }) }
+    )
+
+  it("answers 404 for a conversation that is not the caller's, or hidden", async () => {
+    mockDatabase.getDirectConversationStatuses.mockResolvedValueOnce([])
+    mockDatabase.getDirectConversation.mockResolvedValueOnce(null)
+
+    const response = await get()
+
+    expect(response.status).toBe(404)
+    expect(mockDatabase.getDirectConversation).toHaveBeenCalledWith({
+      actorId: mockCurrentActor.id,
+      conversationId: '7'
+    })
+  })
+
+  it("answers an empty list for the caller's own empty conversation", async () => {
+    mockDatabase.getDirectConversationStatuses.mockResolvedValueOnce([])
+    mockDatabase.getDirectConversation.mockResolvedValueOnce({ id: '7' })
+
+    const response = await get()
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      statuses: [],
+      nextMaxStatusId: null
+    })
+  })
+
+  it('answers 409, reading nothing, when the page shows another profile', async () => {
+    const response = await get({
+      'Activities-Expected-Actor': 'https://llun.test/users/other'
+    })
+
+    expect(response.status).toBe(409)
+    expect(mockDatabase.getDirectConversationStatuses).not.toHaveBeenCalled()
+  })
 
   it('omits nextMaxStatusId when the final statuses page exactly matches the limit', async () => {
     mockDatabase.getDirectConversationStatuses.mockResolvedValueOnce([

@@ -1,3 +1,4 @@
+import { EXPECTED_ACTOR_MISMATCH_ERROR } from '@/lib/services/statuses/expectedActor'
 import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 
 // API errors use Mastodon's `{ error: 'message' }` shape (AGENTS.md -> API
@@ -76,6 +77,12 @@ export const DRAFT_LOCKED_NOTICE = 'Editing is locked until it is sent.'
 
 export const SESSION_EXPIRED_NOTICE =
   'Your session has expired. Sign in again, then press Post to retry.'
+
+/** A 409 saying this browser is now signed in as another profile. */
+export const isActorMismatchError = (error: unknown): boolean =>
+  error instanceof ApiRequestError &&
+  error.status === 409 &&
+  error.message === EXPECTED_ACTOR_MISMATCH_ERROR
 
 export const isSessionExpiredError = (error: unknown): boolean =>
   error instanceof ApiRequestError &&

@@ -14,7 +14,6 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import {
   getPeopleToFollow,
   getRelationships,
-  getTrendingLinks,
   getTrendingStatuses,
   getTrendingTags
 } from '@/lib/client'
@@ -30,19 +29,17 @@ vi.mock('next/navigation', () => ({
 }))
 
 // Keep the real client so the interactive post buttons resolve their (never
-// called at render) imports; only stub the three trends loaders.
+// called at render) imports; only stub the loaders.
 vi.mock('@/lib/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client')>()),
   getTrendingTags: vi.fn(),
   getTrendingStatuses: vi.fn(),
-  getTrendingLinks: vi.fn(),
   getPeopleToFollow: vi.fn(),
   getRelationships: vi.fn()
 }))
 
 const mockGetTrendingTags = getTrendingTags as jest.Mock
 const mockGetTrendingStatuses = getTrendingStatuses as jest.Mock
-const mockGetTrendingLinks = getTrendingLinks as jest.Mock
 const mockGetPeopleToFollow = getPeopleToFollow as jest.Mock
 const mockGetRelationships = getRelationships as jest.Mock
 const mockUseRouter = useRouter as jest.Mock
@@ -130,7 +127,6 @@ describe('ExplorePageClient', () => {
     mockReplace.mockReset()
     mockGetTrendingTags.mockReset().mockResolvedValue([])
     mockGetTrendingStatuses.mockReset().mockResolvedValue([])
-    mockGetTrendingLinks.mockReset().mockResolvedValue([])
     mockGetPeopleToFollow.mockReset().mockResolvedValue([])
     mockGetRelationships.mockReset().mockResolvedValue(new Map())
     Object.defineProperty(globalThis, 'ResizeObserver', {
@@ -244,20 +240,32 @@ describe('ExplorePageClient', () => {
     expect(mockGetTrendingTags).toHaveBeenCalledTimes(2)
   })
 
-  it('shows the news empty note when no links are trending', async () => {
+  it('opens an old ?tab=news address on the default Hashtags tab', async () => {
+    mockGetTrendingTags.mockResolvedValue([tag('gravel')])
+
     renderExplore('news', Date.now())
 
-    expect(
-      await screen.findByText('No trending links right now')
-    ).toBeInTheDocument()
-    expect(mockGetTrendingLinks).toHaveBeenCalledWith(20)
+    expect(await screen.findByText('#gravel')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Hashtags' })).toBeChecked()
+    expect(screen.queryByRole('radio', { name: 'News' })).toBeNull()
   })
 
-  it('offers the four sections as tabs with the current one chosen', async () => {
+  it('says the trends are from this server', async () => {
+    renderExplore(null, Date.now())
+
+    expect(
+      screen.getByText(
+        "What's popular on this server right now, and people to follow."
+      )
+    ).toBeInTheDocument()
+    await screen.findByText('Nothing is trending right now')
+  })
+
+  it('offers the three sections as tabs with the current one chosen', async () => {
     renderExplore('posts', Date.now())
 
     const group = screen.getByRole('radiogroup', { name: 'Explore sections' })
-    expect(within(group).getAllByRole('radio')).toHaveLength(4)
+    expect(within(group).getAllByRole('radio')).toHaveLength(3)
     expect(within(group).getByRole('radio', { name: 'Posts' })).toBeChecked()
     expect(
       within(group).getByRole('radio', { name: 'Hashtags' })
@@ -274,8 +282,8 @@ describe('ExplorePageClient', () => {
       scroll: false
     })
 
-    fireEvent.click(screen.getByRole('radio', { name: 'News' }))
-    expect(mockReplace).toHaveBeenLastCalledWith('/explore?tab=news', {
+    fireEvent.click(screen.getByRole('radio', { name: 'People' }))
+    expect(mockReplace).toHaveBeenLastCalledWith('/explore?tab=people', {
       scroll: false
     })
   })

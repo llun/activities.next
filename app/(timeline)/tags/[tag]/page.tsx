@@ -23,13 +23,16 @@ interface PageProps {
   params: Promise<{ tag: string }>
 }
 
+// The tag's feed (local public posts), on the domain the page was asked on.
+const getTagFeedUrl = async (tag: string): Promise<string> =>
+  `${buildBaseURL(headerHost(await headers()))}${getTagRssPath(tag)}`
+
 export const generateMetadata = async ({
   params
 }: PageProps): Promise<Metadata> => {
   const tag = getHashtagPageName((await params).tag)
   if (!tag) return { title: 'Not found' }
-  // The tag's feed (local public posts), on the domain the page was asked on.
-  const feedUrl = `${buildBaseURL(headerHost(await headers()))}${getTagRssPath(tag)}`
+  const feedUrl = await getTagFeedUrl(tag)
   return {
     title: `#${tag}`,
     alternates: {
@@ -84,6 +87,7 @@ const Page = async ({ params }: PageProps) => {
   return (
     <HashtagTimeline
       tag={tag}
+      feedUrl={await getTagFeedUrl(tag)}
       host={host}
       statuses={prepareStatusesForWeb(statuses, host).map((item) =>
         cleanJson(item)

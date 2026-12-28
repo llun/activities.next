@@ -40,6 +40,8 @@ const SUMMARY: FitnessTrainingSummary = {
 
 describe('TrainingView', () => {
   beforeEach(() => {
+    // The view keeps its filters here, and jsdom keeps it between tests.
+    window.history.replaceState(null, '', '/fitness')
     mockGet.mockReset()
     mockZone.mockReturnValue('Europe/Ljubljana')
   })
@@ -64,6 +66,34 @@ describe('TrainingView', () => {
     expect(screen.getByRole('link', { name: 'Zones' })).toHaveAttribute(
       'href',
       '/fitness/zones'
+    )
+  })
+
+  it('keeps the range in the address and opens the one it names', async () => {
+    mockGet.mockResolvedValue(SUMMARY)
+    window.history.replaceState(null, '', '/fitness/training?range=1y')
+    render(<TrainingView initialParams={{ range: '1y' }} />)
+
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenCalledWith('1y', 'Europe/Ljubljana')
+    )
+    expect(mockGet).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('radio', { name: '1 year' })).toBeChecked()
+
+    fireEvent.click(screen.getByRole('radio', { name: '90 days' }))
+    expect(window.location.search).toBe('?range=90d')
+    // The default needs no parameter.
+    fireEvent.click(screen.getByRole('radio', { name: '6 months' }))
+    expect(window.location.search).toBe('')
+  })
+
+  it('shows six months for a range there is not', async () => {
+    mockGet.mockResolvedValue(SUMMARY)
+    window.history.replaceState(null, '', '/fitness/training?range=5y')
+    render(<TrainingView initialParams={{ range: '5y' }} />)
+
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenCalledWith('6m', 'Europe/Ljubljana')
     )
   })
 

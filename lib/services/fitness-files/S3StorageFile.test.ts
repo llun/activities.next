@@ -16,6 +16,7 @@ import {
   OVER_LONG_FITNESS_FILE_NAME_TRUNCATED,
   STORED_FITNESS_FILE_NAME_CASES
 } from '@/lib/services/fitness-files/testUtils'
+import { watchPresignedUpload } from '@/lib/services/storage/unusedUploads'
 import { FitnessFile } from '@/lib/types/database/fitnessFile'
 import { Actor } from '@/lib/types/domain/actor'
 import { logger } from '@/lib/utils/logger'
@@ -41,6 +42,10 @@ vi.mock('@aws-sdk/client-s3', () => {
 
 vi.mock('@aws-sdk/s3-request-presigner', () => ({
   getSignedUrl: vi.fn().mockResolvedValue('https://bucket.example.com/signed')
+}))
+
+vi.mock('@/lib/services/storage/unusedUploads', () => ({
+  watchPresignedUpload: vi.fn()
 }))
 
 describe('S3FitnessStorage presigned upload verification', () => {
@@ -579,6 +584,14 @@ describe('S3FitnessStorage uploads', () => {
         description: 'Strava export',
         importBatchId: 'batch-9'
       })
+      expect(watchPresignedUpload).toHaveBeenCalledExactlyOnceWith(
+        {
+          storage: 'fitness',
+          id: 'fitness-file-1',
+          path: put.Key!.replace('fitness/', '')
+        },
+        3600
+      )
     })
 
     // The archive is always a ZIP: the type the client declares is ignored, so

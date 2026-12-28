@@ -273,6 +273,13 @@ export const StatusNote = StatusBase.extend({
   // Stored in the content JSON blob, not a column. Optional so existing
   // status literals and statuses that predate the marker remain valid.
   createdWhileMoved: z.boolean().optional(),
+  // True on a fitness file's post and on an imported one until it first leaves
+  // this server, see clearCreatedUnsent. Stored like `createdWhileMoved`; a
+  // status from before the marker does not have it.
+  createdUnsent: z.boolean().optional(),
+  // True from before a job changes the route map until an Update is queued,
+  // see sendRouteMapUpdate. Stored like `createdWhileMoved`.
+  routeMapUpdateOwed: z.boolean().optional(),
   // The owner's cross-post of this status to their linked Bluesky account.
   // Hydrated only for the status's own author (never for other viewers), so
   // the web app can show its state. Optional/nullable so existing status

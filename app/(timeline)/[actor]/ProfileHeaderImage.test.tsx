@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react'
 
 import { ProfileHeaderImage } from './ProfileHeaderImage'
 
-vi.mock('@/lib/components/medias-modal/medias-modal', () => ({
+vi.mock('@/lib/components/medias-modal/lazy-medias-modal', () => ({
   MediasModal: () => null
 }))
 

@@ -67,7 +67,8 @@ vi.mock('@/lib/services/auth/getSession', () => ({
 }))
 
 vi.mock('@/app/(timeline)/[actor]/(profile)/profileFeed', () => ({
-  getProfileFeedUrl: vi.fn(async () => null)
+  getProfileFeedUrl: vi.fn(async () => null),
+  getProfileFitnessFeedUrl: vi.fn(async () => null)
 }))
 
 describe('local profile page link previews (generateMetadata)', () => {

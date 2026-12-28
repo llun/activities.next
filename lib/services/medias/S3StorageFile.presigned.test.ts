@@ -18,6 +18,7 @@ import {
   createPresignedFixtures
 } from '@/lib/services/medias/S3StorageFile.helpers'
 import { MediaValidationError } from '@/lib/services/medias/errors'
+import { watchPresignedUpload } from '@/lib/services/storage/unusedUploads'
 
 vi.mock('@aws-sdk/client-s3', () => {
   const makeCommand = (name: string) =>
@@ -59,6 +60,10 @@ vi.mock('@/lib/services/contentChecks/checkUploads', () => ({
 const mockGetConfig = vi.fn().mockReturnValue({})
 vi.mock('@/lib/config', () => ({
   getConfig: () => mockGetConfig()
+}))
+
+vi.mock('@/lib/services/storage/unusedUploads', () => ({
+  watchPresignedUpload: vi.fn()
 }))
 
 describe('S3FileStorage presigned uploads', () => {
@@ -124,6 +129,14 @@ describe('S3FileStorage presigned uploads', () => {
     expect(getSignedUrl).toHaveBeenCalledTimes(1)
     const presignOptions = (getSignedUrl as jest.Mock).mock.calls[0][2]
     expect(presignOptions.expiresIn).toBe(600)
+    expect(watchPresignedUpload).toHaveBeenCalledExactlyOnceWith(
+      {
+        storage: 'media',
+        id: result!.saveFileOutput.id,
+        path: vi.mocked(PutObjectCommand).mock.calls[0][0].Key
+      },
+      600
+    )
     expect(presignOptions.unhoistableHeaders.has('x-amz-checksum-sha1')).toBe(
       true
     )

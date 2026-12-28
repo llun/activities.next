@@ -72,7 +72,8 @@ describe('sendQuoteRequestJob', () => {
       actorId: ACTOR1_ID,
       text: 'quoting a remote note',
       to: [ACTIVITY_STREAM_PUBLIC],
-      cc: []
+      cc: [],
+      createdUnsent: true
     })
     return id
   }
@@ -126,6 +127,10 @@ describe('sendQuoteRequestJob', () => {
     await runJob(jobData(statusId))
 
     expect(sendQuoteRequest).toHaveBeenCalledTimes(1)
+    // The quoted server has the whole note now.
+    expect(
+      await database.getStatus({ statusId, withReplies: false })
+    ).not.toHaveProperty('createdUnsent')
     const params = vi.mocked(sendQuoteRequest).mock.calls[0][0]
     expect(params).toMatchObject({
       inbox: `${REMOTE_AUTHOR_ID}/inbox`,
@@ -285,6 +290,29 @@ describe('sendQuoteRequestJob', () => {
     await runJob(jobData(pollId))
 
     expect(sendQuoteRequest).not.toHaveBeenCalled()
+  })
+
+  it('sends the route map added while it looked up the quoted author', async () => {
+    const statusId = await seedQuotingStatus()
+    makeQuotedAuthorResolvable()
+    vi.mocked(getActorPerson).mockImplementationOnce(async () => {
+      await database.createAttachment({
+        actorId: ACTOR1_ID,
+        statusId,
+        mediaType: 'image/webp',
+        url: 'https://llun.test/map.webp',
+        isRouteMap: true
+      })
+      return { inbox: `${REMOTE_AUTHOR_ID}/inbox` } as never
+    })
+
+    await runJob(jobData(statusId))
+
+    const { instrument } = vi.mocked(sendQuoteRequest).mock.calls[0][0]
+    expect(JSON.stringify(instrument)).toContain('https://llun.test/map.webp')
+    expect(
+      await database.getStatus({ statusId, withReplies: false })
+    ).not.toHaveProperty('routeMapUpdateOwed')
   })
 
   it('rejects a payload missing the quoted status id', async () => {

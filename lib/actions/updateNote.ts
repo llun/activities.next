@@ -10,6 +10,7 @@ import { isPubliclyAddressed } from '@/lib/database/domains/status/status'
 import { Database } from '@/lib/database/types'
 import { SEND_UPDATE_NOTE_JOB_NAME } from '@/lib/jobs/names'
 import { enqueueBlueskyPostEdit } from '@/lib/services/bluesky/postEdit'
+import { assertMediaPassed } from '@/lib/services/contentChecks/checkMedia'
 import { persistDetectedLanguage } from '@/lib/services/language-detection'
 import { syncStatusLinkPreview } from '@/lib/services/link-previews/syncStatusLinkPreview'
 import { withAttachmentMediaMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
@@ -17,6 +18,7 @@ import { notifyQuotedStatusUpdate } from '@/lib/services/notifications/notifyQuo
 import { notifyStatusUpdate } from '@/lib/services/notifications/notifyStatusUpdate'
 import { getQueue } from '@/lib/services/queue'
 import { syncHashtagCounters } from '@/lib/services/statuses/hashtagCounters'
+import { toCanonicalMediaId } from '@/lib/services/statuses/mediaIds'
 import { addStatusToTimelines } from '@/lib/services/timelines'
 import { Mention } from '@/lib/types/activitypub'
 import { Actor } from '@/lib/types/domain/actor'
@@ -41,6 +43,8 @@ interface UpdateNoteFromUserInput {
   language?: string | null
   publish?: boolean
   status?: StatusNote
+  // Its content was checked, so it may only show files that passed.
+  requiresPassedMedia?: boolean
   database: Database
 }
 
@@ -55,6 +59,29 @@ const mentionNamesInText = (text: string): Set<string> =>
     })
   )
 
+/** `assertMediaPassed` for the attachments an edit gives a post. */
+export const assertEditedMediaPassed = (
+  database: Database,
+  status: StatusNote,
+  attachments: Awaited<ReturnType<typeof withAttachmentMediaMetadata>>,
+  { sensitive }: { sensitive?: boolean }
+): Promise<void> => {
+  const routeMaps = new Set(
+    status.attachments.flatMap(({ mediaId, isRouteMap }) =>
+      isRouteMap && mediaId ? [toCanonicalMediaId(String(mediaId))] : []
+    )
+  )
+  return assertMediaPassed(
+    database,
+    attachments.map((attachment) => ({
+      ...attachment,
+      mediaId: attachment.id,
+      isRouteMap: routeMaps.has(toCanonicalMediaId(attachment.id))
+    })),
+    { sensitive: sensitive ?? status.sensitive ?? false }
+  )
+}
+
 export const updateNoteFromUserInput = async ({
   statusId,
   currentActor,
@@ -65,6 +92,7 @@ export const updateNoteFromUserInput = async ({
   language,
   publish = true,
   status: preloadedStatus,
+  requiresPassedMedia = false,
   database
 }: UpdateNoteFromUserInput) =>
   withSpan('actions', 'updateNoteFromUser', { statusId }, async () => {
@@ -96,6 +124,12 @@ export const updateNoteFromUserInput = async ({
             attachments,
             existingAttachments: status.attachments
           })
+
+    if (requiresPassedMedia && resolvedAttachments) {
+      await assertEditedMediaPassed(database, status, resolvedAttachments, {
+        sensitive
+      })
+    }
 
     let updatedStatus = await database.updateNote({
       statusId,

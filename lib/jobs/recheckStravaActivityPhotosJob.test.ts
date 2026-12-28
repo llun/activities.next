@@ -19,6 +19,7 @@ import {
   mockGetStravaActivity,
   mockGetStravaActivityPhotos,
   mockGetValidStravaAccessToken,
+  mockSaveMedia,
   resetStravaImportMocks
 } from './importStravaActivityJob.testUtils'
 
@@ -129,9 +130,10 @@ describe('recheckStravaActivityPhotosJob', () => {
     expect(database.createAttachment).toHaveBeenCalledWith(
       expect.objectContaining({
         statusId: 'status-1',
-        name: 'Strava photo p2'
+        name: 'Morning Run'
       })
     )
+    expect(mockSaveMedia.mock.calls[0][2].file.name).toBe('strava-123-p2.jpg')
     expect(publishedMessages(SEND_UPDATE_NOTE_JOB_NAME)).toEqual([
       expect.objectContaining({
         data: { actorId: 'actor-1', statusId: 'status-1' }
@@ -155,8 +157,9 @@ describe('recheckStravaActivityPhotosJob', () => {
 
     expect(database.createAttachment).toHaveBeenCalledTimes(1)
     expect(database.createAttachment).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Strava photo p4' })
+      expect.objectContaining({ name: 'Morning Run' })
     )
+    expect(mockSaveMedia.mock.calls[0][2].file.name).toBe('strava-123-p4.jpg')
     // The cap is spent, so there is nothing left to look for.
     expect(
       publishedMessages(RECHECK_STRAVA_ACTIVITY_PHOTOS_JOB_NAME)

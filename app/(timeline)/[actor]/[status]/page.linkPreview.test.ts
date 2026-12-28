@@ -230,8 +230,8 @@ describe('local status page link previews (generateMetadata)', () => {
       alt: 'Orange sunrise over mountains'
     }
 
-    // The page's own <title> is not part of the card and stays as it was.
-    expect(metadata.title).toBe(`@${seedActor1.username}@${LOCAL_DOMAIN} post`)
+    // The page's own <title> is not part of the card.
+    expect(metadata.title).toBe('Alice Runner: Morning sunrise over the ridge')
     expect(metadata.description).toBe('Morning sunrise over the ridge')
     expect(metadata.openGraph).toMatchObject({
       type: 'article',
@@ -944,6 +944,223 @@ describe('local status page link previews (generateMetadata)', () => {
         }
       })
     }
+  })
+
+  describe('page title', () => {
+    const actorHandle = `@${seedActor1.username}@${LOCAL_DOMAIN}`
+    const neutralTitle = `${actorHandle} post`
+    const getTitle = async (actor: string, status: string) =>
+      (await generateMetadata({ params: Promise.resolve({ actor, status }) }))
+        .title
+
+    it.each([
+      {
+        description: 'an unlisted post by its words',
+        post: {
+          text: 'Quiet lap',
+          to: [`${ACTOR1_ID}/followers`],
+          cc: [ACTIVITY_STREAM_PUBLIC]
+        },
+        title: 'Alice Runner: Quiet lap'
+      },
+      {
+        description: 'a post behind a content warning by the warning alone',
+        post: { text: 'The killer is known', summary: 'Film ending' },
+        title: 'Alice Runner: Film ending'
+      },
+      {
+        description: 'a sensitive post neutrally',
+        post: { text: 'Words not to show', sensitive: true },
+        title: neutralTitle
+      },
+      {
+        description: 'a followers-only post neutrally',
+        post: { text: 'Secret words', to: [`${ACTOR1_ID}/followers`] },
+        title: neutralTitle
+      },
+      {
+        description: 'a direct post neutrally',
+        post: { text: 'Secret words', to: [ACTOR2_ID] },
+        title: neutralTitle
+      }
+    ])('titles $description', async ({ post, title }) => {
+      const { note } = await createLocalNote(post)
+      expect(await getTitle(actorHandle, note.publicId!)).toBe(title)
+    })
+
+    describe('of a remote post', () => {
+      const remoteActor = `@${EXTERNAL_ACTOR1.split('/').pop()}@${new URL(EXTERNAL_ACTOR1).host}`
+      const createRemoteNote = async (options: {
+        text: string
+        summary?: string
+        sensitive?: boolean
+        to?: string[]
+      }) => {
+        const slug = nextId('remote-title')
+        const note = await database.createNote({
+          id: `${EXTERNAL_ACTOR1}/statuses/${slug}`,
+          url: `https://somewhere.test/@test1/${slug}`,
+          actorId: EXTERNAL_ACTOR1,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          ...options
+        })
+        return note.publicId!
+      }
+
+      it('is its author and first words', async () => {
+        const status = await createRemoteNote({
+          text: '<p>Hi <span class="h-card"><a href="https://a.test/@sam">@<span>sam</span></a></span>, a note</p>'
+        })
+        expect(await getTitle(remoteActor, status)).toMatch(
+          /: Hi @sam, a note$/
+        )
+      })
+
+      const getTags = async (actor: string, status: string) => {
+        const { title, description } = await generateMetadata({
+          params: Promise.resolve({ actor, status })
+        })
+        return { title, description }
+      }
+      const neutralTags = (actor: string) => ({
+        title: `${actor} post`,
+        description: `View ${actor}'s post on Acme Social`
+      })
+
+      it.each([
+        { description: 'sensitive', options: { sensitive: true } },
+        {
+          description: 'followers-only',
+          options: { to: [`${EXTERNAL_ACTOR1}/followers`] }
+        }
+      ])('stays neutral for a $description one', async ({ options }) => {
+        const status = await createRemoteNote({ text: 'Hidden', ...options })
+        expect(await getTags(remoteActor, status)).toEqual(
+          neutralTags(remoteActor)
+        )
+      })
+
+      it('says the content warning alone of a sensitive one', async () => {
+        const status = await createRemoteNote({
+          text: 'The ending',
+          summary: 'Film talk',
+          sensitive: true
+        })
+        const tags = await getTags(remoteActor, status)
+        expect(tags.title).toMatch(/: Film talk$/)
+        expect(tags.description).toBe('Film talk')
+      })
+
+      it('stays neutral for one a server filter hides', async () => {
+        const filter = await database.createServerFilter({
+          title: 'Block remoteword',
+          context: ['public', 'thread'],
+          filterAction: 'hide',
+          expiresAt: null,
+          keywords: [{ keyword: 'remoteblockedword', wholeWord: true }]
+        })
+        const status = await createRemoteNote({ text: 'A remoteblockedword' })
+        const tags = await getTags(remoteActor, status)
+        await database.deleteServerFilter({ id: filter.id })
+        expect(tags).toEqual(neutralTags(remoteActor))
+      })
+
+      it.each([
+        {
+          description: 'suspended',
+          set: (on: boolean) =>
+            database.setActorSuspended({
+              actorId: EXTERNAL_ACTOR1,
+              suspended: on
+            })
+        },
+        {
+          description: 'sensitized',
+          set: (on: boolean) =>
+            database.setActorSensitized({
+              actorId: EXTERNAL_ACTOR1,
+              sensitized: on
+            })
+        }
+      ])('stays neutral for a $description author', async ({ set }) => {
+        const status = await createRemoteNote({ text: 'Words not to show' })
+        await set(true)
+        const tags = await getTags(remoteActor, status)
+        await set(false)
+        expect(tags).toEqual(neutralTags(remoteActor))
+        expect((await getTags(remoteActor, status)).description).toBe(
+          'Words not to show'
+        )
+      })
+
+      const setDisabled = async (actorId: string, disabled: boolean) => {
+        const actor = await database.getActorFromId({ id: actorId })
+        await database.setAccountDisabled({
+          accountId: actor!.account!.id,
+          disabled
+        })
+      }
+      const createBoost = async (actorId: string, originalStatusId: string) => {
+        const boost = await database.createAnnounce({
+          id: `${actorId}/statuses/${nextId('boost')}`,
+          actorId,
+          to: [ACTIVITY_STREAM_PUBLIC],
+          cc: [],
+          originalStatusId
+        })
+        return boost!.publicId!
+      }
+
+      it('stays neutral for its boost of a post by a disabled local author', async () => {
+        const { note } = await createLocalNote({ text: 'Boosted words' })
+        const boost = await createBoost(EXTERNAL_ACTOR1, note.id)
+        await setDisabled(ACTOR1_ID, true)
+        const tags = await getTags(remoteActor, boost)
+        const { robots, alternates } = await generateMetadata({
+          params: Promise.resolve({ actor: remoteActor, status: boost })
+        })
+        await setDisabled(ACTOR1_ID, false)
+        expect(tags).toEqual(neutralTags(remoteActor))
+        expect(robots).toEqual({ index: false, follow: false })
+        expect(alternates?.canonical).toBeUndefined()
+        expect(await getTags(remoteActor, boost)).toEqual({
+          title: 'Alice Runner: Boosted words',
+          description: 'Boosted words'
+        })
+      })
+
+      it('stays neutral for a boost by a suspended remote account', async () => {
+        const { note } = await createLocalNote({ text: 'Boosted words' })
+        const boost = await createBoost(EXTERNAL_ACTOR1, note.id)
+        await database.setActorSuspended({
+          actorId: EXTERNAL_ACTOR1,
+          suspended: true
+        })
+        const tags = await getTags(remoteActor, boost)
+        await database.setActorSuspended({
+          actorId: EXTERNAL_ACTOR1,
+          suspended: false
+        })
+        expect(tags).toEqual(neutralTags(remoteActor))
+        expect((await getTags(remoteActor, boost)).description).toBe(
+          'Boosted words'
+        )
+      })
+
+      it('stays neutral for a boost of it by a disabled local account', async () => {
+        const slug = await createRemoteNote({ text: 'Remote words' })
+        const note = await database.getStatusFromPublicId({ publicId: slug })
+        const boost = await createBoost(ACTOR1_ID, note!.id)
+        await setDisabled(ACTOR1_ID, true)
+        const tags = await getTags(actorHandle, boost)
+        await setDisabled(ACTOR1_ID, false)
+        expect(tags).toEqual(neutralTags(actorHandle))
+        expect((await getTags(actorHandle, boost)).description).toBe(
+          'Remote words'
+        )
+      })
+    })
   })
 
   it('does not add OG or Twitter cards for remote posts', async () => {

@@ -6,6 +6,7 @@ import {
 } from '@/lib/services/guards/OnlyLocalUserGuard'
 import { AppRouterParams } from '@/lib/services/guards/types'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import { getMention } from '@/lib/types/domain/actor'
 import { StatusNote, StatusPoll, StatusType } from '@/lib/types/domain/status'
 import {
@@ -62,6 +63,12 @@ export const GET = traceApiRoute(
       req.headers.get('accept')
     )
     if (contentType) {
+      await clearCreatedUnsent(database, [
+        status,
+        ...(statusWithPublicReplies.type === StatusType.enum.Announce
+          ? []
+          : statusWithPublicReplies.replies)
+      ])
       return activityPubResponse({
         req,
         // The note context, not the bare AS2 url: toActivityPubObject emits

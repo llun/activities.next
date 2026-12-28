@@ -416,7 +416,10 @@ describe('content checks of posts', () => {
     const [{ state, statusId }] = await heldPosts()
     expect(state).toBe('published')
     const [recheck] = jobs(RECHECK_POST_JOB_NAME)
-    expect(recheck).toMatchObject({ data: { statusId, attempt: 0 } })
+    expect(recheck).toMatchObject({
+      data: { statusId, attempt: 1 },
+      delaySeconds: 3600
+    })
 
     await recheckPostJob(database, recheck)
     expect(jobs(RECHECK_POST_JOB_NAME)).toHaveLength(2)

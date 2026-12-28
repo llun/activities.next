@@ -161,9 +161,10 @@ const createDatabase = () => ({
   getFitnessFilesByActor: vi
     .fn()
     .mockResolvedValue([fitnessFile('https://example.com/users/me/s/1')]),
-  getStatus: vi
+  countFitnessFilesByActor: vi.fn().mockResolvedValue(1),
+  getStatusesByIds: vi
     .fn()
-    .mockResolvedValue(status('https://example.com/users/me/s/1')),
+    .mockResolvedValue([status('https://example.com/users/me/s/1')]),
   getFitnessActivityTimeBounds: vi
     .fn()
     .mockResolvedValue({ earliest: EARLIEST_ACTIVITY_TIME }),
@@ -201,7 +202,8 @@ describe('fitness page', () => {
       actorId: currentActor.id,
       limit: 5,
       processingStatus: 'completed',
-      isPrimary: true
+      isPrimary: true,
+      hasStatus: true
     })
     expect(
       activityTypeArgumentOf(database.getFitnessFilesByActor.mock.calls[0][0])
@@ -230,6 +232,7 @@ describe('fitness page', () => {
       limit: 5,
       processingStatus: 'completed',
       isPrimary: true,
+      hasStatus: true,
       activityType: 'gravel_ride'
     })
     expect(
@@ -258,6 +261,7 @@ describe('fitness page', () => {
       limit: 5,
       processingStatus: 'completed',
       isPrimary: true,
+      hasStatus: true,
       query: 'gravel loop'
     })
     expect(
@@ -267,6 +271,50 @@ describe('fitness page', () => {
     expect(
       findElementByType(element, ActorFitnessDashboard)?.props
     ).toMatchObject({ activityQuery: 'gravel loop' })
+  })
+
+  it('shows as many as ?show= asks for, out of every activity that matches', async () => {
+    const database = createDatabase()
+    const ids = Array.from({ length: 15 }, (_, i) => `https://example.com/${i}`)
+    database.getFitnessFilesByActor.mockResolvedValue(ids.map(fitnessFile))
+    database.countFitnessFilesByActor.mockResolvedValue(49)
+    mockGetDatabase.mockReturnValue(database)
+
+    const element = await Page({
+      searchParams: Promise.resolve({ show: '15', activity: 'run' })
+    })
+
+    const filters = {
+      actorId: currentActor.id,
+      processingStatus: 'completed',
+      isPrimary: true,
+      hasStatus: true,
+      activityType: 'run'
+    }
+    expect(database.getFitnessFilesByActor).toHaveBeenCalledWith({
+      ...filters,
+      limit: 15
+    })
+    expect(database.countFitnessFilesByActor).toHaveBeenCalledWith(filters)
+    expect(database.getStatusesByIds).toHaveBeenCalledWith({
+      statusIds: ids,
+      currentActorId: currentActor.id
+    })
+    expect(
+      findElementByType(element, RecentFitnessActivities)?.props
+    ).toMatchObject({ limit: 15, total: 49 })
+  })
+
+  it('counts nothing when the page already holds every activity', async () => {
+    const database = createDatabase()
+    mockGetDatabase.mockReturnValue(database)
+
+    const element = await Page({ searchParams: Promise.resolve({}) })
+
+    expect(database.countFitnessFilesByActor).not.toHaveBeenCalled()
+    expect(
+      findElementByType(element, RecentFitnessActivities)?.props
+    ).toMatchObject({ limit: 5, total: 1 })
   })
 
   it('leaves the search off the query for a blank ?q=', async () => {

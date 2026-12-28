@@ -6,7 +6,9 @@ import sharp from 'sharp'
 import { getConfig } from '@/lib/config'
 import { MediaStorageType } from '@/lib/config/mediaStorage'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { isImportAllowed } from '@/lib/services/contentChecks/isImportAllowed'
 import { LocalFileStorage } from '@/lib/services/medias/localFile'
+import type { StravaActivity } from '@/lib/services/strava/activity'
 import { attachStravaPhotosToStatus } from '@/lib/services/strava/attachStravaPhotos'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
@@ -207,5 +209,154 @@ describe('attachStravaPhotosToStatus image storage format', () => {
     )
     expect((await sharp(diskBytes2).metadata()).format).toBe('png')
     expect(row2?.original.bytes).toBe(diskBytes2.length)
+  })
+
+  const newStatus = (key: string) =>
+    database.createNote({
+      id: `${actor.id}/statuses/${key}`,
+      url: `${actor.id}/statuses/${key}`,
+      actorId: actor.id,
+      to: ['https://www.w3.org/ns/activitystreams#Public'],
+      cc: [],
+      text: 'Ride with photos'
+    })
+
+  const attach = async (
+    statusId: string,
+    stravaActivityId: string,
+    photos: { id?: string; url: string }[],
+    activity: Partial<StravaActivity> = {}
+  ) => {
+    const jpeg = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: '#3366cc' }
+    })
+      .jpeg()
+      .toBuffer()
+    vi.mocked(safeImageFetch).mockImplementation(
+      async () =>
+        new Response(new Uint8Array(jpeg), {
+          status: 200,
+          headers: { 'content-type': 'image/jpeg' }
+        })
+    )
+    mockGetStravaActivityPhotos.mockResolvedValueOnce(photos)
+    return attachStravaPhotosToStatus({
+      database,
+      actor,
+      actorId: actor.id,
+      statusId,
+      stravaActivityId,
+      accessToken: 'token',
+      activity: { id: Number(stravaActivityId), ...activity }
+    })
+  }
+
+  it('describes photos with the activity’s name, or its sport without one', async () => {
+    const photo = { id: 'p1', url: 'https://strava.example/p1.jpg' }
+    const named = await newStatus('strava-photo-named')
+    await attach(named.id, '501', [photo], { name: ' Evening loop ' })
+    const [attachment] = await database.getAttachments({ statusId: named.id })
+    expect(attachment.name).toBe('Evening loop')
+    const media = await database.getMediaByIdForAccount({
+      mediaId: attachment.mediaId!,
+      accountId: actor.account!.id
+    })
+    expect(media?.description).toBe('Evening loop')
+
+    const unnamed = await newStatus('strava-photo-unnamed')
+    await attach(unnamed.id, '502', [photo], { name: ' ', sport_type: 'Run' })
+    expect(
+      (await database.getAttachments({ statusId: unnamed.id }))[0].name
+    ).toBe('Photo from a run')
+  })
+
+  it.each([
+    ['refuses', async () => false],
+    ['fails on', async () => Promise.reject(new Error('down'))]
+  ])(
+    'leaves out a name the content check %s, asking once',
+    async (key, answer) => {
+      const status = await newStatus(`strava-photo-name-${key}`)
+      vi.mocked(isImportAllowed).mockImplementation(
+        async (_database, _actor, _visibility, { texts }) =>
+          texts.length === 0 || answer()
+      )
+      try {
+        await attach(
+          status.id,
+          '505',
+          [
+            { id: 'p1', url: 'https://strava.example/p1.jpg' },
+            { id: 'p2', url: 'https://strava.example/p2.jpg' }
+          ],
+          { name: 'A refused name', sport_type: 'Run' }
+        )
+        expect(
+          vi
+            .mocked(isImportAllowed)
+            .mock.calls.map(([, , , { texts }]) => texts)
+            .filter((texts) => texts.length > 0)
+        ).toEqual([['A refused name']])
+      } finally {
+        vi.mocked(isImportAllowed).mockResolvedValue(true)
+      }
+
+      const attachments = await database.getAttachments({ statusId: status.id })
+      expect(attachments.map(({ name }) => name)).toEqual([
+        'Photo from a run',
+        'Photo from a run'
+      ])
+      const medias = await database.getMediaByIdsForAccount({
+        mediaIds: attachments.map(({ mediaId }) => mediaId!),
+        accountId: actor.account!.id
+      })
+      expect(medias.map(({ description }) => description)).toEqual([
+        'Photo from a run',
+        'Photo from a run'
+      ])
+    }
+  )
+
+  it('never attaches a photo twice, whatever it is described as', async () => {
+    const status = await newStatus('strava-photo-again')
+    const photos = [
+      { id: 'p1', url: 'https://strava.example/p1.jpg' },
+      { id: undefined, url: 'https://strava.example/p2.jpg' }
+    ]
+    const first = await attach(status.id, '503', photos, { name: 'Loop' })
+    expect(first.attachedCount).toBe(2)
+
+    // The activity got another name on Strava since.
+    const again = await attach(status.id, '503', photos, { name: 'Hill loop' })
+    expect(again).toMatchObject({ attachedCount: 0, seenPhotoIds: ['p1'] })
+    expect(await database.getAttachments({ statusId: status.id })).toHaveLength(
+      2
+    )
+  })
+
+  it('recognises a photo stored under the old name', async () => {
+    const status = await newStatus('strava-photo-old-name')
+    // As old as an attachment gets: no media row to read a file name from.
+    await database.createAttachment({
+      actorId: actor.id,
+      statusId: status.id,
+      mediaType: 'image/jpeg',
+      url: 'https://llun.test/api/v1/files/old.jpg',
+      name: 'Strava photo p1'
+    })
+
+    const result = await attach(
+      status.id,
+      '504',
+      [
+        { id: 'p1', url: 'https://strava.example/p1.jpg' },
+        { id: 'p2', url: 'https://strava.example/p2.jpg' }
+      ],
+      { name: 'Loop' }
+    )
+    expect(result).toMatchObject({
+      attachedCount: 1,
+      seenPhotoIds: ['p1', 'p2']
+    })
   })
 })

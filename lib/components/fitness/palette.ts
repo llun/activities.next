@@ -133,3 +133,22 @@ export const COMPARE_FILE_COLOURS: readonly CompareFileColour[] = [
     letter: 'text-neutral-950'
   }
 ]
+
+/**
+ * The Training charts' series that no brand or status colour stands for:
+ * fatigue is the violet line beside the orange fitness one, a day's load is a
+ * neutral bar behind both, and walks are the blue between the orange rides and
+ * the green runs. Each clears 3:1 against the chart background in both themes
+ * (`TrainingCharts.contrast.test.ts` works it out).
+ */
+export const TRAINING_COLOURS = {
+  fatigue: {
+    stroke: 'stroke-violet-600 dark:stroke-violet-400',
+    bg: 'bg-violet-600 dark:bg-violet-400'
+  },
+  load: { fill: 'fill-neutral-500', bg: 'bg-neutral-500' },
+  walk: {
+    fill: 'fill-sky-600 dark:fill-sky-400',
+    bg: 'bg-sky-600 dark:bg-sky-400'
+  }
+}

@@ -14,6 +14,7 @@ import {
   withBookmarkChange
 } from '@/lib/components/posts/statusArray'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
+import { RssLink } from '@/lib/components/rss-link'
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -25,6 +26,8 @@ import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 
 interface HashtagTimelineProps {
   tag: string
+  /** The hashtag's RSS feed. */
+  feedUrl: string
   host: string
   statuses: Status[]
   nextMaxStatusId?: string | null
@@ -42,6 +45,7 @@ interface HashtagTimelineProps {
 
 export const HashtagTimeline: FC<HashtagTimelineProps> = ({
   tag,
+  feedUrl,
   host,
   statuses,
   nextMaxStatusId,
@@ -200,18 +204,21 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
             className="max-md:hidden"
             actionsInMobileBar
             actions={
-              currentActor ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={followed ? 'outline' : 'default'}
-                  aria-label={`${followed ? 'Unfollow' : 'Follow'} #${tag}`}
-                  aria-busy={isFollowPending || undefined}
-                  onClick={toggleFollow}
-                >
-                  {followed ? 'Unfollow' : 'Follow'}
-                </Button>
-              ) : undefined
+              <div className="flex items-center gap-2">
+                {currentActor ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={followed ? 'outline' : 'default'}
+                    aria-label={`${followed ? 'Unfollow' : 'Follow'} #${tag}`}
+                    aria-busy={isFollowPending || undefined}
+                    onClick={toggleFollow}
+                  >
+                    {followed ? 'Unfollow' : 'Follow'}
+                  </Button>
+                ) : null}
+                <RssLink href={feedUrl} size="icon-sm" />
+              </div>
             }
           />
           <p className="text-sm text-muted-foreground md:hidden">
@@ -226,12 +233,17 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
       ) : (
         // Logged out: no navigation provider, so no compact bar and no sticky
         // chrome; the heading sits in `PublicShell`'s column at every width.
-        <div>
-          <div className="flex items-center gap-2">
-            <Hash className="size-5 text-muted-foreground" />
-            <h1 className="text-xl font-semibold tracking-tight">{tag}</h1>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Hash className="size-5 shrink-0 text-muted-foreground" />
+              <h1 className="min-w-0 break-words text-xl font-semibold tracking-tight">
+                {tag}
+              </h1>
+            </div>
+            <p className="text-sm text-muted-foreground">{postCountLabel}</p>
           </div>
-          <p className="text-sm text-muted-foreground">{postCountLabel}</p>
+          <RssLink href={feedUrl} />
         </div>
       )}
 

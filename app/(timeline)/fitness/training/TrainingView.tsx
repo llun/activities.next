@@ -17,11 +17,18 @@ import { StatStrip } from '@/lib/components/surface/StatStrip'
 import { Button } from '@/lib/components/ui/button'
 import { formatDuration } from '@/lib/fitness/calendar/format'
 import {
+  DEFAULT_FITNESS_TRAINING_RANGE,
   type FitnessTrainingRange,
   type FitnessTrainingSummary,
+  resolveFitnessTrainingRange,
   trainingFormBand
 } from '@/lib/fitness/trainingSummary'
+import { useAddressParams } from '@/lib/hooks/useAddressParams'
 import { cn } from '@/lib/utils'
+import {
+  type AddressParams,
+  RANGE_ADDRESS_PARAMS
+} from '@/lib/utils/addressParams'
 
 import {
   FORM_BAND_LABEL,
@@ -142,9 +149,15 @@ const LoadNote: FC<{ count: number }> = ({ count }) => (
  * this week's load and hours, and the weekly hours by sport. The days are the
  * viewer's own, so it waits for the browser's zone before it loads.
  */
-export const TrainingView: FC = () => {
+export const TrainingView: FC<{ initialParams?: AddressParams<'range'> }> = ({
+  initialParams
+}) => {
   const timeZone = useViewerTimeZone()
-  const [range, setRange] = useState<FitnessTrainingRange>('6m')
+  const [params, setParams] = useAddressParams(
+    RANGE_ADDRESS_PARAMS,
+    initialParams
+  )
+  const range = resolveFitnessTrainingRange(params.range)
   const [summary, setSummary] = useState<FitnessTrainingSummary | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -186,7 +199,11 @@ export const TrainingView: FC = () => {
         aria-label="Training range"
         items={RANGE_ITEMS}
         value={range}
-        onValueChange={(value) => setRange(value as FitnessTrainingRange)}
+        onValueChange={(value) =>
+          setParams({
+            range: value === DEFAULT_FITNESS_TRAINING_RANGE ? null : value
+          })
+        }
       />
       {error ? (
         <Alert

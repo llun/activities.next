@@ -26,6 +26,7 @@ import {
 import { Switch } from '@/lib/components/ui/switch'
 import { isEmailNotificationOn } from '@/lib/services/notifications/notificationChannelDefaults'
 import { cn } from '@/lib/utils'
+import { needsHomeScreenForPush } from '@/lib/utils/needsHomeScreenForPush'
 import { urlBase64ToUint8Array } from '@/lib/utils/urlBase64ToUint8Array'
 
 interface NotificationTypeConfig {
@@ -51,6 +52,7 @@ interface Props {
 type PushState =
   | 'loading'
   | 'unsupported'
+  | 'needs_home_screen'
   | 'not_configured'
   | 'permission_denied'
   | 'disabled'
@@ -112,7 +114,16 @@ export const NotificationSettings: FC<Props> = ({
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      setPushState('unsupported')
+      if (!needsHomeScreenForPush()) {
+        setPushState('unsupported')
+        return
+      }
+      // The steps are worth taking only when this server sends push.
+      getVapidKey()
+        .then((vapidKey) =>
+          setPushState(vapidKey ? 'needs_home_screen' : 'not_configured')
+        )
+        .catch(() => setPushState('error'))
       return
     }
 
@@ -310,6 +321,24 @@ export const NotificationSettings: FC<Props> = ({
             tone="info"
             title="This browser can't receive push notifications."
           />
+        )}
+        {pushState === 'needs_home_screen' && (
+          <Alert
+            tone="info"
+            title="To get push notifications on this device, add this site to your Home Screen."
+          >
+            <ol className="mt-1 list-decimal space-y-1 pl-5">
+              <li>Tap Share in your browser.</li>
+              <li>
+                Choose Add to Home Screen. If you don&apos;t see it, open this
+                page in Safari first.
+              </li>
+              <li>Open the site from its new icon on your Home Screen.</li>
+              <li>
+                Come back to this page there and turn on Push notifications.
+              </li>
+            </ol>
+          </Alert>
         )}
         {pushState === 'permission_denied' && (
           <Alert tone="warning" title="Notification permission was denied.">

@@ -59,11 +59,14 @@ import {
   prepareStatusForWeb,
   prepareStatusesForWeb
 } from '@/lib/services/statuses/prepareWebStatuses'
+import { getStatusPageTitle } from '@/lib/services/statuses/statusPageTitle'
 import {
   buildLocalStatusPreviewMetadata,
   getAttachmentPreviewSourceUrl,
   getLocalAttachmentMediaPath,
   getPublicLocalStatusPreviewContext,
+  getServerFilterVerdictForPublicStatus,
+  isPublicLocalPreviewActor,
   selectPreviewAttachment
 } from '@/lib/services/statuses/statusPreview'
 import {
@@ -192,6 +195,59 @@ const getAuthorCanonicalUrl = (
   return `${getAuthorBaseUrl(actualStatus, baseUrl)}/${getActorMentionPathSegment(actualStatus.actor)}`
 }
 
+interface RemoteStatusPreview {
+  title: string | null
+  /** Whether the description may carry the post's text or content warning. */
+  showsText: boolean
+  /** The post may not be shown. */
+  isHidden: boolean
+}
+
+// What the tags may say of another server's public post, or of a boost across
+// servers, under the rules a local post's preview applies: nothing of a post a
+// server filter hides or whose author or booster may not be shown, and only the
+// content warning of a sensitive one. Fails closed: the neutral tags stay.
+const getRemoteStatusPreview = async (
+  database: NonNullable<ReturnType<typeof getDatabase>>,
+  status: Status,
+  host: string
+): Promise<RemoteStatusPreview> => {
+  const nothing = { title: null, showsText: false, isHidden: true }
+  const actualStatus = getOriginalStatus(status)
+  const isBoost = status.type === StatusType.enum.Announce
+  try {
+    const [author, booster, verdict] = await Promise.all([
+      database.getActorFromId({ id: actualStatus.actorId }),
+      isBoost ? database.getActorFromId({ id: status.actorId }) : null,
+      getServerFilterVerdictForPublicStatus(database, status)
+    ])
+    if (!author || author.suspendedAt || verdict.hidden) return nothing
+    if (actualStatus.isLocalActor && !isPublicLocalPreviewActor(author)) {
+      return nothing
+    }
+    if (isBoost && (!booster || booster.suspendedAt)) return nothing
+    if (isBoost && status.isLocalActor && !isPublicLocalPreviewActor(booster)) {
+      return nothing
+    }
+    const isSensitive =
+      Boolean(actualStatus.sensitive) ||
+      Boolean(author.sensitizedAt) ||
+      verdict.blurred
+    return {
+      title: getStatusPageTitle({
+        status: actualStatus,
+        author,
+        host,
+        isSensitive
+      }),
+      showsText: !isSensitive || Boolean(actualStatus.summary?.trim()),
+      isHidden: false
+    }
+  } catch {
+    return nothing
+  }
+}
+
 // The `fediverse:creator` meta of another server's boost of a post by a profile
 // this server hosts.
 const getBoostedCreatorMetadata = async (
@@ -236,7 +292,9 @@ export const generateMetadata = async ({
   )
 
   const siteName = getDomainDisplayName(identity)
-  const title = `${decodedActor} post`
+  // What every post says that not everyone may read. Only a public or unlisted
+  // one is titled with its author's name and first words, below.
+  let title = `${decodedActor} post`
   let description = `View ${decodedActor}'s post on ${siteName}`
   let canonicalUrl: string | undefined = isRemoteActorHandle
     ? undefined
@@ -290,6 +348,11 @@ export const generateMetadata = async ({
           resolved.status.isLocalActor && actualStatus?.isLocalActor
         )
 
+        const remotePreview = isLocalPost
+          ? null
+          : await getRemoteStatusPreview(database, resolved.status, baseHost)
+        title = remotePreview?.title ?? title
+
         if (isLocalPost) {
           const preview = await getPublicLocalStatusPreviewContext(
             database,
@@ -303,6 +366,13 @@ export const generateMetadata = async ({
             shouldNoIndex = true
           } else {
             creatorMetadata = getFediverseCreatorMetadata(preview.author)
+            title =
+              getStatusPageTitle({
+                status: preview.actualStatus,
+                author: preview.author,
+                host: baseHost || preview.author.domain,
+                isSensitive: preview.isSensitive
+              }) ?? title
             const resolvedCanonical = getCanonicalStatusUrl(
               preview.actualStatus,
               pageUrl,
@@ -382,6 +452,10 @@ export const generateMetadata = async ({
               avatarDescription
             })
           }
+        } else if (remotePreview?.isHidden && actualStatus?.isLocalActor) {
+          // Another server's boost of a post kept here: as a refused local one.
+          canonicalUrl = undefined
+          shouldNoIndex = true
         } else if (!isStatusStrictlyPublic(resolved.status)) {
           canonicalUrl = undefined
           shouldNoIndex = true
@@ -402,7 +476,10 @@ export const generateMetadata = async ({
           canonicalUrl = resolvedCanonical.canonicalUrl
           shouldNoIndex = resolvedCanonical.isRemote
 
-          if (actualStatus.type === StatusType.enum.Note) {
+          if (
+            remotePreview?.showsText &&
+            actualStatus.type === StatusType.enum.Note
+          ) {
             const text = actualStatus.summary || actualStatus.text
             if (text) {
               const cleanText = htmlToPlainText(text)

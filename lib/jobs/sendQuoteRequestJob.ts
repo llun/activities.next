@@ -8,6 +8,7 @@ import { SEND_QUOTE_REQUEST_JOB_NAME } from '@/lib/jobs/names'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
 import { JobHandle } from '@/lib/services/queue/type'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import { isBlueskyStatus } from '@/lib/types/domain/status'
 import { isSameActivityPubOrigin } from '@/lib/utils/activitypub'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -43,10 +44,7 @@ export const sendQuoteRequestJob: JobHandle = createJobHandle(
       }
       const signingActor = await getFederationSigningActor(database, actor)
 
-      const instrument = getNoteFromStatus(status)
-      if (!instrument || instrument.type !== 'Note') {
-        return
-      }
+      if (getNoteFromStatus(status)?.type !== 'Note') return
 
       // Resolve the quoted author: prefer a locally cached copy of the quoted
       // status, otherwise dereference the note itself.
@@ -84,6 +82,13 @@ export const sendQuoteRequestJob: JobHandle = createJobHandle(
       })
       const inbox = person?.inbox ?? `${quotedAuthorId}/inbox`
 
+      // Read again: the lookups above take a while, and the post's route map can
+      // be added meanwhile.
+      const current = await database.getStatus({ statusId, withReplies: false })
+      const instrument = current && getNoteFromStatus(current)
+      if (!instrument || instrument.type !== 'Note') return
+
+      await clearCreatedUnsent(database, [current])
       await sendQuoteRequest({
         currentActor: actor,
         inbox,

@@ -12,6 +12,14 @@
 
 const ACTIVITY_FILTER_PARAM = 'activity'
 const SEARCH_QUERY_PARAM = 'q'
+const SHOW_PARAM = 'show'
+
+/** How many recent activities the overview starts with. */
+export const RECENT_ACTIVITIES_LIMIT = 5
+/** How many more each "Show more" adds. */
+const RECENT_ACTIVITIES_STEP = 10
+/** The most one page loads; older activities are found by sport or search. */
+export const RECENT_ACTIVITIES_MAX = 100
 
 const FITNESS_OVERVIEW_PATH = '/fitness'
 
@@ -84,12 +92,41 @@ export const getActivityFilterHref = (
     : FITNESS_OVERVIEW_PATH
 }
 
+/**
+ * How many recent activities `?show=` asks for: a whole number between the
+ * first step and the most a page loads, or the first step for anything else.
+ */
+export const readRecentLimitParam = (
+  params: Record<string, string | string[] | undefined>
+): number => {
+  const value = params[SHOW_PARAM]
+  const requested = Array.isArray(value) ? value[0] : value
+  if (!requested || !/^\d{1,6}$/.test(requested)) return RECENT_ACTIVITIES_LIMIT
+  return Math.min(
+    Math.max(Number(requested), RECENT_ACTIVITIES_LIMIT),
+    RECENT_ACTIVITIES_MAX
+  )
+}
+
+/** The overview address showing one more step than `limit` activities. */
+export const getShowMoreHref = (
+  currentParams: { toString(): string },
+  limit: number
+): string => {
+  const params = new URLSearchParams(currentParams.toString())
+  params.set(
+    SHOW_PARAM,
+    `${Math.min(limit + RECENT_ACTIVITIES_STEP, RECENT_ACTIVITIES_MAX)}`
+  )
+  return `${FITNESS_OVERVIEW_PATH}?${params.toString()}`
+}
+
 /** Where the chip beside "Recent activities" goes: the unfiltered overview. */
 export const CLEAR_ACTIVITY_FILTER_HREF = FITNESS_OVERVIEW_PATH
 
 /**
  * The fitness overview address with `?q=` updated, preserving `?activity=` and
- * any other active search params.
+ * any other active search params but `?show=`: new results start from the top.
  */
 export const getFitnessSearchHref = (
   currentParams: { toString(): string },
@@ -102,6 +139,7 @@ export const getFitnessSearchHref = (
   } else {
     params.delete(SEARCH_QUERY_PARAM)
   }
+  params.delete(SHOW_PARAM)
   const search = params.toString()
   return search ? `${FITNESS_OVERVIEW_PATH}?${search}` : FITNESS_OVERVIEW_PATH
 }

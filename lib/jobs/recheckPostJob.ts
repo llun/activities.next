@@ -24,8 +24,9 @@ const JobData = z.object({
 })
 
 /**
- * Checks a post that went out while the checks were down. It has been read by
- * then, so a finding goes to the moderators and changes nothing by itself.
+ * Checks a post that went out while the checks were down, or with another photo
+ * than the one that was checked. It has been read by then, so a finding goes to
+ * the moderators and changes nothing by itself.
  */
 export const recheckPostJob = createJobHandle(
   RECHECK_POST_JOB_NAME,

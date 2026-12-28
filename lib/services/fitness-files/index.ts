@@ -145,77 +145,62 @@ export const getFitnessFileBuffer = async (
   return Buffer.from(await response.arrayBuffer())
 }
 
+/** Deletes a file by its stored path, whatever its row says. */
+export const deleteStoredFitnessFile = async (
+  database: Database,
+  path: string
+): Promise<boolean> => {
+  const { host } = getConfig()
+  const config = getEffectiveFitnessStorageConfig()
+  switch (config?.type) {
+    case FitnessStorageType.LocalFile:
+      return LocalFileFitnessStorage.getStorage(
+        config,
+        host,
+        database
+      ).deleteFile(path)
+    case FitnessStorageType.S3Storage:
+    case FitnessStorageType.ObjectStorage:
+      return S3FitnessStorage.getStorage(config, host, database).deleteFile(
+        path
+      )
+    default:
+      return false
+  }
+}
+
 export const deleteFitnessFile = async (
   database: Database,
   fileId: string,
   fileMetadata?: FitnessFile
 ) => {
-  const { host } = getConfig()
-
   const targetFileMetadata =
     fileMetadata ?? (await database.getFitnessFile({ id: fileId }))
   if (!targetFileMetadata) return false
 
-  const fitnessStorage = getEffectiveFitnessStorageConfig()
-  switch (fitnessStorage?.type) {
-    case FitnessStorageType.LocalFile: {
-      const storageDeleted = await LocalFileFitnessStorage.getStorage(
-        fitnessStorage,
-        host,
-        database
-      ).deleteFile(targetFileMetadata.path)
-
-      if (storageDeleted) {
-        await database.deleteFitnessFile({ id: fileId })
-        if (targetFileMetadata.mapImageEmailPath) {
-          // Reference first, file second. The row is only soft-deleted, so a
-          // path left on it points at an object that is gone, which makes
-          // productionArchive abort under its default referenced scope; doing
-          // it in this order means a failure either way leaves a state that
-          // repairs itself rather than one that blocks backups.
-          await database.updateFitnessFileActivityData(fileId, {
-            mapImageEmailPath: null
-          })
-        }
-        await deleteEmailMapImage({
-          database,
-          fitnessFileId: fileId,
-          mapImageEmailPath: targetFileMetadata.mapImageEmailPath
-        })
-      }
-      return storageDeleted
+  const storageDeleted = await deleteStoredFitnessFile(
+    database,
+    targetFileMetadata.path
+  )
+  if (storageDeleted) {
+    await database.deleteFitnessFile({ id: fileId })
+    if (targetFileMetadata.mapImageEmailPath) {
+      // Reference first, file second. The row is only soft-deleted, so a
+      // path left on it points at an object that is gone, which makes
+      // productionArchive abort under its default referenced scope; doing
+      // it in this order means a failure either way leaves a state that
+      // repairs itself rather than one that blocks backups.
+      await database.updateFitnessFileActivityData(fileId, {
+        mapImageEmailPath: null
+      })
     }
-    case FitnessStorageType.S3Storage:
-    case FitnessStorageType.ObjectStorage: {
-      const storageDeleted = await S3FitnessStorage.getStorage(
-        fitnessStorage,
-        host,
-        database
-      ).deleteFile(targetFileMetadata.path)
-
-      if (storageDeleted) {
-        await database.deleteFitnessFile({ id: fileId })
-        if (targetFileMetadata.mapImageEmailPath) {
-          // Reference first, file second. The row is only soft-deleted, so a
-          // path left on it points at an object that is gone, which makes
-          // productionArchive abort under its default referenced scope; doing
-          // it in this order means a failure either way leaves a state that
-          // repairs itself rather than one that blocks backups.
-          await database.updateFitnessFileActivityData(fileId, {
-            mapImageEmailPath: null
-          })
-        }
-        await deleteEmailMapImage({
-          database,
-          fitnessFileId: fileId,
-          mapImageEmailPath: targetFileMetadata.mapImageEmailPath
-        })
-      }
-      return storageDeleted
-    }
-    default:
-      return false
+    await deleteEmailMapImage({
+      database,
+      fitnessFileId: fileId,
+      mapImageEmailPath: targetFileMetadata.mapImageEmailPath
+    })
   }
+  return storageDeleted
 }
 
 export const getPresignedFitnessFileUrl = async (

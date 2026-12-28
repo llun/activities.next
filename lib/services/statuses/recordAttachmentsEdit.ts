@@ -12,14 +12,16 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
  * Call it on the same condition as the Update.
  *
  * Never throws: the media is on the post already, and the caller still has its
- * Update to queue.
+ * Update to queue. False when recording failed, so that Mastodon will ignore the
+ * media of that Update.
  */
 export const recordAttachmentsEdit = async ({
   database,
   statusId,
   addedAttachmentIds,
   removedAttachmentIds = [],
-  editKey
+  editKey,
+  force = false
 }: {
   database: Database
   statusId: string
@@ -27,16 +29,19 @@ export const recordAttachmentsEdit = async ({
   removedAttachmentIds?: string[]
   // The same on a retry of the job, so that it adds no second revision.
   editKey: string
-}): Promise<void> => {
+  // For a change the ids may not show: a run that stopped left it to this one.
+  force?: boolean
+}): Promise<boolean> => {
   try {
     const status = await database.getStatus({ statusId, withReplies: false })
-    if (!status || status.type !== StatusType.enum.Note) return
+    if (!status || status.type !== StatusType.enum.Note) return true
 
     const currentIds = status.attachments.map(({ id }) => id)
     const changed =
+      force ||
       addedAttachmentIds.some((id) => currentIds.includes(id)) ||
       removedAttachmentIds.some((id) => !currentIds.includes(id))
-    if (!changed) return
+    if (!changed) return true
 
     await database.appendStatusHistory({
       statusId,
@@ -61,11 +66,13 @@ export const recordAttachmentsEdit = async ({
         }
       ]
     })
+    return true
   } catch (error) {
     logger.error({
       message: 'Failed to record a media change as an edit',
       statusId,
       err: toLoggableError(error)
     })
+    return false
   }
 }

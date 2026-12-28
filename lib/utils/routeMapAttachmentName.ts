@@ -16,3 +16,12 @@ const RIDE_ROUTE_MAP_ALT_TEXT =
 export const isGeneratedRouteMapName = (name: string | undefined) =>
   name === ROUTE_MAP_ATTACHMENT_NAME ||
   (name !== undefined && RIDE_ROUTE_MAP_ALT_TEXT.test(name))
+
+/**
+ * Whether media in an edit revision is a generated route map. The name is only
+ * for revisions stored before attachments carried the flag.
+ */
+export const isRouteMapAttachment = (attachment: {
+  isRouteMap?: boolean
+  name?: string
+}) => Boolean(attachment.isRouteMap) || isGeneratedRouteMapName(attachment.name)

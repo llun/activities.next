@@ -234,7 +234,8 @@ export interface AccountDatabase {
 
   createActorForAccount(params: CreateActorForAccountParams): Promise<string>
   getActorsForAccount(params: GetActorsForAccountParams): Promise<Actor[]>
-  setDefaultActor(params: SetDefaultActorParams): Promise<void>
+  // False when the account has no such profile, or it is being deleted.
+  setDefaultActor(params: SetDefaultActorParams): Promise<boolean>
 
   // False when the account's password hash no longer matches the one the
   // caller verified (a concurrent reset won), so nothing was written.

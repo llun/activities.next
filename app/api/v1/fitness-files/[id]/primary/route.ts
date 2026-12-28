@@ -119,7 +119,8 @@ export const POST = traceApiRoute(
                 statusId,
                 fitnessFileId: id,
                 // The Create went out with the original import, and the owner
-                // is the one asking, so nothing is federated or emailed.
+                // is the one asking, so no second Create and no email go
+                // out. The job sends an Update for the new map.
                 publishSendNote: false,
                 notifyOnComplete: false,
                 // The file is a finished, live activity, so a failure of this

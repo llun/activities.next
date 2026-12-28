@@ -552,13 +552,30 @@ export const getActorsForAccount = async (
 export const setDefaultActor = async (
   db: Db,
   { accountId, actorId }: SetDefaultActorParams
-): Promise<void> => {
-  await db
-    .updateTable('accounts')
-    .set({ defaultActorId: actorId, updatedAt: new Date() })
-    .where('id', '=', accountId)
-    .execute()
-}
+): Promise<boolean> =>
+  inTransaction(db, async (trx) => {
+    // The lock `scheduleOwnedActorDeletion` takes: a profile is made the
+    // default or deleted, never both.
+    await forUpdate(
+      trx,
+      trx.selectFrom('accounts').select('id').where('id', '=', accountId)
+    ).executeTakeFirst()
+    const profile = await trx
+      .selectFrom('actors')
+      .select('id')
+      .where('id', '=', actorId)
+      .where('accountId', '=', accountId)
+      .where(isLocalActor)
+      .where('deletionStatus', 'is', null)
+      .executeTakeFirst()
+    if (!profile) return false
+    await trx
+      .updateTable('accounts')
+      .set({ defaultActorId: actorId, updatedAt: new Date() })
+      .where('id', '=', accountId)
+      .execute()
+    return true
+  })
 
 export const updateAccountName = async (
   db: Db,

@@ -43,10 +43,20 @@ export const POST = traceApiRoute(
       })
     }
 
-    await database.setDefaultActor({
+    const isSet = await database.setDefaultActor({
       accountId: currentActor.account.id,
       actorId
     })
+    if (!isSet) {
+      return apiResponse({
+        req,
+        allowedMethods: ['POST'],
+        data: {
+          error: 'A profile that is being deleted cannot be the default'
+        },
+        responseStatusCode: HTTP_STATUS.BAD_REQUEST
+      })
+    }
 
     return apiResponse({
       req,

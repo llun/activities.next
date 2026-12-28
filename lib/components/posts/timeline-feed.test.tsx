@@ -15,6 +15,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { likeStatus } from '@/lib/client'
 import { resetBookmarkFolderStore } from '@/lib/components/bookmarks/bookmarkFolderStore'
+import { preloadMediasModal } from '@/lib/components/medias-modal/lazy-medias-modal'
 import {
   BASE_TIME,
   createMockAnnounce,
@@ -160,10 +161,12 @@ const chooseFromMenu = async (trigger: HTMLElement, item: string) => {
   // Some items run only once the menu has closed.
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
 }
-// The inline composer is loaded lazily; preload it so it renders synchronously.
+// The inline composer and the photo viewer are loaded lazily; preload them so
+// they render synchronously.
 beforeAll(async () => {
   await import('./inline-status-composer')
   preloadInlineStatusComposer()
+  await preloadMediasModal()
   await new Promise((resolve) => setTimeout(resolve, 0))
 })
 

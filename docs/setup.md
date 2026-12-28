@@ -260,6 +260,8 @@ ACTIVITIES_PUSH_VAPID_PRIVATE_KEY=your-private-key
 ACTIVITIES_PUSH_VAPID_EMAIL=mailto:admin@your-domain.tld
 ```
 
+On an iPhone or iPad, push needs iOS or iPadOS 16.4 or later and the site opened from the Home Screen. In a browser tab there, **Settings → Notifications** shows how to add it.
+
 ## Starting the Application
 
 ### Development Environment

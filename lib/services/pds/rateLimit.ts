@@ -594,6 +594,23 @@ export const consumePdsSpaceWriteRateLimit = (
     { cost: points }
   )
 
+// What an account's own sessions read of its spaces, as many calls as one
+// address may make of the public reads.
+export const PDS_SPACE_READ_LIMIT = PDS_PUBLIC_READ_RATE_LIMIT
+
+/** Consumes one Spaces read by a session of the account `did`. */
+export const consumePdsSpaceReadRateLimit = (
+  database: Database,
+  did: string
+): Promise<PdsRateLimitResult> =>
+  consumeWindows(database, 'pds-space-read', did, 1, [
+    {
+      name: '5min',
+      limit: PDS_SPACE_READ_LIMIT,
+      windowMs: PDS_PUBLIC_READ_RATE_LIMIT_WINDOW_MS
+    }
+  ])
+
 // Taking access away (members, a writer, a policy that lets fewer in, or the
 // whole space) has a budget of its own, so that an app that spent the account's
 // write points cannot keep anyone in: twice a full member list.

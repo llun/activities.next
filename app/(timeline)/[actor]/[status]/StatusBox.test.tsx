@@ -7,6 +7,7 @@ import { ReactNode } from 'react'
 
 import { votePoll } from '@/lib/client'
 import type { InitialRouteData } from '@/lib/client/fitnessRoutes'
+import { preloadMediasModal } from '@/lib/components/medias-modal/lazy-medias-modal'
 import {
   pollStatusCurrentTime,
   pollStatusFixture
@@ -83,9 +84,11 @@ vi.mock('@/lib/utils/getStatusDetailPathClient', () => ({
 const mockVotePoll = vi.mocked(votePoll)
 const mockGetStatusDetailPathClient = vi.mocked(getStatusDetailPathClient)
 
-// FitnessStatusDetail is loaded lazily (next/dynamic); resolve it before the tests.
+// FitnessStatusDetail and the photo viewer are loaded lazily; resolve them
+// before the tests.
 beforeAll(async () => {
   await import('./FitnessStatusDetail')
+  await preloadMediasModal()
 })
 
 describe('StatusBox', () => {

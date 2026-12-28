@@ -4,11 +4,11 @@
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
-import { ProfileRssLink } from './ProfileRssLink'
+import { RssLink } from './rss-link'
 
-describe('ProfileRssLink', () => {
+describe('RssLink', () => {
   it('is an icon link named "RSS feed" to the feed', () => {
-    render(<ProfileRssLink href="https://llun.social/@river.rss" />)
+    render(<RssLink href="https://llun.social/@river.rss" />)
 
     const link = screen.getByRole('link', { name: 'RSS feed' })
     expect(link).toHaveAttribute('href', 'https://llun.social/@river.rss')
@@ -17,5 +17,12 @@ describe('ProfileRssLink', () => {
     expect(link).toHaveAttribute('data-size', 'icon')
     expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(link).toHaveTextContent('')
+  })
+
+  it('names a feed that is not the page’s only one', () => {
+    render(<RssLink href="/f.rss" label="Fitness RSS feed" />)
+    expect(
+      screen.getByRole('link', { name: 'Fitness RSS feed' })
+    ).toHaveAttribute('title', 'Fitness RSS feed')
   })
 })

@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import { ComponentProps, FC, useMemo, useState } from 'react'
 
 import { toPostEditItem } from '@/lib/components/gallery/galleryItemEdit'
-import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
+import { MediasModal } from '@/lib/components/medias-modal/lazy-medias-modal'
 import type { Attachment } from '@/lib/types/domain/attachment'
 
 // Rendered only while the owner is editing a photo, so keep it (and the media

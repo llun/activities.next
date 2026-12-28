@@ -12,6 +12,7 @@ import {
   type GetMediaChecksParams,
   type HeldPost,
   type HeldPostState,
+  type IsMediaInOpenHeldPostParams,
   type MediaCheck,
   PostDraft,
   type SaveMediaCheckParams,
@@ -195,15 +196,13 @@ export const getHeldPostIds = async (
   return rows.map(({ id }) => id)
 }
 
-/**
- * Whether a post that may still go out carries the file. A refused one does not
- * count: its author may free the space, even if a moderator could still change
- * their mind.
- */
 export const isMediaInOpenHeldPost = async (
   db: Db,
-  { mediaId, accountId }: { mediaId: number; accountId: string }
+  { mediaId, accountId }: IsMediaInOpenHeldPostParams
 ): Promise<boolean> => {
+  // By row id: both the API and a scheduled post's draft take '012' for 12.
+  const id = toMediaRowId(mediaId)
+  if (id === null) return false
   const rows = await db
     .selectFrom('held_posts')
     .innerJoin('actors', 'actors.id', 'held_posts.actorId')
@@ -212,7 +211,9 @@ export const isMediaInOpenHeldPost = async (
     .where('held_posts.state', 'in', OPEN_HELD_POST_STATES)
     .execute()
   return rows.some(({ params }) =>
-    PostDraft.parse(JSON.parse(params)).mediaIds.includes(String(mediaId))
+    PostDraft.parse(JSON.parse(params)).mediaIds.some(
+      (heldId) => toMediaRowId(heldId) === id
+    )
   )
 }
 
@@ -293,6 +294,7 @@ export const contentCheckQueries = {
   getHeldPosts,
   getMediaChecks,
   releaseMedia,
+  isMediaInOpenHeldPost,
   saveMediaCheck,
   updateHeldPost
 }

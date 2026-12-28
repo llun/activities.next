@@ -101,6 +101,7 @@ import { BLUESKY_EDIT_WINDOW_MS } from '@/lib/utils/blueskyEditEligibility'
 import { BLUESKY_PROFILE_PREFIX } from '@/lib/utils/blueskyId'
 import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { getAttachmentMediaPath } from '@/lib/utils/getAttachmentMediaPath'
+import { isRouteMapAttachment } from '@/lib/utils/routeMapAttachmentName'
 
 // Status hydration: a `statuses` row read into the domain Status, with its
 // recipients, author, attachments, tags, counters, edits, poll, fitness file,
@@ -1220,7 +1221,10 @@ export const hydrateStatusRow = async (
       text: content.text,
       summary: content.summary ?? null,
       sensitive: content.sensitive ?? false,
-      attachments: orderedAttachments,
+      // The revisions leave route maps out, so the current media does too.
+      attachments: orderedAttachments.filter(
+        (attachment) => !isRouteMapAttachment(attachment)
+      ),
       pollOptions:
         data.type === StatusType.enum.Poll
           ? currentPollChoices.map((choice) => choice.title)
@@ -1313,6 +1317,8 @@ export const hydrateStatusRow = async (
     // Read back from the content blob: true only on a status created as a
     // hidden local-only record while the account was moved.
     ...(content.createdWhileMoved ? { createdWhileMoved: true } : {}),
+    ...(content.createdUnsent ? { createdUnsent: true } : {}),
+    ...(content.routeMapUpdateOwed ? { routeMapUpdateOwed: true } : {}),
     totalLikes,
     totalShares,
     reactions,
@@ -1367,7 +1373,11 @@ export const hydrateStatusRow = async (
                     ? ('stale' as const)
                     : ('missing' as const)
                 }
-              : {}),
+              : fitnessFile.processingStatus === 'completed' &&
+                  content.routeMapUpdateOwed &&
+                  !content.createdUnsent
+                ? { mapFailure: 'not-sent' as const }
+                : {}),
             ...(typeof fitnessFile.totalDistanceMeters === 'number'
               ? { totalDistanceMeters: fitnessFile.totalDistanceMeters }
               : null),

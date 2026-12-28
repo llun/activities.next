@@ -19,14 +19,21 @@ import { Section } from '@/lib/components/surface/Section'
 import { SegmentedControl } from '@/lib/components/surface/SegmentedControl'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
 import { Button } from '@/lib/components/ui/button'
-import type {
-  FitnessRecordEntry,
-  FitnessRecords,
-  FitnessRecordsRange,
-  FtpEstimate
+import {
+  type FitnessRecordEntry,
+  type FitnessRecords,
+  type FitnessRecordsRange,
+  type FtpEstimate,
+  isFitnessRecordsYear,
+  resolveFitnessRecordsRange
 } from '@/lib/fitness/bestEfforts'
 import { FUNCTIONAL_THRESHOLD_POWER_RANGE } from '@/lib/fitness/trainingZones'
+import { useAddressParams } from '@/lib/hooks/useAddressParams'
 import { cn } from '@/lib/utils'
+import {
+  type AddressParams,
+  RANGE_ADDRESS_PARAMS
+} from '@/lib/utils/addressParams'
 import {
   formatFitnessDistance,
   formatFitnessDuration,
@@ -264,11 +271,20 @@ export const RecordsSkeleton: FC = () => (
  * last 90 days): the power curve with an FTP estimate, best power per
  * duration, ride bests and fastest runs.
  */
-export const PersonalRecordsView: FC = () => {
+export const PersonalRecordsView: FC<{
+  initialParams?: AddressParams<'range'>
+}> = ({ initialParams }) => {
   const timeZone = useViewerTimeZone()
-  const [range, setRange] = useState<FitnessRecordsRange>('all')
+  const [params, setParams] = useAddressParams(
+    RANGE_ADDRESS_PARAMS,
+    initialParams
+  )
+  const range = resolveFitnessRecordsRange(params.range)
   const [records, setRecords] = useState<FitnessRecords | null>(null)
-  const [years, setYears] = useState<number[]>([])
+  // Until the first load answers, the only year known is the address's own.
+  const [years, setYears] = useState<number[]>(
+    isFitnessRecordsYear(range) ? [Number(range)] : []
+  )
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
@@ -281,8 +297,17 @@ export const PersonalRecordsView: FC = () => {
     getFitnessRecords(range, timeZone)
       .then((loaded) => {
         if (cancelled) return
-        setRecords(loaded)
         setYears(loaded.years ?? [])
+        // A year without activities, which only an address can ask for, is not
+        // on the page's list: show every year instead.
+        if (
+          isFitnessRecordsYear(range) &&
+          !loaded.years?.includes(Number(range))
+        ) {
+          setParams({ range: null })
+          return
+        }
+        setRecords(loaded)
         setError(null)
       })
       .catch((loadError) => {
@@ -301,7 +326,7 @@ export const PersonalRecordsView: FC = () => {
     return () => {
       cancelled = true
     }
-  }, [range, timeZone, reloadToken])
+  }, [range, timeZone, reloadToken, setParams])
 
   const isEmpty =
     records !== null &&
@@ -320,7 +345,9 @@ export const PersonalRecordsView: FC = () => {
         aria-label="Records season"
         items={rangeItems(years)}
         value={range}
-        onValueChange={(value) => setRange(value as FitnessRecordsRange)}
+        onValueChange={(value) =>
+          setParams({ range: value === 'all' ? null : value })
+        }
       />
       {error ? (
         <Alert

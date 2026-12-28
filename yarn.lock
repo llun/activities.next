@@ -69,17 +69,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto-labs/did-resolver@npm:^0.4.0":
-  version: 0.4.0
-  resolution: "@atproto-labs/did-resolver@npm:0.4.0"
+"@atproto-labs/did-resolver@npm:^0.4.0, @atproto-labs/did-resolver@npm:^0.4.1":
+  version: 0.4.1
+  resolution: "@atproto-labs/did-resolver@npm:0.4.1"
   dependencies:
-    "@atproto-labs/fetch": "npm:^0.5.0"
+    "@atproto-labs/fetch": "npm:^0.5.1"
     "@atproto-labs/pipe": "npm:^0.2.5"
     "@atproto-labs/simple-store": "npm:^0.5.2"
     "@atproto-labs/simple-store-memory": "npm:^0.2.7"
     "@atproto/did": "npm:^0.5.7"
     zod: "npm:^3.23.8"
-  checksum: 10c0/d14aa9dcbfcd06fa89507260b80d109b04d31dfe63375138a8705194bdb384af5f0a17bec019019c5d712096fbec4b38f5c1c0337e7d2a22516bc260cf07b828
+  checksum: 10c0/7b3cf5c1775341503f280c316040941d727bc3b672a1b395741263cb311059193bbde4dd5739136b9fc26a321a90589faf88211659ece655519db6fd66c8f6b8
   languageName: node
   linkType: hard
 
@@ -97,12 +97,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto-labs/fetch@npm:^0.5.0":
-  version: 0.5.0
-  resolution: "@atproto-labs/fetch@npm:0.5.0"
+"@atproto-labs/fetch@npm:^0.5.0, @atproto-labs/fetch@npm:^0.5.1":
+  version: 0.5.1
+  resolution: "@atproto-labs/fetch@npm:0.5.1"
   dependencies:
     "@atproto-labs/pipe": "npm:^0.2.5"
-  checksum: 10c0/b9339d2f6123f0f5808d471967aec27e25231f9308c51dcfbb11a46dfab222845e6ef49ce57eb5a295bdd2ae88a892a637834d198c5aad8d0e06b69b5b833eb5
+  checksum: 10c0/d5fa4cc9f5184abf53a2e5054352950c5e3bee46a45955555770584e617cabd0c7b66d0309e4e9fc897b7a35de9ed7a18776e6b448d3f0f5e57fbf3b5b9df312
   languageName: node
   linkType: hard
 
@@ -129,13 +129,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto-labs/identity-resolver@npm:^0.5.0":
-  version: 0.5.0
-  resolution: "@atproto-labs/identity-resolver@npm:0.5.0"
+"@atproto-labs/identity-resolver@npm:^0.5.0, @atproto-labs/identity-resolver@npm:^0.5.1":
+  version: 0.5.1
+  resolution: "@atproto-labs/identity-resolver@npm:0.5.1"
   dependencies:
-    "@atproto-labs/did-resolver": "npm:^0.4.0"
+    "@atproto-labs/did-resolver": "npm:^0.4.1"
     "@atproto-labs/handle-resolver": "npm:^0.4.12"
-  checksum: 10c0/032e82b5c12df8d880c07c1f2d31143549022f904d9dad20d0ebaed3cd8d744f138b8f2a6a898700871fb3b314c0d5b035fe54b06fa026bd93c494691cd7bff1
+  checksum: 10c0/7400b28e9c6c5f2767423d3126c36baa9e11a61d81cd507dc3057b4f5617f32028bb0a8f74c3a1afde00c55efca637926a8b2c825d68230b08ada3c11bbc6f1a
   languageName: node
   linkType: hard
 
@@ -803,9 +803,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@better-auth/core@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/core@npm:1.7.31"
+"@better-auth/core@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/core@npm:1.7.32"
   dependencies:
     "@standard-schema/spec": "npm:^1.1.0"
     zod: "npm:^4.6.6"
@@ -820,101 +820,101 @@ __metadata:
   peerDependenciesMeta:
     "@opentelemetry/api":
       optional: true
-  checksum: 10c0/dbe00248db58407f912aeb5d7f5343282f12928cc0f96c75da207c0995947eb2a648e623afce75e0d7615838319d9e1bb433847986d7ed709f53f26454001fa4
+  checksum: 10c0/e2d043b45dc8cf2204d35bbd2cb512c447ce8cee8c4494d9e05b41cde1be150902b8f4121546047c8f325ae7589a976a6f757986c3e9531b447965b5c7a8abdd
   languageName: node
   linkType: hard
 
-"@better-auth/drizzle-adapter@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/drizzle-adapter@npm:1.7.31"
+"@better-auth/drizzle-adapter@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/drizzle-adapter@npm:1.7.32"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
     drizzle-orm: ^0.45.2 || >=1.0.0-rc.1 <2.0.0
   peerDependenciesMeta:
     drizzle-orm:
       optional: true
-  checksum: 10c0/aeb48ceead20f3d29171f72da88434898b74d89e1fdcc597d0538f2357da2913272c41238c7807729eb41a31d0336424c32b64a640f7938317c0e58ae27bf5f9
+  checksum: 10c0/dbf81f688bbb058b020be7578a2608abfeac7466bc3a40f88ca73eea60c3d0b0b6a1ee965a227901084e84cbcd183f249afe8c8b0bddcf7c579f32a8f8020d72
   languageName: node
   linkType: hard
 
-"@better-auth/kysely-adapter@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/kysely-adapter@npm:1.7.31"
+"@better-auth/kysely-adapter@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/kysely-adapter@npm:1.7.32"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
     kysely: ^0.28.17 || ^0.29.0
   peerDependenciesMeta:
     kysely:
       optional: true
-  checksum: 10c0/a0e36eb0f72a47ab8227c5a36a3b687313f59d83d5af46127e0c291d1ba48ecfaaff2b308d853f4aaf3b5bd27834594ec064c2336c68705c0c768d1af2af1d52
+  checksum: 10c0/770918dc0dcdcc2b692ca244e497edb1ccfbf4e1f8a558b434ed60b2181cf72e6d542aba4822599850fa2c19983890352837ad1d870849dd29774a0c4f3abf5c
   languageName: node
   linkType: hard
 
-"@better-auth/memory-adapter@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/memory-adapter@npm:1.7.31"
+"@better-auth/memory-adapter@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/memory-adapter@npm:1.7.32"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
-  checksum: 10c0/22947fac046d5fe81b1bd805346269f6a5c151a1b4546ea21afef64547dfc30764aa8667b832ab6d1980fc4f56daec123211ef48aeffd2583c4281d0aff22665
+  checksum: 10c0/fe26bd3b2a25b95723ccab939689192bf26011db2d040c430b7b5229f09d0ba2baa4ef4645f890fc72df6e9940f4d5e2385bd775e9c0c8ccfc2e78cc7920a2d2
   languageName: node
   linkType: hard
 
-"@better-auth/mongo-adapter@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/mongo-adapter@npm:1.7.31"
+"@better-auth/mongo-adapter@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/mongo-adapter@npm:1.7.32"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
     mongodb: ^6.0.0 || ^7.0.0
   peerDependenciesMeta:
     mongodb:
       optional: true
-  checksum: 10c0/8e6db910c5e3541073412eeaa031bab0b5d4d235e555488c60f3e04a5794cc3797f4055a22cf1341939710cf3506f1229d2fc1e992f7ab69ecaa3ca354f5cc63
+  checksum: 10c0/dd4c8abb52001fc9214c8c07d8ba246c09093e1c23d181fbc40d64eb3c73ec4910256c2cf7ef644bcd156a3f2af4d3d6fb5b15c8899f14c33e3c62e009c24133
   languageName: node
   linkType: hard
 
-"@better-auth/oauth-provider@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/oauth-provider@npm:1.7.31"
+"@better-auth/oauth-provider@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/oauth-provider@npm:1.7.32"
   dependencies:
     jose: "npm:^6.2.3"
     zod: "npm:^4.6.6"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
     "@better-fetch/fetch": 1.3.3
-    better-auth: ^1.7.31
+    better-auth: ^1.7.32
     better-call: ~1.4.5
-  checksum: 10c0/1e74c377b21cc0a5e3f1dbb88617bf9fdc2b8f46ada7a3f547c9a3e5711c31b8f1060702180db126b18b0a0efd0590028f08eee7dab196c476dd57c1d7d5bcc9
+  checksum: 10c0/b0234f6bd66bcb3241757672358b50a0ccf241ced380ca76d271179c11b5d6ba857fc6c78fd0354b80b2552c24482f1627450f72c0f310e53d31321e1f609046
   languageName: node
   linkType: hard
 
-"@better-auth/passkey@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/passkey@npm:1.7.31"
+"@better-auth/passkey@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/passkey@npm:1.7.32"
   dependencies:
     "@simplewebauthn/browser": "npm:^13.3.0"
     "@simplewebauthn/server": "npm:^13.3.2"
     zod: "npm:^4.6.6"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
     "@better-fetch/fetch": 1.3.3
-    better-auth: ^1.7.31
+    better-auth: ^1.7.32
     better-call: ~1.4.5
     nanostores: ^1.0.1
-  checksum: 10c0/6425ffb2c3857f7b747f4f95635ae0458358ed52b308f9c20bdac7247066f07d1f91fd2565b79499fe77727934a637f064efc730f4c4d542f1c76807f0f3861b
+  checksum: 10c0/061ec909119c5659c8fed0e1714ad46a0e3d4fcce31ed95c49569a3c149b3176cd370b1bf15c2d9d5a826849a3b2fb30ed0998bdd3c927b4e513c749e020c5c3
   languageName: node
   linkType: hard
 
-"@better-auth/prisma-adapter@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/prisma-adapter@npm:1.7.31"
+"@better-auth/prisma-adapter@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/prisma-adapter@npm:1.7.32"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
     "@prisma/client": ^5.0.0 || ^6.0.0 || ^7.0.0
     prisma: ^5.0.0 || ^6.0.0 || ^7.0.0
@@ -923,18 +923,18 @@ __metadata:
       optional: true
     prisma:
       optional: true
-  checksum: 10c0/a25a7cb2b6c7559923d2f54717d98e06ef8a53353c3e6d1078a9b58fe74b0017a70ef3cbcac8ccf2d2088e1ddd314cca05297883f672a5b3364f160cfa7f2a1b
+  checksum: 10c0/34b0394ad7e98ff0956951d409b95fc255253ba78356d19f3ebae6ffde2d692c172f419a5c95e09a7f1e1df967f526d4bb15c71697d3404f7cc3eb796b74d17c
   languageName: node
   linkType: hard
 
-"@better-auth/telemetry@npm:1.7.31":
-  version: 1.7.31
-  resolution: "@better-auth/telemetry@npm:1.7.31"
+"@better-auth/telemetry@npm:1.7.32":
+  version: 1.7.32
+  resolution: "@better-auth/telemetry@npm:1.7.32"
   peerDependencies:
-    "@better-auth/core": ^1.7.31
+    "@better-auth/core": ^1.7.32
     "@better-auth/utils": ^0.4.2 || ^0.5.0
     "@better-fetch/fetch": 1.3.3
-  checksum: 10c0/3cd940ff350d555d5ff187886c6bf2a8f9c880c2e5d01090313e7e1deeaf07529663f1f8a73cf6c7f553afaa923695540f86935bcd17edeb52bb174daec80d7e
+  checksum: 10c0/2b95b198621520d037e94468e08dc715331e6f7dbb6265163aae1af694aa79455a69f60d3f3d70b0c3b799dd4eb392b62ffd600bdf2c0626d1c9450cbd2359fe
   languageName: node
   linkType: hard
 
@@ -3944,142 +3944,149 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@typescript/typescript-aix-ppc64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-aix-ppc64@npm:7.0.2"
+"@typescript/typescript-aix-ppc64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-aix-ppc64@npm:7.1.2"
   conditions: os=aix & cpu=ppc64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-darwin-arm64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-darwin-arm64@npm:7.0.2"
+"@typescript/typescript-android-arm64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-android-arm64@npm:7.1.2"
+  conditions: os=android & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@typescript/typescript-darwin-arm64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-darwin-arm64@npm:7.1.2"
   conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-darwin-x64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-darwin-x64@npm:7.0.2"
+"@typescript/typescript-darwin-x64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-darwin-x64@npm:7.1.2"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-freebsd-arm64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-freebsd-arm64@npm:7.0.2"
+"@typescript/typescript-freebsd-arm64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-freebsd-arm64@npm:7.1.2"
   conditions: os=freebsd & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-freebsd-x64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-freebsd-x64@npm:7.0.2"
+"@typescript/typescript-freebsd-x64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-freebsd-x64@npm:7.1.2"
   conditions: os=freebsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-arm64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-arm64@npm:7.0.2"
+"@typescript/typescript-linux-arm64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-arm64@npm:7.1.2"
   conditions: os=linux & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-arm@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-arm@npm:7.0.2"
+"@typescript/typescript-linux-arm@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-arm@npm:7.1.2"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-loong64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-loong64@npm:7.0.2"
+"@typescript/typescript-linux-loong64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-loong64@npm:7.1.2"
   conditions: os=linux & cpu=loong64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-mips64el@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-mips64el@npm:7.0.2"
+"@typescript/typescript-linux-mips64el@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-mips64el@npm:7.1.2"
   conditions: os=linux & cpu=mips64el
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-ppc64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-ppc64@npm:7.0.2"
+"@typescript/typescript-linux-ppc64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-ppc64@npm:7.1.2"
   conditions: os=linux & cpu=ppc64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-riscv64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-riscv64@npm:7.0.2"
+"@typescript/typescript-linux-riscv64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-riscv64@npm:7.1.2"
   conditions: os=linux & cpu=riscv64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-s390x@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-s390x@npm:7.0.2"
+"@typescript/typescript-linux-s390x@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-s390x@npm:7.1.2"
   conditions: os=linux & cpu=s390x
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-x64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-linux-x64@npm:7.0.2"
+"@typescript/typescript-linux-x64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-linux-x64@npm:7.1.2"
   conditions: os=linux & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-netbsd-arm64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-netbsd-arm64@npm:7.0.2"
+"@typescript/typescript-netbsd-arm64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-netbsd-arm64@npm:7.1.2"
   conditions: os=netbsd & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-netbsd-x64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-netbsd-x64@npm:7.0.2"
+"@typescript/typescript-netbsd-x64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-netbsd-x64@npm:7.1.2"
   conditions: os=netbsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-openbsd-arm64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-openbsd-arm64@npm:7.0.2"
+"@typescript/typescript-openbsd-arm64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-openbsd-arm64@npm:7.1.2"
   conditions: os=openbsd & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-openbsd-x64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-openbsd-x64@npm:7.0.2"
+"@typescript/typescript-openbsd-x64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-openbsd-x64@npm:7.1.2"
   conditions: os=openbsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-sunos-x64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-sunos-x64@npm:7.0.2"
+"@typescript/typescript-sunos-x64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-sunos-x64@npm:7.1.2"
   conditions: os=sunos & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-win32-arm64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-win32-arm64@npm:7.0.2"
+"@typescript/typescript-win32-arm64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-win32-arm64@npm:7.1.2"
   conditions: os=win32 & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-win32-x64@npm:7.0.2":
-  version: 7.0.2
-  resolution: "@typescript/typescript-win32-x64@npm:7.0.2"
+"@typescript/typescript-win32-x64@npm:7.1.2":
+  version: 7.1.2
+  resolution: "@typescript/typescript-win32-x64@npm:7.1.2"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
@@ -4171,8 +4178,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "activities.next@workspace:."
   dependencies:
-    "@atproto-labs/did-resolver": "npm:^0.4.0"
-    "@atproto-labs/identity-resolver": "npm:^0.5.0"
+    "@atproto-labs/did-resolver": "npm:^0.4.1"
+    "@atproto-labs/identity-resolver": "npm:^0.5.1"
     "@atproto/common": "npm:^0.8.16"
     "@atproto/crypto": "npm:^0.5.9"
     "@atproto/did": "npm:^0.5.7"
@@ -4189,9 +4196,9 @@ __metadata:
     "@atproto/syntax": "npm:^0.8.0"
     "@aws-sdk/client-s3": "npm:3.1194.0"
     "@aws-sdk/s3-request-presigner": "npm:3.1194.0"
-    "@better-auth/core": "npm:1.7.31"
-    "@better-auth/oauth-provider": "npm:1.7.31"
-    "@better-auth/passkey": "npm:1.7.31"
+    "@better-auth/core": "npm:1.7.32"
+    "@better-auth/oauth-provider": "npm:1.7.32"
+    "@better-auth/passkey": "npm:1.7.32"
     "@better-auth/utils": "npm:0.5.3"
     "@better-fetch/fetch": "npm:1.3.3"
     "@date-fns/utc": "npm:^2.1.1"
@@ -4235,7 +4242,7 @@ __metadata:
     "@vitest/coverage-v8": "npm:^5.1.2"
     babel-plugin-react-compiler: "npm:1.0.0"
     bcrypt: "npm:^6.0.0"
-    better-auth: "npm:1.7.31"
+    better-auth: "npm:1.7.32"
     better-call: "npm:2.0.6"
     better-sqlite3: "npm:^13.2.0"
     blurhash: "npm:^2.0.5"
@@ -4284,7 +4291,7 @@ __metadata:
     tinyld: "npm:^1.3.4"
     tsx: "npm:^4.23.15"
     tw-animate-css: "npm:^1.4.0"
-    typescript: "npm:7.0.2"
+    typescript: "npm:7.1.2"
     uuid: "npm:^14.0.3"
     vite: "npm:^8.4.2"
     vitest: "npm:^5.1.2"
@@ -4467,17 +4474,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"better-auth@npm:1.7.31":
-  version: 1.7.31
-  resolution: "better-auth@npm:1.7.31"
+"better-auth@npm:1.7.32":
+  version: 1.7.32
+  resolution: "better-auth@npm:1.7.32"
   dependencies:
-    "@better-auth/core": "npm:1.7.31"
-    "@better-auth/drizzle-adapter": "npm:1.7.31"
-    "@better-auth/kysely-adapter": "npm:1.7.31"
-    "@better-auth/memory-adapter": "npm:1.7.31"
-    "@better-auth/mongo-adapter": "npm:1.7.31"
-    "@better-auth/prisma-adapter": "npm:1.7.31"
-    "@better-auth/telemetry": "npm:1.7.31"
+    "@better-auth/core": "npm:1.7.32"
+    "@better-auth/drizzle-adapter": "npm:1.7.32"
+    "@better-auth/kysely-adapter": "npm:1.7.32"
+    "@better-auth/memory-adapter": "npm:1.7.32"
+    "@better-auth/mongo-adapter": "npm:1.7.32"
+    "@better-auth/prisma-adapter": "npm:1.7.32"
+    "@better-auth/telemetry": "npm:1.7.32"
     "@better-auth/utils": "npm:0.5.3"
     "@better-fetch/fetch": "npm:1.3.3"
     "@noble/ciphers": "npm:^2.2.0"
@@ -4494,6 +4501,7 @@ __metadata:
     "@sveltejs/kit": ^2.0.0 || ^3.0.0
     "@tanstack/react-start": ^1.0.0
     "@tanstack/solid-start": ^1.0.0
+    "@types/react": ^18.0.0 || ^19.0.0
     drizzle-kit: ">=0.31.4 || >=1.0.0-beta.1"
     drizzle-orm: ^0.45.2 || >=1.0.0-rc.1 <2.0.0
     mongodb: ^6.0.0 || ^7.0.0
@@ -4517,6 +4525,8 @@ __metadata:
     "@tanstack/react-start":
       optional: true
     "@tanstack/solid-start":
+      optional: true
+    "@types/react":
       optional: true
     drizzle-kit:
       optional: true
@@ -4544,7 +4554,7 @@ __metadata:
       optional: true
     vue:
       optional: true
-  checksum: 10c0/05765a3c0ee6c7cfda7b4f3fe3d66b01908cc3b6ae15f6316a626636e4ad44b4c2d29c5653d505e10ff3321b3bd07c8e658c026dc0034c19652e7d68a925fd0f
+  checksum: 10c0/ea9ccc3c48adafca75052f7fcdab4f202ddb2eaa5c2e7eab6425d8f74cd320921863def0d34fc90d709c1ec93d073fdcda296268f42cc66b3fc0adece76b036e
   languageName: node
   linkType: hard
 
@@ -7831,32 +7841,35 @@ __metadata:
   languageName: node
   linkType: hard
 
-"typescript@npm:7.0.2":
-  version: 7.0.2
-  resolution: "typescript@npm:7.0.2"
+"typescript@npm:7.1.2":
+  version: 7.1.2
+  resolution: "typescript@npm:7.1.2"
   dependencies:
-    "@typescript/typescript-aix-ppc64": "npm:7.0.2"
-    "@typescript/typescript-darwin-arm64": "npm:7.0.2"
-    "@typescript/typescript-darwin-x64": "npm:7.0.2"
-    "@typescript/typescript-freebsd-arm64": "npm:7.0.2"
-    "@typescript/typescript-freebsd-x64": "npm:7.0.2"
-    "@typescript/typescript-linux-arm": "npm:7.0.2"
-    "@typescript/typescript-linux-arm64": "npm:7.0.2"
-    "@typescript/typescript-linux-loong64": "npm:7.0.2"
-    "@typescript/typescript-linux-mips64el": "npm:7.0.2"
-    "@typescript/typescript-linux-ppc64": "npm:7.0.2"
-    "@typescript/typescript-linux-riscv64": "npm:7.0.2"
-    "@typescript/typescript-linux-s390x": "npm:7.0.2"
-    "@typescript/typescript-linux-x64": "npm:7.0.2"
-    "@typescript/typescript-netbsd-arm64": "npm:7.0.2"
-    "@typescript/typescript-netbsd-x64": "npm:7.0.2"
-    "@typescript/typescript-openbsd-arm64": "npm:7.0.2"
-    "@typescript/typescript-openbsd-x64": "npm:7.0.2"
-    "@typescript/typescript-sunos-x64": "npm:7.0.2"
-    "@typescript/typescript-win32-arm64": "npm:7.0.2"
-    "@typescript/typescript-win32-x64": "npm:7.0.2"
+    "@typescript/typescript-aix-ppc64": "npm:7.1.2"
+    "@typescript/typescript-android-arm64": "npm:7.1.2"
+    "@typescript/typescript-darwin-arm64": "npm:7.1.2"
+    "@typescript/typescript-darwin-x64": "npm:7.1.2"
+    "@typescript/typescript-freebsd-arm64": "npm:7.1.2"
+    "@typescript/typescript-freebsd-x64": "npm:7.1.2"
+    "@typescript/typescript-linux-arm": "npm:7.1.2"
+    "@typescript/typescript-linux-arm64": "npm:7.1.2"
+    "@typescript/typescript-linux-loong64": "npm:7.1.2"
+    "@typescript/typescript-linux-mips64el": "npm:7.1.2"
+    "@typescript/typescript-linux-ppc64": "npm:7.1.2"
+    "@typescript/typescript-linux-riscv64": "npm:7.1.2"
+    "@typescript/typescript-linux-s390x": "npm:7.1.2"
+    "@typescript/typescript-linux-x64": "npm:7.1.2"
+    "@typescript/typescript-netbsd-arm64": "npm:7.1.2"
+    "@typescript/typescript-netbsd-x64": "npm:7.1.2"
+    "@typescript/typescript-openbsd-arm64": "npm:7.1.2"
+    "@typescript/typescript-openbsd-x64": "npm:7.1.2"
+    "@typescript/typescript-sunos-x64": "npm:7.1.2"
+    "@typescript/typescript-win32-arm64": "npm:7.1.2"
+    "@typescript/typescript-win32-x64": "npm:7.1.2"
   dependenciesMeta:
     "@typescript/typescript-aix-ppc64":
+      optional: true
+    "@typescript/typescript-android-arm64":
       optional: true
     "@typescript/typescript-darwin-arm64":
       optional: true
@@ -7898,36 +7911,39 @@ __metadata:
       optional: true
   bin:
     tsc: bin/tsc
-  checksum: 10c0/3dcee51ec8c332492325bcdbf7df48b66668751f127e622ae7d41b6c716eb19184424a45e14f7750f50f340232388b69e6287859155f06a5ce2df76f12cb31cf
+  checksum: 10c0/88662f8805c9869218d3b006a4ff760383cb91ffc66f47acd36353582ccea1449b0ee43a814a3299f5af84e6ae3edb2bf09efb1553777780e739daa563e3f33e
   languageName: node
   linkType: hard
 
-"typescript@patch:typescript@npm%3A7.0.2#optional!builtin<compat/typescript>":
-  version: 7.0.2
-  resolution: "typescript@patch:typescript@npm%3A7.0.2#optional!builtin<compat/typescript>::version=7.0.2&hash=3bafbf"
+"typescript@patch:typescript@npm%3A7.1.2#optional!builtin<compat/typescript>":
+  version: 7.1.2
+  resolution: "typescript@patch:typescript@npm%3A7.1.2#optional!builtin<compat/typescript>::version=7.1.2&hash=3bafbf"
   dependencies:
-    "@typescript/typescript-aix-ppc64": "npm:7.0.2"
-    "@typescript/typescript-darwin-arm64": "npm:7.0.2"
-    "@typescript/typescript-darwin-x64": "npm:7.0.2"
-    "@typescript/typescript-freebsd-arm64": "npm:7.0.2"
-    "@typescript/typescript-freebsd-x64": "npm:7.0.2"
-    "@typescript/typescript-linux-arm": "npm:7.0.2"
-    "@typescript/typescript-linux-arm64": "npm:7.0.2"
-    "@typescript/typescript-linux-loong64": "npm:7.0.2"
-    "@typescript/typescript-linux-mips64el": "npm:7.0.2"
-    "@typescript/typescript-linux-ppc64": "npm:7.0.2"
-    "@typescript/typescript-linux-riscv64": "npm:7.0.2"
-    "@typescript/typescript-linux-s390x": "npm:7.0.2"
-    "@typescript/typescript-linux-x64": "npm:7.0.2"
-    "@typescript/typescript-netbsd-arm64": "npm:7.0.2"
-    "@typescript/typescript-netbsd-x64": "npm:7.0.2"
-    "@typescript/typescript-openbsd-arm64": "npm:7.0.2"
-    "@typescript/typescript-openbsd-x64": "npm:7.0.2"
-    "@typescript/typescript-sunos-x64": "npm:7.0.2"
-    "@typescript/typescript-win32-arm64": "npm:7.0.2"
-    "@typescript/typescript-win32-x64": "npm:7.0.2"
+    "@typescript/typescript-aix-ppc64": "npm:7.1.2"
+    "@typescript/typescript-android-arm64": "npm:7.1.2"
+    "@typescript/typescript-darwin-arm64": "npm:7.1.2"
+    "@typescript/typescript-darwin-x64": "npm:7.1.2"
+    "@typescript/typescript-freebsd-arm64": "npm:7.1.2"
+    "@typescript/typescript-freebsd-x64": "npm:7.1.2"
+    "@typescript/typescript-linux-arm": "npm:7.1.2"
+    "@typescript/typescript-linux-arm64": "npm:7.1.2"
+    "@typescript/typescript-linux-loong64": "npm:7.1.2"
+    "@typescript/typescript-linux-mips64el": "npm:7.1.2"
+    "@typescript/typescript-linux-ppc64": "npm:7.1.2"
+    "@typescript/typescript-linux-riscv64": "npm:7.1.2"
+    "@typescript/typescript-linux-s390x": "npm:7.1.2"
+    "@typescript/typescript-linux-x64": "npm:7.1.2"
+    "@typescript/typescript-netbsd-arm64": "npm:7.1.2"
+    "@typescript/typescript-netbsd-x64": "npm:7.1.2"
+    "@typescript/typescript-openbsd-arm64": "npm:7.1.2"
+    "@typescript/typescript-openbsd-x64": "npm:7.1.2"
+    "@typescript/typescript-sunos-x64": "npm:7.1.2"
+    "@typescript/typescript-win32-arm64": "npm:7.1.2"
+    "@typescript/typescript-win32-x64": "npm:7.1.2"
   dependenciesMeta:
     "@typescript/typescript-aix-ppc64":
+      optional: true
+    "@typescript/typescript-android-arm64":
       optional: true
     "@typescript/typescript-darwin-arm64":
       optional: true
@@ -7969,7 +7985,7 @@ __metadata:
       optional: true
   bin:
     tsc: bin/tsc
-  checksum: 10c0/6b3cdc369cd829d46e00734ea64233ee84419c2825ad8fe408915adde77abced4b7a2401f7eed517d54a7a4f5d1c1869753cb99018df1c2159c761d9f33483a6
+  checksum: 10c0/d76d6b12e9bedfcf47cd52c54362ecb3d11974aeca65cc03b7b58326df3b909990585a9d39625b840b550d21af0811f84ab0ed70e800682c8dd0a93b7affa664
   languageName: node
   linkType: hard
 

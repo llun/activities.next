@@ -57,7 +57,12 @@ export function createPreloadable<P extends object>(
     return createElement(Implementation, props)
   }
 
-  return { Component: Preloadable as ComponentType<P>, preload }
+  return {
+    Component: Preloadable as ComponentType<P>,
+    preload,
+    /** Whether a `Component` mounted now draws the loaded one. */
+    isPreloaded: () => Loaded !== null
+  }
 }
 
 /** Runs `callback` at idle (or after 1s where `requestIdleCallback` is missing); returns a cancel function. */

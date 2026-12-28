@@ -1,7 +1,6 @@
 import { NextRequest } from 'next/server'
 
 import type { Database } from '@/lib/database/types'
-import { getMediaFiles } from '@/lib/services/contentChecks/checkMedia'
 import { emailHeldPostAuthor } from '@/lib/services/contentChecks/emailHeldPostAuthor'
 import { resolveHeldPostReports } from '@/lib/services/contentChecks/heldPostReports'
 import { queueHeldPost } from '@/lib/services/contentChecks/newPosts'
@@ -85,17 +84,6 @@ export const decideHeldPost = async ({
         responseStatusCode: 503
       })
     }
-    // So that an edit of the post is not refused for the same picture.
-    const author = await database.getActorFromId({ id: post.actorId })
-    const medias = author?.account
-      ? await database.getMediaByIdsForAccount({
-          mediaIds: post.draft.mediaIds,
-          accountId: author.account.id
-        })
-      : []
-    await database.releaseMedia({
-      paths: medias.flatMap(getMediaFiles).map(({ path }) => path)
-    })
   }
   await database.createModerationAction({
     targetActorId: post.actorId,

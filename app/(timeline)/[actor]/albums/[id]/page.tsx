@@ -15,6 +15,7 @@ import {
 import { getGalleryAlbumPublicUrl } from '@/lib/services/gallery/galleryAlbumUrls'
 import { loadGalleryOwner } from '@/lib/services/gallery/loadGalleryOwner'
 import { resolveGalleryAudience } from '@/lib/services/gallery/resolveGalleryAccount'
+import { isPublicLocalPreviewActor } from '@/lib/services/statuses/statusPreview'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 
 import { PublicGalleryAlbumView } from './PublicGalleryAlbumView'
@@ -34,7 +35,8 @@ interface Props {
 
 // The link preview is computed for the logged-out audience only, whoever is
 // asking (see `getGalleryAlbumShare`), and an album a logged-out visitor cannot
-// open gets the same bare tags as a missing one.
+// open, or one of an owner no link preview may show, gets the same bare tags as
+// a missing one.
 export const generateMetadata = async ({
   params
 }: Props): Promise<Metadata> => {
@@ -43,7 +45,7 @@ export const generateMetadata = async ({
 
   const { actor, id } = await params
   const owner = await loadGalleryOwner(database, actor)
-  if (!owner) return UNAVAILABLE_ALBUM_METADATA
+  if (!isPublicLocalPreviewActor(owner)) return UNAVAILABLE_ALBUM_METADATA
 
   const share = await getGalleryAlbumShare({ database, owner, albumId: id })
   if (!share) return UNAVAILABLE_ALBUM_METADATA

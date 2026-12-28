@@ -223,6 +223,10 @@ interface BaseCreateStatusParams {
   // `createdWhileMoved`. Omit for every ordinary status.
   createdWhileMoved?: boolean
 
+  // True when a job of its own sends this status to other servers later, or
+  // nothing does (a fitness file's post, an import). Persisted and read back like `createdWhileMoved`.
+  createdUnsent?: boolean
+
   // The registered OAuth client (Mastodon "application") that authored the
   // status. Null when created through the web session.
   applicationName?: string | null
@@ -686,6 +690,13 @@ export interface StatusWriteDatabase {
   updateStatusQuoteApprovalPolicy(
     params: UpdateStatusQuoteApprovalPolicyParams
   ): Promise<Status | null>
+  clearStatusCreatedUnsent(params: { statusId: string }): Promise<void>
+  setStatusRouteMapUpdateOwed(params: {
+    statusId: string
+    owed: boolean
+    // Leaves a post alone that is no longer `createdUnsent`.
+    onlyWhileUnsent?: boolean
+  }): Promise<void>
   updateNoteVisibility(
     params: UpdateNoteVisibilityParams
   ): Promise<Status | null>

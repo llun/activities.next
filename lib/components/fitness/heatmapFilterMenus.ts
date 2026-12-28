@@ -17,8 +17,6 @@ export interface HeatmapFilterMenuOption {
 /** The menu value of "All sports" and of "All time". */
 export const ALL_FILTER_VALUE = ''
 
-export const FULL_MAP_SELECTION: HeatmapFilterSelection = { year: null }
-
 export const ALL_SPORTS_LABEL = 'All sports'
 export const ALL_TIME_LABEL = 'All time'
 
@@ -45,6 +43,28 @@ export const selectionScope = (
         periodType: 'yearly',
         periodKey: String(selection.year)
       }
+
+/** What the Heatmaps page keeps in its address. */
+export const HEATMAP_ADDRESS_PARAMS = ['region', 'sport', 'year'] as const
+
+/**
+ * The selection an address asks for. A sport or a year the menus do not offer
+ * reads as all of them, and so does a year without routes of the sport.
+ */
+export const resolveHeatmapSelection = (
+  options: RouteHeatmapFilterOptions,
+  { sport, year }: { sport: string | null; year: string | null }
+): HeatmapFilterSelection => {
+  const activityType = options.sports.find(
+    (option) => option.activityType === sport
+  )?.activityType
+  const years = yearMenuOptions(options, activityType)
+  return {
+    ...(activityType === undefined ? {} : { activityType }),
+    year:
+      year && years.some(({ value }) => value === year) ? Number(year) : null
+  }
+}
 
 const newestFirst = (years: readonly number[]): number[] =>
   [...new Set(years)].sort((a, b) => b - a)

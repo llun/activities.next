@@ -382,6 +382,8 @@ export interface MediaDatabase {
   getMediasWithStatusForAccount(
     params: GetMediasForAccountParams
   ): Promise<PaginatedMediaWithStatus>
+  /** Whether the media, or an edit of it, still keeps the file. */
+  isMediaFileInUse(params: { mediaId: string; path: string }): Promise<boolean>
   getMediaByIdForAccount(params: GetMediaByIdParams): Promise<Media | null>
   getMediaByIdsForAccount(
     params: GetMediaByIdsForAccountParams

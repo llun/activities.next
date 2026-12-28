@@ -34,11 +34,15 @@ vi.mock('@/lib/config', () => ({
 const mockGetProfileFeedUrl = vi.hoisted(() =>
   vi.fn<(username: string, domain: string) => Promise<string | null>>()
 )
+const mockGetProfileFitnessFeedUrl = vi.hoisted(() =>
+  vi.fn<(username: string, domain: string) => Promise<string | null>>()
+)
 
 // The feed lookup reads the database's actor row; these suites mock only
 // what the page itself reads, so it answers null unless a case sets it.
 vi.mock('@/app/(timeline)/[actor]/(profile)/profileFeed', () => ({
-  getProfileFeedUrl: mockGetProfileFeedUrl
+  getProfileFeedUrl: mockGetProfileFeedUrl,
+  getProfileFitnessFeedUrl: mockGetProfileFitnessFeedUrl
 }))
 
 vi.mock('@/app/(timeline)/[actor]/(profile)/localSignIn', () => ({
@@ -1240,6 +1244,7 @@ describe('[actor] page RSS feed', () => {
     mockIsLocalFederationDomain.mockResolvedValue(true)
     mockDatabase.getFeaturedTags.mockResolvedValue([])
     mockGetProfileFeedUrl.mockResolvedValue('https://llun.social/@river.rss')
+    mockGetProfileFitnessFeedUrl.mockResolvedValue(null)
   })
 
   const renderPage = async () =>
@@ -1342,6 +1347,31 @@ describe('[actor] page RSS feed', () => {
         }
       }
     })
+  })
+
+  it('announces and links the fitness feed beside it', async () => {
+    const url = 'https://llun.social/@river/fitness.rss'
+    mockGetProfileFitnessFeedUrl.mockResolvedValue(url)
+    mockGetProfileData.mockResolvedValue({
+      ...localProfile(),
+      hasFitnessData: true
+    })
+
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ actor: '@river@llun.social' })
+    })
+    expect(metadata.alternates?.types?.['application/rss+xml']).toEqual([
+      {
+        url: 'https://llun.social/@river.rss',
+        title: '@river@llun.social (RSS)'
+      },
+      { url, title: '@river@llun.social fitness (RSS)' }
+    ])
+
+    await renderPage()
+    expect(mockRelationshipActionsProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fitnessFeedUrl: url })
+    )
   })
 
   it('announces nothing for a profile without a feed', async () => {

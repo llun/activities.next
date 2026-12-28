@@ -2,6 +2,7 @@ import fs from 'fs/promises'
 import { NextRequest } from 'next/server'
 import os from 'os'
 import path from 'path'
+import { onTestFinished } from 'vitest'
 
 import { PATCH as updateProfile } from '@/app/api/v1/accounts/profile/route'
 import { POST as releaseHeldPost } from '@/app/api/v1/admin/held_posts/[id]/release/route'
@@ -15,18 +16,19 @@ import {
   RECHECK_POST_JOB_NAME
 } from '@/lib/jobs/names'
 import { processHeldPostJob } from '@/lib/jobs/processHeldPostJob'
+import { publishScheduledStatusJob } from '@/lib/jobs/publishScheduledStatusJob'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { refreshPostsForEditedMedia } from '@/lib/services/medias/edit/refreshPostsForEditedMedia'
 import { revertMediaEdit } from '@/lib/services/medias/edit/saveMediaEdit'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import type { Actor } from '@/lib/types/domain/actor'
-import type { Attachment } from '@/lib/types/domain/attachment'
 import type { StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { urlToId } from '@/lib/utils/urlToId'
 
-import { checkFiles, hasUncheckedFile } from './checkMedia'
+import { checkFiles, getAttachmentFiles, hasUnpassedFile } from './checkMedia'
+import { recheckIfNeeded } from './existingPosts'
 import {
   checkServices,
   createPng,
@@ -288,6 +290,29 @@ describe('content checks of pictures in posts', () => {
     ).toMatchObject({ status: 200 })
   })
 
+  it('does not report a released post again, on a queue that runs at once', async () => {
+    checkServices.image = 'hold'
+    const { id: mediaId } = await uploadPhoto()
+    await send({ status: 'Look', media_ids: [mediaId] })
+    const [{ id }] = await heldPosts()
+    queue.publish.mockImplementation(async (job) => {
+      if (job.name === PROCESS_HELD_POST_JOB_NAME) {
+        await processHeldPostJob(database, job)
+      }
+    })
+    const { status } = await call(
+      releaseHeldPost as Handler,
+      'POST',
+      {},
+      { id }
+    )
+    expect(status).toBe(200)
+    await expect(database.getHeldPost({ id })).resolves.toMatchObject({
+      state: 'published'
+    })
+    expect(recheckJobs()).toEqual([])
+  })
+
   it('lets an edit take out what a check objects to', async () => {
     const { id: mediaId } = await uploadPhoto('Alt text')
     const { body: post } = await send({ status: 'Look', media_ids: [mediaId] })
@@ -414,26 +439,179 @@ describe('content checks of pictures in posts', () => {
     expect(requestsTo('image')).toHaveLength(1)
   })
 
-  it('checks a photo again that changed while its post was checked', async () => {
-    const { id: mediaId } = await uploadPhoto()
-    const { getMediaByIdsForAccount } = database
-    const read = vi
-      .spyOn(database, 'getMediaByIdsForAccount')
-      .mockImplementation(async (params) => {
-        const medias = await getMediaByIdsForAccount(params)
-        // What the checks read is not what the post was made with.
-        return medias.map((media) => ({
-          ...media,
-          original: { ...media.original, path: 'other.png' }
-        }))
+  const storedPath = async (mediaId: string) =>
+    (await database.getMediaByIdForAccount({
+      mediaId,
+      accountId: actor.account!.id
+    }))!.original.path
+
+  // The photo is edited while the checks look at it.
+  const editDuringCheck = (mediaId: string, name: string) => {
+    const { saveMediaCheck } = database
+    const save = vi
+      .spyOn(database, 'saveMediaCheck')
+      .mockImplementationOnce(async (params) => {
+        const check = await saveMediaCheck(params)
+        await editPhoto(mediaId, name)
+        return check
       })
-    await fs.writeFile(path.join(storage.path, 'other.png'), png)
-    read.mockImplementationOnce(getMediaByIdsForAccount)
-    expect((await send({ status: 'Look', media_ids: [mediaId] })).status).toBe(
-      200
-    )
-    read.mockRestore()
-    expect(recheckJobs()).toHaveLength(1)
+    onTestFinished(() => save.mockRestore())
+  }
+
+  it('does not send a new post whose photo changed while it was checked', async () => {
+    const { id: mediaId } = await uploadPhoto()
+    const before = await database.getActorStatusesCount({ actorId: actor.id })
+    editDuringCheck(mediaId, 'swapped.png')
+    const post = () => send({ status: 'Look', media_ids: [mediaId] })
+    expect(await post()).toMatchObject({
+      status: 422,
+      body: { error: 'A photo changed while the post was checked. Try again.' }
+    })
+    await expect(
+      database.getActorStatusesCount({ actorId: actor.id })
+    ).resolves.toBe(before)
+    expect(queue.publish).not.toHaveBeenCalled()
+
+    expect(await post()).toMatchObject({ status: 200 })
+    await expect(
+      database.getMediaChecks({ paths: ['swapped.png'] })
+    ).resolves.toMatchObject([{ verdict: 'ok' }])
+    expect(recheckJobs()).toEqual([])
+  })
+
+  it('keeps a scheduled post for a retry when its photo changed', async () => {
+    const { id: mediaId } = await uploadPhoto()
+    const { body } = await send({
+      status: 'Later',
+      media_ids: [mediaId],
+      scheduled_at: new Date(Date.now() + 3_600_000).toISOString()
+    })
+    await database.updateScheduledStatusAt({
+      actorId: actor.id,
+      id: body.id,
+      scheduledAt: Date.now() - 1_000
+    })
+    editDuringCheck(mediaId, 'late-swap.png')
+    const publish = () =>
+      publishScheduledStatusJob(database, {
+        id: 'job',
+        name: 'publish',
+        data: { scheduledStatusId: body.id }
+      })
+    await expect(publish()).rejects.toThrow('changed while')
+    await expect(
+      database.getScheduledStatusById({ id: body.id })
+    ).resolves.not.toBeNull()
+    await publish()
+    await expect(
+      database.getScheduledStatusById({ id: body.id })
+    ).resolves.toBeNull()
+    await expect(
+      database.getMediaChecks({ paths: ['late-swap.png'] })
+    ).resolves.toHaveLength(1)
+  })
+
+  it('refuses an edit whose new photo changed while it was checked', async () => {
+    const { body: post } = await send({ status: 'Look' })
+    const { id: mediaId } = await uploadPhoto()
+    editDuringCheck(mediaId, 'edit-swap.png')
+    const add = () => change(post.id, { status: 'Look', media_ids: [mediaId] })
+    expect(await add()).toMatchObject({
+      status: 422,
+      body: { error: 'A photo changed while the post was checked. Try again.' }
+    })
+    expect(await add()).toMatchObject({ status: 200 })
+  })
+
+  it('shows nobody a private post when the edit that opens it is refused', async () => {
+    const { body: post } = await send({
+      status: 'A secret',
+      visibility: 'private'
+    })
+    const { id: mediaId } = await uploadPhoto()
+    editDuringCheck(mediaId, 'open-swap.png')
+    const open = () =>
+      change(post.id, {
+        status: 'Hello',
+        visibility: 'public',
+        media_ids: [mediaId]
+      })
+    expect(await open()).toMatchObject({ status: 422 })
+    const statusId = await resolveStatusIdParam(database, post.id)
+    const stored = (await database.getStatus({ statusId })) as StatusNote
+    expect(stored.text).toContain('A secret')
+    expect([...stored.to, ...stored.cc]).not.toContain(ACTIVITY_STREAM_PUBLIC)
+
+    expect(await open()).toMatchObject({
+      status: 200,
+      body: { visibility: 'public' }
+    })
+  })
+
+  it('checks a post at once that shows a file that did not pass', async () => {
+    const { id: mediaId } = await uploadPhoto()
+    const { body: post } = await send({ status: 'Look', media_ids: [mediaId] })
+    const statusId = await resolveStatusIdParam(database, post.id)
+    const status = await database.getStatus({ statusId })
+    const file = { path: await storedPath(mediaId), mediaId }
+    const found = async (
+      verdict: 'hold' | 'sensitive',
+      moderated: boolean
+    ): Promise<unknown[]> => {
+      queue.publish.mockReset()
+      await db.deleteFrom('media_checks').execute()
+      await database.saveMediaCheck({ ...file, verdict, reasons: [] })
+      await recheckIfNeeded(database, { checked: true, moderated }, status)
+      return recheckJobs().map(([job]) => job)
+    }
+    // Also on a queue that cannot wait.
+    queue.dropsDelayedJobs = true
+    onTestFinished(() => void (queue.dropsDelayedJobs = false))
+    for (const jobs of [
+      await found('hold', false),
+      await found('hold', true),
+      await found('sensitive', false)
+    ]) {
+      expect(jobs).toMatchObject([{ data: { statusId, attempt: 0 } }])
+      expect(jobs[0]).not.toHaveProperty('delaySeconds')
+    }
+    // A moderator saw it.
+    await expect(found('sensitive', true)).resolves.toEqual([])
+  })
+
+  it('leaves a photo as it is while a post with it is kept back', async () => {
+    const { id: mediaId } = await uploadPhoto()
+    await editPhoto(mediaId, 'held.png')
+    checkServices.text = 'hold'
+    expect(
+      (await send({ status: 'Threat', media_ids: [mediaId] })).status
+    ).toBe(422)
+    // Whatever way the id is written.
+    await expect(
+      database.isMediaInOpenHeldPost({
+        mediaId: `0${mediaId}`,
+        accountId: actor.account!.id
+      })
+    ).resolves.toBe(true)
+    const revert = () =>
+      revertMediaEdit({
+        database,
+        accountId: actor.account!.id,
+        actor,
+        mediaId,
+        host: 'llun.test',
+        baseVersion: 1,
+        saveId: 'held-revert',
+        applyToPosts: 'update'
+      })
+    expect(await revert()).toMatchObject({
+      ok: false,
+      status: 422,
+      body: { error: expect.stringContaining('is being checked') }
+    })
+    const [{ id }] = await heldPosts()
+    await database.updateHeldPost({ id, from: ['held'], state: 'upheld' })
+    expect(await revert()).toMatchObject({ ok: true })
   })
 
   it('checks the photo as it was before an edit is taken back', async () => {
@@ -494,13 +672,17 @@ describe('content checks of pictures in posts', () => {
     ).resolves.toEqual({ verdict: 'ok', reasons: [] })
     // Nor is there anything to check a post again for.
     const shows = (mediaId: string) =>
-      hasUncheckedFile(database, [
-        {
-          url: 'https://llun.test/api/v1/files/gone.png',
-          mediaType: 'image/png',
-          mediaId
-        } as unknown as Attachment
-      ])
+      hasUnpassedFile(
+        database,
+        getAttachmentFiles([
+          {
+            url: 'https://llun.test/api/v1/files/gone.png',
+            mediaType: 'image/png',
+            mediaId
+          }
+        ]),
+        { sensitive: false }
+      )
     await expect(shows('999999')).resolves.toBe(false)
     await expect(shows(id)).resolves.toBe(true)
     await expect(
@@ -522,8 +704,9 @@ describe('content checks of pictures in posts', () => {
   })
 
   it('does not count a release that could not be queued against the author', async () => {
-    checkServices.text = 'hold'
-    await send({ status: 'Threat' })
+    checkServices.image = 'hold'
+    const { id: mediaId } = await uploadPhoto()
+    await send({ status: 'Look', media_ids: [mediaId] })
     const [{ id }] = await heldPosts()
     const press = () => call(releaseHeldPost as Handler, 'POST', {}, { id })
     expect((await press()).status).toBe(200)
@@ -532,5 +715,9 @@ describe('content checks of pictures in posts', () => {
     await expect(heldPosts()).resolves.toMatchObject([
       { state: 'held', decidedAt: null, decidedByActorId: null }
     ])
+    // Nor does it let the picture into another post.
+    await expect(
+      database.getMediaChecks({ paths: [await storedPath(mediaId)] })
+    ).resolves.toMatchObject([{ verdict: 'hold' }])
   })
 })

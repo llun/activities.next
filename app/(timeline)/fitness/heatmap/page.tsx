@@ -2,12 +2,14 @@ import { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { FC } from 'react'
 
+import { HEATMAP_ADDRESS_PARAMS } from '@/lib/components/fitness/heatmapFilterMenus'
 import { PageHeader } from '@/lib/components/page-header'
 import { getBaseURL } from '@/lib/config'
 import { getPublicMapProvider } from '@/lib/config/mapProvider'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import type { RouteHeatmapFilterOptions } from '@/lib/types/database/fitnessRouteHeatmap'
+import { pickAddressParams } from '@/lib/utils/addressParams'
 import { getActorFromSession } from '@/lib/utils/getActorFromSession'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -20,7 +22,11 @@ export const metadata: Metadata = {
   title: 'Fitness heatmap'
 }
 
-const Page: FC = async () => {
+interface Props {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
+const Page: FC<Props> = async ({ searchParams }) => {
   const database = getDatabase()
   if (!database) throw new Error('Database is not available')
 
@@ -76,6 +82,10 @@ const Page: FC = async () => {
         mapProvider={mapProvider}
         embedOrigin={embedOrigin}
         filterOptions={filterOptions}
+        initialParams={pickAddressParams(
+          await searchParams,
+          HEATMAP_ADDRESS_PARAMS
+        )}
       />
     </div>
   )

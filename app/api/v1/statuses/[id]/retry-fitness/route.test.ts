@@ -60,14 +60,19 @@ const callRetry = (statusId: string) =>
     { params: Promise.resolve({ id: urlToId(statusId) }) }
   )
 
-const seedFitnessStatus = async (database: Database, suffix: string) => {
+const seedFitnessStatus = async (
+  database: Database,
+  suffix: string,
+  { createdUnsent }: { createdUnsent?: boolean } = {}
+) => {
   const status = await database.createNote({
     id: `${ACTOR1_ID}/statuses/retry-fitness-${suffix}`,
     url: `${ACTOR1_ID}/statuses/retry-fitness-${suffix}`,
     actorId: ACTOR1_ID,
     text: 'Fitness activity',
     to: [ACTIVITY_STREAM_PUBLIC],
-    cc: [ACTOR1_FOLLOWER_URL]
+    cc: [ACTOR1_FOLLOWER_URL],
+    createdUnsent
   })
   const file = await database.createFitnessFile({
     actorId: ACTOR1_ID,
@@ -276,6 +281,44 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
     const parked = await database.getFitnessFile({ id: file.id })
     expect(parked?.processingStatus).toBe('processing')
     expect(parked?.mapError).toBe('tile server down')
+  })
+
+  it('retries a completed file whose post still owes other servers a map change', async () => {
+    const { status, file } = await seedFitnessStatus(database, 'map-not-sent')
+    await database.updateFitnessFileProcessingStatus(file.id, 'completed')
+    expect((await callRetry(status.id)).status).toBe(422)
+
+    await database.setStatusRouteMapUpdateOwed({
+      statusId: status.id,
+      owed: true
+    })
+    expect(await database.getStatus({ statusId: status.id })).toHaveProperty(
+      'fitness.mapFailure',
+      'not-sent'
+    )
+
+    expect((await callRetry(status.id)).status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ retryingMapFailure: true })
+      })
+    )
+  })
+
+  it('offers no retry for a post that never left this server', async () => {
+    const { status, file } = await seedFitnessStatus(database, 'map-unsent', {
+      createdUnsent: true
+    })
+    await database.updateFitnessFileProcessingStatus(file.id, 'completed')
+    await database.setStatusRouteMapUpdateOwed({
+      statusId: status.id,
+      owed: true
+    })
+
+    expect(
+      await database.getStatus({ statusId: status.id })
+    ).not.toHaveProperty('fitness.mapFailure')
+    expect((await callRetry(status.id)).status).toBe(422)
   })
 
   it('does not mark an ordinary failed retry as a map failure', async () => {

@@ -14,6 +14,7 @@ import { getQueue } from '@/lib/services/queue'
 import { seedDatabase } from '@/lib/stub/database'
 import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { Actor } from '@/lib/types/domain/actor'
+import { StatusNote } from '@/lib/types/domain/status'
 
 vi.mock('@/lib/services/queue', async () => ({
   getQueue: vi.fn().mockReturnValue({
@@ -214,6 +215,12 @@ describe('importFitnessFilesJob', () => {
 
       const publish = getProcessJobs().at(-1)
       expect(publish?.data.publishSendNote).toBe(expected)
+      // Until a Create goes out, the post says so, for its map's Updates.
+      const status = (await database.getStatus({
+        statusId: String(publish?.data.statusId),
+        withReplies: false
+      })) as StatusNote
+      expect(status.createdUnsent).toBe(true)
     })
 
     it('does not federate again when the import re-runs over an existing status', async () => {

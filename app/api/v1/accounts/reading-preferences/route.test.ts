@@ -139,6 +139,18 @@ describe('POST /api/v1/accounts/reading-preferences', () => {
     })
   })
 
+  it('persists hiding the Get started list', async () => {
+    const res = await POST(
+      buildRequest(JSON.stringify({ getStartedHidden: true })),
+      { params: Promise.resolve({}) }
+    )
+    expect(res.status).toBe(200)
+    expect(mockDb.updateActor).toHaveBeenCalledWith({
+      actorId: ACTOR1_ID,
+      getStartedHidden: true
+    })
+  })
+
   it('accepts a partial update', async () => {
     const res = await POST(
       buildRequest(JSON.stringify({ readingAutoplayGifs: true })),

@@ -5,6 +5,7 @@ import {
 } from '@/lib/services/guards/OnlyLocalUserGuard'
 import { AppRouterParams } from '@/lib/services/guards/types'
 import { isStatusPubliclyReadable } from '@/lib/services/statusAccess'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import { StatusNote, StatusPoll, StatusType } from '@/lib/types/domain/status'
 import { activityPubResponse } from '@/lib/utils/activityPubContentNegotiation'
 import { apiErrorResponse } from '@/lib/utils/response'
@@ -53,6 +54,7 @@ export const GET = traceApiRoute(
         isStatusPubliclyReadable(reply)
     )
 
+    await clearCreatedUnsent(database, publicReplies)
     return activityPubResponse({
       req,
       data: {

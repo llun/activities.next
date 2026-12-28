@@ -1,7 +1,5 @@
 'use client'
 
-import { Home } from 'lucide-react'
-import Link from 'next/link'
 import {
   FC,
   type ReactNode,
@@ -13,6 +11,9 @@ import {
   useState
 } from 'react'
 
+import { LazyGetStarted } from '@/app/(timeline)/(home)/LazyGetStarted'
+import type { GetStartedProgress } from '@/app/(timeline)/(home)/getStartedProgress'
+import { showsOnlyOwnPosts } from '@/app/(timeline)/(home)/showsOnlyOwnPosts'
 import { type GetTimelineResult, getTimeline } from '@/lib/client'
 import {
   getConnectionSnapshot,
@@ -62,8 +63,6 @@ import { useIsPostHidden } from '@/lib/components/preferences/usePostModeration'
 import { RefreshButton } from '@/lib/components/refresh-button'
 import { scrollPageToTop } from '@/lib/components/scroll-to-top-button/scrollPageToTop'
 import { Alert } from '@/lib/components/surface/Alert'
-import { EmptyState } from '@/lib/components/surface/EmptyState'
-import { Button } from '@/lib/components/ui/button'
 import {
   Timeline,
   type TimelineNetwork,
@@ -88,6 +87,7 @@ import {
   VIEW_TOP_EDGE,
   createUnseenAboveStore
 } from './NewPostsPill'
+import { TimelineEmpty } from './TimelineEmpty'
 
 export const POLL_PAGE_LIMIT = 20
 export const SCROLL_REST_MS = 120
@@ -144,7 +144,22 @@ export interface MainPageTimelineProps {
    * also after a failed load (the offline shell's unsaved filtered feed).
    */
   emptyState?: ReactNode
+  /**
+   * A new member's steps, shown above the feed until somebody else's post is
+   * in it. Left out once the list is done or hidden.
+   */
+  getStarted?: GetStartedProgress | null
+  /** The actor id of the linked Bluesky account, whose posts are own posts. */
+  ownBlueskyActorId?: string
 }
+
+// Back shows the page as first fetched, so who hid the list is kept here for as
+// long as the tab lives.
+const hiddenGetStartedActorIds = new Set<string>()
+
+// Below `md`: the hairline a full-bleed feed starts under.
+const MOBILE_DIVIDER_CLASS =
+  'max-md:ml-[calc(50%_-_50vw)] max-md:h-px max-md:w-screen max-md:bg-border md:hidden'
 
 // All networks is the default view, so it is not in the address.
 const HOME_NETWORK_LINKS = [
@@ -256,7 +271,9 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   onUnauthorized,
   network,
   hasNetworkMenu = false,
-  emptyState
+  emptyState,
+  getStarted,
+  ownBlueskyActorId
 }) => {
   const offlineTimeline = homeOfflineTimelineKey(network)
   const openStatusPath = useOpenStatusPath()
@@ -664,16 +681,20 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     })
   }, [])
 
-  useEffect(() => {
-    if (stagedActorIdRef.current === profile.id) return
-    stagedActorIdRef.current = profile.id
+  const clearStagedPosts = useCallback(() => {
     stagedPageRef.current = null
     stagedFetchedAtRef.current = null
     setStagedCount(0)
     setStagedHasGap(false)
     setNewerPostsCount(0)
     setHasMoreNewerPosts(false)
-  }, [profile.id])
+  }, [])
+
+  useEffect(() => {
+    if (stagedActorIdRef.current === profile.id) return
+    stagedActorIdRef.current = profile.id
+    clearStagedPosts()
+  }, [profile.id, clearStagedPosts])
 
   // Scroll anchor restoration
   useLayoutEffect(() => {
@@ -1600,6 +1621,47 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     }
   }, [refreshOnMount, refreshTimeline])
 
+  // GetStarted asks the server again on a return. The poll reads only newer
+  // posts, from the top one, and a refresh adds none between two it has, so an
+  // empty feed, or one of own posts only that now has posts by others among
+  // them, takes the server's page as it is.
+  useEffect(() => {
+    const ownActorIds = [profile.id, ownBlueskyActorId]
+    const current = currentStatusesRef.current
+    if (
+      statuses.length === 0 ||
+      !showsOnlyOwnPosts(current, ownActorIds) ||
+      (current.length > 0 && showsOnlyOwnPosts(statuses, ownActorIds))
+    ) {
+      return
+    }
+    // A post sent since the server read the page stays on top.
+    const [newest] = statuses
+    const sentSince = current.filter(
+      (status) =>
+        status.createdAt > newest.createdAt &&
+        !statuses.some(({ id }) => id === status.id)
+    )
+    const nextStatuses = [...sentSince, ...statuses]
+    setSegments([
+      {
+        statuses: nextStatuses,
+        nextMaxStatusId: initialNextMaxStatusId,
+        prevMinStatusId: nextStatuses[0].id
+      }
+    ])
+    setHasMoreStatuses(true)
+    lastStatusIdRef.current = initialNextMaxStatusId ?? statuses.at(-1)!.id
+    // That page holds what the pill was counting.
+    clearStagedPosts()
+  }, [
+    statuses,
+    initialNextMaxStatusId,
+    clearStagedPosts,
+    profile.id,
+    ownBlueskyActorId
+  ])
+
   useEffect(() => {
     const pollNewerPosts = async () => {
       if (
@@ -1678,6 +1740,33 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
       }
     }
   }, [])
+
+  const feedRef = useRef<HTMLElement>(null)
+  const [isGetStartedHidden, setIsGetStartedHidden] = useState(() =>
+    hiddenGetStartedActorIds.has(profile.id)
+  )
+  // A post written here ticks its step at once.
+  const getStartedProgress =
+    getStarted &&
+    !isGetStartedHidden &&
+    showsOnlyOwnPosts(currentStatuses, [profile.id, ownBlueskyActorId])
+      ? {
+          ...getStarted,
+          hasPosted: getStarted.hasPosted || currentStatuses.length > 0
+        }
+      : null
+  const showsGetStarted =
+    getStartedProgress !== null &&
+    !Object.values(getStartedProgress).every(Boolean)
+  const handleGetStartedHidden = () => {
+    hiddenGetStartedActorIds.add(profile.id)
+    setIsGetStartedHidden(true)
+    // The pressed button is gone: carry the focus to what comes after it.
+    if (feedRef.current) {
+      feedRef.current.tabIndex = -1
+      feedRef.current.focus()
+    }
+  }
 
   const showsEmptyState =
     currentStatuses.length === 0 &&
@@ -1775,14 +1864,29 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
 
       <div
         aria-hidden="true"
-        className="max-md:-mt-6 max-md:ml-[calc(50%_-_50vw)] max-md:h-px max-md:w-screen max-md:bg-border md:hidden"
+        className={cn('max-md:-mt-6', MOBILE_DIVIDER_CLASS)}
       />
+
+      {showsGetStarted ? (
+        <>
+          <LazyGetStarted
+            progress={getStartedProgress}
+            onHidden={handleGetStartedHidden}
+          />
+          {currentStatuses.length > 0 ? (
+            <div aria-hidden="true" className={MOBILE_DIVIDER_CLASS} />
+          ) : null}
+        </>
+      ) : null}
 
       {/* The section is pulled up (`-mt-6`) so a full-bleed feed meets the
           composer's divider. The empty panel is inset, not full-bleed, so it
           keeps the normal gap instead of sitting on the hairline (a margin on
           the panel itself would collapse into the section's). */}
-      <section className={cn(!showsEmptyState && 'max-md:-mt-6')}>
+      <section
+        ref={feedRef}
+        className={cn('outline-none', !showsEmptyState && 'max-md:-mt-6')}
+      >
         {currentStatuses.length > 0 ? (
           <TimelineFeed
             host={host}
@@ -1808,23 +1912,12 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
         ) : isLoadingMoreStatuses || isRefreshing ? (
           <div role="status">
             <span className="sr-only">Loading timeline</span>
-            <PostListSkeleton />
+            {showsGetStarted ? null : <PostListSkeleton />}
           </div>
         ) : emptyState ? (
           emptyState
-        ) : fetchError ? null : (
-          <EmptyState
-            icon={Home}
-            titleAs="h2"
-            title="Your timeline is empty"
-            action={
-              <Button asChild variant="outline" size="sm">
-                <Link href="/explore?tab=people">Find people to follow</Link>
-              </Button>
-            }
-          >
-            Follow some people to see their posts here.
-          </EmptyState>
+        ) : fetchError || showsGetStarted ? null : (
+          <TimelineEmpty isFollowing={profile.followingCount > 0} />
         )}
         {hasMoreStatuses && (
           <div
