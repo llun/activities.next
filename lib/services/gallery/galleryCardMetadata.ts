@@ -1,6 +1,23 @@
 import type { Metadata } from 'next'
 
 import type { GalleryCardImage } from '@/lib/services/gallery/galleryPicture'
+import { MEDIA_FILE_URL_PATH } from '@/lib/services/medias/mediaFileUrl'
+import { getLocalAttachmentMediaPath } from '@/lib/services/statuses/statusPreview'
+
+// An upload is stored under the server's own address. On a card it goes by the
+// page's, so a page on a domain of its own never names the server's.
+const onPageOrigin = (
+  image: GalleryCardImage,
+  pageUrl: string
+): GalleryCardImage => {
+  const mediaPath = getLocalAttachmentMediaPath(image.url)
+  return mediaPath
+    ? {
+        ...image,
+        url: `${new URL(pageUrl).origin}${MEDIA_FILE_URL_PATH}${mediaPath}`
+      }
+    : image
+}
 
 /**
  * The page and link preview tags of a gallery page that has a public address
@@ -20,7 +37,7 @@ export const buildGalleryCardMetadata = ({
   siteName: string
   pageUrl: string
 }): Metadata => {
-  const images = image ? [image] : undefined
+  const images = image ? [onPageOrigin(image, pageUrl)] : undefined
   return {
     title,
     description,

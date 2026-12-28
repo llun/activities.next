@@ -1117,12 +1117,35 @@ describe('local status page link previews (generateMetadata)', () => {
         const boost = await createBoost(EXTERNAL_ACTOR1, note.id)
         await setDisabled(ACTOR1_ID, true)
         const tags = await getTags(remoteActor, boost)
+        const { robots, alternates } = await generateMetadata({
+          params: Promise.resolve({ actor: remoteActor, status: boost })
+        })
         await setDisabled(ACTOR1_ID, false)
         expect(tags).toEqual(neutralTags(remoteActor))
+        expect(robots).toEqual({ index: false, follow: false })
+        expect(alternates?.canonical).toBeUndefined()
         expect(await getTags(remoteActor, boost)).toEqual({
           title: 'Alice Runner: Boosted words',
           description: 'Boosted words'
         })
+      })
+
+      it('stays neutral for a boost by a suspended remote account', async () => {
+        const { note } = await createLocalNote({ text: 'Boosted words' })
+        const boost = await createBoost(EXTERNAL_ACTOR1, note.id)
+        await database.setActorSuspended({
+          actorId: EXTERNAL_ACTOR1,
+          suspended: true
+        })
+        const tags = await getTags(remoteActor, boost)
+        await database.setActorSuspended({
+          actorId: EXTERNAL_ACTOR1,
+          suspended: false
+        })
+        expect(tags).toEqual(neutralTags(remoteActor))
+        expect((await getTags(remoteActor, boost)).description).toBe(
+          'Boosted words'
+        )
       })
 
       it('stays neutral for a boost of it by a disabled local account', async () => {

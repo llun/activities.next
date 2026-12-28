@@ -199,6 +199,8 @@ interface RemoteStatusPreview {
   title: string | null
   /** Whether the description may carry the post's text or content warning. */
   showsText: boolean
+  /** The post may not be shown. */
+  isHidden: boolean
 }
 
 // What the tags may say of another server's public post, or of a boost across
@@ -210,7 +212,7 @@ const getRemoteStatusPreview = async (
   status: Status,
   host: string
 ): Promise<RemoteStatusPreview> => {
-  const nothing = { title: null, showsText: false }
+  const nothing = { title: null, showsText: false, isHidden: true }
   const actualStatus = getOriginalStatus(status)
   const isBoost = status.type === StatusType.enum.Announce
   try {
@@ -223,6 +225,7 @@ const getRemoteStatusPreview = async (
     if (actualStatus.isLocalActor && !isPublicLocalPreviewActor(author)) {
       return nothing
     }
+    if (isBoost && (!booster || booster.suspendedAt)) return nothing
     if (isBoost && status.isLocalActor && !isPublicLocalPreviewActor(booster)) {
       return nothing
     }
@@ -237,7 +240,8 @@ const getRemoteStatusPreview = async (
         host,
         isSensitive
       }),
-      showsText: !isSensitive || Boolean(actualStatus.summary?.trim())
+      showsText: !isSensitive || Boolean(actualStatus.summary?.trim()),
+      isHidden: false
     }
   } catch {
     return nothing
@@ -448,6 +452,10 @@ export const generateMetadata = async ({
               avatarDescription
             })
           }
+        } else if (remotePreview?.isHidden && actualStatus?.isLocalActor) {
+          // Another server's boost of a post kept here: as a refused local one.
+          canonicalUrl = undefined
+          shouldNoIndex = true
         } else if (!isStatusStrictlyPublic(resolved.status)) {
           canonicalUrl = undefined
           shouldNoIndex = true
