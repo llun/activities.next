@@ -268,7 +268,7 @@ describe('importWahooActivityJob', () => {
       expect.objectContaining({
         expectedExistingStatusId: 'existing-status'
       }),
-      { deferProcessJobPublishes: true, importJobId: 'timestamped-summary-job' }
+      { deferProcessJobPublishes: true }
     )
     expect(database.updateWahooImport).toHaveBeenCalledWith(
       importId,
@@ -317,7 +317,7 @@ describe('importWahooActivityJob', () => {
         postAtImportTime: true,
         preferRicherPrimary: true
       }),
-      { deferProcessJobPublishes: true, importJobId: 'job-overlap' }
+      { deferProcessJobPublishes: true }
     )
   })
 
@@ -420,7 +420,7 @@ describe('importWahooActivityJob', () => {
         replacePrimaryFileId: 'existing-file',
         expectedExistingStatusId: 'existing-status'
       }),
-      { deferProcessJobPublishes: true, importJobId: 'job-modified-fit' }
+      { deferProcessJobPublishes: true }
     )
   })
 })

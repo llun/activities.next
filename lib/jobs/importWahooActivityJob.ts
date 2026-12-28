@@ -74,7 +74,6 @@ const readWahooFit = async (url: string): Promise<Buffer> => {
 
 const processImport = async (
   database: Database,
-  importJobId: string,
   importId: string,
   notifyOnComplete: boolean,
   ignoreHistoryCancellation: boolean
@@ -301,7 +300,7 @@ const processImport = async (
                 ? latest.statusId
                 : undefined
             },
-            { deferProcessJobPublishes: true, importJobId }
+            { deferProcessJobPublishes: true }
           )
         },
         { failOnTimeout: true, ttlMs: 5 * 60 * 1000 }
@@ -356,7 +355,6 @@ export const importWahooActivityJob = createJobHandle(
     try {
       await processImport(
         database,
-        message.id,
         importId,
         notifyOnComplete,
         ignoreHistoryCancellation
