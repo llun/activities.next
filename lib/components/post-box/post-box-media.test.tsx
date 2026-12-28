@@ -26,7 +26,6 @@ import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import { createDeferred } from '@/lib/testing/deferred'
 import { UploadedAttachment } from '@/lib/types/domain/attachment'
 import { extractVideoPoster } from '@/lib/utils/extractVideoPoster'
-import { resizeImage } from '@/lib/utils/resizeImage'
 
 import { PostBox } from './post-box'
 import {
@@ -311,9 +310,7 @@ describe('PostBox media details', () => {
     renderPostBox()
 
     attach('heron.png')
-    const post = screen.getByRole('button', { name: 'Post' })
-    await waitFor(() => expect(post).toBeEnabled())
-    fireEvent.click(post)
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
@@ -973,42 +970,6 @@ describe('PostBox media details', () => {
     post.resolve({ status: {} as never, attachments: [] })
   })
 
-  it('ignores a file that finishes processing after the submit has started', async () => {
-    const upload = createDeferred<UploadedAttachment>()
-    uploadAttachmentMock.mockReturnValueOnce(upload.promise)
-    renderPostBox()
-    attach('a.png')
-    await waitFor(() => expect(uploadAttachmentMock).toHaveBeenCalledTimes(1))
-
-    // b.png is picked before the submit but is still being resized when the
-    // submit begins.
-    const resize = createDeferred<File>()
-    vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
-    attach('b.png')
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Post' })).toBeEnabled()
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
-    )
-
-    resize.resolve(new File(['b.png'], 'b.png', { type: 'image/png' }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(uploadAttachmentMock).toHaveBeenCalledTimes(1)
-    expect(global.URL.revokeObjectURL).toHaveBeenCalledWith('blob:media')
-
-    upload.resolve(uploaded('media-a.png', 'a.png'))
-    await waitFor(() =>
-      expect(createNoteMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          attachments: [expect.objectContaining({ id: 'media-a.png' })]
-        })
-      )
-    )
-    expect(createNoteMock.mock.calls[0][0].attachments).toHaveLength(1)
-  })
-
   it('disables the add media button and ignores picks while posting', async () => {
     const upload = createDeferred<UploadedAttachment>()
     uploadAttachmentMock.mockReturnValueOnce(upload.promise)
@@ -1057,14 +1018,19 @@ describe('PostBox media details', () => {
     expect(getMediaMock).not.toHaveBeenCalled()
   })
 
-  it('disables Post while the gallery settings are loading and fails open if they fail', async () => {
+  it('holds Post back while the gallery settings are loading and fails open if they fail', async () => {
     const pending = createDeferred<ReturnType<typeof settings>>()
     getGallerySettingsMock.mockReturnValueOnce(pending.promise)
     renderPostBox()
     attach('a.png')
     await screen.findByText('Add alt text')
 
-    expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
+    const post = screen.getByRole('button', { name: 'Adding…' })
+    expect(post).toHaveAttribute('aria-disabled', 'true')
+    // Never `disabled`, which would drop the focus of who waits on it.
+    expect(post).toBeEnabled()
+    fireEvent.click(post)
+    expect(createNoteMock).not.toHaveBeenCalled()
 
     pending.reject(new Error('settings down'))
     await waitFor(() =>

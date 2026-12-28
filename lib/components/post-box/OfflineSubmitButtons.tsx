@@ -6,6 +6,8 @@ import type { ConnectionState } from '@/lib/client/connection'
 import { Button } from '@/lib/components/ui/button'
 import { BLUESKY_REPLY_QUEUE_DISABLED_REASON } from '@/lib/utils/blueskyText'
 
+import { ADDING_LABEL, getSendButtonProps } from './usePreparingFiles'
+
 /** Video and Bluesky replies and quotes are never queued. */
 export const getQueueDisabledReason = (
   attachments: ReadonlyArray<{ mediaType: string }>,
@@ -24,6 +26,8 @@ interface ButtonsProps {
   onQueue: () => void
   /** Nothing to hand over yet, or a hand-off is running. */
   disabled: boolean
+  /** Files are still being prepared: nothing can be handed over yet. */
+  isAdding?: boolean
   /** Why "Send when online" is unavailable; shown by `OfflineSubmitCaption`. */
   queueDisabledReason?: string
   /** The id of the element carrying `queueDisabledReason`. */
@@ -39,29 +43,30 @@ export const OfflineSubmitButtons: FC<ButtonsProps> = ({
   onSaveDraft,
   onQueue,
   disabled,
+  isAdding = false,
   queueDisabledReason,
   reasonId
 }) => (
   <>
     <Button
+      {...getSendButtonProps(isAdding, disabled)}
       type="button"
       variant="outline"
       size="sm"
-      disabled={disabled}
       onClick={onSaveDraft}
     >
-      Save draft
+      {isAdding ? ADDING_LABEL : 'Save draft'}
     </Button>
     <Button
+      {...getSendButtonProps(isAdding, disabled)}
       type="button"
       size="sm"
-      disabled={disabled}
-      aria-disabled={queueDisabledReason ? true : undefined}
+      aria-disabled={isAdding || queueDisabledReason ? true : undefined}
       aria-describedby={queueDisabledReason ? reasonId : undefined}
-      className={queueDisabledReason ? 'opacity-50' : undefined}
+      className={isAdding || queueDisabledReason ? 'opacity-50' : undefined}
       onClick={queueDisabledReason ? undefined : onQueue}
     >
-      Send when online
+      {isAdding ? ADDING_LABEL : 'Send when online'}
     </Button>
   </>
 )

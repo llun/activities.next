@@ -1,6 +1,7 @@
 'use client'
 
 import { AlertTriangle, X } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import {
   FC,
   FormEvent,
@@ -12,7 +13,7 @@ import {
   useState
 } from 'react'
 
-import { createNote, uploadAttachment } from '@/lib/client'
+import { createNote, deleteUnpostedMedia, uploadAttachment } from '@/lib/client'
 import { reportRequestFailure } from '@/lib/client/connection'
 import type { DraftRecord } from '@/lib/client/drafts'
 import { replyBoxFingerprint } from '@/lib/client/drafts/submitRequest'
@@ -30,6 +31,8 @@ import {
 } from '@/lib/components/bluesky/blueskyAccountStore'
 import { useDrafts } from '@/lib/components/drafts/DraftsProvider'
 import { useInstanceLimits } from '@/lib/components/instance-limits'
+import type { MediaDetailsSavedItem } from '@/lib/components/media-details/media-details-dialog'
+import { LazyMentionSuggestions } from '@/lib/components/mention-suggestions/LazyMentionSuggestions'
 import { DraftSaveStatus } from '@/lib/components/post-box/DraftSaveStatus'
 import {
   OfflineSubmitButtons,
@@ -54,7 +57,10 @@ import {
   statusExtensionReducer,
   updateAttachment
 } from '@/lib/components/post-box/reducers'
-import { UploadMediaButton } from '@/lib/components/post-box/upload-media-button'
+import {
+  UploadMediaButton,
+  type UploadMediaButtonHandle
+} from '@/lib/components/post-box/upload-media-button'
 import {
   DRAFT_CONFLICT_SEND_NOTICE,
   DRAFT_NOT_SAVED_SEND_NOTICE,
@@ -64,6 +70,15 @@ import {
   toDraftAttachment,
   useComposerDraft
 } from '@/lib/components/post-box/useComposerDraft'
+import {
+  ComposerDropOverlay,
+  useComposerFiles
+} from '@/lib/components/post-box/useComposerFiles'
+import {
+  ADDING_LABEL,
+  getSendButtonProps,
+  usePreparingFiles
+} from '@/lib/components/post-box/usePreparingFiles'
 import { ActorInfo } from '@/lib/components/posts/actor'
 import { ReplyTargetContent } from '@/lib/components/posts/reply-target-content'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
@@ -72,6 +87,7 @@ import { Button } from '@/lib/components/ui/button'
 import { useAutoResizeTextarea } from '@/lib/hooks/useAutoResizeTextarea'
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
 import { isStorageFullMessage } from '@/lib/services/medias/storageFull'
+import type { MediaStorageSaveFileOutput } from '@/lib/services/medias/types'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type {
   Attachment,
@@ -105,6 +121,12 @@ import {
   ReplyTargetPreview,
   prepareReplyDraft
 } from './replyDraft'
+
+// Only shown once a description is asked for, like the composer's own.
+const ReplyMediaDetails = dynamic(
+  () => import('./reply-media-details').then((m) => m.ReplyMediaDetails),
+  { ssr: false }
+)
 
 // What a tile holds, for its "Remove … N" name.
 const attachmentKind = (mediaType: string): string => {
@@ -239,7 +261,19 @@ export const StatusReplyBox: FC<Props> = ({
     createDefaultState
   )
   const postExtensionRef = useRef(postExtension)
-  const removedAttachmentIdsRef = useRef<Set<string>>(new Set())
+  // Media is uploaded when it is described, else when the reply is sent. Both
+  // share an upload already on its way, so no file goes up twice.
+  const uploadsRef = useRef(new Map<string, Promise<PostBoxAttachment>>())
+  // Uploaded media id -> the id its tile was first drawn with: the tile's key,
+  // so an upload does not redraw it and lose focus.
+  const [clientKeys, setClientKeys] = useState<Record<string, string>>({})
+  const [decorativeIds, setDecorativeIds] = useState<Record<string, boolean>>(
+    {}
+  )
+  // An uploaded file keeps only its description as its name: these still tell
+  // when the same file is added twice.
+  const [fileNames, setFileNames] = useState<Record<string, string>>({})
+  const [describingId, setDescribingId] = useState<string | null>(null)
 
   // On-device draft. The mention pre-fill is not the author's text, so it
   // alone never makes a draft.
@@ -269,7 +303,9 @@ export const StatusReplyBox: FC<Props> = ({
     const attachments = extension.attachments.map((attachment) =>
       toDraftAttachment(attachment, {
         localIds: localIdByIdRef.current,
-        isOwned: (mediaId) => !keptIdsRef.current.has(mediaId)
+        isOwned: (mediaId) => !keptIdsRef.current.has(mediaId),
+        fileName: fileNames[attachment.id],
+        decorative: decorativeIds[attachment.id]
       })
     )
     const worthKeeping =
@@ -316,7 +352,7 @@ export const StatusReplyBox: FC<Props> = ({
   useEffect(() => {
     composerDraft.schedule()
     // schedule is stable and reads the composer through refs.
-  }, [text, postExtension, lockedMessage])
+  }, [text, postExtension, decorativeIds, lockedMessage])
 
   // Allow posting if text has content OR if there are media attachments
   // (permitting valid attachment-only replies per repository guidelines).
@@ -398,6 +434,8 @@ export const StatusReplyBox: FC<Props> = ({
   const seedFromDraft = (seed: DraftRecord) => {
     const apply = (files: Awaited<ReturnType<typeof loadDraftFiles>>) => {
       const attachments: PostBoxAttachment[] = []
+      const decorative: Record<string, boolean> = {}
+      const names: Record<string, string> = {}
       for (const item of seed.attachments) {
         const restored = fromDraftAttachment(item, files)
         // Neither the server nor the device has it: nothing to restore.
@@ -406,6 +444,8 @@ export const StatusReplyBox: FC<Props> = ({
         if (item.mediaId) {
           localIdByIdRef.current.set(item.mediaId, item.localId)
           if (!item.owned) keptIdsRef.current.add(item.mediaId)
+          if (item.decorative) decorative[item.mediaId] = true
+          if (item.fileName) names[item.mediaId] = item.fileName
         }
       }
       const nextExtension = {
@@ -418,6 +458,8 @@ export const StatusReplyBox: FC<Props> = ({
       }
       postExtensionRef.current = nextExtension
       dispatch(loadExtension(nextExtension))
+      setDecorativeIds(decorative)
+      setFileNames(names)
       userHasEditedTextRef.current = true
       if (seed.visibility) setInheritedVisibility(seed.visibility)
       setInheritedLanguage(seed.language)
@@ -458,11 +500,12 @@ export const StatusReplyBox: FC<Props> = ({
     if (!seeded) {
       if (composerDraft.hasDraft()) void composerDraft.detach()
       dispatch(resetExtension())
-      removedAttachmentIdsRef.current.clear()
     }
     setDraftReplyTo(replyStatus)
-    // A failure banner belongs to the reply it was about.
+    // A failure banner belongs to the reply it was about, and so does an open
+    // description.
     setWarningMsg(null)
+    setDescribingId(null)
     initializedStatusIdRef.current = replyStatus.id
     userHasEditedTextRef.current = false
     setLockedMessage(null)
@@ -543,6 +586,8 @@ export const StatusReplyBox: FC<Props> = ({
     else void composerDraft.keep().then(moveOn, moveOn)
   }
 
+  const { trackPreparing, isPreparing, isPreparingNow } = usePreparingFiles()
+
   // Offline: keep the reply as a draft, or queue it to send when back online.
   // Runs under the same guards as `onPost`.
   const onHandOff = async (queue: boolean) => {
@@ -554,6 +599,7 @@ export const StatusReplyBox: FC<Props> = ({
     ) {
       return
     }
+    if (isPreparingNow()) return
     // Nothing worth keeping (only the mention pre-fill): no empty record.
     if (getDraftContent() === null) return
     if (queue && (!allowPost || isBlueskyReply)) return
@@ -569,7 +615,6 @@ export const StatusReplyBox: FC<Props> = ({
         setLockedMessage(null)
         postExtensionRef.current = createDefaultState()
         dispatch(resetExtension())
-        removedAttachmentIdsRef.current.clear()
         setText('')
         textRef.current = ''
         onCancel()
@@ -588,6 +633,138 @@ export const StatusReplyBox: FC<Props> = ({
       setIsPosting(false)
       settleSend(handedOff)
     }
+  }
+
+  const replaceAttachment = (id: string, next: PostBoxAttachment) => {
+    // The ref too: a send or a description that follows reads it at once.
+    postExtensionRef.current = {
+      ...postExtensionRef.current,
+      attachments: postExtensionRef.current.attachments.map((item) =>
+        item.id === id ? next : item
+      )
+    }
+    dispatch(updateAttachment(id, next))
+  }
+
+  const holdsAttachment = (id: string) =>
+    postExtensionRef.current.attachments.some((item) => item.id === id)
+
+  /** The attachment as the server has it, uploading its file if it must. */
+  const uploadMedia = (
+    attachment: PostBoxAttachment
+  ): Promise<PostBoxAttachment> => {
+    const { id, file, posterFile } = attachment
+    if (!file) return Promise.resolve(attachment)
+    const running = uploadsRef.current.get(id)
+    if (running) return running
+
+    const upload = (async () => {
+      replaceAttachment(id, { ...attachment, isLoading: true })
+      try {
+        const uploaded = posterFile
+          ? await uploadAttachment(file, posterFile)
+          : await uploadAttachment(file)
+        if (!uploaded) throw new Error()
+
+        if (attachment.url.startsWith('blob:')) {
+          URL.revokeObjectURL(attachment.url)
+        }
+        if (attachment.posterUrl?.startsWith('blob:')) {
+          URL.revokeObjectURL(attachment.posterUrl)
+        }
+        // Removed, or the reply was closed: nothing uses this upload. One that
+        // is being sent goes out all the same.
+        if (
+          !holdsAttachment(id) ||
+          (!mountedRef.current && !isSubmittingRef.current)
+        ) {
+          deleteUnpostedMedia(uploaded.id).catch(() => undefined)
+          return { ...attachment, ...uploaded, file: undefined }
+        }
+
+        localIdByIdRef.current.set(
+          uploaded.id,
+          localIdByIdRef.current.get(id) ?? id
+        )
+        setClientKeys((keys) => ({ ...keys, [uploaded.id]: id }))
+        setFileNames((names) => ({ ...names, [uploaded.id]: file.name }))
+        const next = {
+          ...attachment,
+          ...uploaded,
+          isLoading: false,
+          file: undefined,
+          posterFile: undefined
+        }
+        replaceAttachment(id, next)
+        return next
+      } catch (error) {
+        replaceAttachment(id, { ...attachment, isLoading: false })
+        const reason =
+          error instanceof Error && isStorageFullMessage(error.message)
+            ? `: ${error.message}`
+            : ''
+        throw new Error(
+          `Fail to upload ${file.name || attachment.name || 'file'}${reason}`,
+          { cause: error }
+        )
+      } finally {
+        uploadsRef.current.delete(id)
+      }
+    })()
+    uploadsRef.current.set(id, upload)
+    return upload
+  }
+
+  const onDescribe = async (attachment: PostBoxAttachment) => {
+    const busy = () => isSubmittingRef.current || draftLockedRef.current
+    if (busy() || attachment.isLoading) return
+    setWarningMsg(null)
+    let media: PostBoxAttachment
+    try {
+      // A description is saved on the media itself, so the server needs it now.
+      media = await uploadMedia(attachment)
+    } catch (error) {
+      if (error instanceof Error) {
+        reportRequestFailure(error.cause)
+        if (mountedRef.current && holdsAttachment(attachment.id)) {
+          setWarningMsg(error.message)
+        }
+      }
+      return
+    }
+    // Sent meanwhile (the reply has it, described or not), removed or closed.
+    if (busy() || !mountedRef.current || !holdsAttachment(media.id)) return
+    // Not over the one open for another photo: its text may not be saved yet.
+    setDescribingId((open) => open ?? media.id)
+  }
+
+  // The description is already saved on the media: this is what the tile, the
+  // draft and a reopened dialog show.
+  const onDescribed = (saved: MediaDetailsSavedItem[]) => {
+    for (const { id, description } of saved) {
+      const current = postExtensionRef.current.attachments.find(
+        (item) => item.id === id
+      )
+      if (current) replaceAttachment(id, { ...current, name: description })
+    }
+    setDecorativeIds((ids) => ({
+      ...ids,
+      ...Object.fromEntries(saved.map((item) => [item.id, item.decorative]))
+    }))
+  }
+
+  const onMediaEdited = (id: string, media: MediaStorageSaveFileOutput) => {
+    const current = postExtensionRef.current.attachments.find(
+      (item) => item.id === id
+    )
+    if (!current) return
+    replaceAttachment(id, {
+      ...current,
+      url: media.url,
+      mediaType: media.mime_type,
+      width: media.meta.original.width,
+      height: media.meta.original.height
+    })
   }
 
   const onPost = async (event?: FormEvent<HTMLFormElement>) => {
@@ -621,13 +798,13 @@ export const StatusReplyBox: FC<Props> = ({
     ) {
       return
     }
+    if (isPreparingNow()) return
     isSubmittingRef.current = true
     // Set once the reply went out: a re-target waiting for it then just moves on.
     let sent = false
     const retryingLockedDraft = draftLocked
     setIsPosting(true)
     setWarningMsg(null)
-    removedAttachmentIdsRef.current.clear()
 
     const message = text
     const contentWarning = postExtension.contentWarningVisible
@@ -635,82 +812,10 @@ export const StatusReplyBox: FC<Props> = ({
       : undefined
 
     try {
-      const uploadResults = await Promise.all(
-        postExtension.attachments.map(async (attachment) => {
-          if (!attachment.file)
-            return {
-              originalId: attachment.id,
-              uploadedAttachment: attachment
-            }
-
-          dispatch(
-            updateAttachment(attachment.id, {
-              ...attachment,
-              isLoading: true
-            })
-          )
-
-          try {
-            const uploaded = attachment.posterFile
-              ? await uploadAttachment(attachment.file, attachment.posterFile)
-              : await uploadAttachment(attachment.file)
-            if (!uploaded) throw new Error()
-
-            if (attachment.url.startsWith('blob:')) {
-              URL.revokeObjectURL(attachment.url)
-            }
-            if (attachment.posterUrl?.startsWith('blob:')) {
-              URL.revokeObjectURL(attachment.posterUrl)
-            }
-
-            localIdByIdRef.current.set(
-              uploaded.id,
-              localIdByIdRef.current.get(attachment.id) ?? attachment.id
-            )
-            const newAttachment = {
-              ...attachment,
-              ...uploaded,
-              isLoading: false,
-              file: undefined,
-              posterFile: undefined
-            }
-            dispatch(updateAttachment(attachment.id, newAttachment))
-            return {
-              originalId: attachment.id,
-              uploadedAttachment: newAttachment
-            }
-          } catch (error) {
-            dispatch(
-              updateAttachment(attachment.id, {
-                ...attachment,
-                isLoading: false
-              })
-            )
-            const reason =
-              error instanceof Error && isStorageFullMessage(error.message)
-                ? `: ${error.message}`
-                : ''
-            throw new Error(
-              `Fail to upload ${attachment.file?.name ?? attachment.name ?? 'file'}${reason}`,
-              { cause: error }
-            )
-          }
-        })
+      // Nothing is added, removed or described while the reply is being sent.
+      const attachments = await Promise.all(
+        postExtensionRef.current.attachments.map(uploadMedia)
       )
-
-      const currentAttachmentIds = new Set(
-        postExtensionRef.current.attachments.map((a) => a.id)
-      )
-      const removedAttachmentIds = removedAttachmentIdsRef.current
-      const attachments = uploadResults
-        .filter(
-          (a) =>
-            !removedAttachmentIds.has(a.originalId) &&
-            !removedAttachmentIds.has(a.uploadedAttachment.id) &&
-            (currentAttachmentIds.has(a.originalId) ||
-              currentAttachmentIds.has(a.uploadedAttachment.id))
-        )
-        .map((a) => a.uploadedAttachment)
 
       // The draft reads the ref, which only follows a render.
       postExtensionRef.current = {
@@ -775,7 +880,6 @@ export const StatusReplyBox: FC<Props> = ({
       void composerDraft.release()
       onPostCreated(status, storedAttachments)
       dispatch(resetExtension())
-      removedAttachmentIdsRef.current.clear()
       setText('')
       isSubmittingRef.current = false
       setIsPosting(false)
@@ -792,7 +896,6 @@ export const StatusReplyBox: FC<Props> = ({
         void composerDraft.release()
         postExtensionRef.current = createDefaultState()
         dispatch(resetExtension())
-        removedAttachmentIdsRef.current.clear()
         setText('')
         textRef.current = ''
         sent = true
@@ -850,15 +953,20 @@ export const StatusReplyBox: FC<Props> = ({
     }
   }
 
-  // Cancel on a locked draft discards it and its key. The reply box never
-  // deletes uploaded media, so the kept reply's media stays.
+  // Cancel on a locked draft discards it and its key. Its
+  // uploaded media is never deleted: the reply the server kept uses it.
   const onCancelReply = () => {
     // A submit in flight owns the key: closing now would lose its result.
     if (isSubmittingRef.current) return
     // Text worth keeping stays in Drafts (and says so); a locked or empty
     // reply is dropped.
-    if (!draftLocked && getDraftContent() !== null) void composerDraft.keep()
-    else void composerDraft.discard()
+    if (!draftLocked && getDraftContent() !== null) {
+      const { attachments } = postExtensionRef.current
+      void composerDraft.keep().then((kept) => {
+        // No draft owns the uploads, and the box that did is closing.
+        if (!kept) discardUploadedMedia(attachments)
+      })
+    } else void composerDraft.discard()
     if (draftLocked) {
       submitIdempotencyRef.current = null
       setLockedMessage(null)
@@ -883,12 +991,25 @@ export const StatusReplyBox: FC<Props> = ({
     target?.focus()
   }, [postExtension.attachments])
 
+  // Best-effort delete of media uploaded to be described, or for a send that
+  // failed, which no post uses.
+  const discardUploadedMedia = (attachments: PostBoxAttachment[]) => {
+    for (const { id, file } of attachments) {
+      if (file || keptIdsRef.current.has(id)) continue
+      const del = () => deleteUnpostedMedia(id)
+      // One the stored draft holds waits for the next save (useComposerDraft).
+      if (composerDraft.deferServerDelete(id, del)) continue
+      del().catch(() => undefined)
+    }
+  }
+
   const onRemoveAttachment = (attachmentIndex: number) => {
-    if (draftLocked) return
+    // Removing deletes the uploaded media, which the in-flight reply is using.
+    if (isPosting || isSubmittingRef.current || draftLocked) return
     const attachment = postExtension.attachments[attachmentIndex]
     if (!attachment) return
 
-    removedAttachmentIdsRef.current.add(attachment.id)
+    discardUploadedMedia([attachment])
 
     if (attachment.url.startsWith('blob:')) {
       URL.revokeObjectURL(attachment.url)
@@ -909,6 +1030,49 @@ export const StatusReplyBox: FC<Props> = ({
 
     dispatch(setAttachments(nextAttachments))
   }
+
+  const onAddAttachment = (attachment: PostBoxAttachment): boolean => {
+    // Another batch may have filled the reply meanwhile. Nothing is sent while a
+    // batch is being prepared (`usePreparingFiles`), so the rest is only a
+    // guard: a late one would change the retried payload, and its key.
+    if (
+      (isBlueskyReply && !isBlueskyReplyAttachment(attachment)) ||
+      isSubmittingRef.current ||
+      draftLockedRef.current ||
+      postExtensionRef.current.attachments.length >= mediaCap
+    ) {
+      if (attachment.url.startsWith('blob:')) {
+        URL.revokeObjectURL(attachment.url)
+      }
+      if (attachment.posterUrl?.startsWith('blob:')) {
+        URL.revokeObjectURL(attachment.posterUrl)
+      }
+      return false
+    }
+    postExtensionRef.current = {
+      ...postExtensionRef.current,
+      attachments: [...postExtensionRef.current.attachments, attachment]
+    }
+    dispatch(addAttachment(attachment, mediaCap))
+    if (attachment.file) {
+      composerDraft.attachBlob(
+        attachment.id,
+        attachment.file,
+        attachment.posterFile
+      )
+    }
+    return true
+  }
+
+  const uploadMediaRef = useRef<UploadMediaButtonHandle>(null)
+  const { isDragging, fileHandlers } = useComposerFiles({
+    enabled:
+      Boolean(isMediaUploadEnabled) &&
+      !isPosting &&
+      !draftLocked &&
+      postExtension.attachments.length < mediaCap,
+    onFiles: (files) => uploadMediaRef.current?.addFiles(files)
+  })
 
   const onQuickPost = async (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (!(event.metaKey || event.ctrlKey)) return
@@ -1028,7 +1192,16 @@ export const StatusReplyBox: FC<Props> = ({
         </div>
       ) : null}
 
-      <form ref={formRef} onSubmit={onSubmit}>
+      <form
+        ref={formRef}
+        className="relative"
+        onSubmit={onSubmit}
+        {...fileHandlers}
+      >
+        <ComposerDropOverlay
+          show={isDragging}
+          label="Drop to add to your reply"
+        />
         <div className="flex items-start gap-3">
           <Avatar className="size-8 shrink-0">
             <AvatarImage
@@ -1053,6 +1226,10 @@ export const StatusReplyBox: FC<Props> = ({
               value={text}
               readOnly={draftLocked}
             />
+            <LazyMentionSuggestions
+              textareaRef={textareaRef}
+              authorDomain={profile.domain}
+            />
 
             {postExtension.contentWarningVisible ? (
               <input
@@ -1074,63 +1251,84 @@ export const StatusReplyBox: FC<Props> = ({
                 ref={tilesRef}
                 className="grid gap-2 grid-cols-4 mt-2 sm:grid-cols-8"
               >
-                {postExtension.attachments.map((item, index) => (
-                  // A button, so media can be removed from the keyboard too;
-                  // the X says what pressing it does.
-                  <button
-                    type="button"
-                    className={cn(
-                      'group/tile relative aspect-square w-full rounded-none bg-border bg-cover bg-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                      draftLocked ? 'cursor-default' : 'cursor-pointer'
-                    )}
-                    disabled={draftLocked}
-                    data-attachment-tile
-                    // Short and numbered; the description (alt text or file
-                    // name, which can be long) is said after it.
-                    aria-label={`Remove ${attachmentKind(item.mediaType)} ${index + 1}`}
-                    aria-describedby={
-                      item.name ? `${tileDescriptionId}-${index}` : undefined
-                    }
-                    title="Remove"
-                    key={item.id}
-                    style={{
-                      backgroundImage: `url("${item.posterUrl || item.url}")`
-                    }}
-                    onClick={(event) => {
-                      // Focus would fall to the page with the removed tile:
-                      // keep it on the tiles, or the text box once none is left.
-                      if (document.activeElement === event.currentTarget) {
-                        focusTileAfterRemoveRef.current = index
-                      }
-                      onRemoveAttachment(index)
-                    }}
-                  >
-                    {item.name ? (
-                      <span
-                        id={`${tileDescriptionId}-${index}`}
-                        className="sr-only"
+                {postExtension.attachments.map((item, index) => {
+                  const kind = `${attachmentKind(item.mediaType)} ${index + 1}`
+                  const described = Boolean(item.name || decorativeIds[item.id])
+                  // The description (alt text), which can be long, is said
+                  // after each button's short, numbered name.
+                  const descriptionId = item.name
+                    ? `${tileDescriptionId}-${index}`
+                    : undefined
+                  return (
+                    <div
+                      key={clientKeys[item.id] ?? item.id}
+                      className="relative"
+                    >
+                      <button
+                        type="button"
+                        className={cn(
+                          'relative block aspect-square w-full rounded-none bg-border bg-cover bg-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                          draftLocked ? 'cursor-default' : 'cursor-pointer'
+                        )}
+                        disabled={isPosting || draftLocked}
+                        // Still focusable while its file goes up, so focus
+                        // comes back here from the dialog.
+                        aria-disabled={item.isLoading || undefined}
+                        aria-label={`${described ? 'Edit' : 'Add'} alt text ${described ? 'of' : 'to'} ${kind}`}
+                        aria-describedby={descriptionId}
+                        style={{
+                          backgroundImage: `url("${item.posterUrl || item.url}")`
+                        }}
+                        onClick={() => void onDescribe(item)}
                       >
-                        {item.name}
-                      </span>
-                    ) : null}
-                    {item.isLoading ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-0 overflow-hidden rounded-none opacity-70"
+                        {item.isLoading ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-0 overflow-hidden rounded-none opacity-70"
+                          >
+                            <SkeletonBar className="h-full rounded-none" />
+                          </span>
+                        ) : null}
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-0.5 left-0.5 bg-background/90 px-1 font-mono text-[10px] leading-4 font-semibold text-foreground"
+                        >
+                          {described ? 'ALT' : '+ ALT'}
+                        </span>
+                      </button>
+                      {item.name ? (
+                        <span id={descriptionId} className="sr-only">
+                          {item.name}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        data-attachment-tile
+                        disabled={isPosting || draftLocked}
+                        aria-label={`Remove ${kind}`}
+                        aria-describedby={descriptionId}
+                        title="Remove"
+                        onClick={(event) => {
+                          // Focus would fall to the page with the removed tile:
+                          // keep it on the tiles, or the text box once none is
+                          // left.
+                          if (document.activeElement === event.currentTarget) {
+                            focusTileAfterRemoveRef.current = index
+                          }
+                          onRemoveAttachment(index)
+                        }}
+                        className={cn(
+                          'absolute top-0 right-0 flex size-6 items-center justify-center bg-background/90 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8',
+                          draftLocked
+                            ? 'hidden'
+                            : 'cursor-pointer disabled:cursor-default disabled:opacity-50'
+                        )}
                       >
-                        <SkeletonBar className="h-full rounded-none" />
-                      </span>
-                    ) : null}
-                    {draftLocked ? null : (
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center bg-background/90 text-foreground"
-                      >
-                        <X className="size-3.5" />
-                      </span>
-                    )}
-                  </button>
-                ))}
+                        <X aria-hidden="true" className="size-3.5" />
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
             )}
 
@@ -1202,48 +1400,19 @@ export const StatusReplyBox: FC<Props> = ({
                 <AlertTriangle className="size-4" />
               </Button>
               <UploadMediaButton
+                ref={uploadMediaRef}
                 isMediaUploadEnabled={isMediaUploadEnabled}
                 attachments={postExtension.attachments}
+                fileNames={fileNames}
                 disabled={isPosting || draftLocked}
                 imagesOnly={isBlueskyReply}
                 maxAttachments={mediaCap}
-                onAddAttachment={(attachment) => {
-                  // A batch that settles after submit began or the draft
-                  // locked would change the retried payload, and its key.
-                  if (
-                    (isBlueskyReply && !isBlueskyReplyAttachment(attachment)) ||
-                    isSubmittingRef.current ||
-                    draftLockedRef.current ||
-                    postExtensionRef.current.attachments.length >= mediaCap
-                  ) {
-                    if (attachment.url.startsWith('blob:')) {
-                      URL.revokeObjectURL(attachment.url)
-                    }
-                    if (attachment.posterUrl?.startsWith('blob:')) {
-                      URL.revokeObjectURL(attachment.posterUrl)
-                    }
-                    return
-                  }
-                  postExtensionRef.current = {
-                    ...postExtensionRef.current,
-                    attachments: [
-                      ...postExtensionRef.current.attachments,
-                      attachment
-                    ]
-                  }
-                  dispatch(addAttachment(attachment, mediaCap))
-                  if (attachment.file) {
-                    composerDraft.attachBlob(
-                      attachment.id,
-                      attachment.file,
-                      attachment.posterFile
-                    )
-                  }
-                }}
+                onAddAttachment={onAddAttachment}
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')
                 }
                 onFilesRejected={(message) => setWarningMsg(message)}
+                onPreparing={trackPreparing}
                 onUploadStart={() => setWarningMsg(null)}
               />
               {crosspostAccount ? (
@@ -1310,6 +1479,7 @@ export const StatusReplyBox: FC<Props> = ({
                 {offlineSplit ? (
                   <OfflineSubmitButtons
                     disabled={!allowPost || isPosting}
+                    isAdding={isPreparing}
                     queueDisabledReason={queueDisabledReason}
                     reasonId={reasonId}
                     onSaveDraft={() => void onHandOff(false)}
@@ -1317,11 +1487,18 @@ export const StatusReplyBox: FC<Props> = ({
                   />
                 ) : (
                   <Button
-                    disabled={!allowPost || isPosting || hasBlueskyAttachments}
+                    {...getSendButtonProps(
+                      isPreparing,
+                      !allowPost || isPosting || hasBlueskyAttachments
+                    )}
                     type="submit"
                     size="sm"
                   >
-                    {isPosting ? 'Posting…' : 'Post'}
+                    {isPreparing
+                      ? ADDING_LABEL
+                      : isPosting
+                        ? 'Posting…'
+                        : 'Post'}
                   </Button>
                 )}
               </div>
@@ -1337,6 +1514,18 @@ export const StatusReplyBox: FC<Props> = ({
           </div>
         </div>
       </form>
+      {describingId ? (
+        <ReplyMediaDetails
+          key={describingId}
+          initialId={describingId}
+          attachments={postExtension.attachments.filter((item) => !item.file)}
+          decorativeIds={decorativeIds}
+          ownerId={profile.id}
+          onClose={() => setDescribingId(null)}
+          onSaved={onDescribed}
+          onMediaEdited={onMediaEdited}
+        />
+      ) : null}
     </div>
   )
 }

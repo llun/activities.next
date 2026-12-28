@@ -1,5 +1,5 @@
 import { ImagePlus } from 'lucide-react'
-import { FC, SyntheticEvent, useRef } from 'react'
+import { FC, Ref, SyntheticEvent, useImperativeHandle, useRef } from 'react'
 
 import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { Button } from '@/lib/components/ui/button'
@@ -8,11 +8,20 @@ import {
   ACCEPTED_IMAGE_TYPES
 } from '@/lib/services/medias/constants'
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
-import { formatFileSize } from '@/lib/utils/formatFileSize'
 
-import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
+import { addComposerMediaFiles } from './prepareComposerMediaFiles'
+
+export interface UploadMediaButtonHandle {
+  /**
+   * Adds files as if they were picked with the button: what pasting and
+   * dropping call, so every check and message is the button's own. `notice`
+   * is something to tell along with them, which would otherwise be replaced.
+   */
+  addFiles: (files: File[], notice?: string) => void
+}
 
 interface Props {
+  ref?: Ref<UploadMediaButtonHandle>
   isMediaUploadEnabled?: boolean
   /** Disables picking, e.g. while the post is submitting. */
   disabled?: boolean
@@ -28,11 +37,17 @@ interface Props {
    * names of files already picked can only be matched from here.
    */
   fileNames?: Record<string, string>
-  onAddAttachment: (attachment: PostBoxAttachment) => void
+  /** Says whether the composer took it: another batch may have filled it. */
+  onAddAttachment: (attachment: PostBoxAttachment) => boolean
   onDuplicateError: () => void
   /** Reports every file rejected before upload (currently: over the size cap). */
   onFilesRejected?: (message: string) => void
   onUploadStart: () => void
+  /**
+   * Gets each batch that is being prepared, settled once its files are in the
+   * composer: nothing can be sent until then.
+   */
+  onPreparing?: (work: Promise<void>) => void
   /**
    * Overrides the picker's slot cap. The composer passes
    * `maxMediaAttachments - 1` while a workout file is attached, because the
@@ -44,6 +59,7 @@ interface Props {
 }
 
 export const UploadMediaButton: FC<Props> = ({
+  ref,
   isMediaUploadEnabled,
   disabled = false,
   disabledReason,
@@ -53,25 +69,25 @@ export const UploadMediaButton: FC<Props> = ({
   onDuplicateError,
   onFilesRejected,
   onUploadStart,
+  onPreparing,
   maxAttachments,
   imagesOnly = false
 }) => {
   const { maxMediaFileSize, maxMediaAttachments } = useInstanceLimits()
   const attachmentCap = maxAttachments ?? maxMediaAttachments
+  // A batch may end after a workout took a slot.
+  const attachmentCapRef = useRef(attachmentCap)
+  attachmentCapRef.current = attachmentCap
   const fileInputRef = useRef<HTMLInputElement>(null)
   const onOpenFile = () => {
     const input = fileInputRef.current
     if (!input || disabled) return
     input.click()
   }
-  const onSelectFile = async (
-    event: SyntheticEvent<HTMLInputElement, Event>
-  ) => {
-    // Copy the (live) FileList first, then clear the input so picking the same
-    // file again still fires `change` — including after an early return below.
-    const input = event.currentTarget
-    const pickedFiles = input.files ? Array.from(input.files) : []
-    input.value = ''
+  const isDisabled = disabled || Boolean(disabledReason)
+  const addFiles = (pickedFiles: File[], notice?: string) => {
+    // No button, nothing to add files with.
+    if (!isMediaUploadEnabled || isDisabled) return
     const notImageNames = imagesOnly
       ? pickedFiles
           .filter((file) => !file.type.toLowerCase().startsWith('image/'))
@@ -83,17 +99,20 @@ export const UploadMediaButton: FC<Props> = ({
         )
       : pickedFiles
 
-    if (disabled) return
     if (!pickedFiles.length) return
 
     onUploadStart()
 
+    const report = (messages: (string | null | undefined)[]) => {
+      const said = [notice, ...messages].filter((message) => message)
+      if (said.length > 0) onFilesRejected?.(said.join('. '))
+    }
     const notImageMessage =
       notImageNames.length > 0
         ? `${notImageNames.join(', ')} ${notImageNames.length === 1 ? 'is not an image' : 'are not images'}: a Bluesky reply takes images only`
         : null
     if (!selectedFiles.length) {
-      if (notImageMessage) onFilesRejected?.(notImageMessage)
+      report([notImageMessage])
       return
     }
 
@@ -101,7 +120,13 @@ export const UploadMediaButton: FC<Props> = ({
     // constant, so raising the admin setting raises the picker with it. The
     // composer lowers it by one while a workout file is attached.
     const availableSlots = attachmentCap - attachments.length
-    if (availableSlots <= 0) return
+    if (availableSlots <= 0) {
+      // Only a paste or a drop gets here: the button is disabled by now.
+      report([
+        `No room for more media (${attachments.length}/${attachmentCap})`
+      ])
+      return
+    }
 
     const filteredFiles = selectedFiles.filter((file) => {
       return !attachments.some(
@@ -116,40 +141,30 @@ export const UploadMediaButton: FC<Props> = ({
       onDuplicateError()
     }
 
-    const {
-      attachments: processedAttachments,
-      oversizeFileNames,
-      unsupportedFileNames
-    } = await prepareComposerMediaFiles(filteredFiles, {
+    const work = addComposerMediaFiles(filteredFiles, {
       maxMediaFileSize,
-      maxAttachments: availableSlots
-    })
-
-    const rejected: string[] = notImageMessage ? [notImageMessage] : []
-    if (oversizeFileNames.length > 0) {
-      rejected.push(
-        `${oversizeFileNames.join(', ')} ${oversizeFileNames.length === 1 ? 'is' : 'are'} larger than the ${formatFileSize(maxMediaFileSize)} upload limit`
-      )
-    }
-    if (unsupportedFileNames.length > 0) {
-      rejected.push(
-        `${unsupportedFileNames.join(', ')} ${unsupportedFileNames.length === 1 ? 'is not a supported type' : 'are not supported types'}`
-      )
-    }
-    if (rejected.length > 0) onFilesRejected?.(rejected.join('. '))
-
-    if (!processedAttachments.length) return
-
-    processedAttachments.forEach((attachment) => {
-      onAddAttachment(attachment)
-    })
+      maxAttachments: availableSlots,
+      getCap: () => attachmentCapRef.current,
+      onAddAttachment
+    }).then((refused) => report([notImageMessage, ...refused]))
+    onPreparing?.(work)
   }
+
+  const onSelectFile = (event: SyntheticEvent<HTMLInputElement, Event>) => {
+    // Copy the (live) FileList first, then clear the input so picking the same
+    // file again still fires `change`, whatever becomes of this pick.
+    const input = event.currentTarget
+    const pickedFiles = input.files ? Array.from(input.files) : []
+    input.value = ''
+    addFiles(pickedFiles)
+  }
+
+  useImperativeHandle(ref, () => ({ addFiles }))
 
   if (!isMediaUploadEnabled) {
     return null
   }
 
-  const isDisabled = disabled || Boolean(disabledReason)
   const label = disabledReason
     ? `Add media (${disabledReason})`
     : `Add media (${attachments.length}/${attachmentCap})`

@@ -34,6 +34,7 @@ describe('UploadMediaButton', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    mockOnAddAttachment.mockReturnValue(true)
     mockResizeImage.mockImplementation((file) => Promise.resolve(file))
     mockExtractVideoPoster.mockResolvedValue(null)
 
@@ -83,6 +84,71 @@ describe('UploadMediaButton', () => {
     )
 
   describe('attachment limit enforcement', () => {
+    it('names the files the composer refused, and those it cannot read', async () => {
+      const onFilesRejected = vi.fn()
+      mockResizeImage
+        .mockRejectedValueOnce(new Error('broken'))
+        .mockImplementation((file) => Promise.resolve(file))
+      // Another batch took the last slots while this one was prepared.
+      mockOnAddAttachment.mockReturnValueOnce(true).mockReturnValue(false)
+      render(
+        <UploadMediaButton
+          isMediaUploadEnabled
+          maxAttachments={4}
+          onAddAttachment={mockOnAddAttachment}
+          onDuplicateError={mockOnDuplicateError}
+          onUploadStart={mockOnUploadStart}
+          onFilesRejected={onFilesRejected}
+        />
+      )
+      fireEvent.change(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+        {
+          target: {
+            files: ['a.jpg', 'b.jpg', 'c.jpg'].map((name) =>
+              createMockFile(name)
+            )
+          }
+        }
+      )
+      await waitFor(() =>
+        expect(onFilesRejected).toHaveBeenCalledWith(
+          'a.jpg could not be read. c.jpg was left out: there is room for 4 attachments'
+        )
+      )
+    })
+
+    it('names the files of a batch that did not fit', async () => {
+      const onFilesRejected = vi.fn()
+      render(
+        <UploadMediaButton
+          isMediaUploadEnabled
+          maxAttachments={3}
+          attachments={existingAttachments(2)}
+          onAddAttachment={mockOnAddAttachment}
+          onDuplicateError={mockOnDuplicateError}
+          onUploadStart={mockOnUploadStart}
+          onFilesRejected={onFilesRejected}
+        />
+      )
+      fireEvent.change(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+        {
+          target: {
+            files: ['a.jpg', 'b.jpg', 'c.jpg'].map((name) =>
+              createMockFile(name)
+            )
+          }
+        }
+      )
+      await waitFor(() =>
+        expect(onFilesRejected).toHaveBeenCalledWith(
+          'b.jpg, c.jpg were left out: there is room for 3 attachments'
+        )
+      )
+      expect(mockOnAddAttachment).toHaveBeenCalledTimes(1)
+    })
+
     it('does not add files when attachment limit is reached', async () => {
       renderButton({
         attachments: existingAttachments(

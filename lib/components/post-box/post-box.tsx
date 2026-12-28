@@ -12,6 +12,7 @@ import {
   useRef,
   useState
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import {
   type PostingDefaults,
@@ -64,6 +65,7 @@ import type {
   MediaDetailsDialogItem,
   MediaDetailsSavedItem
 } from '@/lib/components/media-details/media-details-dialog'
+import { LazyMentionSuggestions } from '@/lib/components/mention-suggestions/LazyMentionSuggestions'
 import { ContentWarning } from '@/lib/components/posts/content-warning'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { withRefreshedStatusBody } from '@/lib/components/posts/statusArray'
@@ -160,10 +162,14 @@ import {
   isWithinLengthLimit
 } from './composerValidation'
 import { EmojiPickerButton } from './emoji-picker-button'
-import { FitnessFileInput, FitnessFileInputHandle } from './fitness-file-input'
+import {
+  FitnessFileInput,
+  FitnessFileInputHandle,
+  isFitnessFile
+} from './fitness-file-input'
 import { PollChoices } from './poll-choices'
 import { PostOptionsMenu } from './post-options-menu'
-import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
+import { addComposerMediaFiles } from './prepareComposerMediaFiles'
 import { QuotedPreview } from './quoted-preview'
 import {
   type StatusExtension,
@@ -196,7 +202,10 @@ import {
   updateAttachment
 } from './reducers'
 import { ReplyPreview } from './reply-preview'
-import { UploadMediaButton } from './upload-media-button'
+import {
+  UploadMediaButton,
+  type UploadMediaButtonHandle
+} from './upload-media-button'
 import {
   DRAFT_CONFLICT_SEND_NOTICE,
   DRAFT_NOT_SAVED_SEND_NOTICE,
@@ -206,6 +215,12 @@ import {
   toDraftAttachment,
   useComposerDraft
 } from './useComposerDraft'
+import { ComposerDropOverlay, useComposerFiles } from './useComposerFiles'
+import {
+  ADDING_LABEL,
+  getSendButtonProps,
+  usePreparingFiles
+} from './usePreparingFiles'
 import { VisibilitySelector } from './visibility-selector'
 
 // Only shown once a media's details are opened, so keep it (and its gallery
@@ -1634,6 +1649,10 @@ export const PostBox: FC<Props> = ({
     else void composerDraft.keep().then(moveOn, moveOn)
   }
 
+  const { trackPreparing, isPreparing, isPreparingNow } = usePreparingFiles()
+  // Still finding out whether the new files need a description, too.
+  const isAdding = !isPosting && (isPreparing || settingsLoading)
+
   // Offline: keep the post as a draft, or queue it to send when back online.
   // Runs under the same guards as `onPost`.
   const onHandOff = async (queue: boolean) => {
@@ -1646,6 +1665,7 @@ export const PostBox: FC<Props> = ({
     ) {
       return
     }
+    if (isPreparingNow()) return
     // Nothing worth keeping (an untouched composer): no empty record.
     if (getDraftContent() === null) return
     if (queue) {
@@ -1731,6 +1751,7 @@ export const PostBox: FC<Props> = ({
     ) {
       return
     }
+    if (isPreparingNow()) return
     submitInFlightRef.current = true
     // Set once the post went out: a re-target waiting for it then just moves on.
     let sent = false
@@ -2297,7 +2318,9 @@ export const PostBox: FC<Props> = ({
     setAllowPost(isEditSubmittable(textRef.current, nextExtension))
   }
 
-  const onFitnessFileSelected = (file: File) => {
+  /** Returns what it told about media it had to remove, if anything. */
+  const onFitnessFileSelected = (file: File): string | undefined => {
+    let notice: string | undefined
     setWarningMsg(null)
     // A workout and media may share one post. The route map the fitness job
     // adds takes the last attachment slot, so keep at most
@@ -2309,9 +2332,8 @@ export const PostBox: FC<Props> = ({
       // The same removal as the tile's Remove button: revoke, delete the
       // upload, and prune the per-id names, details and decorative marks.
       removed.forEach((attachment) => onRemoveAttachment(attachment.id))
-      setWarningMsg(
-        `A workout leaves room for ${cap} ${cap === 1 ? 'attachment' : 'attachments'}; the extra ${removed.length} ${removed.length === 1 ? 'was' : 'were'} removed.`
-      )
+      notice = `A workout leaves room for ${cap} ${cap === 1 ? 'attachment' : 'attachments'}; the extra ${removed.length} ${removed.length === 1 ? 'was' : 'were'} removed`
+      setWarningMsg(notice)
     }
     const nextExtension = {
       ...postExtensionRef.current,
@@ -2326,15 +2348,15 @@ export const PostBox: FC<Props> = ({
     setAllowPost(
       hasNewPostContent(textRef.current, nextExtension, maxStatusCharacters)
     )
+    return notice
   }
 
   // Adds one prepared attachment to the composer. Shared by the media picker
   // and the Web Share Target seed so both take the same path (upload, draft
   // blob, cap).
-  const addAttachmentToComposer = (attachment: PostBoxAttachment) => {
-    // A picker batch that resolves after submit began must not change what is
-    // being posted: the submit already captured the attachments, and a late
-    // one would upload for nothing.
+  const addAttachmentToComposer = (attachment: PostBoxAttachment): boolean => {
+    // Nothing is sent while a batch is being prepared (`usePreparingFiles`), so
+    // this is only a guard: a late one must not change what is being posted.
     if (
       (isBlueskyOnly && !isBlueskyReplyAttachment(attachment)) ||
       submitInFlightRef.current ||
@@ -2346,7 +2368,7 @@ export const PostBox: FC<Props> = ({
       if (attachment.posterUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(attachment.posterUrl)
       }
-      return
+      return false
     }
     // Bounds postExtensionRef, not postExtension: this callback writes the ref
     // synchronously below, before dispatch, so the reducer's own addAttachment
@@ -2369,7 +2391,7 @@ export const PostBox: FC<Props> = ({
       if (attachment.posterUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(attachment.posterUrl)
       }
-      return
+      return false
     }
     // Pending from the start: the upload begins right below.
     const pendingAttachment = attachment.file
@@ -2394,12 +2416,48 @@ export const PostBox: FC<Props> = ({
     }
     if (editStatus) {
       setAllowPost(isEditSubmittable(textRef.current, nextExtension))
-      return
+      return true
     }
     setAllowPost(
       hasNewPostContent(textRef.current, nextExtension, maxStatusCharacters)
     )
+    return true
   }
+
+  // Pasted and dropped files go in through the same two entries as picked ones:
+  // the media button and the Fitness file item, each only where it is offered.
+  const uploadMediaRef = useRef<UploadMediaButtonHandle>(null)
+  const isLocked = isPosting || draftLocked
+  const mediaCap = isBlueskyOnly
+    ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
+    : getMediaAttachmentCap(
+        maxMediaAttachments,
+        Boolean(postExtension.fitnessFile)
+      )
+  const takesFitnessFile = !replyStatus && !editStatus
+  const addFiles = (files: File[]) => {
+    if (isLocked) return
+    const workout = takesFitnessFile ? files.find(isFitnessFile) : undefined
+    let notice: string | undefined
+    if (workout) {
+      // Rendered at once: the media button then counts with the slot the
+      // workout takes and without the photo it pushed out.
+      flushSync(() => {
+        notice = onFitnessFileSelected(workout)
+      })
+    }
+    const media = files.filter((file) => file !== workout)
+    if (media.length > 0) uploadMediaRef.current?.addFiles(media, notice)
+  }
+  const { isDragging, fileHandlers } = useComposerFiles({
+    enabled:
+      !isLocked &&
+      (takesFitnessFile ||
+        (Boolean(isMediaUploadEnabled) &&
+          !isBlueskyOwnEdit &&
+          postExtension.attachments.length < mediaCap)),
+    onFiles: addFiles
+  })
 
   // Hands the composer's workout file to the batch importer. The file is staged
   // in the share database, which `/fitness/files` reads and deletes.
@@ -2815,20 +2873,29 @@ export const PostBox: FC<Props> = ({
         )
       )
     }
-    if (initialFitnessFile) onFitnessFileSelected(initialFitnessFile)
+    const notice = initialFitnessFile
+      ? onFitnessFileSelected(initialFitnessFile)
+      : undefined
     // The intake already skips media (with a notice) when uploads are off;
     // this keeps the composer from ever uploading behind that setting.
     if (!initialFiles?.length || !isMediaUploadEnabled) return
-    void (async () => {
-      const { attachments } = await prepareComposerMediaFiles(initialFiles, {
-        maxMediaFileSize,
-        maxAttachments: getMediaAttachmentCap(
+    const seedFiles = async () => {
+      const getCap = () =>
+        getMediaAttachmentCap(
           maxMediaAttachments,
           Boolean(postExtensionRef.current.fitnessFile)
         )
+      const refused = await addComposerMediaFiles(initialFiles, {
+        maxMediaFileSize,
+        maxAttachments: getCap(),
+        getCap,
+        onAddAttachment: addAttachmentToComposer
       })
-      attachments.forEach(addAttachmentToComposer)
-    })()
+      if (refused.length > 0) {
+        setWarningMsg([notice, ...refused].filter(Boolean).join('. '))
+      }
+    }
+    trackPreparing(seedFiles())
     // The seed is taken once; the handlers are recreated every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFiles, initialFitnessFile, initialText])
@@ -2954,11 +3021,21 @@ export const PostBox: FC<Props> = ({
     <>
       <form
         ref={formRef}
+        className="relative"
         onSubmit={onSubmit}
         onInput={composerDraft.schedule}
         // Likewise for poll choices; after the choice took the new text.
         onChange={followAudience}
+        {...fileHandlers}
       >
+        <ComposerDropOverlay
+          show={isDragging}
+          label={
+            isMediaUploadEnabled
+              ? 'Drop to add to your post'
+              : 'Drop a workout file to add it'
+          }
+        />
         <div className="flex items-start gap-3 mb-3">
           <Avatar className="size-12">
             <AvatarImage
@@ -3018,6 +3095,11 @@ export const PostBox: FC<Props> = ({
                   placeholder="What is on your mind?"
                   value={text}
                   readOnly={draftLocked}
+                />
+                <LazyMentionSuggestions
+                  textareaRef={postBoxRef}
+                  authorDomain={profile.domain}
+                  isVisible={isVisible}
                 />
               </div>
             </div>
@@ -3088,24 +3170,19 @@ export const PostBox: FC<Props> = ({
           <div className="flex min-w-0 items-center gap-1">
             {isBlueskyOwnEdit ? null : (
               <UploadMediaButton
+                ref={uploadMediaRef}
                 isMediaUploadEnabled={isMediaUploadEnabled}
                 attachments={postExtension.attachments}
                 fileNames={fileNames}
-                disabled={isPosting || draftLocked}
+                disabled={isLocked}
                 imagesOnly={isBlueskyOnly}
-                maxAttachments={
-                  isBlueskyOnly
-                    ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
-                    : getMediaAttachmentCap(
-                        maxMediaAttachments,
-                        Boolean(postExtension.fitnessFile)
-                      )
-                }
+                maxAttachments={mediaCap}
                 onAddAttachment={addAttachmentToComposer}
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')
                 }
                 onFilesRejected={(message) => setWarningMsg(message)}
+                onPreparing={trackPreparing}
                 onUploadStart={() => setWarningMsg(null)}
               />
             )}
@@ -3157,7 +3234,7 @@ export const PostBox: FC<Props> = ({
                 }
               />
             ) : null}
-            {!replyStatus && !editStatus ? (
+            {takesFitnessFile ? (
               <FitnessFileInput
                 ref={fitnessFileInputRef}
                 onFileSelected={onFitnessFileSelected}
@@ -3268,6 +3345,7 @@ export const PostBox: FC<Props> = ({
                 disabled={
                   !allowPost || isPosting || (isBlueskyOnly && draftLocked)
                 }
+                isAdding={isPreparing}
                 queueDisabledReason={queueDisabledReason}
                 reasonId={reasonId}
                 onSaveDraft={() => void onHandOff(false)}
@@ -3275,24 +3353,26 @@ export const PostBox: FC<Props> = ({
               />
             ) : (
               <Button
-                disabled={
+                {...getSendButtonProps(
+                  isAdding,
                   !allowPost ||
-                  isPosting ||
-                  missingDescription ||
-                  settingsLoading ||
-                  hasBlueskyAttachments ||
-                  (isBlueskyOnly && draftLocked)
-                }
+                    isPosting ||
+                    missingDescription ||
+                    hasBlueskyAttachments ||
+                    (isBlueskyOnly && draftLocked)
+                )}
                 type="submit"
                 size="sm"
               >
-                {editStatus
-                  ? isPosting
-                    ? 'Updating…'
-                    : 'Update'
-                  : isPosting
-                    ? 'Posting…'
-                    : 'Post'}
+                {isAdding
+                  ? ADDING_LABEL
+                  : editStatus
+                    ? isPosting
+                      ? 'Updating…'
+                      : 'Update'
+                    : isPosting
+                      ? 'Posting…'
+                      : 'Post'}
               </Button>
             )}
           </div>

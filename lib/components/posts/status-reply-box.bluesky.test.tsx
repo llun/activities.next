@@ -242,9 +242,7 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
         }
       }
     )
-    const postButton = screen.getByRole('button', { name: 'Post' })
-    await waitFor(() => expect(postButton).toBeEnabled())
-    fireEvent.click(postButton)
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
 
     await waitFor(() => {
       expect(createNote).toHaveBeenCalledWith(
@@ -553,11 +551,10 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
       )
 
       // Removing the attachment clears the error and lets the user post.
-      const attachmentTile = container.querySelector(
-        '[style*="blob:draft-photo"]'
-      ) as HTMLElement
-      expect(attachmentTile).not.toBeNull()
-      fireEvent.click(attachmentTile)
+      expect(
+        container.querySelector('[style*="blob:draft-photo"]')
+      ).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /^Remove video/ }))
 
       expect(
         screen.queryByText(BLUESKY_REPLY_ATTACHMENTS_BLOCKED_MESSAGE)

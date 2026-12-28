@@ -37,6 +37,7 @@ import { createDeferred } from '@/lib/testing/deferred'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
 import { findSendAlert } from '@/lib/testing/sendAlerts'
 import { Status, StatusType } from '@/lib/types/domain/status'
+import { resizeImage } from '@/lib/utils/resizeImage'
 
 import { PostBox } from './post-box'
 import {
@@ -375,6 +376,41 @@ describe('PostBox offline hand-off', () => {
       expect(deleteAccountMedia).not.toHaveBeenCalled()
       expect(createNoteMock).not.toHaveBeenCalled()
       expect(await storedDrafts()).toHaveLength(1)
+    })
+
+    it('hands nothing over while a video is being prepared', async () => {
+      const resize = createDeferred<File>()
+      const onHandedOff = vi.fn()
+      render(composer({ onHandedOff }))
+      await goOffline()
+      await typeAndWaitForSave('with a video')
+      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+      const clip = new File(['a'], 'a.mp4', { type: 'video/mp4' })
+      fireEvent.change(
+        document.querySelector<HTMLInputElement>('input[name="file"]')!,
+        { target: { files: [clip] } }
+      )
+      const buttons = await screen.findAllByRole('button', { name: 'Adding…' })
+      expect(buttons).toHaveLength(2)
+      for (const button of buttons) {
+        expect(button).toBeEnabled()
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+        fireEvent.click(button)
+      }
+      fireEvent.keyDown(screen.getByRole('textbox'), {
+        key: 'Enter',
+        code: 'Enter',
+        ctrlKey: true
+      })
+
+      await act(async () => resize.resolve(clip))
+      // A video is never queued, and now the button says so.
+      await waitFor(() =>
+        expect(queueButton()).toHaveAttribute('aria-disabled', 'true')
+      )
+      await advanceTimersByTimeAsync(50)
+      expect(onHandedOff).not.toHaveBeenCalled()
+      expect((await storedDrafts())[0].queue).toBeUndefined()
     })
 
     it('queues a post whose defaults never loaded without an audience or a quote policy', async () => {

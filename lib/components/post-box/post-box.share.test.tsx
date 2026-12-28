@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,6 +15,8 @@ import { deleteUnpostedMedia, uploadFitnessFile } from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import { stageShareFiles } from '@/lib/client/share-target/shareTargetDb'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
+import { createDeferred } from '@/lib/testing/deferred'
+import { resizeImage } from '@/lib/utils/resizeImage'
 
 import { PostBox } from './post-box'
 import {
@@ -313,6 +316,32 @@ describe('PostBox with a workout and media', () => {
     expect(
       await screen.findByRole('button', { name: 'Add media (1/1)' })
     ).toBeDisabled()
+  })
+
+  it('cannot send while shared photos are prepared, and names those left out', async () => {
+    const resize = createDeferred<File>()
+    vi.mocked(resizeImage)
+      .mockReturnValueOnce(resize.promise)
+      .mockRejectedValueOnce(new Error('broken'))
+    renderComposer({
+      maxMediaAttachments: 2,
+      initialFiles: [photo('a.jpg'), photo('b.jpg'), photo('c.jpg')],
+      initialText: 'A walk'
+    })
+    const post = await screen.findByRole('button', { name: 'Adding…' })
+    expect(post).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(post)
+
+    const huge = photo('a.jpg')
+    Object.defineProperty(huge, 'size', { value: 10 ** 12 })
+    await act(async () => resize.resolve(huge))
+    expect(
+      await screen.findByText(
+        /^a\.jpg is larger than the .+ upload limit\. b\.jpg could not be read\. c\.jpg was left out: there is room for 2 attachments$/
+      )
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Post' })).toBeEnabled()
+    expect(createNoteMock).not.toHaveBeenCalled()
   })
 
   it('hands the workout to the batch importer', async () => {
