@@ -93,9 +93,10 @@ export type GetHeldPostsParams = {
   // Only posts older than this one.
   maxId?: string
 }
-export type CountHeldPostsParams = {
+export type GetHeldPostIdsParams = {
   actorId: string
   states: HeldPostState[]
+  limit: number
 }
 export type UpdateHeldPostParams = {
   id: string
@@ -128,7 +129,8 @@ export interface ContentCheckDatabase {
   ): Promise<HeldPost | null>
   // Newest first.
   getHeldPosts(params: GetHeldPostsParams): Promise<HeldPost[]>
-  countHeldPosts(params: CountHeldPostsParams): Promise<number>
+  // Newest first.
+  getHeldPostIds(params: GetHeldPostIdsParams): Promise<string[]>
   /** Moves the post on; null when it was not in one of the `from` states. */
   updateHeldPost(params: UpdateHeldPostParams): Promise<HeldPost | null>
   /**

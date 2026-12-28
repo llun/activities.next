@@ -114,38 +114,21 @@ describe('POST /api/v1/accounts/confirmation/request', () => {
     })
   })
 
-  it.each([
-    ['a shared post', '/@ada/1', '/@ada/1'],
-    ['another site', '//evil.example', undefined],
-    ['no text', 42, undefined]
-  ])(
-    'keeps the page to come back to in the link: %s',
-    async (_, redirectBack, returnPath) => {
-      mockDb.getAccountFromEmail.mockResolvedValue(pendingAccount)
-
-      await expectSameAnswer(
-        await POST(request({ email: 'ana@example.com', redirectBack }))
-      )
-      expect(
-        vi.mocked(sendConfirmationEmail).mock.calls[0][0].returnPath
-      ).toBe(returnPath)
-    }
-  )
-
-  it('leaves an account that has to pay on the way to the pay page', async () => {
-    mockDb.getAccountFromEmail.mockResolvedValue({
-      ...pendingAccount,
-      approvedAt: null
-    })
+  // Anybody can ask for this email to somebody else's address.
+  it('puts nothing of the request in the email', async () => {
+    mockDb.getAccountFromEmail.mockResolvedValue(pendingAccount)
 
     await expectSameAnswer(
       await POST(
-        request({ email: 'ana@example.com', redirectBack: '/@ada/1' })
+        request({
+          email: 'ana@example.com',
+          redirectBack: '/@ada@example.com'
+        })
       )
     )
     expect(
-      vi.mocked(sendConfirmationEmail).mock.calls[0][0].returnPath
-    ).toBeUndefined()
+      vi.mocked(sendConfirmationEmail).mock.calls[0][0]
+    ).not.toHaveProperty('returnPath')
   })
 
   it.each([

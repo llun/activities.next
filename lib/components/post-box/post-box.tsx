@@ -1899,7 +1899,7 @@ export const PostBox: FC<Props> = ({
         textRef.current = ''
         setAllowPost(false)
         sent = true
-        drafts?.notifyHeldPost(heldPost.state)
+        drafts?.notifyHeldPost(heldPost)
         onHandedOff?.()
         return
       }

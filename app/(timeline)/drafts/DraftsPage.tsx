@@ -29,11 +29,11 @@ export const DraftsPage: FC<Props> = ({
 }) => {
   const heldPosts = readPosts ?? []
   // The badge in the menu was counted when the app loaded.
-  const setHeldPostCount = useDrafts()?.setHeldPostCount
-  const unsentCount = readPosts?.filter(isUnsentHeldPost).length
+  const setHeldPostIds = useDrafts()?.setHeldPostIds
   useEffect(() => {
-    if (unsentCount !== undefined) setHeldPostCount?.(unsentCount)
-  }, [readPosts, setHeldPostCount, unsentCount])
+    if (!readPosts) return
+    setHeldPostIds?.(readPosts.filter(isUnsentHeldPost).map(({ id }) => id))
+  }, [readPosts, setHeldPostIds])
 
   return (
     <div className="space-y-6">

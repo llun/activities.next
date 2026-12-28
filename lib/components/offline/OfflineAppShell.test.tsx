@@ -181,17 +181,17 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({
     accountId,
     actorId,
-    heldPostCount,
+    heldPostIds,
     children
   }: {
     accountId: string
     actorId: string
-    heldPostCount?: number
+    heldPostIds?: string[]
     children: ReactNode
   }) => (
     <div
       data-testid="drafts-provider"
-      data-held-posts={heldPostCount}
+      data-held-posts={heldPostIds?.join()}
       data-account-id={accountId}
       data-actor-id={actorId}
     >
@@ -403,7 +403,7 @@ describe('OfflineAppShell', () => {
       ...dummyBootstrap,
       isAdmin: true,
       openReportCount: 6,
-      heldPostCount: 2
+      heldPostIds: ['held-1', 'held-2']
     })
     render(<OfflineAppShell />)
     await screen.findByTestId('main-timeline')
@@ -417,7 +417,7 @@ describe('OfflineAppShell', () => {
     )
     expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
       'data-held-posts',
-      '2'
+      'held-1,held-2'
     )
   })
 

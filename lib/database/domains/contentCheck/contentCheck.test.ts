@@ -153,20 +153,32 @@ describe('ContentCheckDatabase', () => {
     ).resolves.toEqual([])
   })
 
-  it('counts the posts of one author in the states asked for', async () => {
+  it('reads the ids of posts of one author in the states asked for', async () => {
     const { actorId: authorId } = await createActor('counted')
-    const count = (states: HeldPostState[]) =>
-      database.countHeldPosts({ actorId: authorId, states })
-    await expect(count(['held'])).resolves.toBe(0)
+    const read = async (states: HeldPostState[], limit = 10) =>
+      new Set(
+        await database.getHeldPostIds({ actorId: authorId, states, limit })
+      )
+    await expect(read(['held'])).resolves.toEqual(new Set())
 
-    await hold({ actorId: authorId })
-    await hold({ actorId: authorId })
-    await hold({ actorId: authorId, state: 'waiting', reasons: [] })
+    const one = await hold({ actorId: authorId })
+    const two = await hold({ actorId: authorId })
+    const waiting = await hold({
+      actorId: authorId,
+      state: 'waiting',
+      reasons: []
+    })
     await hold({ actorId: otherId })
 
-    await expect(count(['held'])).resolves.toBe(2)
-    await expect(count(['waiting', 'held'])).resolves.toBe(3)
-    await expect(count(['upheld'])).resolves.toBe(0)
+    await expect(read(['held'])).resolves.toEqual(new Set([one.id, two.id]))
+    await expect(read(['waiting', 'held'])).resolves.toEqual(
+      new Set([one.id, two.id, waiting.id])
+    )
+    await expect(read(['waiting', 'held'], 2)).resolves.toHaveProperty(
+      'size',
+      2
+    )
+    await expect(read(['upheld'])).resolves.toEqual(new Set())
   })
 
   it('moves a post on only from the states it is asked to', async () => {

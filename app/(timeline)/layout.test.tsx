@@ -18,7 +18,7 @@ const mockGetActorSettings = vi.fn()
 const mockCountOpenReports = vi.fn()
 const mockGetBlueskyAccount = vi.fn()
 const mockGetBillingSubscription = vi.fn()
-const mockCountHeldPosts = vi.fn()
+const mockGetHeldPostIds = vi.fn()
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -35,7 +35,7 @@ vi.mock('@/lib/database', () => ({
     countOpenReports: mockCountOpenReports,
     getBlueskyAccount: mockGetBlueskyAccount,
     getBillingSubscription: mockGetBillingSubscription,
-    countHeldPosts: mockCountHeldPosts
+    getHeldPostIds: mockGetHeldPostIds
   }))
 }))
 
@@ -161,17 +161,17 @@ vi.mock('@/lib/components/drafts/DraftsProvider', () => ({
   DraftsProvider: ({
     accountId,
     actorId,
-    heldPostCount,
+    heldPostIds,
     children
   }: {
     accountId: string
     actorId: string
-    heldPostCount?: number
+    heldPostIds?: string[]
     children: ReactNode
   }) => (
     <div
       data-testid="drafts-provider"
-      data-held-posts={heldPostCount}
+      data-held-posts={heldPostIds?.join()}
       data-account-id={accountId}
       data-actor-id={actorId}
     >
@@ -351,15 +351,15 @@ describe('(timeline) Layout', () => {
     )
   })
 
-  it('counts the posts being checked for an account on a plan only', async () => {
+  it('reads the posts being checked for an account on a plan only', async () => {
     mockGetActorFromSession.mockResolvedValue(signedInActor as never)
-    mockCountHeldPosts.mockResolvedValue(2)
+    mockGetHeldPostIds.mockResolvedValue(['held-1', 'held-2'])
 
     const { unmount } = render(await Layout({ children: null }))
-    expect(mockCountHeldPosts).not.toHaveBeenCalled()
+    expect(mockGetHeldPostIds).not.toHaveBeenCalled()
     expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
       'data-held-posts',
-      '0'
+      ''
     )
     unmount()
 
@@ -371,13 +371,14 @@ describe('(timeline) Layout', () => {
       lapsedAt: null
     })
     await renderLayout()
-    expect(mockCountHeldPosts).toHaveBeenCalledWith({
+    expect(mockGetHeldPostIds).toHaveBeenCalledWith({
       actorId: signedInActor.id,
-      states: ['waiting', 'held', 'released', 'failed']
+      states: ['waiting', 'held', 'released', 'failed'],
+      limit: 40
     })
     expect(screen.getByTestId('drafts-provider')).toHaveAttribute(
       'data-held-posts',
-      '2'
+      'held-1,held-2'
     )
   })
 

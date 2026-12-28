@@ -796,7 +796,7 @@ export const StatusReplyBox: FC<Props> = ({
         setText('')
         textRef.current = ''
         sent = true
-        drafts?.notifyHeldPost(heldPost.state)
+        drafts?.notifyHeldPost(heldPost)
         onCancel()
         return
       }

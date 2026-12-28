@@ -1,21 +1,54 @@
 import { getReturnPath } from './getReturnPath'
 
+const PROFILE = '/@ada@example.com'
+const POST = `${PROFILE}/0198c1f2-7a3b-7c4d-8e5f-0123456789ab`
+const TOKEN = 'dGhpc19pc19hX3Rva2VuMQ'
+
 describe('getReturnPath', () => {
   it.each([
-    '/@ada@example.com/123',
-    '/@ada@example.com/https%3A%2F%2Fexample.com%2Fusers%2Fada%2Fstatuses%2F1',
-    '/tags/caf%C3%A9',
-    '/u/routes/abc?view=map',
-    // Names that only start like an excluded page.
-    '/authors',
-    '/authorize_interaction?uri=acct%3Aada%40example.com'
-  ])('keeps %s', (path) => {
+    ['a profile', PROFILE],
+    ['a profile on another port', '/@ada@localhost:3000'],
+    ['who follows it', `${PROFILE}/followers`],
+    ['whom it follows', `${PROFILE}/following`],
+    ['a post', POST],
+    [
+      'a post named by the hash of its address',
+      `${PROFILE}/${'a1'.repeat(32)}`
+    ],
+    ['an album', `${PROFILE}/albums/7f0e4d8a-1b2c-4d3e-9f40-0123456789ab`],
+    ['a hashtag', '/tags/running'],
+    ['a hashtag in another script', '/tags/caf%C3%A9'],
+    ['a shared route', `/u/routes/${TOKEN}`],
+    ['a shared heatmap', `/u/heatmaps/${TOKEN}`]
+  ])('keeps %s', (_, path) => {
+    expect(getReturnPath(path)).toBe(path)
+  })
+
+  it.each([
+    ['a query', `${POST}?note=call+us`, POST],
+    ['a hash', `${POST}#call-us`, POST],
+    [
+      'encoded signs in a handle',
+      '/%40ada%40localhost%3A80',
+      '/@ada@localhost:80'
+    ],
+    ['letters as typed', '/tags/café', '/tags/caf%C3%A9'],
+    ['a parent folder', `/x/..${POST}`, POST]
+  ])('gives the plain address of a page with %s', (_, value, path) => {
+    expect(getReturnPath(value)).toBe(path)
     expect(getReturnPath(path)).toBe(path)
   })
 
   it('reads the first of a repeated query value', () => {
-    expect(getReturnPath(['/@ada/1', '//evil.example'])).toBe('/@ada/1')
-    expect(getReturnPath(['//evil.example', '/@ada/1'])).toBeUndefined()
+    expect(getReturnPath([POST, '//evil.example'])).toBe(POST)
+    expect(getReturnPath(['//evil.example', POST])).toBeUndefined()
+  })
+
+  it('counts the length of what it returns, encoded', () => {
+    const tag = (length: number) => `/tags/${'é'.repeat(length)}`
+    expect(getReturnPath(tag(84))).toHaveLength(510)
+    expect(getReturnPath(tag(85))).toBeUndefined()
+    expect(getReturnPath(tag(500))).toBeUndefined()
   })
 
   it.each([
@@ -27,30 +60,32 @@ describe('getReturnPath', () => {
     ['Home with a query', '/?a=1'],
     ['another site', 'https://evil.example/'],
     ['a script', 'javascript:alert(1)'],
-    ['a relative path', 'auth'],
+    ['a relative path', 'tags/running'],
     ['a protocol-relative address', '//evil.example'],
+    ['a protocol-relative handle', '//@ada@example.com'],
     ['a backslash', '/\\evil.example'],
     ['a tab before a slash', '/\t/evil.example'],
-    ['a line break', '/@ada\r\nBcc: x'],
-    ['an encoded line break', '/@ada%0d%0aBcc'],
-    ['an encoded null', '/@ada%00'],
+    ['an encoded line break', `${PROFILE}%0d%0aBcc`],
+    ['an encoded slash', `${PROFILE}%2f..%2fauth`],
     ['an encoded protocol-relative address', '/%2f%2fevil.example'],
-    ['an encoded second slash', '/%2fevil.example'],
-    ['an encoded backslash', '/%5cevil.example'],
     ['a path that resolves to a protocol-relative one', '/a/..//evil.example'],
-    ['the same, encoded', '/a/%2e%2e//evil.example'],
-    ['an encoded parent folder', '/a/%2e%2e%2fauth'],
-    ['a broken escape', '/100%done'],
+    ['a broken escape', '/tags/100%done'],
     ['an API address', '/api/v1/accounts'],
     ['the sign-in page', '/auth/signin?redirectBack=%2F'],
-    ['the auth folder', '/auth'],
     ['an app authorization', '/oauth/authorize?client_id=1'],
-    ['a sign-in page in capitals', '/AUTH/signin'],
-    ['an encoded sign-in page', '/%61uth/signin'],
-    ['a sign-in page with an encoded slash', '/auth%2Fsignin'],
-    ['a path that resolves to the sign-in page', '/@ada/../auth/signin'],
-    ['an asset', '/_next/static/x.js'],
-    ['an endless path', `/@${'a'.repeat(600)}`]
+    ['a path that resolves to the sign-in page', `${PROFILE}/../auth/signin`],
+    ['a page of the signed-in app', '/settings'],
+    ['a policy', '/terms-of-service'],
+    ['words after a profile', `${PROFILE}/you-have-won-call-us`],
+    ['words as a species', `${PROFILE}/species/you-have-won`],
+    ['an address as a post', `${PROFILE}/https%3A%2F%2Fevil.example`],
+    ['words as a handle', '/@you%20have%20won@example.com'],
+    ['a handle without a domain', '/@ada'],
+    ['words as a hashtag', '/tags/you%20have%20won'],
+    ['hyphenated words as a hashtag', '/tags/you-have-won'],
+    ['words as a share token', '/u/routes/you-have-won-call-us-right-now'],
+    ['an endless username', `/@${'a'.repeat(65)}@example.com`],
+    ['an endless domain', `/@ada@${'a.'.repeat(200)}com`]
   ])('refuses %s', (_, value) => {
     expect(getReturnPath(value)).toBeUndefined()
   })

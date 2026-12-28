@@ -11,7 +11,7 @@ import {
 } from '@/app/(nosidebar)/AuthCard'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
-import { signInHref, withRedirectBack } from '@/lib/utils/signInHref'
+import { signInHref } from '@/lib/utils/signInHref'
 
 import { ConfirmAccountState, confirmAccount } from './actions'
 
@@ -36,7 +36,7 @@ export const InvalidCode: FC<{ live?: boolean; returnPath?: string }> = ({
       <BackToSignInButton returnPath={returnPath} />
       <AuthCardFooter>
         <Link
-          href={withRedirectBack('/auth/confirmation/new', returnPath)}
+          href="/auth/confirmation/new"
           className="text-primary-text hover:underline"
         >
           Send it again

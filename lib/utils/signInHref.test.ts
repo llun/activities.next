@@ -6,16 +6,23 @@ import {
 
 describe('withRedirectBack', () => {
   it('adds to a page that already has a query', () => {
-    expect(withRedirectBack('/auth/signin?signedUp=1', '/@ada/1')).toBe(
-      '/auth/signin?signedUp=1&redirectBack=%2F%40ada%2F1'
+    expect(
+      withRedirectBack(
+        '/auth/signin?signedUp=1',
+        '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+      )
+    ).toBe(
+      '/auth/signin?signedUp=1&redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     )
   })
 })
 
 describe('signUpHref', () => {
   it('comes back to the page the visitor was on, when it is one', () => {
-    expect(signUpHref('/@ada/1')).toBe(
-      '/auth/signup?redirectBack=%2F%40ada%2F1'
+    expect(
+      signUpHref('/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab')
+    ).toBe(
+      '/auth/signup?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     )
     expect(signUpHref('/')).toBe('/auth/signup')
     expect(signUpHref('//evil.example')).toBe('/auth/signup')

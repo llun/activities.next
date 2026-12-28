@@ -809,7 +809,9 @@ describe('exportAccountArchiveJob', () => {
             bot: true,
             linksCheckedAt: 123,
             moveProcessing: { at: 1 },
-            someFutureInternalKey: 'must-not-leak'
+            someFutureInternalKey: 'must-not-leak',
+            // As a profile that never chose has it: absent, which means on.
+            manuallyApprovesFollowers: undefined
           })
         })
         .where('id', '=', ACTOR1_ID)
@@ -824,6 +826,7 @@ describe('exportAccountArchiveJob', () => {
             .toString()
         )
         expect(profile.settings.bot).toBe(true)
+        expect(profile.settings.manuallyApprovesFollowers).toBe(true)
         expect(profile.settings).not.toHaveProperty('linksCheckedAt')
         expect(profile.settings).not.toHaveProperty('moveProcessing')
         expect(profile.settings).not.toHaveProperty('someFutureInternalKey')

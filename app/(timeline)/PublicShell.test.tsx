@@ -3,7 +3,6 @@
  */
 import '@testing-library/jest-dom'
 import { render, screen, within } from '@testing-library/react'
-
 import { onTestFinished } from 'vitest'
 
 import { MobileCompactHeader } from '@/lib/components/layout/mobile-compact-header'
@@ -124,7 +123,7 @@ describe('PublicTopBar', () => {
   })
 
   it('comes back to a shared post from both CTAs', async () => {
-    pathname.current = '/@ada@example.com/123'
+    pathname.current = '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     onTestFinished(() => {
       pathname.current = '/'
     })
@@ -132,7 +131,8 @@ describe('PublicTopBar', () => {
     const PublicTopBar = await loadPublicTopBar()
     render(await PublicTopBar())
 
-    const back = 'redirectBack=%2F%40ada%40example.com%2F123'
+    const back =
+      'redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
       'href',
       `/auth/signin?${back}`

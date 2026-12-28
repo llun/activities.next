@@ -2,6 +2,10 @@ import { recordActorIfNeeded } from '@/lib/actions/utils'
 import { acceptFollow, rejectFollow } from '@/lib/activities'
 import { FollowRequest } from '@/lib/activities/followAction'
 import { Database } from '@/lib/database/types'
+import {
+  isActorApprovalPending,
+  isActorConfirmationPending
+} from '@/lib/services/guards/accountState'
 import { notifyLocalFollow } from '@/lib/services/notifications/notifyLocalFollow'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { actorIdsMatch } from '@/lib/utils/activitypub'
@@ -77,12 +81,21 @@ export const createFollower = async ({
     return followRequest
   }
 
+  // Nobody has shown yet that this account is theirs (unconfirmed), or it may
+  // not act yet (not approved: on a paid domain, not paid). It must not sign an
+  // Accept, so the follow waits as a request, whatever the settings say. The
+  // request is a notification with Approve and Reject once its owner is in.
+  const mayNotActYet =
+    isActorConfirmationPending(targetActor) ||
+    isActorApprovalPending(targetActor)
+
   // Check if target actor requires manual approval for followers
   const settings = await database.getActorSettings({
     actorId: targetActor.id
   })
   const manuallyApprovesFollowers = settings?.manuallyApprovesFollowers ?? true
   const bridgeSharingEnabled =
+    !mayNotActYet &&
     followerActor.id === BLUESKY_BRIDGE_ACTOR_ID &&
     Boolean(
       await database.getAcceptedOrRequestedFollow({
@@ -120,7 +133,7 @@ export const createFollower = async ({
     }
     if (
       bridgeSharingEnabled ||
-      existingFollow.status === FollowStatus.enum.Accepted
+      (existingFollow.status === FollowStatus.enum.Accepted && !mayNotActYet)
     ) {
       await acceptFollow(targetActor, followerActor.inboxUrl, followRequest)
     }
@@ -145,7 +158,7 @@ export const createFollower = async ({
   // A server may use the id again after an Undo or a Reject.
   const followId = sameActivity ? undefined : inboundFollowId
 
-  if (manuallyApprovesFollowers && !bridgeSharingEnabled) {
+  if (mayNotActYet || (manuallyApprovesFollowers && !bridgeSharingEnabled)) {
     // Create follow with Requested status, don't auto-accept
     const { follow, inserted } = await database.createFollowIfAbsent({
       id: followId,

@@ -285,17 +285,14 @@ export interface RequestConfirmationEmailResponse {
  * the same whether or not an account is waiting on that address.
  */
 export const requestConfirmationEmail = async ({
-  email,
-  redirectBack
+  email
 }: {
   email: string
-  /** The page the link in the email comes back to. */
-  redirectBack?: string
 }): Promise<RequestConfirmationEmailResponse> => {
   const response = await fetch('/api/v1/accounts/confirmation/request', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, redirectBack })
+    body: JSON.stringify({ email })
   })
   // The browser's email check lets `name@example` through; the server's
   // does not, and its answer is only "Bad Request".

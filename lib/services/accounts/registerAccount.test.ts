@@ -307,7 +307,10 @@ describe('registerAccount', () => {
   })
 
   it.each([
-    ['/@ada@llun.test/123', '/@ada@llun.test/123'],
+    [
+      '/@ada@llun.test/0198c1f2-7a3b-7c4d-8e5f-0123456789ab',
+      '/@ada@llun.test/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    ],
     ['//evil.example', undefined],
     ['/auth/signin', undefined],
     [undefined, undefined]

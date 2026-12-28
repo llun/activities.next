@@ -123,7 +123,7 @@ describe('signing up on a domain that sells a plan', () => {
         email: `from-post@${host}`,
         password: 'password123',
         host,
-        returnPath: '/@ada/1'
+        returnPath: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
       })
     await expect(signUpFrom(PAID)).resolves.toMatchObject({
       type: 'success',
@@ -131,7 +131,7 @@ describe('signing up on a domain that sells a plan', () => {
     })
     await expect(signUpFrom(FREE)).resolves.toMatchObject({
       type: 'success',
-      returnPath: '/@ada/1'
+      returnPath: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     })
   })
 

@@ -13,7 +13,7 @@ import {
 import { getAuthLogoSrc } from '@/app/(nosidebar)/getAuthLogoSrc'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { getReturnPath } from '@/lib/utils/getReturnPath'
-import { signInHref, withRedirectBack } from '@/lib/utils/signInHref'
+import { signInHref } from '@/lib/utils/signInHref'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
@@ -54,7 +54,7 @@ const Page: FC<Props> = async ({ searchParams }) => {
         <AuthCardFooter>
           Didn&apos;t get it?{' '}
           <Link
-            href={withRedirectBack('/auth/confirmation/new', returnPath)}
+            href="/auth/confirmation/new"
             className="text-primary-text hover:underline"
           >
             Send it again

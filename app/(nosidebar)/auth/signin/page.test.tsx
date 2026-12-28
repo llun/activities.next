@@ -403,7 +403,10 @@ describe('/auth/signin heading', () => {
 
   // An app's own request is not carried into an email.
   it.each([
-    ['/@ada/1', '/auth/signup?redirectBack=%2F%40ada%2F1'],
+    [
+      '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab',
+      '/auth/signup?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    ],
     ['/oauth/authorize?client_id=1', '/auth/signup'],
     ['//evil.example', '/auth/signup']
   ])('Create account keeps %j when it is a page', async (path, href) => {
@@ -422,8 +425,7 @@ describe('/auth/signin heading', () => {
         }
       }
     }
-    const [, signUpLine] =
-      element.props.children.props.actions.props.children
+    const [, signUpLine] = element.props.children.props.actions.props.children
     expect(renderToStaticMarkup(signUpLine)).toContain(`href="${href}"`)
   })
 

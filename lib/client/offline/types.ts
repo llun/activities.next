@@ -69,8 +69,8 @@ export interface ClientBootstrapSnapshot {
   // it as 0.
   openReportCount?: number
   // The posts a check keeps back, part of the Drafts badge. Absent from a
-  // bearer (third-party) response and an older cached copy; read it as 0.
-  heldPostCount?: number
+  // bearer (third-party) response and an older cached copy; read it as none.
+  heldPostIds?: string[]
   fitnessUrl?: string
   galleryUrl?: string
   isAdmin: boolean

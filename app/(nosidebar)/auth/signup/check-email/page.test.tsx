@@ -4,7 +4,6 @@
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
-import ResendPage from '@/app/(nosidebar)/auth/confirmation/new/page'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 
 import CheckEmailPage from './page'
@@ -15,45 +14,43 @@ vi.mock('@/app/(nosidebar)/getAuthLogoSrc', () => ({
 vi.mock('@/lib/services/auth/getSession', () => ({
   getServerAuthSession: vi.fn()
 }))
-vi.mock('@/lib/client', () => ({ requestConfirmationEmail: vi.fn() }))
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`)
   }
 }))
 
-const POST_PATH = '/@ada@example.com/123'
+const POST_PATH = '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
 const BACK = `redirectBack=${encodeURIComponent(POST_PATH)}`
 
-const pages = [
-  ['the check-email page', CheckEmailPage, 'Back to sign in'],
-  ['the resend page', ResendPage, 'Sign in']
-] as const
-
-describe.each(pages)('%s', (_, Page, signIn) => {
+describe('the check-email page', () => {
   const show = async (redirectBack?: string) =>
-    render(await Page({ searchParams: Promise.resolve({ redirectBack }) }))
+    render(
+      await CheckEmailPage({ searchParams: Promise.resolve({ redirectBack }) })
+    )
 
   beforeEach(() => {
     vi.mocked(getServerAuthSession).mockResolvedValue(null)
   })
 
-  it('keeps the page to come back to', async () => {
+  it('keeps the page to come back to, but not for a new email', async () => {
     await show(POST_PATH)
-    expect(screen.getByRole('link', { name: signIn })).toHaveAttribute(
+    expect(
+      screen.getByRole('link', { name: 'Back to sign in' })
+    ).toHaveAttribute('href', `/auth/signin?${BACK}`)
+    expect(screen.getByRole('link', { name: 'Send it again' })).toHaveAttribute(
       'href',
-      `/auth/signin?${BACK}`
+      '/auth/confirmation/new'
     )
   })
 
   it.each([undefined, '//evil.example', '/auth/signin'])(
-    'has the plain links for %j',
+    'has the plain link for %j',
     async (redirectBack) => {
       await show(redirectBack)
-      expect(screen.getByRole('link', { name: signIn })).toHaveAttribute(
-        'href',
-        '/auth/signin'
-      )
+      expect(
+        screen.getByRole('link', { name: 'Back to sign in' })
+      ).toHaveAttribute('href', '/auth/signin')
     }
   )
 
@@ -66,17 +63,4 @@ describe.each(pages)('%s', (_, Page, signIn) => {
     )
     await expect(show()).rejects.toThrow(/REDIRECT:\/$/)
   })
-})
-
-it('the check-email page passes the path to the resend page', async () => {
-  vi.mocked(getServerAuthSession).mockResolvedValue(null)
-  render(
-    await CheckEmailPage({
-      searchParams: Promise.resolve({ redirectBack: POST_PATH })
-    })
-  )
-  expect(screen.getByRole('link', { name: 'Send it again' })).toHaveAttribute(
-    'href',
-    `/auth/confirmation/new?${BACK}`
-  )
 })

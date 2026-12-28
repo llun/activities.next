@@ -206,14 +206,17 @@ describe('sign-up page', () => {
   })
 
   it('sends the shared post it was opened from with the form', async () => {
-    await renderPage({}, '/@ada@run.example/123')
+    await renderPage(
+      {},
+      '/@ada@run.example/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
 
     expect(
       document.querySelector('form input[type="hidden"][name="redirectBack"]')
-    ).toHaveValue('/@ada@run.example/123')
+    ).toHaveValue('/@ada@run.example/0198c1f2-7a3b-7c4d-8e5f-0123456789ab')
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
       'href',
-      '/auth/signin?redirectBack=%2F%40ada%40run.example%2F123'
+      '/auth/signin?redirectBack=%2F%40ada%40run.example%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     )
   })
 
@@ -235,8 +238,10 @@ describe('sign-up page', () => {
       user: { email: 'ana@example.com' }
     } as Awaited<ReturnType<typeof getServerAuthSession>>)
 
-    await expect(renderPage({}, '/@ada/1')).rejects.toThrow(
-      'REDIRECT:/auth/signin?redirectBack=%2F%40ada%2F1'
+    await expect(
+      renderPage({}, '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab')
+    ).rejects.toThrow(
+      'REDIRECT:/auth/signin?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     )
     await expect(renderPage()).rejects.toThrow(/REDIRECT:\/$/)
   })

@@ -29,7 +29,7 @@ import { isPausedAccess } from '@/lib/services/billing/access'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
-import { countUnsentHeldPosts } from '@/lib/services/contentChecks/unsentHeldPosts'
+import { getUnsentHeldPostIds } from '@/lib/services/contentChecks/unsentHeldPosts'
 import { getDomainOwnName } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
@@ -189,7 +189,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
     lists,
     actorSettings,
     blueskyAccount,
-    heldPostCount
+    heldPostIds
   ] = await Promise.all([
     database.getNotificationsCount({
       actorId: actor.id,
@@ -201,7 +201,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
     database.getLists({ actorId: actor.id }),
     database.getActorSettings({ actorId: actor.id }),
     database.getBlueskyAccount({ actorId: actor.id }),
-    countUnsentHeldPosts(database, actor.id, plan)
+    getUnsentHeldPostIds(database, actor.id, plan)
   ])
 
   const formattedActors = actors.map((a) => ({
@@ -250,7 +250,7 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                 <DraftsProvider
                   accountId={actor.account?.id ?? ''}
                   actorId={actor.id}
-                  heldPostCount={heldPostCount}
+                  heldPostIds={heldPostIds}
                 >
                   <NewPostProvider
                     host={host}

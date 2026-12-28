@@ -46,7 +46,7 @@ const context = (patch = {}) => ({
   notifyNotSavedToDrafts,
   notifyHeldPost: vi.fn(),
   heldPostCount: 0,
-  setHeldPostCount: vi.fn(),
+  setHeldPostIds: vi.fn(),
   ...patch
 })
 

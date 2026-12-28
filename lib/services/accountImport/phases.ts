@@ -2922,13 +2922,14 @@ export const runSettingsPhase = async (
         settings,
         ACTOR_SETTING_IMPORT_KEYS
       )
-      if (Object.keys(patch).length > 0) {
-        await context.renew()
-        await context.database.updateActor({
-          actorId: context.accountImport.actorId,
-          ...(patch as Partial<UpdateActorParams>)
-        })
-      }
+      // An archive without the flag is of a profile that approved its followers
+      // by hand (the unset default), or predates the export writing it.
+      patch.manuallyApprovesFollowers ??= true
+      await context.renew()
+      await context.database.updateActor({
+        actorId: context.accountImport.actorId,
+        ...(patch as Partial<UpdateActorParams>)
+      })
     }
     const galleryPath = `${sourceExtrasDir}/gallery/settings.json`
     const galleryRow = requiredEntry(archive.entries, galleryPath)

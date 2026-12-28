@@ -12,13 +12,11 @@ import { Input } from '@/lib/components/ui/input'
 interface Props {
   /** The muted line under the button ("Already confirmed? Sign in"). */
   footer?: ReactNode
-  /** The page the new link comes back to (see `getReturnPath`). */
-  returnPath?: string
 }
 
 // Asks for the confirmation email again. The server answers the same for any
 // address, so the success message says "if".
-export const ResendConfirmationForm: FC<Props> = ({ footer, returnPath }) => {
+export const ResendConfirmationForm: FC<Props> = ({ footer }) => {
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -31,10 +29,7 @@ export const ResendConfirmationForm: FC<Props> = ({ footer, returnPath }) => {
     setMessage('')
     setIsSending(true)
     try {
-      const result = await requestConfirmationEmail({
-        email,
-        redirectBack: returnPath
-      })
+      const result = await requestConfirmationEmail({ email })
       setMessage(result.message)
     } catch (caught) {
       setError(

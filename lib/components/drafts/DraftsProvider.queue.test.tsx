@@ -244,28 +244,77 @@ describe('DraftsProvider send queue', () => {
     vi.mocked(drainQueue).mockResolvedValue({
       ...ZERO,
       attempted: 1,
-      held: 'held'
+      held: [{ id: 'held-1', state: 'held' }]
     })
     renderProvider()
     await settle()
     expect(screen.getByText('note: held')).toBeInTheDocument()
   })
 
-  it('adds the queued posts a check kept back to the count', async () => {
-    vi.mocked(drainQueue).mockResolvedValue({
-      ...ZERO,
-      attempted: 2,
-      held: 'held',
-      heldCount: 2
-    })
-    const HeldCount = () => <p>held count: {useDrafts()?.heldPostCount}</p>
-    render(
-      <DraftsProvider accountId="account-1" actorId="actor-1" heldPostCount={1}>
+  describe('the count of posts a check keeps back', () => {
+    let notify: NonNullable<ReturnType<typeof useDrafts>>['notifyHeldPost']
+    const HeldCount = () => {
+      const drafts = useDrafts()
+      if (drafts) notify = drafts.notifyHeldPost
+      return <p>held count: {drafts?.heldPostCount}</p>
+    }
+    const provider = (heldPostIds?: string[]) => (
+      <DraftsProvider
+        accountId="account-1"
+        actorId="actor-1"
+        heldPostIds={heldPostIds}
+      >
         <HeldCount />
       </DraftsProvider>
     )
-    await settle()
-    expect(screen.getByText('held count: 3')).toBeInTheDocument()
+    const expectCount = (count: number) =>
+      expect(screen.getByText(`held count: ${count}`)).toBeInTheDocument()
+
+    it('adds the queued posts kept back, each once', async () => {
+      vi.mocked(drainQueue).mockResolvedValue({
+        ...ZERO,
+        attempted: 4,
+        held: [
+          // Sent again under its key: the server listed it at page load.
+          { id: 'loaded', state: 'held' },
+          { id: 'new-1', state: 'held' },
+          { id: 'new-2', state: 'waiting' },
+          { id: 'new-1', state: 'held' }
+        ]
+      })
+      render(provider(['loaded']))
+      await settle()
+      expectCount(3)
+    })
+
+    it('leaves out a post that a moderator has decided on since', async () => {
+      render(provider(['loaded']))
+      await settle()
+      act(() => notify({ id: 'loaded', state: 'upheld' }))
+      expectCount(0)
+      act(() => notify({ id: 'other', state: 'upheld' }))
+      expectCount(0)
+    })
+
+    it('takes every list from the server, also one like the last', async () => {
+      const { rerender } = render(provider([]))
+      await settle()
+      expectCount(0)
+
+      act(() => notify({ id: 'new-1', state: 'held' }))
+      expectCount(1)
+
+      rerender(provider([]))
+      expectCount(0)
+    })
+
+    it('keeps its own count while the page has no list', async () => {
+      const { rerender } = render(provider())
+      await settle()
+      act(() => notify({ id: 'new-1', state: 'held' }))
+      rerender(provider())
+      expectCount(1)
+    })
   })
 
   it('drains again on restore, on becoming visible and on requestDrain, but resumes only on mount', async () => {

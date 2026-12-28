@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto'
 
 import {
   type AppealHeldPostParams,
-  type CountHeldPostsParams,
   type CreateHeldPostParams,
   type DeleteHeldPostParams,
   type GetHeldPostByIdempotencyKeyParams,
+  type GetHeldPostIdsParams,
   type GetHeldPostParams,
   type GetHeldPostsParams,
   type GetMediaChecksParams,
@@ -179,17 +179,20 @@ export const getHeldPosts = async (
   return rows.map(toHeldPost)
 }
 
-export const countHeldPosts = async (
+export const getHeldPostIds = async (
   db: Db,
-  { actorId, states }: CountHeldPostsParams
-): Promise<number> => {
-  const { count } = await db
+  { actorId, states, limit }: GetHeldPostIdsParams
+): Promise<string[]> => {
+  const rows = await db
     .selectFrom('held_posts')
-    .select((eb) => eb.fn.countAll().as('count'))
+    .select('id')
     .where('actorId', '=', actorId)
     .where('state', 'in', states)
-    .executeTakeFirstOrThrow()
-  return Number(count)
+    .orderBy('createdAt', 'desc')
+    .orderBy('id', 'desc')
+    .limit(limit)
+    .execute()
+  return rows.map(({ id }) => id)
 }
 
 /**
@@ -282,11 +285,11 @@ export const deleteHeldPost = async (
 
 export const contentCheckQueries = {
   appealHeldPost,
-  countHeldPosts,
   createHeldPost,
   deleteHeldPost,
   getHeldPost,
   getHeldPostByIdempotencyKey,
+  getHeldPostIds,
   getHeldPosts,
   getMediaChecks,
   releaseMedia,

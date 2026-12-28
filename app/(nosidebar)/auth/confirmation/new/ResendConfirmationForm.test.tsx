@@ -48,18 +48,6 @@ describe('ResendConfirmationForm', () => {
     })
   })
 
-  it('asks for a link that comes back to the same page', async () => {
-    vi.mocked(requestConfirmationEmail).mockResolvedValue({ message: 'Sent' })
-    render(<ResendConfirmationForm returnPath="/@ada/1" />)
-    fill()
-
-    expect(await screen.findByText('Sent')).toBeInTheDocument()
-    expect(requestConfirmationEmail).toHaveBeenCalledWith({
-      email: 'ana@example.com',
-      redirectBack: '/@ada/1'
-    })
-  })
-
   it('shows a failure as an alert', async () => {
     vi.mocked(requestConfirmationEmail).mockRejectedValue(
       new Error('Too many requests')

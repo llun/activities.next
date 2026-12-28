@@ -7,6 +7,7 @@ import { getISOTimeUTC } from '@/lib/utils/getISOTimeUTC'
 import { getClientStatusId } from '@/lib/utils/publicId'
 
 import { describeHeldPost } from './newPosts'
+import { MAX_AUTHOR_HELD_POSTS } from './unsentHeldPosts'
 
 // As `appealHeldPost` and `deleteHeldPost` decide it.
 const isHeldPostAppealable = ({ state, appealedAt }: HeldPost) =>
@@ -55,7 +56,6 @@ export const serializeHeldPost = async (
 
 // How long the author is shown a post that a moderator kept back.
 const UPHELD_VISIBLE_MS = 30 * 24 * 60 * 60 * 1000
-const MAX_AUTHOR_POSTS = 40
 
 /** The author's posts that are not out, for the Drafts page, newest first. */
 export const getAuthorHeldPosts = async (
@@ -66,7 +66,7 @@ export const getAuthorHeldPosts = async (
   const posts = await database.getHeldPosts({
     actorId: actor.id,
     states: ['waiting', 'held', 'released', 'failed', 'upheld'],
-    limit: MAX_AUTHOR_POSTS
+    limit: MAX_AUTHOR_HELD_POSTS
   })
   return Promise.all(
     posts

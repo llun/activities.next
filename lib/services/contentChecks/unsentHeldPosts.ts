@@ -10,13 +10,24 @@ const UNSENT_STATES: HeldPostState[] = ['waiting', 'held', 'released', 'failed']
 export const isUnsentHeldPost = ({ state }: { state: string }): boolean =>
   (UNSENT_STATES as string[]).includes(state)
 
+// As many as the Drafts page lists.
+export const MAX_AUTHOR_HELD_POSTS = 40
+
 /**
- * How many of the author's posts a check is keeping back, for the Drafts badge.
- * Only an account on a plan has its posts checked, so nobody else costs a query.
+ * The author's posts a check is keeping back, for the Drafts badge. Their ids
+ * and not their number, so that the browser counts a post it hears of twice
+ * once. Only an account on a plan has its posts checked, so nobody else costs a
+ * query.
  */
-export const countUnsentHeldPosts = async (
-  database: Pick<Database, 'countHeldPosts'>,
+export const getUnsentHeldPostIds = async (
+  database: Pick<Database, 'getHeldPostIds'>,
   actorId: string,
   plan: object | null
-): Promise<number> =>
-  plan ? database.countHeldPosts({ actorId, states: UNSENT_STATES }) : 0
+): Promise<string[]> =>
+  plan
+    ? database.getHeldPostIds({
+        actorId,
+        states: UNSENT_STATES,
+        limit: MAX_AUTHOR_HELD_POSTS
+      })
+    : []

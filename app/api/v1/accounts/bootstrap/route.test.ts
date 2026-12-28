@@ -63,7 +63,7 @@ let mockDatabase: {
   getActorSettings: ReturnType<typeof vi.fn>
   getBlueskyAccount: ReturnType<typeof vi.fn>
   getBillingSubscription: ReturnType<typeof vi.fn>
-  countHeldPosts: ReturnType<typeof vi.fn>
+  getHeldPostIds: ReturnType<typeof vi.fn>
 }
 
 vi.mock('@/lib/services/guards/OAuthGuard', async () => ({
@@ -174,7 +174,7 @@ describe('GET /api/v1/accounts/bootstrap', () => {
       }),
       getBlueskyAccount: vi.fn().mockResolvedValue(null),
       getBillingSubscription: vi.fn().mockResolvedValue(null),
-      countHeldPosts: vi.fn().mockResolvedValue(0)
+      getHeldPostIds: vi.fn().mockResolvedValue([])
     }
   })
 
@@ -421,7 +421,7 @@ describe('GET /api/v1/accounts/bootstrap', () => {
     errorSpy.mockRestore()
   })
 
-  it('counts the posts being checked for the own app of an account on a plan', async () => {
+  it('lists the posts being checked for the own app of an account on a plan', async () => {
     const get = async (headers?: HeadersInit) =>
       (
         await GET(
@@ -432,10 +432,10 @@ describe('GET /api/v1/accounts/bootstrap', () => {
         )
       ).json()
 
-    mockDatabase.countHeldPosts.mockResolvedValue(2)
+    mockDatabase.getHeldPostIds.mockResolvedValue(['held-1'])
     mockDatabase.getBillingSubscription.mockClear()
-    expect((await get()).heldPostCount).toBe(0)
-    expect(mockDatabase.countHeldPosts).not.toHaveBeenCalled()
+    expect((await get()).heldPostIds).toEqual([])
+    expect(mockDatabase.getHeldPostIds).not.toHaveBeenCalled()
     // The plan is read once for everything that depends on it.
     expect(mockDatabase.getBillingSubscription).toHaveBeenCalledTimes(1)
 
@@ -446,12 +446,12 @@ describe('GET /api/v1/accounts/bootstrap', () => {
       billingInterval: 'month',
       lapsedAt: null
     })
-    expect((await get()).heldPostCount).toBe(2)
-    mockDatabase.countHeldPosts.mockClear()
+    expect((await get()).heldPostIds).toEqual(['held-1'])
+    mockDatabase.getHeldPostIds.mockClear()
     expect(await get({ Authorization: 'Bearer token' })).not.toHaveProperty(
-      'heldPostCount'
+      'heldPostIds'
     )
-    expect(mockDatabase.countHeldPosts).not.toHaveBeenCalled()
+    expect(mockDatabase.getHeldPostIds).not.toHaveBeenCalled()
   })
 
   it("tells the member's own app that the plan ended, and no other", async () => {

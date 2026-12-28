@@ -1397,7 +1397,7 @@ describe('Sidebar', () => {
         <DraftsProvider
           accountId="account-1"
           actorId="actor-1"
-          heldPostCount={3}
+          heldPostIds={['a', 'b', 'c']}
         >
           <Sidebar lists={[]} />
         </DraftsProvider>
@@ -1420,7 +1420,7 @@ describe('Sidebar', () => {
         <DraftsProvider
           accountId="account-1"
           actorId="actor-1"
-          heldPostCount={1}
+          heldPostIds={['a']}
         >
           <Sidebar lists={[]} />
         </DraftsProvider>

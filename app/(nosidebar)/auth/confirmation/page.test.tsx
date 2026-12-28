@@ -103,7 +103,7 @@ describe('/auth/confirmation page', () => {
       await Page({
         searchParams: Promise.resolve({
           verificationCode: 'valid-code',
-          redirectBack: '/@ada@example.com/123'
+          redirectBack: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
         })
       })
     )
@@ -113,18 +113,18 @@ describe('/auth/confirmation page', () => {
       await screen.findByRole('link', { name: 'Continue to sign in' })
     ).toHaveAttribute(
       'href',
-      '/auth/signin?redirectBack=%2F%40ada%40example.com%2F123'
+      '/auth/signin?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     )
   })
 
-  it('keeps the shared post for a refused code, on both ways on', async () => {
+  it('keeps the shared post for a refused code on the way to sign in, not in a new email', async () => {
     vi.mocked(getServerAuthSession).mockResolvedValue(null)
     verifyAccountMock.mockResolvedValue(null)
     render(
       await Page({
         searchParams: Promise.resolve({
           verificationCode: 'used-code',
-          redirectBack: '/@ada/1'
+          redirectBack: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
         })
       })
     )
@@ -132,13 +132,13 @@ describe('/auth/confirmation page', () => {
 
     expect(
       await screen.findByRole('link', { name: 'Send it again' })
-    ).toHaveAttribute(
-      'href',
-      '/auth/confirmation/new?redirectBack=%2F%40ada%2F1'
-    )
+    ).toHaveAttribute('href', '/auth/confirmation/new')
     expect(
       screen.getByRole('link', { name: 'Back to sign in' })
-    ).toHaveAttribute('href', '/auth/signin?redirectBack=%2F%40ada%2F1')
+    ).toHaveAttribute(
+      'href',
+      '/auth/signin?redirectBack=%2F%40ada%40example.com%2F0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
+    )
   })
 
   it.each(['//evil.example', '/\\evil.example', '/api/x', '/auth/signin'])(
