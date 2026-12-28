@@ -8,9 +8,8 @@ import {
   deleteDraftAndOwnedMedia,
   getDraft
 } from '@/lib/client/drafts'
+import { SAVED_NOTE_MS } from '@/lib/components/drafts/PlainDraftsNote'
 import { TOAST_ACTION_CLASS, Toast } from '@/lib/components/surface/Toast'
-
-export const SAVED_NOTE_MS = 6_000
 
 interface Props {
   draftId: string

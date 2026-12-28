@@ -35,6 +35,7 @@ import type {
 } from '@/lib/client/drafts/types'
 import { registerAppSwitchHold } from '@/lib/client/offline/appSwitchHold'
 import { NotSavedToDraftsNote } from '@/lib/components/drafts/NotSavedToDraftsNote'
+import { PlainDraftsNote } from '@/lib/components/drafts/PlainDraftsNote'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { isUnsentHeldPost } from '@/lib/services/contentChecks/unsentHeldPosts'
 import type { HeldPost } from '@/lib/types/mastodon/heldPost'
@@ -752,12 +753,32 @@ export function DraftsProvider({
         {children}
       </SendQueueContext.Provider>
       {value && held && unsavedText === null ? (
-        <LazyChunkBoundary fallback={null}>
+        <LazyChunkBoundary
+          fallback={
+            <PlainDraftsNote
+              text="Your post is in Drafts for now"
+              resetKey={held}
+              onDismiss={dismissHeld}
+            />
+          }
+        >
           <HeldPostNote held={held} onDismiss={dismissHeld} />
         </LazyChunkBoundary>
       ) : null}
       {value && saved && !held && unsavedText === null ? (
-        <LazyChunkBoundary fallback={null}>
+        <LazyChunkBoundary
+          fallback={
+            <PlainDraftsNote
+              text={
+                saved.queued
+                  ? "Will send when you're back online"
+                  : 'Saved to Drafts'
+              }
+              resetKey={saved}
+              onDismiss={dismissNote}
+            />
+          }
+        >
           <SavedToDraftsNote
             draftId={saved.id}
             revision={saved.revision}

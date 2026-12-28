@@ -42,9 +42,6 @@ import {
   ConnectionStatusBar
 } from '@/lib/components/connection/ConnectionStatus'
 import { DraftsProvider } from '@/lib/components/drafts/DraftsProvider'
-// Loaded on demand elsewhere, but the worker keeps only the files `/app` names,
-// so the shell has the saved note and the photo viewer from the start.
-import '@/lib/components/drafts/SavedToDraftsNote'
 import { InstanceLimitsProvider } from '@/lib/components/instance-limits'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
 import { MobileNav } from '@/lib/components/layout/mobile-nav'
@@ -52,6 +49,8 @@ import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigat
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
 import { UnreadCountProvider } from '@/lib/components/layout/unread-count-context'
+// Feeds load the photo viewer after the page, but the worker keeps only the
+// files `/app` names, so the shell has it from the start.
 import '@/lib/components/medias-modal/medias-modal'
 import { NETWORK_LABELS } from '@/lib/components/network-labels'
 import { NewPostProvider } from '@/lib/components/new-post/NewPostProvider'

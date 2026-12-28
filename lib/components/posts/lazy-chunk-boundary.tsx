@@ -7,8 +7,8 @@ import { Alert } from '@/lib/components/surface/Alert'
 interface Props {
   children: ReactNode
   /**
-   * Drawn instead of the message; null for something the page does without,
-   * such as a passing note.
+   * Drawn instead of the message, by something that can do without its code;
+   * null draws nothing.
    */
   fallback?: ReactNode
   /** Classes for the inline message, for a spot that needs it positioned. */
