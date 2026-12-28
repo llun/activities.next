@@ -42,11 +42,12 @@ export const sendRouteMapUpdate = async ({
   if (status?.type !== StatusType.enum.Note) return
   if (!changed && !status.routeMapUpdateOwed) return
 
+  let recorded = true
   if (!status.createdUnsent) {
     const updateId = getHashFromString(
       `${statusId}:${messageId}:send-update-note:fitness-map`
     )
-    await recordAttachmentsEdit({
+    recorded = await recordAttachmentsEdit({
       database,
       statusId,
       addedAttachmentIds,
@@ -60,7 +61,8 @@ export const sendRouteMapUpdate = async ({
       data: { actorId, statusId }
     })
   }
-  if (!stillOwed) {
+  // Without a newer edit time, Mastodon keeps the old map: still owed.
+  if (recorded && !stillOwed) {
     await database.setStatusRouteMapUpdateOwed({
       statusId,
       owed: false,

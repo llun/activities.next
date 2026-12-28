@@ -76,6 +76,23 @@ describe('sendRouteMapUpdate', () => {
     expect(getQueue().publish).toHaveBeenCalledTimes(1)
   })
 
+  it('stays owed when the edit cannot be recorded', async () => {
+    const mapId = await addMap()
+    await database.clearStatusCreatedUnsent({ statusId })
+    vi.spyOn(database, 'appendStatusHistory').mockRejectedValueOnce(
+      new Error('database is locked')
+    )
+
+    await send([mapId])
+
+    expect(getQueue().publish).toHaveBeenCalledTimes(1)
+    expect(await readStatus()).toHaveProperty('routeMapUpdateOwed', true)
+
+    await send([mapId])
+
+    expect(await readStatus()).not.toHaveProperty('routeMapUpdateOwed')
+  })
+
   it('stays owed when the post is first sent while the job takes it for unsent', async () => {
     const mapId = await addMap()
     const setOwed = database.setStatusRouteMapUpdateOwed.bind(database)

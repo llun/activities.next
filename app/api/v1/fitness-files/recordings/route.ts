@@ -63,7 +63,8 @@ const errorResponse = (
  * - `200` with the new recording, as `GET /api/v1/fitness-files/by-status`
  *   lists it. It joins as a secondary recording: the post's primary, its map,
  *   text and visibility do not change, so nothing is federated. (A post left
- *   with no primary, after its primary file was deleted, takes it as primary.)
+ *   with no primary, after its primary file was deleted, takes it as primary,
+ *   and other servers are told about its map.)
  */
 export const POST = traceApiRoute(
   'addFitnessRecording',
