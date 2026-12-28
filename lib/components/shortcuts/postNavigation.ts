@@ -1,0 +1,215 @@
+import { POST_ROW_SELECTOR } from './pageShortcut'
+
+/** The link in a post's header that opens it (`StatusDetailLink`). */
+const OPEN_POST_SELECTOR = '[data-open-post]'
+const ROW_GAP = 8
+// How far past the last post the page scrolls, so what loads more posts there
+// (`useLoadMoreOnVisible`) comes into view.
+const LIST_END_MARGIN = 96
+
+/** The rows a move goes to; -1 or past the end when there is none. */
+interface Place {
+  previous: number
+  next: number
+}
+
+/**
+ * The post `j` or `k` last went to and the posts around it, by id, so the next
+ * press carries on from there when that post was deleted, hidden or drawn anew
+ * and the focus fell to the page.
+ */
+let lastPlace: { path: string; ids: string[]; index: number } | null = null
+
+const getId = (row: HTMLElement) => row.dataset.postRow ?? ''
+
+// Rows in a hidden part of the page are skipped (jsdom has no checkVisibility).
+const getRows = () =>
+  Array.from(document.querySelectorAll<HTMLElement>(POST_ROW_SELECTOR)).filter(
+    (row) => row.checkVisibility?.() ?? true
+  )
+
+/**
+ * The bottom edge of whatever is stuck to the top of the screen above `row`
+ * (the page header, the phone bar, the connection strip), found by looking at
+ * what is painted there: their heights differ per page and width.
+ */
+const getHeaderBottom = (row: HTMLElement): number => {
+  const { left, width } = row.getBoundingClientRect()
+  let bottom = 0
+  // Bars stack, so look again under each one found.
+  for (let bars = 0; bars < 4; bars++) {
+    let below = bottom
+    const painted =
+      document.elementsFromPoint?.(left + width / 2, bottom + 1) ?? []
+    for (const element of painted) {
+      const { position } = getComputedStyle(element)
+      if (position !== 'sticky' && position !== 'fixed') continue
+      // The launch shell scrolls the page inside a fixed box.
+      if (element.contains(row)) continue
+      const rect = element.getBoundingClientRect()
+      if (rect.height < window.innerHeight / 2) {
+        below = Math.max(below, rect.bottom)
+      }
+    }
+    if (below === bottom) break
+    bottom = below
+  }
+  return bottom
+}
+
+const isOnScreen = (element: Element, headerBottom: number, margin = 0) => {
+  const { top, bottom } = element.getBoundingClientRect()
+  return bottom > headerBottom - margin && top < window.innerHeight + margin
+}
+
+const getFirstOnScreen = (rows: HTMLElement[], headerBottom: number) => {
+  const first = rows.findIndex((row) => isOnScreen(row, headerBottom))
+  if (first === -1) {
+    // A tall composer fills the screen, or the list ends above it.
+    const below = rows.findIndex(
+      (row) => row.getBoundingClientRect().top >= window.innerHeight
+    )
+    return below === -1 ? rows.length - 1 : below
+  }
+  // A post already scrolled away but for its end gives way to the next one.
+  const { top, bottom } = rows[first].getBoundingClientRect()
+  const isEndOfPost =
+    top < headerBottom &&
+    bottom - headerBottom < (window.innerHeight - headerBottom) / 2
+  return isEndOfPost &&
+    rows[first + 1] &&
+    isOnScreen(rows[first + 1], headerBottom)
+    ? first + 1
+    : first
+}
+
+const aroundRow = (index: number): Place => ({
+  previous: index - 1,
+  next: index + 1
+})
+
+const getRememberedPlace = (
+  rows: HTMLElement[],
+  headerBottom: number
+): Place | null => {
+  if (!lastPlace || lastPlace.path !== window.location.pathname) return null
+  const { ids, index } = lastPlace
+  // A post can be listed twice (pinned, then in its place): take the closest.
+  const find = (id: string) =>
+    rows.reduce(
+      (found, row, at) =>
+        getId(row) === id &&
+        (found === -1 || Math.abs(at - index) < Math.abs(found - index))
+          ? at
+          : found,
+      -1
+    )
+  const same = find(ids[index])
+  if (same !== -1) {
+    return isOnScreen(rows[same], headerBottom) ? aroundRow(same) : null
+  }
+  const isNear = (at: number) =>
+    isOnScreen(rows[at], headerBottom, window.innerHeight)
+  for (const id of ids.slice(index + 1)) {
+    const next = find(id)
+    if (next === -1) continue
+    return isNear(next) ? { previous: next - 1, next } : null
+  }
+  for (const id of ids.slice(0, index).reverse()) {
+    const previous = find(id)
+    if (previous === -1) continue
+    return isNear(previous) ? { previous, next: previous + 1 } : null
+  }
+  return null
+}
+
+/** Where the reader is, or null to start at the first post on screen. */
+const getPlace = (rows: HTMLElement[], headerBottom: number): Place | null => {
+  const active = document.activeElement
+  if (!active || active === document.body) {
+    return getRememberedPlace(rows, headerBottom)
+  }
+  const row = active.closest<HTMLElement>(POST_ROW_SELECTOR)
+  // Scrolled away from: carry on from what is on screen instead.
+  if (!isOnScreen(row ?? active, headerBottom)) return null
+  if (row) return aroundRow(rows.indexOf(row))
+  // Between posts: an Undo row, "Show earlier posts", Load more.
+  if (!active.closest('main')) return null
+  const next = rows.findIndex(
+    (other) =>
+      active.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING
+  )
+  if (next === 0) return null
+  return next === -1
+    ? { previous: rows.length - 1, next: rows.length }
+    : { previous: next - 1, next }
+}
+
+let labelCount = 0
+const getElementId = (element: Element) =>
+  (element.id ||= `post-row-label-${++labelCount}`)
+
+const findOwn = (row: HTMLElement, selector: string) =>
+  Array.from(row.querySelectorAll<HTMLElement>(selector)).find(
+    (element) => element.closest(POST_ROW_SELECTOR) === row
+  )
+
+/**
+ * Makes the row take focus and say which post it is. Done here, not in the
+ * row's own markup, so a click in a post does not move the focus to it and the
+ * feed ships nothing for it.
+ */
+const prepareRow = (row: HTMLElement) => {
+  if (!row.hasAttribute('tabindex')) row.tabIndex = -1
+  if (row.tagName !== 'ARTICLE' && !row.hasAttribute('role')) {
+    row.setAttribute('role', 'group')
+  }
+  const { postLabel } = row.dataset
+  if (postLabel) row.setAttribute('aria-label', postLabel)
+  if (row.hasAttribute('aria-label')) return
+  // The opened post has no link to itself: its date stands in.
+  const name = findOwn(row, OPEN_POST_SELECTOR) ?? findOwn(row, 'time')
+  if (name) row.setAttribute('aria-labelledby', getElementId(name))
+  const text = findOwn(row, '.markdown-content')
+  if (text) row.setAttribute('aria-describedby', getElementId(text))
+}
+
+const scrollToRow = (row: HTMLElement) => {
+  // Twice: a header that only sticks once the page has moved is measured
+  // where it ends up.
+  for (let pass = 0; pass < 2; pass++) {
+    const headerBottom = getHeaderBottom(row)
+    const { top, bottom } = row.getBoundingClientRect()
+    if (top >= headerBottom && bottom <= window.innerHeight) return
+    window.scrollBy({
+      top: top - headerBottom - ROW_GAP,
+      behavior: 'instant'
+    })
+  }
+}
+
+/** Moves the focus to the next or previous post; stops at the ends. */
+export const movePostFocus = (direction: 'next' | 'previous') => {
+  const rows = getRows()
+  if (rows.length === 0) return
+  const headerBottom = getHeaderBottom(rows[0])
+  const index =
+    getPlace(rows, headerBottom)?.[direction] ??
+    getFirstOnScreen(rows, headerBottom)
+  if (index < 0) return
+  if (index >= rows.length) {
+    const end = rows[rows.length - 1].getBoundingClientRect().bottom
+    const hidden = end + LIST_END_MARGIN - window.innerHeight
+    if (hidden > 0) window.scrollBy({ top: hidden, behavior: 'instant' })
+    return
+  }
+  const row = rows[index]
+  prepareRow(row)
+  scrollToRow(row)
+  row.focus({ preventScroll: true })
+  lastPlace = { path: window.location.pathname, ids: rows.map(getId), index }
+}
+
+/** Opens a post the way a click on its time does. */
+export const openPostRow = (row: HTMLElement) =>
+  findOwn(row, OPEN_POST_SELECTOR)?.click()

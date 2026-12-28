@@ -390,6 +390,11 @@ export const NotificationItem = ({
       ref={elementRef}
       data-notification-id={notification.id}
       data-grouped-ids={getNotificationIds(notification).join(',')}
+      // A stop for the `j` and `k` shortcuts, and what it is announced as.
+      data-post-row={notification.id}
+      data-post-label={
+        isMarkedUnread ? `Unread: ${overlayLabel}` : overlayLabel
+      }
       className={cn(
         'relative border-l-[3px] px-4 py-3.5 transition-colors',
         isMarkedUnread
@@ -408,6 +413,7 @@ export const NotificationItem = ({
           <Link
             href={statusPath}
             prefetch={false}
+            data-open-post=""
             aria-label={overlayLabel}
             className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
           />
@@ -415,6 +421,7 @@ export const NotificationItem = ({
           <Link
             href={statusPath}
             prefetch={false}
+            data-open-post=""
             aria-hidden="true"
             tabIndex={-1}
             className="absolute inset-0"

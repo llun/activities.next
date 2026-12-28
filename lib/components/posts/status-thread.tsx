@@ -843,6 +843,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
                         data-testid={`status-${ancestor.id}`}
                         data-row-status-ids={ancestor.id}
                         data-open-row=""
+                        data-post-row={ancestor.id}
                         tabIndex={-1}
                         className="focus:outline-none"
                       >
@@ -978,6 +979,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
               <div
                 data-testid={`status-${status.id}`}
                 data-row-status-ids={status.id}
+                data-post-row={status.id}
                 tabIndex={-1}
                 aria-current={openedRowIsMarked ? 'location' : undefined}
                 className={cn(

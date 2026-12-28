@@ -16,13 +16,14 @@ import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { ReplyToast } from '@/lib/components/posts/reply-toast'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
 import { scrollPageToTop } from '@/lib/components/scroll-to-top-button/scrollPageToTop'
+import { PageShortcuts } from '@/lib/components/shortcuts/PageShortcuts'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Status } from '@/lib/types/domain/status'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 
 import { NewPostContext, type NewPostContextValue } from './NewPostContext'
 import { NewPostFloatingButton } from './NewPostFloatingButton'
-import { NEW_POST_QUERY_PARAM, isNewPostShortcut } from './newPostShortcut'
+import { NEW_POST_QUERY_PARAM } from './newPostShortcut'
 
 // The composer (PostBox, emoji data, uploads, polls) loads on the first New
 // post, so it stays out of every page's first-load JavaScript.
@@ -148,17 +149,6 @@ export const NewPostProvider: FC<Props> = ({
     return () => observer.disconnect()
   }, [inlineComposer])
 
-  // `n` opens New post when nothing else has the keyboard.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isNewPostShortcut(event)) return
-      event.preventDefault()
-      openNewPost()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [openNewPost])
-
   // The home-screen shortcut opens `/app?new-post`: act on it once, then drop
   // it from the address so a reload or Back does not open it again.
   useEffect(() => {
@@ -198,6 +188,7 @@ export const NewPostProvider: FC<Props> = ({
   return (
     <NewPostContext.Provider value={value}>
       {children}
+      <PageShortcuts onNewPost={openNewPost} />
       {showFloatingButton ? (
         <NewPostFloatingButton onClick={openNewPost} />
       ) : null}

@@ -904,6 +904,27 @@ describe('NotificationItem', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('is a stop for the j and k shortcuts, named for what happened', () => {
+    const { container } = renderNotificationItemWithOptions(
+      {
+        id: 'notification-stop',
+        type: 'like',
+        statusId: status.id,
+        status
+      },
+      { isRead: false }
+    )
+    const row = container.querySelector('[data-post-row="notification-stop"]')
+    expect(row).toHaveAttribute(
+      'data-post-label',
+      'Unread: Ride liked your post'
+    )
+    // What Enter opens.
+    expect(row?.querySelector('[data-open-post]')).toHaveAccessibleName(
+      'Ride liked your post'
+    )
+  })
+
   describe('one row shape', () => {
     it.each([
       ['like', status],

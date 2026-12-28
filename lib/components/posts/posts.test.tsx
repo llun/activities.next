@@ -15,6 +15,7 @@ import {
   createMockNote,
   mockAlice
 } from '@/lib/components/posts/__fixtures__/timeline-context'
+import { openPostRow } from '@/lib/components/shortcuts/postNavigation'
 import { Status, StatusNote, StatusType } from '@/lib/types/domain/status'
 import { getStatusDetailPathClient } from '@/lib/utils/getStatusDetailPathClient'
 
@@ -162,6 +163,29 @@ describe('Posts', () => {
     expect(option).toBeChecked()
     expect(mockGetStatusDetailPathClient).not.toHaveBeenCalled()
     expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('opens each post, a repost included, from the row the j and k shortcuts stop at', async () => {
+    const { container } = render(
+      <Posts
+        host="activities.local"
+        currentActor={pollStatusFixture.actor ?? undefined}
+        currentTime={pollStatusCurrentTime}
+        statuses={[pollStatusFixture, makeBoost('boost-1')]}
+      />
+    )
+
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-post-row]')
+    )
+    expect(rows.map((row) => row.dataset.postRow)).toEqual([
+      pollStatusFixture.id,
+      'boost-1'
+    ])
+    for (const [index, row] of rows.entries()) {
+      openPostRow(row)
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(index + 1))
+    }
   })
 
   it('renders no [data-row-overlay] in closed rows, including the edit-history toggle', () => {

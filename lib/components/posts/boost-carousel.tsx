@@ -71,6 +71,7 @@ export function BoostCarousel({
         ref={scrollRef}
         role="region"
         aria-label="Reposts carousel"
+        data-post-row={statuses[0].id}
         tabIndex={0}
         className={cn(
           'flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory py-1',

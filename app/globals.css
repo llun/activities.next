@@ -1178,6 +1178,26 @@ html:has([data-gallery-wide]) {
   }
 }
 
+/* The post the `j` and `k` shortcuts moved to (lib/components/shortcuts):
+   the focus ring in the row's own box, since a feed row clips and its
+   neighbours paint over anything outside it, and just outside a thread row,
+   which has no padding of its own. Unlayered, so it beats `outline-none` on
+   the rows that otherwise only take focus to hand over the reading position.
+   Reposts keep the ring their carousel draws. */
+[data-post-row]:not([role='region']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+[data-post-row]:is(
+    [data-status-id],
+    [data-combined-post],
+    [data-notification-id],
+    [data-activity-post],
+    [aria-current]
+  ):focus-visible {
+  outline-offset: -2px;
+}
+
 /* Map attribution (MapLibre). Its stylesheet loads from a CDN
    after this file and is unlayered, so these rules stay unlayered and win by
    specificity: in dark mode the credit pill, its links and the compact "i"

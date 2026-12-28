@@ -223,6 +223,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
       key={inset.id}
       data-node-id={inset.id}
       data-open-row=""
+      data-post-row={inset.id}
       data-testid={`status-${inset.id}`}
     >
       <InsetReply
@@ -307,6 +308,7 @@ const SelfThreadPart: FC<SelfThreadPartProps> = ({
         id={part.status.id}
         data-node-id={part.status.id}
         data-open-row=""
+        data-post-row={part.status.id}
         data-testid={`status-${part.status.id}`}
         aria-current={isOpened ? 'location' : undefined}
         tabIndex={-1}

@@ -701,6 +701,7 @@ export const CombinedPostListItem = memo(function CombinedPostListItem({
   return (
     <article
       data-open-row=""
+      data-post-row={parts[0].status.id}
       // See `PostListItem` for what `feed-row` contains.
       className={cn(
         'feed-row min-h-0 min-w-0 px-4 pt-3',
