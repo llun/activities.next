@@ -114,6 +114,19 @@ describe('MessagesPage open conversation refresh', () => {
     expect(markConversationRead).toHaveBeenCalledTimes(1)
   })
 
+  it('marks a conversation read only once its messages are there', async () => {
+    load.mockRejectedValueOnce(new Error('boom'))
+    renderMessagesPage([{ ...ada, unread: true }])
+    await wait(0)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(markConversationRead).not.toHaveBeenCalled()
+    expect(screen.getByText('Unread')).toBeInTheDocument()
+
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(markConversationRead).toHaveBeenCalledTimes(1)
+  })
+
   it('counts several new messages and leaves out your own', async () => {
     renderMessagesPage([ada])
     await wait(0)
@@ -369,6 +382,67 @@ describe('MessagesPage open conversation refresh', () => {
       await wait(0)
       expect(thread.scrollTop).toBe(900)
       expect(showForm).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the end on screen while a photo loads, until the reader scrolls up', async () => {
+      let resized = () => {}
+      const observed: Element[] = []
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resized = callback
+          }
+          observe(element: Element) {
+            observed.push(element)
+          }
+          disconnect() {}
+        }
+      )
+      renderMessagesPage([ada])
+      const thread = screen.getByRole('region', { name: 'Message thread' })
+      let scrollHeight = 900
+      let scrollTop = 0
+      Object.defineProperties(thread, {
+        scrollHeight: { get: () => scrollHeight },
+        clientHeight: { value: 300 },
+        // As a browser does, which never scrolls past the end.
+        scrollTop: {
+          get: () => scrollTop,
+          set: (top: number) => {
+            scrollTop = Math.min(top, scrollHeight - 300)
+          }
+        }
+      })
+      await wait(0)
+      expect(observed).toContain(screen.getByText('Old one').closest('.py-4'))
+      expect(thread.scrollTop).toBe(600)
+
+      // The photo takes its height before the scroll event of the landing.
+      scrollHeight = 1200
+      fireEvent.scroll(thread)
+      resized()
+      expect(thread.scrollTop).toBe(900)
+
+      thread.scrollTop = 500
+      fireEvent.scroll(thread)
+      scrollHeight = 1500
+      resized()
+      expect(thread.scrollTop).toBe(500)
+
+      thread.scrollTop = 1200
+      fireEvent.scroll(thread)
+      scrollHeight = 1800
+      resized()
+      expect(thread.scrollTop).toBe(1500)
+    })
+
+    it('lets the keyboard reach the thread that scrolls', async () => {
+      renderMessagesPage([ada])
+      await wait(0)
+      expect(
+        screen.getByRole('region', { name: 'Message thread' })
+      ).toHaveAttribute('tabindex', '0')
     })
 
     it('stays for someone reading further up, unread until they reach the end', async () => {

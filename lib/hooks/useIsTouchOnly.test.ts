@@ -7,7 +7,7 @@ import { useIsTouchOnly } from './useIsTouchOnly'
 
 const COARSE = '(pointer: coarse)'
 const FINE = '(any-pointer: fine)'
-const NARROW = '(max-width: 767px)'
+const PHONE_SIZED = '(max-width: 767px), (max-height: 500px)'
 
 const mockMedia = (initial: string[]) => {
   let matching = initial
@@ -37,12 +37,16 @@ describe('useIsTouchOnly', () => {
   })
 
   it.each([
-    ['a phone', [COARSE, NARROW], true],
-    ['a phone with a stylus', [COARSE, FINE, NARROW], true],
+    ['a phone', [COARSE, PHONE_SIZED], true],
+    [
+      'a phone with a stylus, upright or on its side',
+      [COARSE, FINE, PHONE_SIZED],
+      true
+    ],
     ['a bare tablet', [COARSE], true],
     ['a tablet with a trackpad', [COARSE, FINE], false],
     ['a computer', [FINE], false],
-    ['a narrow window on a computer', [FINE, NARROW], false]
+    ['a narrow window on a computer', [FINE, PHONE_SIZED], false]
   ])('on %s', (_name, matching, expected) => {
     mockMedia(matching)
     expect(renderHook(() => useIsTouchOnly()).result.current).toBe(expected)

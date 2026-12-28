@@ -234,6 +234,8 @@ describe('MessagesPage composer', () => {
       expect(createDirectMessage).toHaveBeenLastCalledWith({
         message: 'For Bea',
         recipients: bea.accounts,
+        // Conversation handles leave out the configured host, not the visited.
+        bareAcctHost: 'example.com',
         replyStatus: expect.objectContaining({ id: 'last-second' }),
         currentActorId: currentActor.id,
         idempotencyKey: expect.any(String)
@@ -252,6 +254,9 @@ describe('MessagesPage composer', () => {
       renderMessagesPage([ada])
       await settle()
       await sendNewMessageToCat()
+      expect(createDirectMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ bareAcctHost: 'second.example' })
+      )
       open('Ada')
       type('For Ada')
       await act(async () => send.resolve({ uri: 'last-third' }))
@@ -310,6 +315,8 @@ describe('MessagesPage composer', () => {
           'We could not confirm'
         )
 
+        // A space at the end is not sent, so it is still the same message.
+        type('For Ada ')
         pressEnter()
         await settle()
         expect(messageBox()).toHaveValue('')

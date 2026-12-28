@@ -186,6 +186,10 @@ const isEndOnScreen = (threadContainer: HTMLElement) =>
   threadContainer.getBoundingClientRect().bottom <=
     window.innerHeight + THREAD_END_SLACK_PX
 
+// The thread's and the page's together: only a scroll up makes it smaller.
+const getScrollPosition = (threadContainer: HTMLElement) =>
+  threadContainer.scrollTop + (document.scrollingElement?.scrollTop ?? 0)
+
 // Whether a message names someone the conversation does not list yet.
 const hasNewParticipant = (
   conversation: DirectConversationView,
@@ -357,6 +361,11 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   // message, once it is on screen.
   const shouldLandAtEndRef = useRef(true)
   const messageFormRef = useRef<HTMLFormElement | null>(null)
+  // From reaching the end of the thread until scrolling up, the end stays on
+  // screen while the thread grows (a photo that has loaded).
+  const isFollowingEndRef = useRef(false)
+  const lastScrollPositionRef = useRef(0)
+  const threadMessagesRef = useRef<HTMLDivElement | null>(null)
   // The conversation whose messages the thread holds; null until they loaded.
   const loadedConversationIdRef = useRef<string | null>(null)
   const selectedConversationIdRef = useRef(selectedConversationId)
@@ -475,6 +484,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       loadedConversationIdRef.current = null
       pinnedThreadEndRef.current = null
       shouldLandAtEndRef.current = true
+      isFollowingEndRef.current = false
       setHasNewBelow(false)
       // Never one person's messages under another's name, not even when the
       // next thread fails to load.
@@ -540,6 +550,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       if (isUpdate && !page.statuses.length && loaded.statuses.length) return
       const next = isUpdate ? mergeNewestPage(loaded, page) : page
       loadedConversationIdRef.current = conversationId
+      // The messages are there now, so the conversation can be marked read.
+      if (!isUpdate) setReadRetryNonce((nonce) => nonce + 1)
 
       const threadContainer = threadContainerRef.current
       if (isUpdate && threadContainer) {
@@ -711,6 +723,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     if (!threadContainer) return
     threadContainer.scrollTop = threadContainer.scrollHeight
     messageFormRef.current?.scrollIntoView?.({ block: 'nearest', behavior })
+    isFollowingEndRef.current = true
+    lastScrollPositionRef.current = getScrollPosition(threadContainer)
   }, [])
 
   // The browser would leave a long conversation at its oldest loaded message.
@@ -725,12 +739,18 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   }, [isThreadLoading, isThreadOnScreen, scrollToThreadEnd, threadStatuses])
 
   useEffect(() => {
-    if (!hasNewBelow || !isThreadOnScreen) return
+    if (!isThreadOnScreen) return
     const check = () => {
       const threadContainer = threadContainerRef.current
-      if (threadContainer && isEndOnScreen(threadContainer)) {
+      if (!threadContainer) return
+      const position = getScrollPosition(threadContainer)
+      if (isEndOnScreen(threadContainer)) {
+        isFollowingEndRef.current = true
         setHasNewBelow(false)
+      } else if (position < lastScrollPositionRef.current) {
+        isFollowingEndRef.current = false
       }
+      lastScrollPositionRef.current = position
     }
     // Captured, since a scroll inside the thread does not bubble.
     const options = { capture: true, passive: true }
@@ -740,7 +760,22 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       window.removeEventListener('scroll', check, options)
       window.removeEventListener('resize', check)
     }
-  }, [hasNewBelow, isThreadOnScreen])
+  }, [isThreadOnScreen])
+
+  const hasThreadMessages = !isThreadLoading && displayStatuses.length > 0
+  useEffect(() => {
+    const threadContainer = threadContainerRef.current
+    const messages = threadMessagesRef.current
+    if (!hasThreadMessages || !threadContainer || !messages) return
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (isFollowingEndRef.current) scrollToThreadEnd()
+    })
+    // The messages grow; the thread itself shrinks as the message box grows.
+    observer.observe(messages)
+    observer.observe(threadContainer)
+    return () => observer.disconnect()
+  }, [hasThreadMessages, scrollToThreadEnd])
 
   // The message box is a new element for each conversation; sending the first
   // message of one must not take the keyboard away.
@@ -866,6 +901,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   useEffect(() => {
     if (!selectedConversationId || !selectedConversation?.unread) return
     if (!isThreadOnScreen || hasNewBelow) return
+    if (loadedConversationIdRef.current !== selectedConversationId) return
     if (pendingReadConversationIdsRef.current.has(selectedConversationId)) {
       // A message arrived while the last read was being sent.
       readAgainConversationIdsRef.current.add(selectedConversationId)
@@ -1175,7 +1211,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
 
     const replyStatus = selectedConversation?.lastStatus
     const content = JSON.stringify([
-      message,
+      // As it is sent: a space at the end makes no other message.
+      message.trim(),
       composerRecipients.map(({ id }) => id),
       replyStatus?.id
     ])
@@ -1532,6 +1569,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                   className={hasConversations ? 'md:hidden' : 'hidden'}
                   onClick={() => {
                     shouldLandAtEndRef.current = true
+                    isFollowingEndRef.current = false
                     setShowConversationListOnMobile(true)
                   }}
                 >
@@ -1676,8 +1714,11 @@ export const MessagesPage: FC<MessagesPageProps> = ({
 
               <div
                 ref={threadContainerRef}
+                role="region"
                 aria-label="Message thread"
-                className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+                // Scrolls, so the keyboard must reach it.
+                tabIndex={0}
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
               >
                 {isThreadLoading ? (
                   <MessageThreadSkeleton />
@@ -1699,7 +1740,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                         </Button>
                       </div>
                     )}
-                    <div className="space-y-3 px-4 py-4 md:px-6">
+                    <div
+                      ref={threadMessagesRef}
+                      className="space-y-3 px-4 py-4 md:px-6"
+                    >
                       {displayStatuses.map((status) => (
                         <MessageBubble
                           key={status.id}
