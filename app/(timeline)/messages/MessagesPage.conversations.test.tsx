@@ -9,6 +9,7 @@ import { Status } from '@/lib/types/domain/status'
 
 import {
   conversation,
+  currentActor,
   renderMessagesPage,
   resetMessagesPageMocks
 } from './MessagesPage.testUtils'
@@ -61,6 +62,7 @@ describe('MessagesPage', () => {
 
     await waitFor(() => {
       expect(getConversations).toHaveBeenCalledWith({
+        expectedActorId: currentActor.id,
         limit: 21,
         maxId: 'newest'
       })

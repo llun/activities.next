@@ -1046,8 +1046,10 @@ null }` files the status into one of the viewer's folders, or unfiles it with
   profile's media or fitness rows: `POST /api/v1/media` and `POST
 /api/v2/media`, `POST` and `PATCH /api/v1/medias/presigned` (the presigned
   upload and its completion), `PUT`/`PATCH /api/v1/media/:id` (a video's
-  thumbnail) and `POST /api/v1/fitness-files`. When the header names an actor
-  other than the authenticated one, each of these answers `409`
+  thumbnail) and `POST /api/v1/fitness-files`. The Messages page sends it
+  too, on its posts and on every `/api/v1/conversations` route, reads
+  included, so one profile's conversations never load into another's page.
+  When the header names an actor other than the authenticated one, each of these answers `409`
   (`{ error: 'Signed in as a different profile' }`) and writes nothing: the
   check runs right after authentication, before the body is read and before
   any row or stored file. On `POST /api/v1/statuses` that is also before the

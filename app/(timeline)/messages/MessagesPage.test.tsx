@@ -90,6 +90,7 @@ describe('MessagesPage', () => {
     const element = (
       <MessagesPage
         host="example.com"
+        visitedHost="example.com"
         conversations={[lateConversation]}
         initialConversationId={null}
         initialStatuses={[]}
@@ -242,6 +243,7 @@ describe('MessagesPage', () => {
 
     await waitFor(() => {
       expect(getConversationStatuses).toHaveBeenCalledWith({
+        expectedActorId: currentActor.id,
         conversationId: 'first',
         limit: 40
       })
@@ -542,7 +544,10 @@ describe('MessagesPage', () => {
       expect(createDirectMessage).toHaveBeenCalledWith({
         message: 'Line one',
         recipients: [expect.objectContaining({ display_name: 'Ada' })],
-        replyStatus: expect.objectContaining({ id: 'last-first' })
+        replyStatus: expect.objectContaining({ id: 'last-first' }),
+        bareAcctHost: 'example.com',
+        currentActorId: currentActor.id,
+        idempotencyKey: expect.any(String)
       })
     })
   })
