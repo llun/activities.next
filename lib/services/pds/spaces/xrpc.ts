@@ -57,6 +57,7 @@ import {
   consumePdsServiceAuthClientLimit,
   consumePdsSpaceMemberRemovalRateLimit,
   consumePdsSpaceNotifyRateLimit,
+  consumePdsSpaceReadRateLimit,
   consumePdsSpaceRevocationRateLimit,
   consumePdsSpaceSyncClientLimit,
   consumePdsSpaceTokenRateLimit,
@@ -160,8 +161,27 @@ const privateAnswer = (response: Response): Response => {
   return response
 }
 
-// One Spaces method for a session: the session (`withSpaceSession`), then
-// `run`.
+// The session of a Spaces method, then `run`. A read spends one of the
+// account's own reads first (every other method has a budget of its own).
+const withLimitedSpaceSession = (
+  context: PdsXrpcHandlerContext,
+  access: PdsSpaceAccess,
+  run: (database: Database, session: PdsAccessPrincipal) => Promise<Response>
+): Promise<Response> =>
+  withSpaceSession(context, access, async (database, session) => {
+    if (access !== 'read') return run(database, session)
+    const limit = await consumePdsSpaceReadRateLimit(database, session.did)
+    if (!limit.allowed) {
+      return xrpcRateLimitExceededResponse(
+        limit.retryAfterSeconds,
+        context.isHead,
+        limit
+      )
+    }
+    return withXrpcRateLimitHeaders(await run(database, session), limit)
+  })
+
+// One Spaces method for a session.
 const spaceMethod =
   (
     access: PdsSpaceAccess,
@@ -173,7 +193,7 @@ const spaceMethod =
   ): PdsXrpcHandler =>
   async (context) =>
     privateAnswer(
-      await withSpaceSession(context, access, (database, session) =>
+      await withLimitedSpaceSession(context, access, (database, session) =>
         run(database, session, context)
       )
     )
@@ -881,7 +901,7 @@ const spaceRepoRead =
               requirePdsSpaceRepoCredential(database, context, { space, repo })
             )
           )
-        : await withSpaceSession(context, 'read', (database, session) =>
+        : await withLimitedSpaceSession(context, 'read', (database, session) =>
             read(database, (ref, repo) => assertSessionRead(session, ref, repo))
           )
     )

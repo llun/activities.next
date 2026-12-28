@@ -3,6 +3,11 @@ import type { TimelineParentPreview } from '@/lib/types/domain/timeline'
 
 import { trimSegmentsToMax } from './mergeTimelineSegments'
 import {
+  markClearPending,
+  readPendingClear,
+  settleClear
+} from './pendingClearMarker'
+import {
   ActiveOfflineSessionMeta,
   ClientBootstrapSnapshot,
   HydratedOfflineTimeline,
@@ -184,7 +189,7 @@ const tryOpenDb = (
   })
 }
 
-const openDb = async (): Promise<IDBDatabase | null> => {
+const openStoredDb = async (): Promise<IDBDatabase | null> => {
   const factory = getFactory()
   if (!factory) return null
   if (cachedDb) return cachedDb
@@ -199,6 +204,48 @@ const openDb = async (): Promise<IDBDatabase | null> => {
   })()
 
   return openDbPromise
+}
+
+const clearStoredPosts = async (db: IDBDatabase, clear: string) => {
+  // Before anything awaits: a reader that finds the marker gone saves after
+  // this transaction.
+  const tx = createIdbTx(db, [...REQUIRED_STORES], 'readwrite')
+  const done = waitForTransaction(tx)
+  for (const store of REQUIRED_STORES) tx.objectStore(store).clear()
+  await done
+  settleClear('posts', clear)
+}
+
+const clearMediaCache = async (clear: string) => {
+  try {
+    if (typeof caches !== 'undefined' && typeof caches.delete === 'function') {
+      await caches.delete('activities-media-v1')
+    }
+    settleClear('media', clear)
+  } catch {
+    // Stays pending.
+  }
+}
+
+// Finishes a clear that failed or was cut short. False while the posts of
+// before are still there; the media is on its own, as only the service worker reads it.
+const finishPendingClear = async (db: IDBDatabase): Promise<boolean> => {
+  const posts = readPendingClear('posts')
+  const media = readPendingClear('media')
+  try {
+    if (posts !== null) await clearStoredPosts(db, posts)
+  } catch {
+    return false
+  }
+  if (media !== null) await clearMediaCache(media)
+  return true
+}
+
+// Null when nothing can be stored, and while a pending clear keeps failing:
+// what is stored then may be another person's.
+const openDb = async (): Promise<IDBDatabase | null> => {
+  const db = await openStoredDb()
+  return db && (await finishPendingClear(db)) ? db : null
 }
 
 export const getActiveOfflineSession =
@@ -694,42 +741,26 @@ export const clearActorOfflineData = async (actorId: string): Promise<void> => {
   }
 }
 
+/**
+ * Forgets everything cached for offline use. Never throws: a clear that fails
+ * stays pending, and nothing cached is read until it has worked.
+ */
 export const clearAllOfflineData = async (): Promise<void> => {
+  // First, so that a page closed halfway still leaves the clear to be done.
+  const posts = markClearPending('posts')
+  const media = markClearPending('media')
+  memoryStorage.meta.clear()
+  memoryStorage.bootstrap.clear()
+  memoryStorage.statuses.clear()
+  memoryStorage.timelines.clear()
   try {
-    memoryStorage.meta.clear()
-    memoryStorage.bootstrap.clear()
-    memoryStorage.statuses.clear()
-    memoryStorage.timelines.clear()
-
-    const db = await openDb()
-    if (db) {
-      try {
-        const tx = createIdbTx(
-          db,
-          ['meta', 'bootstrap', 'statuses', 'timelines'],
-          'readwrite'
-        )
-        const done = waitForTransaction(tx)
-        tx.objectStore('meta').clear()
-        tx.objectStore('bootstrap').clear()
-        tx.objectStore('statuses').clear()
-        tx.objectStore('timelines').clear()
-        await done
-      } catch {
-        // ignore
-      }
-    }
-
-    if (typeof caches !== 'undefined' && typeof caches.delete === 'function') {
-      try {
-        await caches.delete('activities-media-v1')
-      } catch {
-        // safe ignore
-      }
-    }
+    const db = await openStoredDb()
+    // Without one, whatever is stored cannot be read now, but it may be later.
+    if (db) await clearStoredPosts(db, posts)
   } catch {
-    // safe ignore
+    // Stays pending.
   }
+  await clearMediaCache(media)
 }
 
 export const requestPersistentOfflineStorage = async (): Promise<boolean> => {

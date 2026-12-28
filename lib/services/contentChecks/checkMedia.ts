@@ -42,11 +42,17 @@ export const getMediaFiles = ({
     mediaId: String(id)
   }))
 
+type ShownAttachment = Pick<
+  Attachment,
+  'url' | 'thumbnailUrl' | 'mediaType' | 'mediaId' | 'isRouteMap'
+>
 /**
  * The files a stored post shows. They can be other ones than those its uploads
  * have now: a photo can be edited for the gallery only.
  */
-export const getAttachmentFiles = (attachments: Attachment[]): StoredFile[] =>
+export const getAttachmentFiles = (
+  attachments: ShownAttachment[]
+): StoredFile[] =>
   attachments.flatMap(
     ({ url, thumbnailUrl, mediaType, mediaId, isRouteMap }) => {
       // The server drew the route map itself.
@@ -163,20 +169,47 @@ export const checkFiles = async (
 }
 
 /**
- * Whether a stored post shows a file that nothing has looked at. An upload its
- * owner deleted does not count: `checkFiles` stores nothing about it.
+ * Whether one of these files may not be shown as it is: nothing has looked at
+ * it, or what was found keeps a post back, or needs one marked as sensitive. An
+ * upload its owner deleted does not count: `checkFiles` stores nothing about it.
  */
-export const hasUncheckedFile = async (
+export const hasUnpassedFile = async (
   database: Database,
-  attachments: Attachment[]
+  files: StoredFile[],
+  { sensitive }: { sensitive: boolean }
 ): Promise<boolean> => {
-  const byPath = new Map(
-    getAttachmentFiles(attachments).map((file) => [file.path, file])
-  )
+  const byPath = new Map(files.map((file) => [file.path, file]))
   const checks = await database.getMediaChecks({ paths: [...byPath.keys()] })
-  for (const { path } of checks) byPath.delete(path)
+  for (const { path, verdict } of checks) {
+    if (verdict === 'hold' || (verdict === 'sensitive' && !sensitive)) {
+      return true
+    }
+    byPath.delete(path)
+  }
   for (const file of byPath.values()) {
     if (!(await isDeleted(database, file))) return true
   }
   return false
+}
+
+/** A photo of a post has another file than the one that was checked with it. */
+export class MediaChangedError extends Error {
+  name = 'MediaChangedError'
+  message = 'A photo changed while the post was checked. Try again.'
+}
+
+/**
+ * For a post whose content was checked, on the attachments it is about to be
+ * saved with: they can show other files than the checks saw, because a photo can
+ * be edited meanwhile.
+ */
+export const assertMediaPassed = async (
+  database: Database,
+  attachments: ShownAttachment[],
+  { sensitive }: { sensitive: boolean }
+): Promise<void> => {
+  const files = getAttachmentFiles(attachments)
+  if (await hasUnpassedFile(database, files, { sensitive })) {
+    throw new MediaChangedError()
+  }
 }

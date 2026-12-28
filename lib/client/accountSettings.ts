@@ -269,7 +269,12 @@ export const signUp = async (form: FormData): Promise<SignUpResult> => {
     }
   }
   if (response.status === 429) {
-    throw new Error('Too many requests. Try again in a few minutes.')
+    // A domain takes only so many sign-ups from one address in a day.
+    throw new Error(
+      Number(response.headers.get('Retry-After')) > 60 * 60
+        ? 'Too many accounts were created from your network today. Try again tomorrow.'
+        : 'Too many requests. Try again in a few minutes.'
+    )
   }
   await throwApiError(response, "Couldn't create your account")
   // throwApiError always throws; this keeps the return type honest.

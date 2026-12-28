@@ -10,6 +10,7 @@ import { crosspostBlueskyJob } from './crosspostBlueskyJob'
 import { deleteActorJob } from './deleteActorJob'
 import { deleteBlueskyCrosspostJob } from './deleteBlueskyCrosspostJob'
 import { deleteObjectJob } from './deleteObjectJob'
+import { deleteUnusedUploadJob } from './deleteUnusedUploadJob'
 import { deliverActivityJob } from './deliverActivityJob'
 import { deliverSpaceNoticesJob } from './deliverSpaceNoticesJob'
 import { deliverSpaceUpdateJob } from './deliverSpaceUpdateJob'
@@ -44,6 +45,7 @@ import {
   DELETE_ACTOR_JOB_NAME,
   DELETE_BLUESKY_CROSSPOST_JOB_NAME,
   DELETE_OBJECT_JOB_NAME,
+  DELETE_UNUSED_UPLOAD_JOB_NAME,
   DELIVER_ACTIVITY_JOB_NAME,
   DELIVER_SPACE_NOTICES_JOB_NAME,
   DELIVER_SPACE_UPDATE_JOB_NAME,
@@ -303,6 +305,9 @@ export const JOBS: Record<string, JobHandle> = {
   },
   get [PROCESS_HELD_POST_JOB_NAME]() {
     return processHeldPostJob
+  },
+  get [DELETE_UNUSED_UPLOAD_JOB_NAME]() {
+    return deleteUnusedUploadJob
   },
   get [RECHECK_POST_JOB_NAME]() {
     return recheckPostJob

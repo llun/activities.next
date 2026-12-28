@@ -10,6 +10,7 @@ import { isMovedActor } from '@/lib/services/accounts/movedAccount'
 import { getAccountTrust } from '@/lib/services/billing/accountTrust'
 import { isAccountReadOnly } from '@/lib/services/billing/readOnlyWrites'
 import { checkContent } from '@/lib/services/contentChecks/checkContent'
+import { getMediaFiles } from '@/lib/services/contentChecks/checkMedia'
 import { emailHeldPostAuthor } from '@/lib/services/contentChecks/emailHeldPostAuthor'
 import { recheckIfNeeded } from '@/lib/services/contentChecks/existingPosts'
 import {
@@ -93,6 +94,17 @@ const publish = async (database: Database, actor: Actor, post: HeldPost) => {
     !isActorModerationBlocked(actor) &&
     !(await isAccountReadOnly(database, actor.account?.id))
   ) {
+    // So that neither the post nor an edit of it is stopped for a picture that
+    // a moderator let out.
+    if (post.decidedByActorId && actor.account) {
+      const medias = await database.getMediaByIdsForAccount({
+        mediaIds: post.draft.mediaIds,
+        accountId: actor.account.id
+      })
+      await database.releaseMedia({
+        paths: medias.flatMap(getMediaFiles).map(({ path }) => path)
+      })
+    }
     try {
       status = await publishPostDraft({
         database,
@@ -125,7 +137,8 @@ const publish = async (database: Database, actor: Actor, post: HeldPost) => {
       checked: true,
       // Nobody checked it: not the checks, and no moderator.
       recheck:
-        !post.decidedByActorId && post.reasons.includes(NOT_CHECKED_REASON)
+        !post.decidedByActorId && post.reasons.includes(NOT_CHECKED_REASON),
+      moderated: Boolean(post.decidedByActorId)
     },
     status
   )

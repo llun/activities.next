@@ -15,6 +15,7 @@ import {
   enqueueBlueskyCrosspost,
   enqueueBlueskyCrosspostForStatus
 } from '@/lib/services/bluesky/crosspost'
+import { assertMediaPassed } from '@/lib/services/contentChecks/checkMedia'
 import { resolveActorEmailBrand } from '@/lib/services/email/sender'
 import { buildMentionEmail } from '@/lib/services/email/templates/mention'
 import { buildReplyEmail } from '@/lib/services/email/templates/reply'
@@ -851,6 +852,8 @@ interface CreateNoteFromUserInputParams {
   // Whether to cross-post to the author's linked Bluesky account. Omitted
   // means the account's crosspostByDefault.
   blueskyCrosspost?: boolean
+  // Its content was checked, so it may only show files that passed.
+  requiresPassedMedia?: boolean
   database: Database
 }
 export const createNoteFromUserInput = async ({
@@ -869,6 +872,7 @@ export const createNoteFromUserInput = async ({
   createdAt,
   idempotency,
   blueskyCrosspost,
+  requiresPassedMedia = false,
   database
 }: CreateNoteFromUserInputParams) =>
   withSpan('actions', 'createNoteFromUser', { text, replyNoteId }, async () => {
@@ -1159,6 +1163,18 @@ export const createNoteFromUserInput = async ({
           currentActor,
           attachments
         })
+        // Nobody has been sent the post yet.
+        if (requiresPassedMedia) {
+          await assertMediaPassed(
+            database,
+            ownedAttachments.map(({ attachment, metadata }) => ({
+              ...attachment,
+              thumbnailUrl: metadata?.thumbnailUrl,
+              mediaId: attachment.id
+            })),
+            { sensitive }
+          )
+        }
 
         // A backdated status's attachments are backdated with it.
         const attachmentsCreatedAt = createdAt ?? Date.now()

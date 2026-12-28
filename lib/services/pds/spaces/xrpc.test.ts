@@ -1315,6 +1315,62 @@ describe('atproto Spaces methods', () => {
       }
     })
 
+    it('spends the account’s own reads, whichever session asks', async () => {
+      const owner = await oauth(OWNER, fullScope(OWNER))
+      const space = await createSpace(owner)
+      const reads: [string, Record<string, string>][] = [
+        ['com.atproto.space.getSpace', { space }],
+        ['com.atproto.space.listRecords', { space, repo: OWNER }]
+      ]
+      const { consumeRateLimit } = database
+      let isSpent = false
+      const consume = vi
+        .spyOn(database, 'consumeRateLimit')
+        .mockImplementation(async (params) => ({
+          ...(await consumeRateLimit(params)),
+          ...(isSpent && params.key.includes(':pds-space-read-')
+            ? { allowed: false, remaining: 0, retryAfterSeconds: 60 }
+            : {})
+        }))
+      const read = ([nsid, params]: (typeof reads)[number]) =>
+        xrpc(owner, 'GET', nsid, { params })
+      try {
+        const remaining = []
+        for (const call of reads) {
+          const res = await read(call)
+          expect(res.status).toBe(200)
+          expect(res.headers.get('ratelimit-policy')).toBe('3000;w=300')
+          remaining.push(Number(res.headers.get('ratelimit-remaining')))
+        }
+        expect(remaining[1]).toBe(remaining[0] - 1)
+
+        isSpent = true
+        for (const call of reads) {
+          expect(await read(call)).toMatchObject({
+            status: 429,
+            body: { error: 'RateLimitExceeded' }
+          })
+        }
+        // Writing has a budget of its own.
+        const written = await xrpc(
+          owner,
+          'POST',
+          'com.atproto.space.createRecord',
+          {
+            body: {
+              space,
+              repo: OWNER,
+              collection: 'com.example.note',
+              record: {}
+            }
+          }
+        )
+        expect(written.status).toBe(200)
+      } finally {
+        consume.mockRestore()
+      }
+    })
+
     // A space with records the note-only sessions below may not touch.
     const seededSpace = async () => {
       const owner = await oauth(OWNER, fullScope(OWNER))

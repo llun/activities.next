@@ -167,7 +167,9 @@ export const publishScheduledStatusJob = createJobHandle(
         database,
         actor,
         draft: { ...draft, sensitive: decision.sensitive },
-        idempotency
+        idempotency,
+        // Fails when a photo changed meanwhile, and the retry checks it again.
+        requiresPassedMedia: decision.checked
       })
       await recheckIfNeeded(database, decision, status)
     } catch (error) {

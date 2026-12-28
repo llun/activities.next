@@ -57,6 +57,104 @@ describe('ActorDatabase deletion', () => {
       })
     })
 
+    describe('scheduleOwnedActorDeletion', () => {
+      const createProfiles = async (on = database) => {
+        const suffix = crypto.randomUUID().slice(0, 8)
+        const accountId = await on.createAccount({
+          email: `owned-${suffix}@${TEST_DOMAIN}`,
+          username: `owned-a-${suffix}`,
+          passwordHash: TEST_PASSWORD_HASH,
+          domain: TEST_DOMAIN,
+          privateKey: 'privateKey',
+          publicKey: 'publicKey'
+        })
+        const second = await on.createActorForAccount({
+          accountId,
+          username: `owned-b-${suffix}`,
+          domain: TEST_DOMAIN,
+          privateKey: 'privateKey',
+          publicKey: 'publicKey'
+        })
+        return {
+          accountId,
+          first: `https://${TEST_DOMAIN}/users/owned-a-${suffix}`,
+          second
+        }
+      }
+
+      it('keeps one profile when all are deleted at the same time', async () => {
+        const { accountId, first, second } = await createProfiles()
+        const results = await Promise.all(
+          [first, second].map((actorId) =>
+            database.scheduleOwnedActorDeletion({
+              accountId,
+              actorId,
+              scheduledAt: null
+            })
+          )
+        )
+        expect(results.toSorted()).toEqual(['last', 'scheduled'])
+      })
+
+      it('does not count a hosted Bluesky identity as a profile that stays', async () => {
+        await withFreshDatabaseAndInstance(async (freshDatabase, db) => {
+          const { accountId, first, second } =
+            await createProfiles(freshDatabase)
+          // Its row belongs to the account and has no key.
+          await db
+            .updateTable('actors')
+            .set({ privateKey: null })
+            .where('id', '=', second)
+            .execute()
+          const schedule = (actorId: string) =>
+            freshDatabase.scheduleOwnedActorDeletion({
+              accountId,
+              actorId,
+              scheduledAt: null
+            })
+          await expect(schedule(first)).resolves.toBe('last')
+          await expect(schedule(second)).resolves.toBe('not-found')
+          await expect(
+            freshDatabase.setDefaultActor({ accountId, actorId: second })
+          ).resolves.toBe(false)
+        })
+      })
+
+      it('never deletes the profile that becomes the default meanwhile', async () => {
+        const { accountId, second } = await createProfiles()
+        const [isDefault, result] = await Promise.all([
+          database.setDefaultActor({ accountId, actorId: second }),
+          database.scheduleOwnedActorDeletion({
+            accountId,
+            actorId: second,
+            scheduledAt: null
+          })
+        ])
+        expect([
+          [true, 'default'],
+          [false, 'scheduled']
+        ]).toContainEqual([isDefault, result])
+      })
+
+      it('changes nothing about a profile of another account', async () => {
+        const { accountId } = await createProfiles()
+        const other = await createProfiles()
+        await expect(
+          database.scheduleOwnedActorDeletion({
+            accountId,
+            actorId: other.second,
+            scheduledAt: null
+          })
+        ).resolves.toBe('not-found')
+        await expect(
+          database.setDefaultActor({ accountId, actorId: other.second })
+        ).resolves.toBe(false)
+        await expect(
+          database.getActorDeletionStatus({ id: other.second })
+        ).resolves.toMatchObject({ status: null })
+      })
+    })
+
     describe('scheduleActorDeletion', () => {
       it('schedules immediate deletion', async () => {
         const suffix = crypto.randomUUID().slice(0, 8)

@@ -109,6 +109,7 @@ export type UpdateHeldPostParams = {
   // The moderator who decided, and when; both null to take a decision back.
   decision?: { actorId: string | null; at: number | null }
 }
+export type IsMediaInOpenHeldPostParams = { mediaId: string; accountId: string }
 export type AppealHeldPostParams = { id: string; actorId: string; text: string }
 export type DeleteHeldPostParams = { id: string; actorId: string }
 
@@ -118,6 +119,12 @@ export interface ContentCheckDatabase {
   saveMediaCheck(params: SaveMediaCheckParams): Promise<MediaCheck>
   /** A moderator found nothing wrong with files a check would keep back. */
   releaseMedia(params: GetMediaChecksParams): Promise<void>
+  /**
+   * Whether a post that may still go out carries the file. A refused one does
+   * not count: its author may free the space, even if a moderator could still
+   * change their mind.
+   */
+  isMediaInOpenHeldPost(params: IsMediaInOpenHeldPostParams): Promise<boolean>
   /**
    * Keeps a post back. A second call with the same idempotency key returns the
    * post the first one stored.

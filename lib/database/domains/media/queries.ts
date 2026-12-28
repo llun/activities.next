@@ -360,6 +360,33 @@ export const getMediasWithStatusForAccount = async (
   return { items, total }
 }
 
+export const isMediaFileInUse = async (
+  db: Db,
+  { mediaId, path }: { mediaId: string; path: string }
+): Promise<boolean> => {
+  const id = toMediaRowId(mediaId)
+  if (id === null) return false
+  const media = await db
+    .selectFrom('medias')
+    .select('id')
+    .where('id', '=', id)
+    .where((eb) =>
+      eb.or([
+        eb('original', '=', path),
+        eb('thumbnail', '=', path),
+        eb.exists(
+          eb
+            .selectFrom('media_edit_files')
+            .select('media_edit_files.id')
+            .where('media_edit_files.mediaId', '=', id)
+            .where('media_edit_files.path', '=', path)
+        )
+      ])
+    )
+    .executeTakeFirst()
+  return media !== undefined
+}
+
 export const getMediaByIdForAccount = async (
   db: Db,
   { mediaId, accountId }: GetMediaByIdParams
@@ -545,6 +572,7 @@ export const mediaQueries = {
   getDeletedAttachmentMediaIds,
   getAttachmentsForActor,
   getMediasWithStatusForAccount,
+  isMediaFileInUse,
   getMediaByIdForAccount,
   getMediaByIdsForAccount,
   updateMedia,

@@ -104,6 +104,21 @@ describe('POST /api/v1/actors/default', () => {
     await expect(defaultActorId()).resolves.toBe(ACTOR1_ID)
   })
 
+  it('refuses a profile that is being deleted', async () => {
+    await database.scheduleActorDeletion({
+      actorId: secondActorId,
+      scheduledAt: new Date(Date.now() + 60_000)
+    })
+    try {
+      const response = await post(buildRequest({ actorId: secondActorId }))
+
+      expect(response.status).toBe(400)
+      await expect(defaultActorId()).resolves.toBe(ACTOR1_ID)
+    } finally {
+      await database.cancelActorDeletion({ actorId: secondActorId })
+    }
+  })
+
   it.each([
     ['a body that is not JSON', 'not json'],
     ['a missing actorId', {}],

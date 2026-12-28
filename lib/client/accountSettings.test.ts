@@ -252,6 +252,11 @@ describe('accountSettings client module', () => {
       await expect(signUp(form())).rejects.toThrow(
         'Too many requests. Try again in a few minutes.'
       )
+      fetchMock.mockResponseOnce(
+        JSON.stringify({ error: 'Too many requests' }),
+        { status: 429, headers: { 'Retry-After': '80000' } }
+      )
+      await expect(signUp(form())).rejects.toThrow('Try again tomorrow.')
     })
 
     it('keeps the username rules the server wrote for people', async () => {

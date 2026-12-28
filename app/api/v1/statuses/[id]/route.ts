@@ -1,7 +1,10 @@
 import { z } from 'zod'
 
 import { deleteStatusFromUserInput } from '@/lib/actions/deleteStatus'
-import { updateNoteFromUserInput } from '@/lib/actions/updateNote'
+import {
+  assertEditedMediaPassed,
+  updateNoteFromUserInput
+} from '@/lib/actions/updateNote'
 import { updateNoteVisibilityFromUserInput } from '@/lib/actions/updateNoteVisibility'
 import { updatePollFromUserInput } from '@/lib/actions/updatePoll'
 import { movedAccountResponse } from '@/lib/services/accounts/movedAccount'
@@ -32,7 +35,10 @@ import {
   type PostContent,
   isCheckedAudience
 } from '@/lib/services/contentChecks/checkContent'
-import { getAttachmentFiles } from '@/lib/services/contentChecks/checkMedia'
+import {
+  MediaChangedError,
+  getAttachmentFiles
+} from '@/lib/services/contentChecks/checkMedia'
 import {
   CHANGE_NOT_CHECKED,
   type ChangeDecision,
@@ -62,7 +68,10 @@ import {
 import { getMastodonStatus } from '@/lib/services/mastodon/getMastodonStatus'
 import { resolveStatusIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { deleteMediaFile } from '@/lib/services/medias'
-import { showsEarlierFile } from '@/lib/services/medias/attachmentMediaMetadata'
+import {
+  showsEarlierFile,
+  withAttachmentMediaMetadata
+} from '@/lib/services/medias/attachmentMediaMetadata'
 import { MAX_MEDIA_DESCRIPTION_LENGTH } from '@/lib/services/medias/constants'
 import { FocusSchema } from '@/lib/services/medias/types'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
@@ -939,6 +948,30 @@ export const PUT = traceApiRoute(
           }
         }
 
+        const requiresPassedMedia = decision.checked && !decision.recheck
+        const refuseChangedMedia = (error: unknown) => {
+          if (error instanceof MediaChangedError) {
+            return refuseEdit(error.message, 422)
+          }
+          throw error
+        }
+        // Before anybody new can see the post: its present content may be for
+        // fewer people, and nobody looked at it.
+        if (visibility !== undefined && requiresPassedMedia && attachments) {
+          const refused = await withAttachmentMediaMetadata({
+            database,
+            currentActor,
+            attachments,
+            existingAttachments: existingStatus.attachments
+          })
+            .then((resolved) =>
+              assertEditedMediaPassed(database, existingStatus, resolved, {
+                sensitive: decision.sensitive || changes.sensitive
+              })
+            )
+            .catch(refuseChangedMedia)
+          if (refused) return refused
+        }
         if (visibility !== undefined) {
           updatedNote = await updateNoteVisibilityFromUserInput({
             statusId,
@@ -962,7 +995,7 @@ export const PUT = traceApiRoute(
             updatedNote?.type === StatusType.enum.Note
               ? updatedNote
               : existingStatus
-          updatedNote = await updateNoteFromUserInput({
+          const edited = await updateNoteFromUserInput({
             statusId,
             currentActor,
             text: changes.status,
@@ -990,8 +1023,14 @@ export const PUT = traceApiRoute(
                       }
                     )
                   },
+            // With the audience changed already, the edit has to go through;
+            // `recheckIfNeeded` looks at what changed since the check above.
+            requiresPassedMedia:
+              requiresPassedMedia && visibility === undefined,
             database
-          })
+          }).catch(refuseChangedMedia)
+          if (edited instanceof Response) return edited
+          updatedNote = edited
           if (!updatedNote)
             return apiResponse({
               req,

@@ -6,6 +6,11 @@
 export const DEFAULT_DAILY_SIGN_UPS = 50
 export const MAX_DAILY_SIGN_UPS = 10_000
 
+// How many of a day's sign-ups may come from one address: a tenth, and at least
+// three, so that a household can join but nobody can use up the day alone.
+export const getAddressSignUpLimit = (dailyLimit: number): number =>
+  Math.max(3, Math.floor(dailyLimit / 10))
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** From when sign-ups count towards today's number (epoch ms). */

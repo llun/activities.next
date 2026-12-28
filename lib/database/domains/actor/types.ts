@@ -266,6 +266,17 @@ export type ScheduleActorDeletionParams = {
   actorId: string
   scheduledAt: Date | null // null means immediate deletion
 }
+export type ScheduleOwnedActorDeletionParams = ScheduleActorDeletionParams & {
+  accountId: string
+}
+// Anything but `scheduled` changed nothing.
+export type OwnedActorDeletionResult =
+  | 'scheduled'
+  | 'not-found'
+  | 'suspended'
+  | 'default'
+  | 'already-scheduled'
+  | 'last'
 export type DeleteActorParams = {
   actorId: string
 }
@@ -356,6 +367,9 @@ export interface ActorDatabase {
     params: IsCurrentActorFollowingParams
   ): Promise<boolean>
   scheduleActorDeletion(params: ScheduleActorDeletionParams): Promise<void>
+  scheduleOwnedActorDeletion(
+    params: ScheduleOwnedActorDeletionParams
+  ): Promise<OwnedActorDeletionResult>
   // False when the deletion was not `scheduled` any more, and nothing changed.
   cancelActorDeletion(params: CancelActorDeletionParams): Promise<boolean>
   // The end of the claim, or null when this worker may not run the deletion.

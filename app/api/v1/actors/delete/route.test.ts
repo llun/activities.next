@@ -5,7 +5,7 @@ import { DELETE_ACTOR_JOB_NAME } from '@/lib/jobs/names'
 import { getQueue } from '@/lib/services/queue'
 import { JobMessage } from '@/lib/services/queue/type'
 import { seedDatabase } from '@/lib/stub/database'
-import { seedActor1 } from '@/lib/stub/seed/actor1'
+import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 
 import { POST } from './route'
 
@@ -174,5 +174,36 @@ describe('POST /api/v1/actors/delete', () => {
     const status = await database.getActorDeletionStatus({ id: actorId })
     expect(status?.status).toBe('scheduled')
     expect(status?.scheduledAt).toBeGreaterThan(Date.now())
+  })
+
+  it('refuses the default profile and one that is on its way out', async () => {
+    useQueue(false)
+    const account = (await database.getAccountFromEmail({
+      email: seedActor1.email
+    }))!
+    const actorId = await createSubActor('delete-refused')
+    const remove = async () => {
+      const response = await POST(deleteRequest({ actorId, delayDays: 1 }), {
+        params: Promise.resolve({})
+      })
+      return { status: response.status, body: await response.json() }
+    }
+    await database.setDefaultActor({ accountId: account.id, actorId })
+    await expect(remove()).resolves.toEqual({
+      status: 400,
+      body: { error: 'Cannot delete the default profile' }
+    })
+    await database.setDefaultActor({
+      accountId: account.id,
+      actorId: account.defaultActorId ?? ACTOR1_ID
+    })
+    await expect(remove()).resolves.toMatchObject({ status: 200 })
+    await expect(remove()).resolves.toEqual({
+      status: 400,
+      body: {
+        error: 'Profile is already scheduled for deletion or being deleted'
+      }
+    })
+    expect(published).toHaveLength(1)
   })
 })

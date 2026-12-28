@@ -20,8 +20,10 @@ import type {
   MarkActorMoveQueuedParams,
   MarkActorMoveVerifiedParams,
   MarkActorProfileFieldsVerifiedParams,
+  OwnedActorDeletionResult,
   ReleaseActorDeletionParams,
   ScheduleActorDeletionParams,
+  ScheduleOwnedActorDeletionParams,
   SetActorFollowersSyncBackoffParams,
   StartActorDeletionParams,
   UpdateActorAliasesParams,
@@ -41,6 +43,7 @@ import {
 import { type Db, inTransaction } from '@/lib/database/kysely'
 import type { DB } from '@/lib/database/kysely/db'
 import { forUpdate, timestampValue } from '@/lib/database/kysely/dialect'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { getCompatibleJSON } from '@/lib/database/utils/getCompatibleJSON'
 import type { PdsAccountEventStatus } from '@/lib/services/pds/accountEvents'
 import type {
@@ -835,6 +838,49 @@ const setDeletionState = (
       await appendPdsAccountStatusEvent(trx, { actorId, ...pdsAccountEvent })
     }
     return true
+  })
+
+/**
+ * Schedules the deletion of a profile its owner asked to delete, unless it is
+ * the account's default profile, the last one that stays, or on its way out
+ * already. Decided behind a lock on the account's row, so that two requests at
+ * once cannot each count the other's profile as the one that stays, and
+ * `setDefaultActor`, which takes the same lock, cannot pick it meanwhile.
+ */
+export const scheduleOwnedActorDeletion = (
+  db: Db,
+  { accountId, actorId, scheduledAt }: ScheduleOwnedActorDeletionParams
+): Promise<OwnedActorDeletionResult> =>
+  inTransaction(db, async (trx): Promise<OwnedActorDeletionResult> => {
+    const account = await forUpdate(
+      trx,
+      trx
+        .selectFrom('accounts')
+        .select('defaultActorId')
+        .where('id', '=', accountId)
+    ).executeTakeFirst()
+    const profiles = await trx
+      .selectFrom('actors')
+      .select(['id', 'deletionStatus', 'suspendedAt'])
+      .where('accountId', '=', accountId)
+      // A hosted Bluesky identity is no profile the account can act as.
+      .where(isLocalActor)
+      .execute()
+    const profile = profiles.find(({ id }) => id === actorId)
+    if (!account || !profile) return 'not-found'
+    // The moderators' to delete or restore.
+    if (profile.suspendedAt) return 'suspended'
+    if (account.defaultActorId === actorId) return 'default'
+    if (profile.deletionStatus) return 'already-scheduled'
+    if (
+      !profiles.some(
+        ({ id, deletionStatus }) => id !== actorId && !deletionStatus
+      )
+    ) {
+      return 'last'
+    }
+    await scheduleActorDeletion(trx, { actorId, scheduledAt })
+    return 'scheduled'
   })
 
 // Never puts a `deleting` actor back to `scheduled`, where it could be cancelled.

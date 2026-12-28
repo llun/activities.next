@@ -36,6 +36,7 @@ const FIVE_MINUTES_MS = 5 * 60_000
 const TEN_MINUTES_MS = 10 * 60_000
 const THIRTY_MINUTES_MS = 30 * 60_000
 const ONE_HOUR_MS = 60 * 60_000
+const ONE_DAY_MS = 24 * ONE_HOUR_MS
 
 // Every row this module writes starts with this prefix. It keeps the app's
 // buckets out of better-auth's `ip|path` keys and lets the cleanup delete only
@@ -217,6 +218,12 @@ export const checkBillingRateLimit = async (
 
 export const checkSignUpRateLimit = async (req: NextRequest) =>
   consumeByIp('sign-up-ip', SIGN_UP_LIMIT, FIVE_MINUTES_MS, req)
+
+// The accounts one address makes in a day on a domain that takes only so many.
+export const checkDomainSignUpRateLimit = async (
+  req: NextRequest,
+  { domain, limit }: { domain: string; limit: number }
+) => consumeByIp(`sign-up-domain-ip:${domain}`, limit, ONE_DAY_MS, req)
 
 // Only asks Stripe what something would cost. Counted apart, so that who looks
 // at every size can still buy one.
