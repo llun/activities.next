@@ -1,0 +1,65 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, renderHook } from '@testing-library/react'
+
+import { useIsTouchOnly } from './useIsTouchOnly'
+
+const COARSE = '(pointer: coarse)'
+const FINE = '(any-pointer: fine)'
+const NARROW = '(max-width: 767px)'
+
+const mockMedia = (initial: string[]) => {
+  let matching = initial
+  const listeners = new Set<() => void>()
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() {
+      return matching.includes(query)
+    },
+    addEventListener: (_type: string, listener: () => void) =>
+      listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) =>
+      listeners.delete(listener)
+  }))
+  return {
+    listeners,
+    change: (next: string[]) =>
+      act(() => {
+        matching = next
+        for (const listener of [...listeners]) listener()
+      })
+  }
+}
+
+describe('useIsTouchOnly', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['a phone', [COARSE, NARROW], true],
+    ['a phone with a stylus', [COARSE, FINE, NARROW], true],
+    ['a bare tablet', [COARSE], true],
+    ['a tablet with a trackpad', [COARSE, FINE], false],
+    ['a computer', [FINE], false],
+    ['a narrow window on a computer', [FINE, NARROW], false]
+  ])('on %s', (_name, matching, expected) => {
+    mockMedia(matching)
+    expect(renderHook(() => useIsTouchOnly()).result.current).toBe(expected)
+  })
+
+  it('is false without matchMedia', () => {
+    vi.stubGlobal('matchMedia', undefined)
+    expect(renderHook(() => useIsTouchOnly()).result.current).toBe(false)
+  })
+
+  it('follows a trackpad that is connected, until it unmounts', () => {
+    const media = mockMedia([COARSE])
+    const { result, unmount } = renderHook(() => useIsTouchOnly())
+    expect(result.current).toBe(true)
+    media.change([COARSE, FINE])
+    expect(result.current).toBe(false)
+    unmount()
+    expect(media.listeners.size).toBe(0)
+  })
+})

@@ -695,6 +695,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       if (isTouchOnly && !event.metaKey && !event.ctrlKey) return
 
       event.preventDefault()
+      // A key held down is one press: it must not send what is typed next.
+      if (event.repeat) return
       event.currentTarget.form?.requestSubmit()
     },
     [isTouchOnly]

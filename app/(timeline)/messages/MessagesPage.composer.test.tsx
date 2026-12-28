@@ -117,6 +117,20 @@ describe('MessagesPage composer', () => {
       expect(screen.queryByRole('alert')).toBeNull()
     })
 
+    it('takes a key held down as one press', async () => {
+      renderMessagesPage([ada])
+      await settle()
+      type('Hi')
+      pressEnter()
+      await settle()
+      type('Next')
+      // Prevented, so the held key adds no line either.
+      expect(pressEnter({ repeat: true })).toBe(false)
+      await settle()
+      expect(createDirectMessage).toHaveBeenCalledTimes(1)
+      expect(messageBox()).toHaveValue('Next')
+    })
+
     it('adds a line on a touch phone, where the Send button sends', async () => {
       mockPointer(['(pointer: coarse)'])
       renderMessagesPage([ada])
