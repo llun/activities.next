@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { FC } from 'react'
 
 import type { DraftRecord } from '@/lib/client/drafts'
+import { withTriedPollPolicy } from '@/lib/client/drafts/submitRequest'
 import { PostBox } from '@/lib/components/post-box/post-box'
 import { StatusReplyBox } from '@/lib/components/posts/status-reply-box'
 import { Button } from '@/lib/components/ui/button'
@@ -56,7 +57,7 @@ export const DraftEditor: FC<Props> = ({
         profile={profile}
         isMediaUploadEnabled={isMediaUploadEnabled}
         quotedStatus={draft.quoteOf}
-        draft={draft}
+        draft={withTriedPollPolicy(draft)}
         keepWhenEmpty
         onDiscardReply={onClose}
         onDiscardQuote={onClose}

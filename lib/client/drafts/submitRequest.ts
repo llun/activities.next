@@ -76,7 +76,8 @@ export const postBoxPollFingerprint = (f: {
     pollType: f.pollType,
     replyStatusId: f.replyStatusId ?? null,
     visibility: f.visibility,
-    quoteApprovalPolicy: f.quoteApprovalPolicy,
+    // Never left out: that marks a poll of `withTriedPollPolicy`.
+    quoteApprovalPolicy: f.quoteApprovalPolicy ?? null,
     ...withBlueskyCrosspost(f.blueskyCrosspost),
     ...withPostOptions(f)
   })
@@ -236,4 +237,21 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
       sensitive: draft.sensitive
     })
   }
+}
+
+/**
+ * Polls used to be sent without who can quote them, though the draft held it.
+ * One tried like that has to go out the same again, under its key, or it could
+ * be posted twice: this drops the policy and brings its fingerprint up to date.
+ */
+export const withTriedPollPolicy = (draft: DraftRecord): DraftRecord => {
+  if (draft.composer !== 'post-box' || !draft.poll || !draft.submit) {
+    return draft
+  }
+  const tried = { ...draft, quoteApprovalPolicy: undefined }
+  const { fingerprint } = buildSubmitRequest(tried)
+  return draft.submit.fingerprint ===
+    fingerprint.replace(',"quoteApprovalPolicy":null', '')
+    ? { ...tried, submit: { ...draft.submit, fingerprint } }
+    : draft
 }

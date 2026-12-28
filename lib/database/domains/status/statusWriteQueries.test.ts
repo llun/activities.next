@@ -2147,6 +2147,40 @@ describe('updateNote', () => {
     ])
   })
 
+  it('does not undo a change of who can quote saved since its read', async () => {
+    const p = nextPrefix()
+    const author = await seedActor(`${p}-author`)
+    const id = `${author}/statuses/1`
+    const content = { url: id, text: 'ride', summary: '' }
+    await seedStatus({
+      id,
+      actorId: author,
+      to: [],
+      cc: [],
+      content: JSON.stringify({ ...content, quoteApprovalPolicy: 'public' })
+    })
+    // The change lands right after updateNote's hydrated read.
+    let reads = 0
+    const racedHydration: StatusHydration = {
+      ...hydration,
+      getStatus: async (params) => {
+        const status = await hydration.getStatus(params)
+        reads += 1
+        if (reads === 1) {
+          await updateStatusQuoteApprovalPolicy(db, hydration, {
+            statusId: id,
+            quoteApprovalPolicy: 'nobody'
+          })
+        }
+        return status
+      }
+    }
+
+    expect(
+      await updateNote(db, racedHydration, { statusId: id, text: 'after' })
+    ).toMatchObject({ text: 'after', quoteApprovalPolicy: 'nobody' })
+  })
+
   it('locks the status row before writing an edit of a marked status', async () => {
     const p = nextPrefix()
     const author = await seedActor(`${p}-author`)

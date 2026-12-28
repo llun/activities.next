@@ -5,7 +5,8 @@ import {
   postBoxNoteFingerprint,
   postBoxPollFingerprint,
   replyBoxFingerprint,
-  uploadedDraftAttachment
+  uploadedDraftAttachment,
+  withTriedPollPolicy
 } from './submitRequest'
 import type { DraftAttachment, DraftRecord } from './types'
 
@@ -45,7 +46,8 @@ const uploaded = (patch: Partial<DraftAttachment> = {}): DraftAttachment => ({
 
 // These literals are what PostBox and StatusReplyBox built inline before the
 // fingerprints moved here. PR 2 drafts on users' devices hold them, so they
-// must never change.
+// must never change. (Polls gained who can quote them: see
+// `withTriedPollPolicy` for the ones tried before.)
 describe('fingerprints (golden, byte-identical to the composers)', () => {
   it('PostBox note', () => {
     expect(
@@ -76,7 +78,7 @@ describe('fingerprints (golden, byte-identical to the composers)', () => {
         visibility: 'public'
       })
     ).toBe(
-      '{"type":"poll","message":"Q","contentWarning":"cw","choices":["a","b"],"durationInSeconds":1800,"pollType":"anyOf","replyStatusId":"r1","visibility":"public"}'
+      '{"type":"poll","message":"Q","contentWarning":"cw","choices":["a","b"],"durationInSeconds":1800,"pollType":"anyOf","replyStatusId":"r1","visibility":"public","quoteApprovalPolicy":null}'
     )
   })
 
@@ -292,6 +294,41 @@ describe('buildSubmitRequest', () => {
       expect(request.kind).toBe('poll')
       expect(request.fingerprint).toContain('"replyStatusId":null')
       expect(request.fingerprint).toContain('"contentWarning":""')
+    })
+
+    describe('tried before', () => {
+      const tried = (fingerprint: string) =>
+        draft({
+          poll,
+          replyTo: target('r1'),
+          contentWarningVisible: true,
+          submit: { key: 'key-1', fingerprint }
+        })
+
+      it('goes out without a policy under its key when it was sent without one', () => {
+        const before = tried(
+          '{"type":"poll","message":"Hello","contentWarning":"CW","choices":["a","b"],"durationInSeconds":1800,"pollType":"oneOf","replyStatusId":"r1","visibility":"public"}'
+        )
+        const now = withTriedPollPolicy(before)
+
+        const request = buildSubmitRequest(now)
+        expect(request.params.quoteApprovalPolicy).toBeUndefined()
+        expect(now.submit).toEqual({
+          key: 'key-1',
+          fingerprint: request.fingerprint
+        })
+        expect(withTriedPollPolicy(now)).toBe(now)
+      })
+
+      it('keeps a policy picked after a try that named none', () => {
+        const { fingerprint } = buildSubmitRequest({
+          ...tried(''),
+          quoteApprovalPolicy: undefined
+        })
+        const picked = tried(fingerprint)
+
+        expect(withTriedPollPolicy(picked)).toBe(picked)
+      })
     })
   })
 

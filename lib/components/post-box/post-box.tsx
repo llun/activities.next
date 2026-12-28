@@ -495,6 +495,8 @@ export const PostBox: FC<Props> = ({
   // settles, so the send and its draft always stay this composer's own.
   const retargetPendingRef = useRef(false)
   const [retargetAfterSend, setRetargetAfterSend] = useState(0)
+  // Bumped when a send ends, for what waited for it.
+  const [settledSends, setSettledSends] = useState(0)
   // Attachments picked while offline: uploaded once the connection is back.
   const deferredUploadsRef = useRef(new Set<string>())
   const connectionState = useConnectionStatus().state
@@ -817,6 +819,42 @@ export const PostBox: FC<Props> = ({
     }
   }, [isVisible])
 
+  // The content as a create sends it, which its Idempotency-Key belongs to.
+  const getSubmitFingerprint = (
+    extension: StatusExtension,
+    attachments: Pick<PostBoxAttachment, 'id'>[] = extension.attachments,
+    fitnessFileId = extension.fitnessFile?.uploadedId
+  ) => {
+    const shared = {
+      message: text,
+      contentWarning: extension.contentWarningVisible
+        ? extension.contentWarning
+        : '',
+      replyStatusId: replyStatus?.id,
+      visibility: getPostVisibility(extension),
+      quoteApprovalPolicy: extension.quoteApprovalPolicy,
+      // The explicit toggle: the server applies the account default, and the
+      // fingerprint stays the same whether or not the account has loaded.
+      blueskyCrosspost: extension.blueskyCrosspost,
+      language: extension.language,
+      sensitive: extension.sensitive
+    }
+    const { showing, choices, durationInSeconds, pollType } = extension.poll
+    return showing
+      ? postBoxPollFingerprint({
+          ...shared,
+          choices: choices.map((choice) => choice.text),
+          durationInSeconds,
+          pollType
+        })
+      : postBoxNoteFingerprint({
+          ...shared,
+          quotedStatusId: quotedStatus?.id,
+          attachmentIds: attachments.map((attachment) => attachment.id),
+          fitnessFileId
+        })
+  }
+
   // The audience the author did not pick follows the defaults as they change:
   // see `followDefaults`.
   const isEmpty =
@@ -830,13 +868,19 @@ export const PostBox: FC<Props> = ({
     postExtension.attachments.length === 0 &&
     !postExtension.poll.showing &&
     !postExtension.fitnessFile
-  const hasWorkout = Boolean(postExtension.fitnessFile)
-  useEffect(() => {
-    if (hasWorkout) hadWorkoutRef.current = true
-    // A post already sent, or tried, must go out the same again: a change
-    // would give the retry a new Idempotency-Key.
-    if (submitInFlightRef.current || submitIdempotencyRef.current) return
+  const followAudience = () => {
     const extension = postExtensionRef.current
+    if (extension.fitnessFile) hadWorkoutRef.current = true
+    // A post already tried must go out the same again: a change would give the
+    // retry a new Idempotency-Key. Once its content differs, it is another post.
+    if (
+      submitInFlightRef.current ||
+      draftLockedRef.current ||
+      submitIdempotencyRef.current?.fingerprint ===
+        getSubmitFingerprint(extension)
+    ) {
+      return
+    }
     const { visibility, quoteApprovalPolicy } = followDefaults(
       extension,
       {
@@ -845,16 +889,16 @@ export const PostBox: FC<Props> = ({
       },
       { isEmpty, hadWorkout: hadWorkoutRef.current }
     )
-    // A reply has the audience of the post it answers, an edit the post's own.
-    const isFixed = Boolean(replyStatus || editStatus)
     const picked = audiencePickedRef.current
     const audience = {
+      // A reply is for whoever sees the post it answers.
       visibility:
-        extension.visibility && (isFixed || isBlueskyOnly || picked.visibility)
+        extension.visibility &&
+        (replyStatus || editStatus || isBlueskyOnly || picked.visibility)
           ? extension.visibility
           : visibility,
       quoteApprovalPolicy:
-        extension.quoteApprovalPolicy && (isFixed || picked.quotePolicy)
+        extension.quoteApprovalPolicy && (editStatus || picked.quotePolicy)
           ? extension.quoteApprovalPolicy
           : quoteApprovalPolicy
     }
@@ -864,7 +908,14 @@ export const PostBox: FC<Props> = ({
     ) {
       dispatch(setAudience(audience))
     }
-  }, [postingDefaults, isEmpty, hasWorkout])
+  }
+  useEffect(followAudience, [
+    postingDefaults,
+    isEmpty,
+    text,
+    postExtension,
+    settledSends
+  ])
 
   // Quote and poll are mutually exclusive (a quote post cannot carry a poll).
   // If a poll is open when a quote is started, close it so the poll create
@@ -1563,6 +1614,7 @@ export const PostBox: FC<Props> = ({
   const settleSend = (sent: boolean) => {
     if (!retargetPendingRef.current) {
       submitInFlightRef.current = false
+      setSettledSends((count) => count + 1)
       return
     }
     retargetPendingRef.current = false
@@ -1704,22 +1756,7 @@ export const PostBox: FC<Props> = ({
       if (postExtension.poll.showing) {
         const poll = postExtension.poll
         const choices = poll.choices.map((item) => item.text)
-        // The explicit toggle: the server applies the account default, and the
-        // fingerprint stays the same whether or not the account has loaded.
-        const blueskyCrosspost = postExtension.blueskyCrosspost
-        const pollFingerprint = postBoxPollFingerprint({
-          message,
-          contentWarning,
-          choices,
-          durationInSeconds: poll.durationInSeconds,
-          pollType: poll.pollType,
-          replyStatusId: replyStatus?.id,
-          visibility: postVisibility,
-          quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
-          blueskyCrosspost,
-          language: postExtension.language,
-          sensitive: postExtension.sensitive
-        })
+        const pollFingerprint = getSubmitFingerprint(postExtension)
         if (submitIdempotencyRef.current?.fingerprint !== pollFingerprint) {
           submitIdempotencyRef.current = {
             fingerprint: pollFingerprint,
@@ -1741,7 +1778,7 @@ export const PostBox: FC<Props> = ({
           // when the defaults finish loading.
           language: postExtension.language,
           sensitive: postExtension.sensitive,
-          blueskyCrosspost,
+          blueskyCrosspost: postExtension.blueskyCrosspost,
           idempotencyKey: submitIdempotencyRef.current.key
         })
 
@@ -1931,22 +1968,11 @@ export const PostBox: FC<Props> = ({
 
       createAttempt = attachments
       createFitnessFileId = fitnessFileId
-      // The explicit toggle: the server applies the account default, and the
-      // fingerprint stays the same whether or not the account has loaded.
-      const blueskyCrosspost = postExtension.blueskyCrosspost
-      const noteFingerprint = postBoxNoteFingerprint({
-        message,
-        contentWarning,
-        replyStatusId: replyStatus?.id,
-        quotedStatusId: quotedStatus?.id,
-        attachmentIds: attachments.map((attachment) => attachment.id),
-        fitnessFileId,
-        visibility: postVisibility,
-        quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
-        blueskyCrosspost,
-        language: postExtension.language,
-        sensitive: postExtension.sensitive
-      })
+      const noteFingerprint = getSubmitFingerprint(
+        postExtension,
+        attachments,
+        fitnessFileId
+      )
       if (submitIdempotencyRef.current?.fingerprint !== noteFingerprint) {
         submitIdempotencyRef.current = {
           fingerprint: noteFingerprint,
@@ -1966,7 +1992,7 @@ export const PostBox: FC<Props> = ({
         quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
         language: postExtension.language,
         sensitive: postExtension.sensitive,
-        blueskyCrosspost,
+        blueskyCrosspost: postExtension.blueskyCrosspost,
         idempotencyKey: submitIdempotencyRef.current.key
       })
 
@@ -2918,7 +2944,13 @@ export const PostBox: FC<Props> = ({
 
   const form = (
     <>
-      <form ref={formRef} onSubmit={onSubmit} onInput={composerDraft.schedule}>
+      <form
+        ref={formRef}
+        onSubmit={onSubmit}
+        onInput={composerDraft.schedule}
+        // Likewise for poll choices; after the choice took the new text.
+        onChange={followAudience}
+      >
         <div className="flex items-start gap-3 mb-3">
           <Avatar className="size-12">
             <AvatarImage

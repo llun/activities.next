@@ -12,7 +12,11 @@ import {
   within
 } from '@testing-library/react'
 
-import { type PostingDefaults, getPostingDefaults } from '@/lib/client'
+import {
+  type PostingDefaults,
+  getPostingDefaults,
+  uploadFitnessFile
+} from '@/lib/client'
 import { announcePostingDefaultsChanged } from '@/lib/client/postingDefaultsEvents'
 import { createDeferred } from '@/lib/testing/deferred'
 import { installFakeBroadcastChannel } from '@/lib/testing/fakeBroadcastChannel'
@@ -393,18 +397,23 @@ describe('PostBox posting privacy', () => {
       )
     })
 
-    it('an edit without text never follows', async () => {
-      await open({
-        editStatus: { ...target('private'), text: '' } as typeof editStatus
-      })
-      const shown = chip().getAttribute('aria-label')
-      expect(chip()).toHaveTextContent('Followers')
+    it.each([
+      ['private', 'Visibility: Followers, No one can quote'],
+      ['public', 'Visibility: Public']
+    ] as const)(
+      'an edit of a %s post without text never follows',
+      async (visibility, shown) => {
+        await open({
+          editStatus: { ...target(visibility), text: '' } as typeof editStatus
+        })
+        expect(chip()).toHaveAccessibleName(shown)
 
-      await save('unlisted', 'public')
-      expect(chip()).toHaveAccessibleName(shown!)
-      await save('direct', 'nobody')
-      expect(chip()).toHaveAccessibleName(shown!)
-    })
+        await save('unlisted', 'public')
+        expect(chip()).toHaveAccessibleName(shown)
+        await save('direct', 'nobody')
+        expect(chip()).toHaveAccessibleName(shown)
+      }
+    )
 
     it('follows for who can quote when only the visibility was picked', async () => {
       await open()
@@ -457,14 +466,63 @@ describe('PostBox posting privacy', () => {
       expect(chip()).toHaveTextContent('Followers')
     })
 
-    it('leaves a failed post alone when it is cleared and typed again', async () => {
+    it('a post written after a failed one was cleared follows', async () => {
       await open()
       createNoteMock.mockRejectedValueOnce(new Error('connection lost'))
       const first = await send('once')
-      type('')
       await save('private', 'nobody')
+      expect(chip()).toHaveTextContent('Public')
 
-      expect(await send('once')).toEqual(first)
+      type('')
+      const second = await send('something else')
+      expect(second).toMatchObject({
+        visibility: 'private',
+        quoteApprovalPolicy: 'nobody'
+      })
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey)
+    })
+
+    it('a failed poll follows once a choice is changed', async () => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        }
+      )
+      await open()
+      type('Which one?')
+      await choosePostOption('Poll')
+      createPollMock.mockRejectedValueOnce(new Error('connection lost'))
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      await screen.findByText('connection lost')
+      await save('private')
+      expect(chip()).toHaveTextContent('Public')
+
+      fireEvent.change(screen.getByPlaceholderText('Choice 1'), {
+        target: { value: 'this one' }
+      })
+      expect(chip()).toHaveTextContent('Followers')
+    })
+
+    it('follows a narrower one saved during a send that fails before the post', async () => {
+      const upload = createDeferred<never>()
+      vi.mocked(uploadFitnessFile).mockReturnValueOnce(upload.promise)
+      const { container } = await open()
+      type('ride')
+      attachWorkout(container)
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      await waitFor(() => expect(uploadFitnessFile).toHaveBeenCalled())
+      await save('direct', 'nobody')
+      expect(chip()).toHaveTextContent('Followers')
+
+      await act(async () => upload.reject(new Error('upload failed')))
+      expect(createNoteMock).not.toHaveBeenCalled()
+      expect(await send('ride')).toMatchObject({
+        visibility: 'direct',
+        quoteApprovalPolicy: 'nobody'
+      })
     })
 
     it('never replaces a pick, even one that matched the old setting', async () => {
@@ -477,13 +535,17 @@ describe('PostBox posting privacy', () => {
       expect(chip()).toHaveTextContent('Followers')
     })
 
-    it('leaves a reply and a post being retried as they were', async () => {
-      const { unmount } = await open({ replyStatus: target('public') })
-      await save('private')
-      expect(chip()).toHaveTextContent('Public')
-      unmount()
+    it('a reply follows for who can quote it only', async () => {
+      await open({ replyStatus: target('public') })
+      await save('private', 'nobody')
 
-      vi.mocked(getPostingDefaults).mockResolvedValue(defaults('public'))
+      expect(await send('a reply')).toMatchObject({
+        visibility: 'public',
+        quoteApprovalPolicy: 'nobody'
+      })
+    })
+
+    it('leaves a post being retried as it was', async () => {
       await open()
       createNoteMock.mockRejectedValueOnce(new Error('connection lost'))
       const first = await send('once')
