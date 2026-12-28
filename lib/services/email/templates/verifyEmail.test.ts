@@ -32,7 +32,7 @@ describe('buildVerifyEmail', () => {
       returnPath: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
     })
     expect(text).toContain(`Confirm account: ${url}`)
-    expect(html).toContain(`href="${url.replace('&', '&amp;')}"`)
+    expect(html).toContain(`href="${url.replaceAll('&', '&amp;')}"`)
   })
 
   it('repeats the url as copyable text for clients that strip links', () => {
