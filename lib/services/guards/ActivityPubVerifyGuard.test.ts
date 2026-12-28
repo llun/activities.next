@@ -228,6 +228,37 @@ describe('ActivityPubVerifySenderGuard', () => {
     expect(mockVerify).not.toHaveBeenCalled()
   })
 
+  it('warns when a header the sender signed did not arrive', async () => {
+    const warn = vi.spyOn(logger, 'warn')
+    const handler = vi.fn()
+    const guard = ActivityPubVerifySenderGuard(handler)
+    const signatureHeaders =
+      '(request-target) host date digest collection-synchronization'
+    const bodyText = JSON.stringify({
+      actor: 'https://remote.test/users/alice',
+      type: 'Create'
+    })
+
+    const refused = await guard(
+      createSignedRawPostRequest({ bodyText, signatureHeaders }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(refused.status).toBe(401)
+    expect(handler).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        missingHeaders: ['collection-synchronization']
+      })
+    )
+
+    handler.mockResolvedValue(Response.json({ ok: true }))
+    const complete = createSignedRawPostRequest({ bodyText, signatureHeaders })
+    complete.headers.set('collection-synchronization', 'digest="00"')
+    const accepted = await guard(complete, { params: Promise.resolve({}) })
+    expect(accepted.status).toBe(200)
+  })
+
   it('rejects POST requests without a digest header', async () => {
     const handler = vi.fn()
     const guard = ActivityPubVerifySenderGuard(handler)

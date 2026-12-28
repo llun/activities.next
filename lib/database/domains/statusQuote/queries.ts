@@ -6,10 +6,12 @@ import type {
   GetStatusQuoteByAuthorizationUriParams,
   GetStatusQuoteByQuoteRequestIdParams,
   GetStatusQuoteParams,
+  GetStatusQuotesCountsParams,
   StatusQuoteRecord,
   UpdateStatusQuoteStateParams
 } from '@/lib/database/domains/statusQuote/types'
 import { type Db, inTransaction } from '@/lib/database/kysely'
+import { selectInChunks } from '@/lib/database/kysely/inList'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
 import { QuoteState } from '@/lib/types/domain/status'
 
@@ -217,6 +219,33 @@ export const getQuotingStatusIds = async (
   return rows.map((row) => row.statusId)
 }
 
+// Mastodon's quotes_count: only quotes the quoted author let through.
+export const getStatusQuotesCounts = async (
+  db: Db,
+  { statusIds }: GetStatusQuotesCountsParams
+): Promise<Record<string, number>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  if (uniqueStatusIds.length === 0) return {}
+
+  const rows = await selectInChunks(
+    db,
+    uniqueStatusIds,
+    (chunk) =>
+      db
+        .selectFrom('status_quotes')
+        .where('quotedStatusId', 'in', chunk)
+        .where('state', '=', 'accepted')
+        .groupBy('quotedStatusId')
+        .select('quotedStatusId')
+        .select((eb) => eb.fn.countAll().as('count'))
+        .execute(),
+    1
+  )
+  return Object.fromEntries(
+    rows.map((row) => [row.quotedStatusId, Number(row.count)])
+  )
+}
+
 // The facade getSQLDatabase binds with bindDb().
 export const statusQuoteQueries = {
   createStatusQuote,
@@ -224,5 +253,6 @@ export const statusQuoteQueries = {
   getStatusQuoteByQuoteRequestId,
   getStatusQuoteByAuthorizationUri,
   updateStatusQuoteState,
-  getQuotingStatusIds
+  getQuotingStatusIds,
+  getStatusQuotesCounts
 }

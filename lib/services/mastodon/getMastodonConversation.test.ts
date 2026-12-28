@@ -98,6 +98,7 @@ const mastodonStatus = (uri: string): Mastodon.Status => ({
   reblogs_count: 0,
   favourites_count: 0,
   replies_count: 0,
+  quotes_count: 0,
   url: uri,
   in_reply_to_id: null,
   in_reply_to_account_id: null,

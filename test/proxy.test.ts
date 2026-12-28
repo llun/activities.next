@@ -953,6 +953,16 @@ describe('proxy', () => {
     }
   })
 
+  it.each(['/%C0', '/@test/%E0%A4%A'])(
+    'answers 400 for the undecodable address %s',
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`https://llun.social${path}`)
+      )
+      expect(response?.status).toBe(400)
+    }
+  )
+
   it.each([
     '/%78rpc',
     '/%78rpc/com.atproto.server.describeServer',

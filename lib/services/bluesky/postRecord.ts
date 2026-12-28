@@ -11,6 +11,7 @@ import {
 } from './agent'
 import { BlueskyLockTimeoutError } from './client'
 import { isOwnBlueskyPostRecord, parseAtUri } from './records'
+import { isBlueskyTransportError } from './transportError'
 
 export const POST_COLLECTION = 'app.bsky.feed.post'
 // A CIDv1 in base32, bounded so a hostile PDS cannot hand back a megabyte.
@@ -27,14 +28,9 @@ export const isRetryableBlueskyWriteError = (error: unknown): boolean => {
   if (error instanceof BlueskyRequestError) {
     return error.status >= 500 || error.status === 429
   }
-  if (error instanceof Error) {
-    // safeRemoteFetch's transport failure (a reset, a timeout) may pass; its
-    // own refusal (an unsafe address, a redirect, an oversized body) is final.
-    if (error.name === 'RemoteTransportError') return true
-    if (error.name === 'AbortError' || error.name === 'TimeoutError')
-      return true
-  }
-  return false
+  // safeRemoteFetch's transport failure (a reset, a timeout) may pass; its own
+  // refusal (an unsafe address, a redirect, an oversized body) is final.
+  return isBlueskyTransportError(error)
 }
 
 const DUPLICATE_RECORD_ERRORS = new Set([

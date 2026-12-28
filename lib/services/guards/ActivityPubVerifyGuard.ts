@@ -435,6 +435,28 @@ const checkCavageSignature = async (
     }
   }
 
+  // The sender signed a header that never arrived, so no key can verify this.
+  // Nearly always a proxy or CDN in front of this server drops it (Mastodon
+  // signs Collection-Synchronization on followers-only posts), which loses
+  // those posts without a trace unless it is said here.
+  const missingHeaders = signedHeaders.filter(
+    (name) =>
+      !name.startsWith('(') && name !== 'host' && !request.headers.has(name)
+  )
+  if (missingHeaders.length > 0) {
+    logger.warn({
+      message:
+        'Refused a signed request: a signed header did not arrive. Check that the proxy or CDN forwards it',
+      missingHeaders,
+      keyId: signatureParts.keyId
+    })
+    return {
+      ok: false,
+      reason: 'signed_header_missing',
+      extra: { missing_headers: missingHeaders }
+    }
+  }
+
   return {
     ok: true,
     signature: {

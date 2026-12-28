@@ -228,8 +228,8 @@ product or security decision, not a gap to be closed.
 
 - **Quote approval is consent-gated (FEP-044f) and has no manual-approval
   queue.** Quote posts (Mastodon 4.5) are supported end to end — `quoted_status_id`
-  and `quote_approval_policy` on `POST /api/v1/statuses`, the `quote` sub-entity
-  and `quote_approval` on the Status entity, `GET /api/v1/statuses/:id/quotes`,
+  and `quote_approval_policy` on `POST /api/v1/statuses`, the `quote` sub-entity,
+  `quote_approval` and `quotes_count` on the Status entity, `GET /api/v1/statuses/:id/quotes`,
   `POST /api/v1/statuses/:id/quotes/:quoting_status_id/revoke`, and
   `PUT /api/v1/statuses/:id/interaction_policy` — with a few deliberate limits.
   Approval is driven by the FEP-044f handshake (`QuoteRequest` → `Accept` + a

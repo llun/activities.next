@@ -94,6 +94,9 @@ export const BaseStatus = z.object({
   replies_count: z
     .number()
     .describe('How many replies this status has received'),
+  quotes_count: z
+    .number()
+    .describe('How many accepted quotes this status has received'),
 
   url: z
     .string()

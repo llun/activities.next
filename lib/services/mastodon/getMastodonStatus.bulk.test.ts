@@ -699,6 +699,32 @@ describe('getMastodonStatus', () => {
       expect(mastodonStatus?.pleroma?.emoji_reactions).toEqual([])
     })
 
+    it('counts accepted quotes, with one query for a whole page', async () => {
+      const quoted = (await database.getStatus({
+        statusId: `${ACTOR1_ID}/statuses/post-1`
+      })) as Status
+      const other = (await database.getStatus({
+        statusId: reactedStatusId
+      })) as Status
+      for (const [name, state] of [
+        ['accepted', 'accepted'],
+        ['pending', 'pending']
+      ] as const) {
+        await database.createStatusQuote({
+          statusId: `${ACTOR2_ID}/statuses/quotes-count-${name}`,
+          quotedStatusId: quoted.id,
+          state
+        })
+      }
+
+      expect((await getMastodonStatus(database, quoted))?.quotes_count).toBe(1)
+
+      const getStatusQuotesCounts = vi.spyOn(database, 'getStatusQuotesCounts')
+      const page = await getMastodonStatuses(database, [quoted, other])
+      expect(page.map((item) => item.quotes_count)).toEqual([1, 0])
+      expect(getStatusQuotesCounts).toHaveBeenCalledTimes(1)
+    })
+
     it('resolves the whole page with one grouped rollup query', async () => {
       const firstStatus = (await database.getStatus({
         statusId: reactedStatusId

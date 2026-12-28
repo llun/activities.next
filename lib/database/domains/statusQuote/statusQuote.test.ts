@@ -277,6 +277,33 @@ describe('StatusQuoteDatabase', () => {
       expect([...ids].sort()).toEqual([...accepted].sort())
     })
 
+    it('counts only the accepted quotes of each status', async () => {
+      const quotedTwice = uniqueId('count-two')
+      const onlyPending = uniqueId('count-pending')
+      for (const [quotedStatusId, state] of [
+        [quotedTwice, 'accepted'],
+        [quotedTwice, 'accepted'],
+        [quotedTwice, 'pending'],
+        [quotedTwice, 'revoked'],
+        [onlyPending, 'pending']
+      ] as const) {
+        await database.createStatusQuote({
+          statusId: uniqueId('count-quoting'),
+          quotedStatusId,
+          state
+        })
+      }
+
+      await expect(
+        database.getStatusQuotesCounts({
+          statusIds: [quotedTwice, quotedTwice, onlyPending]
+        })
+      ).resolves.toEqual({ [quotedTwice]: 2 })
+      await expect(
+        database.getStatusQuotesCounts({ statusIds: [] })
+      ).resolves.toEqual({})
+    })
+
     it('paginates quoting status ids with maxId', async () => {
       const quotedStatusId = uniqueId('paginate-target')
       const ids: string[] = []

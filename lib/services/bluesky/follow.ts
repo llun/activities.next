@@ -17,6 +17,7 @@ import {
 import { BlueskyLockTimeoutError, createBlueskyLock } from './client'
 import { BLUESKY_NOT_ALLOWED_MESSAGE, isBlueskyAllowed } from './policy'
 import { DID_PATTERN, blueskyActorId, parseAtUri } from './records'
+import { blueskyUnreachableFailure } from './transportError'
 
 const FOLLOW_COLLECTION = 'app.bsky.graph.follow'
 
@@ -307,5 +308,5 @@ export const blueskyFollowFailure = (
       error: 'Bluesky did not accept the change. Please try again.'
     }
   }
-  return null
+  return blueskyUnreachableFailure(error)
 }

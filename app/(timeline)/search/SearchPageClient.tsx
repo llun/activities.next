@@ -660,6 +660,8 @@ export const SearchPageClient = ({
       <form
         role="search"
         aria-label="Search"
+        // Lets Enter search before the page's scripts have loaded.
+        action="/search"
         className="flex gap-2"
         onSubmit={submitSearch}
       >
@@ -667,6 +669,7 @@ export const SearchPageClient = ({
           <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
+            name="q"
             aria-label="Search"
             value={inputValue}
             onChange={onInputChange}

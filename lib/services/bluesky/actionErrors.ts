@@ -10,6 +10,7 @@ import {
   BlueskySessionEndedError
 } from './agent'
 import { BlueskyLockTimeoutError } from './client'
+import { blueskyUnreachableFailure } from './transportError'
 
 /** A refusal with its own message: no link, not allowed, invalid input. */
 export class BlueskyActionError extends Error {
@@ -71,5 +72,5 @@ export const blueskyActionFailure = (
       error: 'Bluesky did not accept the change. Please try again.'
     }
   }
-  return null
+  return blueskyUnreachableFailure(error)
 }

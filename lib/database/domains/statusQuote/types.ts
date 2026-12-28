@@ -47,6 +47,10 @@ export type GetQuotingStatusIdsParams = {
   offset?: number
 }
 
+export type GetStatusQuotesCountsParams = {
+  statusIds: string[]
+}
+
 export interface StatusQuoteDatabase {
   // Upsert on `statusId` (the edge may pre-exist from an inbound QuoteRequest).
   createStatusQuote(params: CreateStatusQuoteParams): Promise<StatusQuoteRecord>
@@ -68,4 +72,8 @@ export interface StatusQuoteDatabase {
   ): Promise<StatusQuoteRecord | null>
   // Ids of statuses quoting `quotedStatusId`, newest first, for GET /:id/quotes.
   getQuotingStatusIds(params: GetQuotingStatusIdsParams): Promise<string[]>
+  // Accepted quotes per quoted status; a status without any has no entry.
+  getStatusQuotesCounts(
+    params: GetStatusQuotesCountsParams
+  ): Promise<Record<string, number>>
 }

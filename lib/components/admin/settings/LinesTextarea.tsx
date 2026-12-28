@@ -65,7 +65,7 @@ export const LinesTextarea: FC<LinesTextareaProps> = ({
       placeholder={placeholder}
       aria-label={ariaLabel}
       aria-describedby={describedBy}
-      className={cn('font-mono text-[13px]', className)}
+      className={cn('font-mono md:text-[13px]', className)}
     />
   )
 }

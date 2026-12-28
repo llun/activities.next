@@ -1,10 +1,14 @@
+import { SafeRemoteFetchError } from '@/lib/utils/safeRemoteFetch'
+
 import { BlueskyActionError, blueskyActionFailure } from './actionErrors'
 import {
   BlueskyRequestError,
   BlueskySessionChangedError,
-  BlueskySessionEndedError
+  BlueskySessionEndedError,
+  BlueskyUnexpectedAnswerError
 } from './agent'
 import { BlueskyLockTimeoutError } from './client'
+import { blueskyFollowFailure } from './follow'
 
 const options = { lockPrefix: 'bluesky-like:', busy: 'Busy.' }
 
@@ -31,6 +35,29 @@ describe('blueskyActionFailure', () => {
         options
       )?.status
     ).toBe(502)
+  })
+
+  it('answers 502 when the Bluesky server gives no usable answer', () => {
+    const reset = Object.assign(new Error('socket hang up'), {
+      name: 'RemoteTransportError',
+      code: 'ECONNRESET'
+    })
+    const timeout = Object.assign(new Error('timed out'), {
+      name: 'TimeoutError'
+    })
+    for (const error of [
+      reset,
+      timeout,
+      new SafeRemoteFetchError('Unable to resolve remote host', 'ENOTFOUND'),
+      new BlueskyUnexpectedAnswerError('com.atproto.repo.createRecord')
+    ]) {
+      const failure = {
+        status: 502,
+        error: 'Bluesky did not answer. Please try again.'
+      }
+      expect(blueskyActionFailure(error, options)).toEqual(failure)
+      expect(blueskyFollowFailure(error)).toEqual(failure)
+    }
   })
 
   it('leaves other errors and other locks to the caller', () => {
