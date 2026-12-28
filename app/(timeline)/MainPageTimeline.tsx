@@ -1618,19 +1618,49 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   }, [refreshOnMount, refreshTimeline])
 
   // GetStarted asks the server again on a return. The poll reads only newer
-  // posts, from the top one, so an empty feed, or one of own posts only that
-  // now has older posts by others under them, loads its page again.
+  // posts, from the top one, and a refresh adds none between two it has, so an
+  // empty feed, or one of own posts only that now has posts by others among
+  // them, takes the server's page as it is.
   useEffect(() => {
     const ownActorIds = [profile.id, ownBlueskyActorId]
     const current = currentStatusesRef.current
     if (
-      (statuses.length > 0 && current.length === 0) ||
-      (showsOnlyOwnPosts(current, ownActorIds) &&
-        !showsOnlyOwnPosts(statuses, ownActorIds))
+      statuses.length === 0 ||
+      !showsOnlyOwnPosts(current, ownActorIds) ||
+      (current.length > 0 && showsOnlyOwnPosts(statuses, ownActorIds))
     ) {
-      void refreshTimeline({ automatic: true })
+      return
     }
-  }, [statuses, refreshTimeline, profile.id, ownBlueskyActorId])
+    // A post sent since the server read the page stays on top.
+    const [newest] = statuses
+    const sentSince = current.filter(
+      (status) =>
+        status.createdAt > newest.createdAt &&
+        !statuses.some(({ id }) => id === status.id)
+    )
+    const nextStatuses = [...sentSince, ...statuses]
+    setSegments([
+      {
+        statuses: nextStatuses,
+        nextMaxStatusId: initialNextMaxStatusId,
+        prevMinStatusId: nextStatuses[0].id
+      }
+    ])
+    setHasMoreStatuses(true)
+    lastStatusIdRef.current = initialNextMaxStatusId ?? statuses.at(-1)!.id
+    setCurrentTimelineContext((previous) => ({
+      ancestorsById: {
+        ...previous?.ancestorsById,
+        ...normalizedTimelineContext?.ancestorsById
+      }
+    }))
+  }, [
+    statuses,
+    initialNextMaxStatusId,
+    normalizedTimelineContext,
+    profile.id,
+    ownBlueskyActorId
+  ])
 
   useEffect(() => {
     const pollNewerPosts = async () => {

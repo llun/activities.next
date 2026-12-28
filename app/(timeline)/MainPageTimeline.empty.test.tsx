@@ -128,11 +128,6 @@ describe('MainPageTimeline empty feed', () => {
   // Last: a loaded feed is kept offline for the rest of the file.
   it('loads the first posts when the server finds some for an empty feed', async () => {
     const first = createStatus('first')
-    vi.mocked(getTimeline).mockResolvedValue({
-      statuses: [first],
-      nextMaxStatusId: null,
-      prevMinStatusId: first.id
-    } as Awaited<ReturnType<typeof getTimeline>>)
     const props = {
       host: 'activities.local',
       currentTime: FIXED_CURRENT_TIME,
@@ -140,11 +135,10 @@ describe('MainPageTimeline empty feed', () => {
       isMediaUploadEnabled: false
     }
     const { rerender } = render(<MainPageTimeline {...props} statuses={[]} />)
-    expect(getTimeline).not.toHaveBeenCalled()
 
     rerender(<MainPageTimeline {...props} statuses={[first]} />)
 
     expect(await screen.findByText('1 posts')).toBeInTheDocument()
-    expect(getTimeline).toHaveBeenCalledTimes(1)
+    expect(getTimeline).not.toHaveBeenCalled()
   })
 })

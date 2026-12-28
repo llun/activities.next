@@ -158,13 +158,12 @@ describe('MainPageTimeline Get started list', () => {
     expect(await findList()).toBeInTheDocument()
   })
 
-  it('loads the older posts of others the server finds under an own post', async () => {
-    const ownPost = createStatus('own')
-    vi.mocked(getTimeline).mockResolvedValue({
-      statuses: [ownPost, othersPost],
-      nextMaxStatusId: null,
-      prevMinStatusId: ownPost.id
-    } as Awaited<ReturnType<typeof getTimeline>>)
+  it('shows the older posts of others the server finds among own posts', async () => {
+    const [today, lastWeek] = [
+      createStatus('today', { createdAt: FIXED_CURRENT_TIME }),
+      createStatus('last-week', { createdAt: FIXED_CURRENT_TIME - 7000 })
+    ]
+    const between = { ...othersPost, createdAt: FIXED_CURRENT_TIME - 3000 }
     const props = {
       host: 'activities.local',
       currentTime: FIXED_CURRENT_TIME,
@@ -174,23 +173,44 @@ describe('MainPageTimeline Get started list', () => {
     const { rerender } = render(
       <MainPageTimeline
         {...props}
-        statuses={[ownPost]}
+        statuses={[today, lastWeek]}
         getStarted={nothingDone}
       />
     )
     await findList()
-    expect(getTimeline).not.toHaveBeenCalled()
 
     rerender(
       <MainPageTimeline
         {...props}
-        statuses={[ownPost, othersPost]}
+        statuses={[today, between, lastWeek]}
         getStarted={null}
       />
     )
 
+    expect(await screen.findByText('Feed of 3')).toBeInTheDocument()
+    expect(getTimeline).not.toHaveBeenCalled()
+  })
+
+  it('keeps a post sent since the server read that page', async () => {
+    const props = {
+      host: 'activities.local',
+      currentTime: FIXED_CURRENT_TIME,
+      profile,
+      isMediaUploadEnabled: false
+    }
+    const older = { ...othersPost, createdAt: 1 }
+    const { rerender } = render(
+      <MainPageTimeline {...props} statuses={[]} getStarted={nothingDone} />
+    )
+    await findList()
+    fireEvent.click(screen.getByRole('button', { name: 'Send post' }))
+    expect(screen.getByText('Feed of 1')).toBeInTheDocument()
+
+    rerender(
+      <MainPageTimeline {...props} statuses={[older]} getStarted={null} />
+    )
+
     expect(await screen.findByText('Feed of 2')).toBeInTheDocument()
-    expect(getTimeline).toHaveBeenCalledTimes(1)
   })
 
   it('stays put through Refresh, without rendering the page again', async () => {
