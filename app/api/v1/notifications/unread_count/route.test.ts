@@ -80,6 +80,28 @@ describe('GET /api/v1/notifications/unread_count', () => {
     )
   })
 
+  it('refuses a count asked for as another profile', async () => {
+    const request = (actorId: string) =>
+      new NextRequest('https://llun.test/api/v1/notifications/unread_count', {
+        headers: { 'Activities-Expected-Actor': actorId }
+      })
+    mockDatabase.getNotificationsCount.mockResolvedValue(7)
+
+    const refused = await GET(request('https://llun.test/users/other'), {
+      params: Promise.resolve({})
+    })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({
+      error: 'Signed in as a different profile'
+    })
+    expect(mockDatabase.getNotificationsCount).not.toHaveBeenCalled()
+
+    const answered = await GET(request(mockCurrentActor.id), {
+      params: Promise.resolve({})
+    })
+    expect(await answered.json()).toEqual({ count: 7 })
+  })
+
   it('clamps a limit above the maximum down to the maximum', async () => {
     mockDatabase.getNotificationsCount.mockResolvedValueOnce(7)
 

@@ -5,6 +5,7 @@ import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { mastodonTypesToInternal } from '@/lib/services/notifications/notificationTypeMapping'
 import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
+import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
 import { Scope } from '@/lib/types/database/operations'
 import { clampedLimit } from '@/lib/utils/clampedLimit'
 import { HttpMethod } from '@/lib/utils/http-headers'
@@ -35,6 +36,15 @@ export const GET = traceApiRoute(
   OAuthGuardAnyScope(
     [Scope.enum.read, Scope.enum['read:notifications']],
     async (req, { currentActor }) => {
+      // The web menu names the profile it shows, so a tab left open on one
+      // profile never gets another's count.
+      const mismatch = expectedActorMismatchResponse(
+        req,
+        currentActor.id,
+        CORS_HEADERS
+      )
+      if (mismatch) return mismatch
+
       const database = getDatabase()
       if (!database) {
         return apiResponse({

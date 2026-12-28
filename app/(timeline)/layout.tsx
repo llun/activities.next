@@ -17,6 +17,7 @@ import { MobileNav } from '@/lib/components/layout/mobile-nav'
 import { MobileNavigationProvider } from '@/lib/components/layout/mobile-navigation-context'
 import { NavPreferencesProvider } from '@/lib/components/layout/nav-preferences-context'
 import { Sidebar } from '@/lib/components/layout/sidebar'
+import { UnreadCountProvider } from '@/lib/components/layout/unread-count-context'
 import { NewPostProvider } from '@/lib/components/new-post/NewPostProvider'
 import { PlaybackPreferencesProvider } from '@/lib/components/preferences/PlaybackPreferencesContext'
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
@@ -240,30 +241,36 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
                     isMediaUploadEnabled={Boolean(mediaStorage)}
                   >
                     <div className="min-h-dvh">
-                      <Sidebar
-                        user={user}
-                        currentActor={currentActor}
-                        actors={formattedActors}
-                        unreadCount={unreadCount}
-                        openReportCount={openReportCount}
-                        fitnessUrl={fitnessUrl}
-                        galleryUrl={galleryUrl}
-                        isAdmin={isAdmin}
-                        lists={formattedLists}
-                        features={features}
-                      />
-                      <MobileNav
-                        user={user}
-                        currentActor={currentActor}
-                        actors={formattedActors}
-                        unreadCount={unreadCount}
-                        openReportCount={openReportCount}
-                        fitnessUrl={fitnessUrl}
-                        galleryUrl={galleryUrl}
-                        isAdmin={isAdmin}
-                        lists={formattedLists}
-                        features={features}
-                      />
+                      <UnreadCountProvider
+                        actorId={actor.id}
+                        count={unreadCount}
+                        renderedAt={Date.now()}
+                      >
+                        <Sidebar
+                          user={user}
+                          currentActor={currentActor}
+                          actors={formattedActors}
+                          unreadCount={unreadCount}
+                          openReportCount={openReportCount}
+                          fitnessUrl={fitnessUrl}
+                          galleryUrl={galleryUrl}
+                          isAdmin={isAdmin}
+                          lists={formattedLists}
+                          features={features}
+                        />
+                        <MobileNav
+                          user={user}
+                          currentActor={currentActor}
+                          actors={formattedActors}
+                          unreadCount={unreadCount}
+                          openReportCount={openReportCount}
+                          fitnessUrl={fitnessUrl}
+                          galleryUrl={galleryUrl}
+                          isAdmin={isAdmin}
+                          lists={formattedLists}
+                          features={features}
+                        />
+                      </UnreadCountProvider>
                       <main
                         id={MAIN_CONTENT_ID}
                         data-app-shell=""

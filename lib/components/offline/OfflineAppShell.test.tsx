@@ -92,6 +92,24 @@ vi.mock('@/lib/components/layout/sidebar', () => ({
   )
 }))
 
+vi.mock('@/lib/components/layout/unread-count-context', () => ({
+  UnreadCountProvider: (props: {
+    actorId: string
+    count: number
+    renderedAt: number
+    children: ReactNode
+  }) => (
+    <div
+      data-testid="unread-count"
+      data-actor-id={props.actorId}
+      data-count={props.count}
+      data-rendered-at={props.renderedAt}
+    >
+      {props.children}
+    </div>
+  )
+}))
+
 vi.mock('@/lib/components/layout/mobile-nav', () => ({
   MobileNav: (props: { openReportCount?: number }) => (
     <nav data-testid="mobile-nav" data-open-reports={props.openReportCount}>
@@ -309,6 +327,7 @@ describe('OfflineAppShell', () => {
 
     const freshBootstrap = {
       ...dummyBootstrap,
+      currentTime: dummyBootstrap.currentTime + 1,
       unreadCount: 5
     }
     mockGetAccountBootstrap.mockResolvedValueOnce(freshBootstrap)
@@ -328,6 +347,17 @@ describe('OfflineAppShell', () => {
         freshBootstrap
       )
     })
+    // Both navs' unread count comes from the live provider, and the server's
+    // newer answer replaces the cached one there.
+    const provider = screen.getByTestId('unread-count')
+    expect(provider).toContainElement(screen.getByTestId('desktop-sidebar'))
+    expect(provider).toContainElement(screen.getByTestId('mobile-nav'))
+    await waitFor(() => expect(provider).toHaveAttribute('data-count', '5'))
+    expect(provider).toHaveAttribute('data-actor-id', 'actor-1')
+    expect(provider).toHaveAttribute(
+      'data-rendered-at',
+      String(freshBootstrap.currentTime)
+    )
   })
 
   it('passes the cached unresolved report count to both navs, reading a snapshot without it as 0', async () => {

@@ -10,6 +10,8 @@ const OFFLINE_DB_NAME = 'activities_offline_v1'
 // What the page posts to ask for the app shell once a signed-in session is
 // recorded. Must match lib/client/offline/appShell.ts (sw.test.ts checks it).
 const STAGE_APP_SHELL_MESSAGE = 'activities:stage-app-shell'
+// Must match NOTIFICATION_RECEIVED_MESSAGE in lib/client/unreadCountPoller.ts.
+const NOTIFICATION_RECEIVED_MESSAGE = 'activities:notification-received'
 
 // Web Share Target staging. The worker answers the share POST itself, so the
 // files never reach the server: it writes them to a short-lived database of its
@@ -826,6 +828,17 @@ sw.addEventListener('push', (event) => {
   ) {
     event.waitUntil(sw.registration.showNotification(title, options))
   }
+
+  // Open pages fetch their unread count again now instead of at the next tick.
+  event.waitUntil(
+    Promise.resolve(getClients()?.matchAll({ type: 'window' }))
+      .then((pages) =>
+        pages?.forEach((page) =>
+          page.postMessage({ type: NOTIFICATION_RECEIVED_MESSAGE })
+        )
+      )
+      .catch(() => {})
+  )
 })
 
 sw.addEventListener('notificationclick', (event) => {

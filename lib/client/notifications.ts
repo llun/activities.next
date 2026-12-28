@@ -1,3 +1,7 @@
+import { EXPECTED_ACTOR_HEADER } from '@/lib/services/statuses/expectedActor'
+
+import { throwApiError } from './http'
+
 export interface MarkNotificationsReadParams {
   notificationIds: string[]
 }
@@ -18,4 +22,33 @@ export const markNotificationsRead = async ({
     })
   })
   return response.ok
+}
+
+export interface GetUnreadNotificationsCountParams {
+  /** The count is refused (409) unless this is still the signed-in profile. */
+  expectedActorId: string
+  signal?: AbortSignal
+}
+
+/**
+ * How many unread notifications the profile has, up to the route's maximum
+ */
+export const getUnreadNotificationsCount = async ({
+  expectedActorId,
+  signal
+}: GetUnreadNotificationsCountParams): Promise<number> => {
+  const response = await fetch(
+    '/api/v1/notifications/unread_count?limit=1000',
+    {
+      cache: 'no-store',
+      headers: { [EXPECTED_ACTOR_HEADER]: expectedActorId },
+      signal
+    }
+  )
+  if (!response.ok) {
+    return throwApiError(response, 'Failed to load the unread count')
+  }
+  const { count } = await response.json()
+  if (typeof count !== 'number') throw new Error('Unreadable unread count')
+  return count
 }

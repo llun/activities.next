@@ -3,6 +3,8 @@ import fs from 'fs'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { NOTIFICATION_RECEIVED_MESSAGE } from '@/lib/client/unreadCountPoller'
+
 describe('Service Worker (public/sw.js)', () => {
   let eventListeners: Record<string, ((event: any) => void)[]>
   let cacheStore: Map<string, Map<string, Response>>
@@ -1578,6 +1580,25 @@ return {
           data: { url: '/notifications' }
         })
       )
+    })
+
+    it('tells open pages a notification arrived on push', async () => {
+      const page = { postMessage: vi.fn() }
+      mockClients.matchAll.mockResolvedValueOnce([page])
+      const waits: Promise<unknown>[] = []
+
+      for (const listener of eventListeners['push'] || []) {
+        listener({
+          data: { json: () => ({ title: 'Mentioned' }) },
+          waitUntil: (promise: Promise<unknown>) => waits.push(promise)
+        })
+      }
+      await Promise.all(waits)
+
+      expect(mockRegistration.showNotification).toHaveBeenCalledTimes(1)
+      expect(page.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: NOTIFICATION_RECEIVED_MESSAGE
+      })
     })
 
     it('closes notification and focuses matching client on notificationclick', async () => {

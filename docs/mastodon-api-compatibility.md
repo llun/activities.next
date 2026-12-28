@@ -1054,7 +1054,8 @@ null }` files the status into one of the viewer's folders, or unfiles it with
   `Idempotency-Key` length check and any replay, so a mismatch is never answered
   with a replay of the key the current actor already claimed. An absent or
   whitespace-only header is ignored, so Mastodon clients and the composer are
-  unaffected. The literals live in `lib/services/statuses/expectedActor.ts`
+  unaffected. `GET /api/v1/notifications/unread_count` checks it the same way
+  for the web menu, which must not show one profile another's count. The literals live in `lib/services/statuses/expectedActor.ts`
   (dependency-free, shared with the web client) and the check in
   `expectedActorMismatchResponse` (`expectedActorMismatch.ts` beside it).
 

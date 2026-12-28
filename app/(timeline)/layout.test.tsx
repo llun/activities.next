@@ -206,6 +206,29 @@ vi.mock('@/lib/components/layout/mobile-nav', () => ({
     />
   )
 }))
+// Stubbed: the assertions only read what the layout seeds it with.
+vi.mock('@/lib/components/layout/unread-count-context', () => ({
+  UnreadCountProvider: ({
+    actorId,
+    count,
+    renderedAt,
+    children
+  }: {
+    actorId: string
+    count: number
+    renderedAt: number
+    children: ReactNode
+  }) => (
+    <div
+      data-testid="unread-count"
+      data-actor-id={actorId}
+      data-count={count}
+      data-rendered-at={renderedAt}
+    >
+      {children}
+    </div>
+  )
+}))
 vi.mock('@/lib/components/layout/mobile-navigation-context', () => ({
   MobileNavigationProvider: ({ children }: { children: ReactNode }) => (
     <div data-testid="mobile-nav-provider">{children}</div>
@@ -489,6 +512,29 @@ describe('(timeline) Layout', () => {
     // The count belongs to the drawer's Notifications row, not the menu
     // button, so it reaches the drawer and nothing else.
     expect(screen.getByTestId('mobile-nav')).toHaveAttribute('data-unread', '5')
+  })
+
+  it('keeps the count of both navs fresh for the profile shown', async () => {
+    mockGetActorFromSession.mockResolvedValue(signedInActor as never)
+    mockGetNotificationsCount.mockResolvedValue(5)
+    const before = Date.now()
+
+    await renderLayout()
+
+    const provider = screen.getByTestId('unread-count')
+    expect(provider).toContainElement(screen.getByTestId('sidebar'))
+    expect(provider).toContainElement(screen.getByTestId('mobile-nav'))
+    expect(provider).toHaveAttribute('data-actor-id', signedInActor.id)
+    expect(provider).toHaveAttribute('data-count', '5')
+    expect(Number(provider.dataset.renderedAt)).toBeGreaterThanOrEqual(before)
+  })
+
+  it('never asks for a count for logged-out visitors', async () => {
+    mockGetActorFromSession.mockResolvedValue(null)
+
+    await renderLayout()
+
+    expect(screen.queryByTestId('unread-count')).not.toBeInTheDocument()
   })
 
   describe('for an account on a plan', () => {
