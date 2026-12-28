@@ -49,7 +49,7 @@ const hoisted = vi.hoisted(() => ({
     routeMapCount: number
     updated: string
   }[],
-  sendUpdates: [] as string[],
+  sendUpdates: [] as { statusId: string; updated: string }[],
   // Holds the process job back, as a real queue does until a worker takes it.
   deferProcessJob: false
 }))
@@ -83,7 +83,15 @@ vi.mock('@/lib/services/queue', () => ({
       }
       // Captured for the same reason: delivery is sendUpdateNoteJob's concern.
       if (message.name === SEND_UPDATE_NOTE_JOB_NAME) {
-        hoisted.sendUpdates.push(message.data?.statusId as string)
+        const statusId = message.data?.statusId as string
+        const status = await database.getStatus({
+          statusId,
+          withReplies: false
+        })
+        hoisted.sendUpdates.push({
+          statusId,
+          updated: status ? getUpdated(status) : ''
+        })
         return
       }
       if (
@@ -410,12 +418,15 @@ describe('importStravaActivityJob federation', () => {
       }
     }
 
-    it('sends them as an edit newer than the Create, once across a retry', async () => {
+    it('sends them as an edit newer than the Create, and a second import changes nothing', async () => {
       await importActivity('2010', 10, { publishSendNote: true })
 
       const { status, mediaEdits } = await readImported('2010')
       expect(status.attachments).toHaveLength(2)
-      expect(hoisted.sendUpdates).toEqual([status.id])
+      // As the Update was queued: under NoQueue it is built right then.
+      expect(hoisted.sendUpdates).toEqual([
+        { statusId: status.id, updated: getUpdated(status) }
+      ])
       expect(getUpdated(status) > hoisted.sendNoteSnapshots[0].updated).toBe(
         true
       )

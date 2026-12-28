@@ -401,18 +401,24 @@ describe('recheckStravaActivityPhotosJob on a stored post', () => {
   const getUpdated = (status: Status) =>
     (buildUpdateNoteActivity({ status })?.object as { updated: string }).updated
 
-  it('sends late photos as a newer edit, recorded once across a retry', async () => {
+  it('sends late photos as a newer edit, and a later check changes nothing', async () => {
     const statusId = await setupRide('completed')
     const before = await readNote(statusId)
     mockGetStravaActivityPhotos.mockResolvedValue([
       photo('p1'),
       photo('p2')
     ] as never)
+    // NoQueue builds the Update as it is queued.
+    let queuedUpdated = ''
+    vi.mocked(mockGetQueue().publish).mockImplementationOnce(async () => {
+      queuedUpdated = getUpdated(await readNote(statusId))
+    })
 
     await runRecheck(statusId)
 
     const after = await readNote(statusId)
     expect(after.attachments).toHaveLength(3)
+    expect(queuedUpdated).toBe(getUpdated(after))
     expect(getUpdated(after) > getUpdated(before)).toBe(true)
     expect(publishedMessages(SEND_UPDATE_NOTE_JOB_NAME)).toHaveLength(1)
     const history = await database.getStatusEditHistory({ statusId })
@@ -457,6 +463,31 @@ describe('recheckStravaActivityPhotosJob on a stored post', () => {
       expect(await database.getStatusEditHistory({ statusId })).toEqual([])
     }
   )
+
+  it('records what another job attached while the photos downloaded', async () => {
+    const statusId = await setupRide('completed')
+    mockGetStravaActivityPhotos.mockResolvedValue([photo('p1')] as never)
+    fetchSpy.mockImplementationOnce(async () => {
+      await database.createAttachment({
+        actorId: ACTOR1_ID,
+        statusId,
+        mediaType: 'image/jpeg',
+        url: 'https://llun.test/api/v1/files/medias/meanwhile.jpg',
+        name: 'Attached meanwhile'
+      })
+      return new Response(Buffer.from('jpg'), {
+        headers: { 'content-type': 'image/jpeg', 'content-length': '3' }
+      })
+    })
+
+    await runRecheck(statusId)
+
+    const [revision] = await database.getStatusEditHistory({ statusId })
+    expect(revision.attachments?.map(({ name }) => name).sort()).toEqual([
+      'Activity route map',
+      'Attached meanwhile'
+    ])
+  })
 
   it('keeps the photos and sends the Update when the edit cannot be recorded', async () => {
     const statusId = await setupRide('completed')

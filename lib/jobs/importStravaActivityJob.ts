@@ -819,7 +819,7 @@ export const importStravaActivityJob = createJobHandle(
     let photoResult: Awaited<ReturnType<typeof attachStravaPhotosToStatus>> = {
       attachedCount: 0,
       seenPhotoIds: [],
-      previousAttachments: []
+      addedAttachmentIds: []
     }
     try {
       photoResult = await attachStravaPhotosToStatus({
@@ -890,7 +890,7 @@ export const importStravaActivityJob = createJobHandle(
           await recordAttachmentsEdit({
             database,
             statusId,
-            previousAttachments: photoResult.previousAttachments,
+            addedAttachmentIds: photoResult.addedAttachmentIds,
             editKey: updateId
           })
           await getQueue().publish({

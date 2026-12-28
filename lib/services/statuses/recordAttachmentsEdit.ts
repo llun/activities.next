@@ -1,5 +1,4 @@
 import { Database } from '@/lib/database/types'
-import { Attachment } from '@/lib/types/domain/attachment'
 import { StatusType } from '@/lib/types/domain/status'
 import { logger } from '@/lib/utils/logger'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
@@ -18,16 +17,16 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
 export const recordAttachmentsEdit = async ({
   database,
   statusId,
-  previousAttachments,
-  omittedAttachmentIds = [],
+  addedAttachmentIds,
+  removedAttachmentIds = [],
   editKey
 }: {
   database: Database
   statusId: string
-  // The note's attachments from just before the change.
-  previousAttachments: Attachment[]
-  // Earlier attachments the public revision must not show.
-  omittedAttachmentIds?: string[]
+  addedAttachmentIds: string[]
+  // Left out of the revision as well: it is as public as the post, and what a
+  // job removes is a route map that may show a route the owner has hidden.
+  removedAttachmentIds?: string[]
   // The same on a retry of the job, so that it adds no second revision.
   editKey: string
 }): Promise<void> => {
@@ -35,12 +34,11 @@ export const recordAttachmentsEdit = async ({
     const status = await database.getStatus({ statusId, withReplies: false })
     if (!status || status.type !== StatusType.enum.Note) return
 
-    const getIds = (attachments: Attachment[]) =>
-      attachments
-        .map((attachment) => attachment.id)
-        .sort()
-        .join()
-    if (getIds(previousAttachments) === getIds(status.attachments)) return
+    const currentIds = status.attachments.map(({ id }) => id)
+    const changed =
+      addedAttachmentIds.some((id) => currentIds.includes(id)) ||
+      removedAttachmentIds.some((id) => !currentIds.includes(id))
+    if (!changed) return
 
     await database.appendStatusHistory({
       statusId,
@@ -50,8 +48,12 @@ export const recordAttachmentsEdit = async ({
           text: status.text,
           summary: status.summary ?? null,
           sensitive: status.sensitive ?? false,
-          attachments: previousAttachments.filter(
-            (attachment) => !omittedAttachmentIds.includes(attachment.id)
+          // Worked out from the current ones, not from a copy the job read
+          // earlier: another job may have changed the note in between.
+          attachments: status.attachments.filter(
+            ({ id }) =>
+              !addedAttachmentIds.includes(id) &&
+              !removedAttachmentIds.includes(id)
           ),
           pollOptions: null,
           supersededAt: Date.now()

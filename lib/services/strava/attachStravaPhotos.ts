@@ -13,7 +13,6 @@ import {
   isSupportedStravaPhotoMimeType
 } from '@/lib/services/strava/activity'
 import { Actor } from '@/lib/types/domain/actor'
-import { Attachment } from '@/lib/types/domain/attachment'
 import { logger } from '@/lib/utils/logger'
 import { safeImageFetch } from '@/lib/utils/safeImageDownload'
 import {
@@ -36,7 +35,7 @@ const getPhotoFileExtension = (mimeType: string) =>
 // Returns how many photos it attached and the Strava ids of every photo seen on
 // the status so far (`skipPhotoIds` included), which a later re-check passes
 // back as `skipPhotoIds` so it never re-adds a photo the owner removed. Also
-// the attachments the status had before, for recordAttachmentsEdit.
+// the ids of the attachments it made, for recordAttachmentsEdit.
 export const attachStravaPhotosToStatus = async ({
   database,
   actor,
@@ -58,9 +57,10 @@ export const attachStravaPhotosToStatus = async ({
 }): Promise<{
   attachedCount: number
   seenPhotoIds: string[]
-  previousAttachments: Attachment[]
+  addedAttachmentIds: string[]
 }> => {
   let attachedCount = 0
+  const addedAttachmentIds: string[] = []
   const seenPhotoIds = new Set(skipPhotoIds ?? [])
   const existingAttachments = await database.getAttachments({ statusId })
   const attachmentNames = new Set(
@@ -77,7 +77,7 @@ export const attachStravaPhotosToStatus = async ({
     return {
       attachedCount,
       seenPhotoIds: [...seenPhotoIds],
-      previousAttachments: existingAttachments
+      addedAttachmentIds
     }
   }
 
@@ -190,7 +190,7 @@ export const attachStravaPhotosToStatus = async ({
         continue
       }
 
-      await database.createAttachment({
+      const attachment = await database.createAttachment({
         actorId,
         statusId,
         mediaType: storedMedia.mime_type,
@@ -204,6 +204,7 @@ export const attachStravaPhotosToStatus = async ({
       attachmentNames.add(attachmentName)
       if (photo.id) seenPhotoIds.add(photo.id)
       attachedCount += 1
+      addedAttachmentIds.push(attachment.id)
     } catch (error) {
       logger.warn({
         message: 'Failed to store Strava photo as attachment',
@@ -217,6 +218,6 @@ export const attachStravaPhotosToStatus = async ({
   return {
     attachedCount,
     seenPhotoIds: [...seenPhotoIds],
-    previousAttachments: existingAttachments
+    addedAttachmentIds
   }
 }

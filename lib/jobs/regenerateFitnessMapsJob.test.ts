@@ -988,10 +988,16 @@ describe('regenerateFitnessMapsJob', () => {
         (attachment) => !attachment.isRouteMap
       )
       expect(photo).toHaveLength(1)
+      // NoQueue builds the Update as it is queued.
+      let queuedUpdated = ''
+      vi.mocked(getQueue().publish).mockImplementationOnce(async () => {
+        queuedUpdated = getUpdated(await readNote(statusId))
+      })
 
       await run('job-edit', [fitnessFileId])
 
       const after = await readNote(statusId)
+      expect(queuedUpdated).toBe(getUpdated(after))
       expect(getUpdated(after) > getUpdated(before)).toBe(true)
       const history = await database.getStatusEditHistory({ statusId })
       expect(history).toHaveLength(1)

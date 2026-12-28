@@ -125,7 +125,7 @@ export const recheckStravaActivityPhotosJob = createJobHandle(
         await recordAttachmentsEdit({
           database,
           statusId,
-          previousAttachments: result.previousAttachments,
+          addedAttachmentIds: result.addedAttachmentIds,
           editKey: updateId
         })
         await getQueue().publish({
