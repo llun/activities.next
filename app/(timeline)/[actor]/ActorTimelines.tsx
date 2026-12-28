@@ -39,6 +39,10 @@ import {
   initialTimelineContext,
   mergeTimelineContext
 } from '@/lib/components/posts/timelineContext'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ProfileTabStrip } from '@/lib/components/profile/ProfileTabStrip'
 import { RssLink } from '@/lib/components/rss-link'
@@ -207,6 +211,19 @@ interface Props {
 
 const LOAD_MORE_PAGE_LIMIT = 5
 
+/** What the profile keeps for Back, beside its lists of posts. */
+interface ProfilePlaceState {
+  tab: ProfileTab
+  repliesTabIds: ReadonlySet<string> | null
+  timelineContext: TimelineContext
+  nextPageUrl: string | null
+  prevPageUrl: string | null
+  requireManualLoadMore: boolean
+  /** The server's pins the kept ones came from. */
+  pinnedSource: Status[] | undefined
+  isFitnessLoaded: boolean
+}
+
 // Keeps `?tab=` in step with the open tab without a navigation, so a reload, a
 // shared link and the network menu open the same tab. Posts has no entry.
 const syncTabQuery = (tab: ProfileTab) => {
@@ -265,32 +282,63 @@ export const ActorTimelines: FC<Props> = ({
   const isMediaOnly =
     Boolean(isPixelfed || isMediaService || isMediaOnlyProp) &&
     tabVisibility.media
-  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
+  const place = {
+    listKey: `profile:${actorId}:${network ?? ''}`,
+    viewerId: currentActor?.id ?? null
+  }
+  const restored = useRestoredListPlace<ProfilePlaceState>(
+    place.listKey,
+    place.viewerId
+  )
+  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
+    restored?.feeds.main.statuses ?? statuses
+  )
   const [currentPinnedStatuses, setCurrentPinnedStatuses] = useState<Status[]>(
-    () => pinnedStatuses ?? []
+    restored?.feeds.pinned.statuses ?? pinnedStatuses ?? []
   )
   // A pin or unpin refreshes the page, which sends the new list.
-  useEffect(() => {
+  const [pinnedSource, setPinnedSource] = useState(
+    restored ? restored.state.pinnedSource : pinnedStatuses
+  )
+  if (pinnedStatuses !== pinnedSource) {
+    setPinnedSource(pinnedStatuses)
     setCurrentPinnedStatuses(pinnedStatuses ?? [])
-  }, [pinnedStatuses])
+  }
   // Null for a remote profile, whose tabs split on "is it a reply" alone.
   const [currentRepliesTabIds, setCurrentRepliesTabIds] =
     useState<ReadonlySet<string> | null>(() =>
-      repliesTabStatusIds ? new Set(repliesTabStatusIds) : null
+      restored
+        ? restored.state.repliesTabIds
+        : repliesTabStatusIds
+          ? new Set(repliesTabStatusIds)
+          : null
     )
   const combinesSelfThreads = currentRepliesTabIds !== null
   const [currentTimelineContext, setCurrentTimelineContext] =
-    useState<TimelineContext>(() => initialTimelineContext(timelineContext))
-  const [currentStatusPagination, setCurrentStatusPagination] = useState({
-    nextPageUrl: statusPagination?.nextPageUrl ?? null,
-    prevPageUrl: statusPagination?.prevPageUrl ?? null,
-    nextMaxStatusId: statusPagination?.nextMaxStatusId ?? null
-  })
+    useState<TimelineContext>(
+      () =>
+        restored?.state.timelineContext ??
+        initialTimelineContext(timelineContext)
+    )
+  const [currentStatusPagination, setCurrentStatusPagination] = useState(
+    restored
+      ? {
+          nextPageUrl: restored.state.nextPageUrl,
+          prevPageUrl: restored.state.prevPageUrl,
+          nextMaxStatusId: restored.feeds.main.cursor
+        }
+      : {
+          nextPageUrl: statusPagination?.nextPageUrl ?? null,
+          prevPageUrl: statusPagination?.prevPageUrl ?? null,
+          nextMaxStatusId: statusPagination?.nextMaxStatusId ?? null
+        }
+  )
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
-  const [requireManualLoadMore, setRequireManualLoadMore] =
-    useState<boolean>(false)
+  const [requireManualLoadMore, setRequireManualLoadMore] = useState<boolean>(
+    restored?.state.requireManualLoadMore ?? false
+  )
   const loadMoreRef = useRef<HTMLDivElement>(null)
   const isLoadingRef = useRef<boolean>(false)
 
@@ -366,7 +414,7 @@ export const ActorTimelines: FC<Props> = ({
   }, [hasGalleryPanelTab, preloadGalleryPanels])
 
   const [activeTab, setActiveTab] = useState<ProfileTab>(
-    isMediaOnly ? 'media' : (initialTab ?? 'posts')
+    restored?.state.tab ?? (isMediaOnly ? 'media' : (initialTab ?? 'posts'))
   )
   const handleTabChange = useCallback((tab: ProfileTab) => {
     setActiveTab(tab)
@@ -411,7 +459,36 @@ export const ActorTimelines: FC<Props> = ({
     hasError: hasFitnessError,
     load: loadFitness,
     updateStatuses: updateFitnessStatuses
-  } = useProfileFitnessFeed({ actorId, isOpen: isFitnessTabOpen })
+  } = useProfileFitnessFeed({
+    actorId,
+    isOpen: isFitnessTabOpen,
+    initialFeed: restored
+      ? { ...restored.feeds.fitness, isLoaded: restored.state.isFitnessLoaded }
+      : undefined
+  })
+  useKeepListPlace<ProfilePlaceState>({
+    ...place,
+    getContent: () => ({
+      feeds: {
+        main: {
+          statuses: currentStatuses,
+          cursor: currentStatusPagination.nextMaxStatusId
+        },
+        pinned: { statuses: currentPinnedStatuses, cursor: null },
+        fitness: { statuses: fitnessFeed.statuses, cursor: fitnessFeed.cursor }
+      },
+      state: {
+        tab: activeTab,
+        repliesTabIds: currentRepliesTabIds,
+        timelineContext: currentTimelineContext,
+        nextPageUrl: currentStatusPagination.nextPageUrl,
+        prevPageUrl: currentStatusPagination.prevPageUrl,
+        requireManualLoadMore,
+        pinnedSource,
+        isFitnessLoaded: fitnessFeed.isLoaded
+      }
+    })
+  })
   const { loadMoreRef: fitnessLoadMoreRef } = useLoadMoreOnVisible({
     enabled:
       isFitnessTabOpen &&
@@ -916,6 +993,7 @@ export const ActorTimelines: FC<Props> = ({
           <LazyChunkBoundary>
             <ActorMediaGallery
               actorId={actorId}
+              viewerId={currentActor?.id}
               initialAttachments={attachments}
               statuses={currentStatuses}
               isPixelfed={isPixelfed}
@@ -961,6 +1039,7 @@ export const ActorTimelines: FC<Props> = ({
           <ActorMediaGallery
             actorId={mediaActorId ?? actorId}
             network={network === 'all' ? network : undefined}
+            viewerId={currentActor?.id}
             initialAttachments={mediaAttachments}
             statuses={currentStatuses}
             isPixelfed={false}
@@ -976,6 +1055,7 @@ export const ActorTimelines: FC<Props> = ({
             subviews={gallerySubviews}
             isCurrentUser={isCurrentUser}
             mapProvider={mapProvider}
+            viewerId={currentActor?.id}
           />
         </LazyChunkBoundary>
       )}

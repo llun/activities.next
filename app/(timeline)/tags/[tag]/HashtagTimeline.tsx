@@ -13,6 +13,10 @@ import {
   updateMatchingStatus,
   withBookmarkChange
 } from '@/lib/components/posts/statusArray'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { RssLink } from '@/lib/components/rss-link'
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
@@ -77,18 +81,39 @@ export const HashtagTimeline: FC<HashtagTimelineProps> = ({
       )
     }
   }
-  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
+  const place = {
+    listKey: `tag:${tag}`,
+    viewerId: currentActor?.id ?? null
+  }
+  const restored = useRestoredListPlace<{ hasMore: boolean }>(
+    place.listKey,
+    place.viewerId
+  )
+  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
+    restored?.feeds.main.statuses ?? statuses
+  )
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
-    statuses.length > 0 || Boolean(nextMaxStatusId)
+    restored?.state.hasMore ?? (statuses.length > 0 || Boolean(nextMaxStatusId))
   )
   const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
   const lastStatusIdRef = useRef<string | null>(
-    nextMaxStatusId ||
-      (statuses.length > 0 ? statuses[statuses.length - 1].id : null)
+    restored
+      ? restored.feeds.main.cursor
+      : nextMaxStatusId ||
+          (statuses.length > 0 ? statuses[statuses.length - 1].id : null)
   )
+  useKeepListPlace({
+    ...place,
+    getContent: () => ({
+      feeds: {
+        main: { statuses: currentStatuses, cursor: lastStatusIdRef.current }
+      },
+      state: { hasMore: hasMoreStatuses }
+    })
+  })
 
   const onPostDeleted = useCallback((status: Status) => {
     setCurrentStatuses((previousStatuses) =>

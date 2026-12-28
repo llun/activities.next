@@ -11,6 +11,7 @@ import {
 } from 'react'
 
 import { reactToStatus, unreactFromStatus } from '@/lib/client'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import { useDismissingError } from '@/lib/components/posts/actions/actionButtonShared'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
@@ -166,6 +167,10 @@ export const useReactionState = ({
         )
         return
       }
+      updateListPlaces(status.id, (target) => ({
+        ...target,
+        reactions: result.reactions
+      }))
       setReactions(result.reactions)
       onReactionsChanged?.(status, result.reactions)
     } catch {

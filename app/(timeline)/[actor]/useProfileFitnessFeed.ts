@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { getAccountStatusesPage } from '@/lib/client'
+import {
+  type ListPlaceFeed,
+  getFeedCursorAfter
+} from '@/lib/components/posts/listPlaces'
 import type { Status } from '@/lib/types/domain/status'
 
 import { appendUniqueStatuses } from './profileFeedTabs'
 
-export interface ProfileFitnessFeed {
-  statuses: Status[]
-  /** The post the next page is older than; null when there is no next page. */
-  cursor: string | null
+export interface ProfileFitnessFeed extends ListPlaceFeed {
   /** False until the first page has arrived. */
   isLoaded: boolean
 }
@@ -30,12 +31,15 @@ const EMPTY_PAGE_LIMIT = 5
  */
 export const useProfileFitnessFeed = ({
   actorId,
-  isOpen
+  isOpen,
+  initialFeed = NOT_LOADED
 }: {
   actorId: string
   isOpen: boolean
+  /** The list as it was before the reader left the page. */
+  initialFeed?: ProfileFitnessFeed
 }) => {
-  const [feed, setFeed] = useState<ProfileFitnessFeed>(NOT_LOADED)
+  const [feed, setFeed] = useState(initialFeed)
   const [isLoading, setIsLoading] = useState(false)
   const [hasError, setHasError] = useState(false)
   const isLoadingRef = useRef(false)
@@ -83,18 +87,11 @@ export const useProfileFitnessFeed = ({
       setFeed((previous) => {
         const statuses = update(previous.statuses)
         if (statuses === previous.statuses) return previous
-        // The database ignores a `max_id` that matches no row, so a cursor on a
-        // deleted post steps back to the last post still listed; with none left
-        // the list starts over.
-        const isCursorGone =
-          previous.cursor !== null &&
-          previous.statuses.some(({ id }) => id === previous.cursor) &&
-          !statuses.some(({ id }) => id === previous.cursor)
-        if (!isCursorGone) return { ...previous, statuses }
-        const lastStatus = statuses.at(-1)
-        return lastStatus
-          ? { ...previous, statuses, cursor: lastStatus.id }
-          : NOT_LOADED
+        const cursor = getFeedCursorAfter(previous, statuses)
+        // With nothing left to page on from, the list starts over.
+        return previous.cursor && !cursor
+          ? NOT_LOADED
+          : { ...previous, statuses, cursor }
       })
     },
     []

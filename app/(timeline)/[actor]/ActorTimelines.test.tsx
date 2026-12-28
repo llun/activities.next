@@ -10,7 +10,6 @@ import { ActorTimelines } from './ActorTimelines'
 import {
   FIXED_CURRENT_TIME,
   createAnnounceStatus,
-  createFitnessStatus,
   createReplyStatus,
   createStatus,
   currentActorProfile,

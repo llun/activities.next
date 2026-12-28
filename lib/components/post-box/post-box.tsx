@@ -47,6 +47,7 @@ import {
   getHeldPost,
   isPostKeptByServer
 } from '@/lib/client/http'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import { syncPendingLinkPreviewForStatus } from '@/lib/client/pendingLinkPreviews'
 import { onPostingDefaultsChanged } from '@/lib/client/postingDefaultsEvents'
 import { getMediaAttachmentCap } from '@/lib/client/share-target/classify'
@@ -64,6 +65,7 @@ import type {
   MediaDetailsSavedItem
 } from '@/lib/components/media-details/media-details-dialog'
 import { ContentWarning } from '@/lib/components/posts/content-warning'
+import { withRefreshedStatusBody } from '@/lib/components/posts/statusArray'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@/lib/components/ui/avatar'
 import { Button } from '@/lib/components/ui/button'
@@ -1914,6 +1916,11 @@ export const PostBox: FC<Props> = ({
         if (updatedStatus.type === StatusType.enum.Note) {
           syncPendingLinkPreviewForStatus(updatedStatus)
         }
+        updateListPlaces(
+          responseStatusId,
+          (target) =>
+            withRefreshedStatusBody(target, updatedStatus) as EditableStatus
+        )
         onPostUpdated(updatedStatus)
         resetPostExtension()
         resetMediaState()

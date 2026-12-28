@@ -1,6 +1,8 @@
 import type { FilterAction, FilterContext } from '@/lib/types/domain/filter'
 import type { Filter as MastodonFilter } from '@/lib/types/mastodon/filter'
 
+import { forgetListPlaces } from './listPlaceChanges'
+
 // Filters (https://docs.joinmastodon.org/methods/filters/).
 // Keyword filters for the account scope (/api/v2/filters) and the instance
 // scope (/api/v2/admin/filters). Server filters are returned merged into the
@@ -76,6 +78,7 @@ export const createFilterRequest = async (
     body: JSON.stringify(filterRequestBody(input))
   })
   if (!response.ok) return null
+  forgetListPlaces()
   return (await response.json()) as ClientFilter
 }
 
@@ -89,11 +92,13 @@ export const updateFilterRequest = async (
     body: JSON.stringify(filterRequestBody(input))
   })
   if (!response.ok) return null
+  forgetListPlaces()
   return (await response.json()) as ClientFilter
 }
 
 export const deleteFilterRequest = async (path: string): Promise<boolean> => {
   const response = await fetch(path, { method: 'DELETE' })
+  if (response.ok) forgetListPlaces()
   return response.ok
 }
 

@@ -53,6 +53,7 @@ import {
   updateStatusInteractionPolicy,
   updateStatusVisibility
 } from '@/lib/client'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   loadLinkedBlueskyAccount,
   useLinkedBlueskyAccount
@@ -64,6 +65,7 @@ import {
 } from '@/lib/components/bookmarks/bookmarkFolderStore'
 import { getActorIdMention } from '@/lib/components/posts/actor'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
+import { withBookmarkChange } from '@/lib/components/posts/statusArray'
 import { useTranslationContext } from '@/lib/components/posts/translation-context'
 import {
   DropdownMenu,
@@ -640,6 +642,9 @@ export const PostMenu: FC<Props> = ({
       }
       return false
     }
+    updateListPlaces(status.id, (target) =>
+      withBookmarkChange(target, true, folderId)
+    )
     setOwnBookmarked(true)
     setBookmarkFolderId(folderId)
     onBookmarkFolderChanged?.(status, folderId)

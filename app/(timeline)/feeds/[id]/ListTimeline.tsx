@@ -19,6 +19,10 @@ import {
   mergeTimelineContext
 } from '@/lib/components/posts/timelineContext'
 import { getStatusReplyTargetId } from '@/lib/components/posts/timelineModel'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -60,19 +64,46 @@ export const ListTimeline: FC<ListTimelineProps> = ({
   isMediaUploadEnabled,
   postLineLimit
 }) => {
-  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
+  const place = { listKey: `list:${list.id}`, viewerId: currentActor.id }
+  const restored = useRestoredListPlace<{
+    hasMore: boolean
+    timelineContext: TimelineContext
+  }>(place.listKey, place.viewerId)
+  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
+    restored?.feeds.main.statuses ?? statuses
+  )
   const [currentTimelineContext, setCurrentTimelineContext] =
-    useState<TimelineContext>(() => initialTimelineContext(timelineContext))
+    useState<TimelineContext>(
+      () =>
+        restored?.state.timelineContext ??
+        initialTimelineContext(timelineContext)
+    )
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
-    statuses.length > 0
+    restored?.state.hasMore ?? statuses.length > 0
   )
   const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
   const lastStatusIdRef = useRef<string | null>(
-    statuses.length > 0 ? statuses[statuses.length - 1].id : null
+    restored
+      ? restored.feeds.main.cursor
+      : statuses.length > 0
+        ? statuses[statuses.length - 1].id
+        : null
   )
+  useKeepListPlace({
+    ...place,
+    getContent: () => ({
+      feeds: {
+        main: { statuses: currentStatuses, cursor: lastStatusIdRef.current }
+      },
+      state: {
+        hasMore: hasMoreStatuses,
+        timelineContext: currentTimelineContext
+      }
+    })
+  })
 
   const onPostDeleted = useCallback((status: Status) => {
     setCurrentStatuses((previousStatuses) =>

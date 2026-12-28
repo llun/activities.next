@@ -14,6 +14,10 @@ import {
   updateMatchingStatus,
   withBookmarkChange
 } from '@/lib/components/posts/statusArray'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -44,15 +48,28 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
   isMediaUploadEnabled,
   postLineLimit
 }) => {
-  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
+  const place = { listKey: 'liked', viewerId: currentActor.id }
+  const restored = useRestoredListPlace<{ hasMore: boolean }>(
+    place.listKey,
+    place.viewerId
+  )
+  // A post unliked on its own page is not a liked post any more.
+  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
+    () =>
+      restored?.feeds.main.statuses.filter(
+        (status) => getOriginalStatus(status).isActorLiked
+      ) ?? statuses
+  )
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
-    Boolean(initialNextMaxFavouriteId)
+    restored?.state.hasMore ?? Boolean(initialNextMaxFavouriteId)
   )
   const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
-  const lastFavouriteIdRef = useRef<string | null>(initialNextMaxFavouriteId)
+  const lastFavouriteIdRef = useRef<string | null>(
+    restored ? restored.feeds.main.cursor : initialNextMaxFavouriteId
+  )
 
   const onPostDeleted = useCallback((status: Status) => {
     setCurrentStatuses((previousStatuses) =>
@@ -77,6 +94,22 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
   const [unlikedIds, setUnlikedIds] = useState<ReadonlySet<string>>(
     () => new Set()
   )
+
+  // Undo rows last until the page is left, so they are not kept.
+  useKeepListPlace({
+    ...place,
+    getContent: () => ({
+      feeds: {
+        main: {
+          statuses: currentStatuses.filter(
+            (status) => !unlikedIds.has(getOriginalStatus(status).id)
+          ),
+          cursor: lastFavouriteIdRef.current
+        }
+      },
+      state: { hasMore: hasMoreStatuses }
+    })
+  })
 
   const onLikeChanged = useCallback(
     (status: StatusNote | StatusPoll, isLiked: boolean) => {

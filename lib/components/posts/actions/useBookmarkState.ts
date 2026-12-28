@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react'
 
 import { bookmarkStatus, undoBookmarkStatus } from '@/lib/client'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import { useDismissingError } from '@/lib/components/posts/actions/actionButtonShared'
+import { withBookmarkChange } from '@/lib/components/posts/statusArray'
 import type { StatusNote, StatusPoll } from '@/lib/types/domain/status'
 
 export interface BookmarkState {
@@ -81,6 +83,9 @@ export const useBookmarkState = ({
         return
       }
 
+      updateListPlaces(status.id, (target) =>
+        withBookmarkChange(target, nextIsBookmarked)
+      )
       setIsBookmarked(nextIsBookmarked)
       onBookmarkChanged?.(status, nextIsBookmarked)
     } catch {

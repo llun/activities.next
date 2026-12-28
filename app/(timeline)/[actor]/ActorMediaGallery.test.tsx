@@ -2,16 +2,24 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
+import { getActorMedia } from '@/lib/client'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   PostModerationContext,
   type PostModerationContextValue
 } from '@/lib/components/preferences/PostModerationContext'
+import {
+  installFakeNavigation,
+  uninstallFakeNavigation
+} from '@/lib/testing/fakeNavigation'
 import { Attachment } from '@/lib/types/domain/attachment'
 import { DEFAULT_BLUESKY_LABEL_PREFS } from '@/lib/utils/blueskyLabels'
 
 import { ActorMediaGallery } from './ActorMediaGallery'
+
+vi.mock('@/lib/client', () => ({ getActorMedia: vi.fn() }))
 
 const moderationValue = (
   overrides: Partial<PostModerationContextValue> = {}
@@ -568,5 +576,43 @@ describe('ActorMediaGallery', () => {
         screen.queryByRole('button', { name: 'Open media: Warned photo' })
       ).not.toBeInTheDocument()
     })
+  })
+
+  it('shows the media it had loaded on Back', async () => {
+    const media = (start: number, count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        buildAttachment({ id: `a-${start + index}`, createdAt: start + index })
+      )
+    forgetListPlaces()
+    window.scrollTo = vi.fn()
+    const navigation = installFakeNavigation('/@llun?tab=media')
+    vi.mocked(getActorMedia).mockResolvedValueOnce(media(25, 5))
+    const first = media(0, 25)
+    const gallery = () =>
+      render(
+        <ActorMediaGallery
+          actorId="https://activities.local/users/llun"
+          initialAttachments={first}
+        />
+      )
+    const { unmount } = gallery()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(
+      await screen.findByRole('button', { name: 'Open media 30' })
+    ).toBeInTheDocument()
+
+    act(() => {
+      navigation.push('/post')
+      unmount()
+    })
+    act(() => navigation.go(-1))
+    gallery()
+    expect(
+      screen.getByRole('button', { name: 'Open media 30' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Load more' })
+    ).not.toBeInTheDocument()
+    uninstallFakeNavigation()
   })
 })

@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import { likeStatus, undoLikeStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
 import { announceLikeChanged } from '@/lib/client/likeEvents'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   ACTION_BUTTON_CLASS,
   ActionButtonError,
@@ -147,6 +148,10 @@ export const LikeButton: FC<LikeButtonProps> = ({
     // the post for an Undo row on an unlike, even one already taken back.
     if (answer !== null && answer !== request.known) {
       const isLiked = answer
+      updateListPlaces(status.id, (target) => ({
+        ...target,
+        ...withLike(target, isLiked)
+      }))
       // Rendered before the error below, which new props would clear.
       flushSync(() => {
         onLikeChanged?.(status, isLiked)

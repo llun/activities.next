@@ -8,6 +8,7 @@ import type { Rule as MastodonRule } from '@/lib/types/mastodon/rule'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import { throwApiError } from './http'
+import { forgetListPlaces } from './listPlaceChanges'
 
 export type ReportCategory = 'spam' | 'legal' | 'violation' | 'other'
 
@@ -176,6 +177,7 @@ export const updateFollowPreferences = async ({
   if (response.status !== 200) {
     await throwApiError(response, 'Could not change this follow.')
   }
+  if (reblogs !== undefined) forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -511,6 +513,7 @@ export const block = async ({
     }
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -525,6 +528,7 @@ export const unblock = async ({
     }
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -600,6 +604,7 @@ export const mute = async ({
     body: JSON.stringify(notifications === undefined ? {} : { notifications })
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -614,6 +619,7 @@ export const unmute = async ({
     }
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
