@@ -2,25 +2,23 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
-import { MediasModal } from './lazy-medias-modal'
+import { PhotoPage } from './lazy-medias-modal.testUtils'
 
-// The App Router's `next/dynamic` (React.lazy based), which rethrows a failed
-// import as a render error; vitest otherwise resolves the Pages Router one.
-vi.mock('next/dynamic', async () => ({
-  default: (await import('next/dist/shared/lib/app-dynamic')).default
-}))
+const chunk = vi.hoisted(() => ({ fails: true }))
 
 vi.mock('./medias-modal', () => ({
-  get MediasModal(): never {
-    throw new Error('Loading chunk failed')
+  get MediasModal() {
+    if (chunk.fails) throw new Error('Loading chunk failed')
+    return ({ medias }: { medias: unknown[] | null }) =>
+      medias ? <div role="dialog" aria-label="Media viewer" /> : null
   }
 }))
 
-describe('lazy MediasModal when its chunk fails to load', () => {
+describe('lazy MediasModal when its code cannot load', () => {
   beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    chunk.fails = true
     vi.stubGlobal('requestIdleCallback', () => 1)
     vi.stubGlobal('cancelIdleCallback', vi.fn())
   })
@@ -28,21 +26,42 @@ describe('lazy MediasModal when its chunk fails to load', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
-    vi.restoreAllMocks()
   })
 
-  it('says so on screen, wherever the photo was, and keeps the page', async () => {
-    render(
-      <>
-        <p>The feed</p>
-        <MediasModal medias={[]} initialSelection={0} onClosed={vi.fn()} />
-      </>
-    )
+  const press = () => {
+    const button = screen.getByRole('button', { name: 'Open photo 1' })
+    button.focus()
+    fireEvent.click(button)
+    return button
+  }
+
+  it('says so on screen, wherever the photo was, and can be closed', async () => {
+    render(<PhotoPage />)
+    const button = press()
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent("Couldn't load")
     expect(alert).toHaveClass('fixed')
-    expect(screen.getByText('The feed')).toBeInTheDocument()
     expect(document.body.style.overflow).toBe('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(button).toHaveFocus()
+  })
+
+  it('tries again at the next press, with or without closing the message', async () => {
+    render(<PhotoPage />)
+    press()
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    press()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    chunk.fails = false
+    press()
+    expect(
+      await screen.findByRole('dialog', { name: 'Media viewer' })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
