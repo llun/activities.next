@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactNode } from 'react'
 
 import { votePoll } from '@/lib/client'
+import { preloadMediasModal } from '@/lib/components/medias-modal/lazy-medias-modal'
 import {
   pollStatusCurrentTime,
   pollStatusFixture
@@ -126,9 +127,11 @@ vi.mock('@/lib/components/medias-modal/medias-modal', () => ({
 const mockVotePoll = vi.mocked(votePoll)
 const mockGetStatusDetailPathClient = vi.mocked(getStatusDetailPathClient)
 
-// The inline composer is loaded lazily; preload it so it renders synchronously.
+// The inline composer and the photo viewer are loaded lazily; preload them so
+// they render synchronously.
 beforeAll(async () => {
   await preloadInlineStatusComposer()
+  await preloadMediasModal()
 })
 
 describe('Posts', () => {

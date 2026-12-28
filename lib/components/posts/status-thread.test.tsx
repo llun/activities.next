@@ -23,6 +23,7 @@ import {
 } from 'vitest'
 
 import { createNote, deleteStatus, updateNote } from '@/lib/client'
+import { preloadMediasModal } from '@/lib/components/medias-modal/lazy-medias-modal'
 import {
   BASE_TIME,
   createMockNote,
@@ -94,9 +95,11 @@ const mockCreateNote = vi.mocked(createNote)
 const mockDeleteStatus = vi.mocked(deleteStatus)
 const mockUpdateNote = vi.mocked(updateNote)
 
-// The inline composer is loaded lazily; preload it so it renders synchronously.
+// The inline composer and the photo viewer are loaded lazily; preload them so
+// they render synchronously.
 beforeAll(async () => {
   await preloadInlineStatusComposer()
+  await preloadMediasModal()
 })
 
 describe('StatusThread', () => {

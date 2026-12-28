@@ -2,7 +2,7 @@
 
 import { FC, useMemo, useState } from 'react'
 
-import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
+import { MediasModal } from '@/lib/components/medias-modal/lazy-medias-modal'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { cn } from '@/lib/utils'
 
