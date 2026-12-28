@@ -69,6 +69,7 @@ describe('ActivityPubVerifySenderGuard', () => {
     harness = setupRecordingTracer()
     vi.clearAllMocks()
     mockCanFederateWithDomain.mockResolvedValue(true)
+    mockGetActorFromId.mockResolvedValue(null)
     mockClearDeliveryFailuresForDomain.mockResolvedValue(undefined)
     mockGetSenderPublicKey.mockResolvedValue('public-key')
     mockGetSenderPublicKeyDetails.mockResolvedValue({
@@ -226,6 +227,88 @@ describe('ActivityPubVerifySenderGuard', () => {
     expect(mockCanFederateWithDomain).not.toHaveBeenCalled()
     expect(mockGetSenderPublicKeyDetails).not.toHaveBeenCalled()
     expect(mockVerify).not.toHaveBeenCalled()
+  })
+
+  it('warns when a header the sender signed did not arrive', async () => {
+    const warn = vi.spyOn(logger, 'warn')
+    const handler = vi.fn()
+    const guard = ActivityPubVerifySenderGuard(handler)
+    const signatureHeaders =
+      '(request-target) host date digest collection-synchronization'
+    const bodyText = JSON.stringify({
+      actor: 'https://remote.test/users/alice',
+      type: 'Create'
+    })
+
+    const refused = await guard(
+      createSignedRawPostRequest({ bodyText, signatureHeaders }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(refused.status).toBe(401)
+    expect(handler).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        missingHeaders: ['collection-synchronization']
+      })
+    )
+
+    handler.mockResolvedValue(Response.json({ ok: true }))
+    const complete = createSignedRawPostRequest({ bodyText, signatureHeaders })
+    complete.headers.set('collection-synchronization', 'digest="00"')
+    const accepted = await guard(complete, { params: Promise.resolve({}) })
+    expect(accepted.status).toBe(200)
+    warn.mockRestore()
+  })
+
+  it.each([
+    {
+      description: 'answers 202 to the deletion of an actor never seen',
+      object: 'https://remote.test/users/alice',
+      federatable: true,
+      status: 202
+    },
+    {
+      description: 'answers 403 to a blocked domain',
+      object: 'https://remote.test/users/alice/statuses/1',
+      federatable: false,
+      status: 403
+    }
+  ])(
+    'still $description when a signed header did not arrive',
+    async ({ object, federatable, status }) => {
+      mockCanFederateWithDomain.mockResolvedValue(federatable)
+
+      const response = await ActivityPubVerifySenderGuard(vi.fn())(
+        createSignedRawPostRequest({
+          bodyText: JSON.stringify({
+            actor: 'https://remote.test/users/alice',
+            type: 'Delete',
+            object
+          }),
+          signatureHeaders:
+            '(request-target) host date digest collection-synchronization'
+        }),
+        { params: Promise.resolve({}) }
+      )
+
+      expect(response.status).toBe(status)
+    }
+  )
+
+  it('answers 401 when a signed header name is not a valid one', async () => {
+    const response = await ActivityPubVerifySenderGuard(vi.fn())(
+      createSignedRawPostRequest({
+        bodyText: JSON.stringify({
+          actor: 'https://remote.test/users/alice',
+          type: 'Create'
+        }),
+        signatureHeaders: '(request-target) host date digest x@y'
+      }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(response.status).toBe(401)
   })
 
   it('rejects POST requests without a digest header', async () => {

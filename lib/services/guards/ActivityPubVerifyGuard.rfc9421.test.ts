@@ -429,8 +429,8 @@ describe('ActivityPubVerifySenderGuard', () => {
       {
         description: 'a covered Content-Digest header that is missing',
         request: () => createRfc9421PostRequest({ contentDigest: null }),
-        expectedReason: 'digest_mismatch',
-        expectedAttributes: {}
+        expectedReason: 'signed_header_missing',
+        expectedAttributes: { 'inbox.missing_headers': ['content-digest'] }
       },
       {
         description: 'a signature without a created parameter',

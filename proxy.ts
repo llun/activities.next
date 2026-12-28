@@ -190,6 +190,15 @@ const isNonCanonicalXrpcPath = (pathname: string): boolean => {
   )
 }
 
+const isDecodablePath = (pathname: string): boolean => {
+  try {
+    decodeURIComponent(pathname)
+    return true
+  } catch {
+    return false
+  }
+}
+
 // The request headers every forwarded branch carries: the client-sent
 // `x-activities-local-handle-*` pair is deleted on EVERY request the proxy
 // runs on, so a value the client set itself never reaches the [actor] layout
@@ -372,6 +381,16 @@ export async function proxy(request: NextRequest) {
   if (isNonCanonicalXrpcPath(pathname)) {
     return withSecurityHeaders(
       new NextResponse(null, { status: 404 }),
+      request,
+      null
+    )
+  }
+
+  // An address that is not valid UTF-8 (`/%C0`) makes the page router throw,
+  // and that answers 500.
+  if (!isDecodablePath(pathname)) {
+    return withSecurityHeaders(
+      new NextResponse(null, { status: 400 }),
       request,
       null
     )

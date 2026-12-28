@@ -699,6 +699,48 @@ describe('getMastodonStatus', () => {
       expect(mastodonStatus?.pleroma?.emoji_reactions).toEqual([])
     })
 
+    it('counts accepted quotes, with one query for a whole page', async () => {
+      const quoted = (await database.getStatus({
+        statusId: `${ACTOR1_ID}/statuses/post-1`
+      })) as Status
+      const other = (await database.getStatus({
+        statusId: reactedStatusId
+      })) as Status
+      for (const [name, state, to] of [
+        ['accepted', 'accepted', ACTIVITY_STREAM_PUBLIC],
+        ['pending', 'pending', ACTIVITY_STREAM_PUBLIC],
+        ['followers-only', 'accepted', `${ACTOR2_ID}/followers`],
+        ['direct', 'accepted', ACTOR1_ID]
+      ] as const) {
+        const statusId = `${ACTOR2_ID}/statuses/quotes-count-${name}`
+        await database.createNote({
+          id: statusId,
+          url: statusId,
+          actorId: ACTOR2_ID,
+          text: name,
+          to: [to],
+          cc: []
+        })
+        await database.createStatusQuote({
+          statusId,
+          quotedStatusId: quoted.id,
+          state
+        })
+      }
+
+      // The same number for a visitor, the quoted author and the quoting one.
+      for (const viewer of [undefined, ACTOR1_ID, ACTOR2_ID]) {
+        expect(
+          (await getMastodonStatus(database, quoted, viewer))?.quotes_count
+        ).toBe(1)
+      }
+
+      const getStatusQuotesCounts = vi.spyOn(database, 'getStatusQuotesCounts')
+      const page = await getMastodonStatuses(database, [quoted, other])
+      expect(page.map((item) => item.quotes_count)).toEqual([1, 0])
+      expect(getStatusQuotesCounts).toHaveBeenCalledTimes(1)
+    })
+
     it('resolves the whole page with one grouped rollup query', async () => {
       const firstStatus = (await database.getStatus({
         statusId: reactedStatusId

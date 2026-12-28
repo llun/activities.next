@@ -66,6 +66,16 @@ describe('FollowAction', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it('asks for no relationship when not logged in', () => {
+    render(
+      <FollowAction
+        targetActorId="https://example.test/users/target"
+        isLoggedIn={false}
+      />
+    )
+    expect(getFollowStatusMock).not.toHaveBeenCalled()
+  })
+
   it('initializes as not following from initialRelationship and does not fetch on mount', () => {
     render(
       <FollowAction

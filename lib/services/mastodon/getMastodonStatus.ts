@@ -60,6 +60,7 @@ type QuotedStatusCache = Map<string, Status | null>
 type StatusMetricsCache = {
   reblogs: Map<string, number>
   replies: Map<string, number>
+  quotes: Map<string, number>
 }
 type PollVoteState = {
   voted: boolean
@@ -500,6 +501,20 @@ const getStatusRepliesCount = async (
   return database.getStatusRepliesCount({ statusId })
 }
 
+const getStatusQuotesCount = async (
+  database: Database,
+  statusId: string,
+  options?: GetMastodonStatusOptions
+) => {
+  const quotesCache = options?.statusMetricsCache?.quotes
+  if (quotesCache?.has(statusId)) return quotesCache.get(statusId) ?? 0
+
+  const counts = await database.getStatusQuotesCounts({
+    statusIds: [statusId]
+  })
+  return counts[statusId] ?? 0
+}
+
 const EMPTY_REACTIONS: StatusReactionRollup[] = []
 
 // Reads the page-wide rollups the batch path prefetched, and falls back to a
@@ -617,6 +632,7 @@ export const getMastodonStatus = async (
     url: status.id,
 
     replies_count: 0,
+    quotes_count: 0,
     reblogs_count: reblogsCount,
     favourites_count: 0,
     // An Announce wrapper carries no reactions of its own; the boosted status
@@ -825,6 +841,7 @@ export const getMastodonStatus = async (
       : null,
 
     replies_count: repliesCount,
+    quotes_count: await getStatusQuotesCount(database, status.id, options),
 
     favourites_count: status.totalLikes || 0,
     favourited: status.isActorLiked ?? false,
@@ -981,6 +998,7 @@ export const getMastodonStatuses = async (
     accounts,
     reblogCounts,
     replyCounts,
+    quoteCounts,
     replyStatuses,
     quotedStatuses,
     viewerActor,
@@ -998,6 +1016,10 @@ export const getMastodonStatuses = async (
     }),
     database.getStatusRepliesCounts({
       statusIds: requestedMetricStatusIds
+    }),
+    // The quoted statuses embedded in the page carry the count too.
+    database.getStatusQuotesCounts({
+      statusIds: [...requestedMetricStatusIds, ...requestedQuoteStatusIds]
     }),
     requestedReplyStatusIds.length > 0
       ? database.getStatusesByIds({
@@ -1152,6 +1174,11 @@ export const getMastodonStatuses = async (
           statusId,
           replyCounts[statusId] ?? 0
         ])
+      ),
+      quotes: new Map(
+        [...requestedMetricStatusIds, ...requestedQuoteStatusIds].map(
+          (statusId) => [statusId, quoteCounts[statusId] ?? 0]
+        )
       )
     },
     replyStatusCache: new Map(

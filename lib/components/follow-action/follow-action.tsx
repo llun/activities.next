@@ -103,10 +103,11 @@ export const FollowAction: FC<FollowActionProps> = ({
   }, [offline, onError, onOfflineCleared])
 
   useEffect(() => {
-    if (initialRelationship === undefined) {
+    // Signed out there is no relationship to ask for.
+    if (isLoggedIn && initialRelationship === undefined) {
       getFollowStatus({ targetActorId }).then(setFollowingStatus)
     }
-  }, [targetActorId, initialRelationship])
+  }, [isLoggedIn, targetActorId, initialRelationship])
 
   const showError = (message: string | null) => {
     if (onError) onError(message)

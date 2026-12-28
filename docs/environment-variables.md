@@ -663,6 +663,15 @@ reacts with this server's own custom emoji. A **wildcard** trusted host
 can be believed on preview deployments, and it does not claim every subdomain
 under it as this server.
 
+**A CDN or reverse proxy in front of this server must forward every request
+header** on `/inbox`, `/users/*/inbox` and
+`/users/*/followers_synchronization`, not a fixed list. Other servers choose
+which headers they sign (Mastodon signs `Collection-Synchronization` on
+followers-only posts, and RFC 9421 senders need `Signature-Input` and
+`Content-Digest`), so a dropped one makes the app answer 401 and the post is
+lost. It logs `Refused a signed request` with the missing header names, except
+for a dropped `Signature-Input`, which leaves nothing to tell what was signed.
+
 **The federation-policy exemption** is the served domains plus every
 `federation.allowActorDomains` entry (`ACTIVITIES_ALLOW_ACTOR_DOMAINS`, or the
 admin setting when that is unset), its `*.example.com` wildcards included —

@@ -6,11 +6,14 @@ import type {
   GetStatusQuoteByAuthorizationUriParams,
   GetStatusQuoteByQuoteRequestIdParams,
   GetStatusQuoteParams,
+  GetStatusQuotesCountsParams,
   StatusQuoteRecord,
   UpdateStatusQuoteStateParams
 } from '@/lib/database/domains/statusQuote/types'
 import { type Db, inTransaction } from '@/lib/database/kysely'
+import { selectInChunks } from '@/lib/database/kysely/inList'
 import { pastKeyset } from '@/lib/database/kysely/keyset'
+import { PUBLIC_ACTIVITY_RECIPIENTS } from '@/lib/database/kysely/visibility/potentiallyReadable'
 import { QuoteState } from '@/lib/types/domain/status'
 
 type StatusQuoteRow = {
@@ -217,6 +220,44 @@ export const getQuotingStatusIds = async (
   return rows.map((row) => row.statusId)
 }
 
+// The API's quotes_count: quotes the quoted author let through, from public and
+// unlisted statuses only (as `selectPubliclyAddressedStatusIds` tells them), so
+// that the number never gives away a followers-only or direct one.
+export const getStatusQuotesCounts = async (
+  db: Db,
+  { statusIds }: GetStatusQuotesCountsParams
+): Promise<Record<string, number>> => {
+  const uniqueStatusIds = [...new Set(statusIds)]
+  if (uniqueStatusIds.length === 0) return {}
+
+  const rows = await selectInChunks(
+    db,
+    uniqueStatusIds,
+    (chunk) =>
+      db
+        .selectFrom('status_quotes')
+        .where('quotedStatusId', 'in', chunk)
+        .where('state', '=', 'accepted')
+        .where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('recipients')
+              .select('recipients.id')
+              .whereRef('recipients.statusId', '=', 'status_quotes.statusId')
+              .where('recipients.actorId', 'in', PUBLIC_ACTIVITY_RECIPIENTS)
+          )
+        )
+        .groupBy('quotedStatusId')
+        .select('quotedStatusId')
+        .select((eb) => eb.fn.countAll().as('count'))
+        .execute(),
+    1 + PUBLIC_ACTIVITY_RECIPIENTS.length
+  )
+  return Object.fromEntries(
+    rows.map((row) => [row.quotedStatusId, Number(row.count)])
+  )
+}
+
 // The facade getSQLDatabase binds with bindDb().
 export const statusQuoteQueries = {
   createStatusQuote,
@@ -224,5 +265,6 @@ export const statusQuoteQueries = {
   getStatusQuoteByQuoteRequestId,
   getStatusQuoteByAuthorizationUri,
   updateStatusQuoteState,
-  getQuotingStatusIds
+  getQuotingStatusIds,
+  getStatusQuotesCounts
 }
