@@ -14,6 +14,8 @@ import { useState } from 'react'
 import { deleteUnpostedMedia, updateNote } from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import { ApiRequestError } from '@/lib/client/http'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
+import { readListPlace, saveListPlace } from '@/lib/components/posts/listPlaces'
 import { createDeferred } from '@/lib/testing/deferred'
 
 import { PostBox } from './post-box'
@@ -82,7 +84,7 @@ describe('PostBox media details', () => {
       content: '',
       spoilerText: '',
       mediaAttachments: [],
-      status: { id: 'status-1', text: 'hello', createdAt: 1, reply: '' }
+      status: { id: 'status-1', text: 'edited', createdAt: 1, reply: '' }
     } as never)
     getMediaMock.mockImplementation(async (id) => mediaEntity(id, 'old alt'))
     const editStatus = {
@@ -124,6 +126,14 @@ describe('PostBox media details', () => {
       ],
       tags: []
     } as never
+    // A list the author left for this post, kept for Back.
+    forgetListPlaces()
+    saveListPlace('entry', 'list', {
+      viewerId: profile.id,
+      feeds: { main: { statuses: [editStatus], cursor: null } },
+      state: null,
+      scroll: { scrollY: 0, anchors: [] }
+    })
     render(
       <PostBox
         host="activities.local"
@@ -160,6 +170,11 @@ describe('PostBox media details', () => {
           mediaAttributes: [{ id: 'media-1', description: 'new alt' }]
         })
       )
+    )
+    await waitFor(() =>
+      expect(
+        readListPlace('entry', 'list', profile.id)?.feeds.main.statuses
+      ).toMatchObject([{ id: 'status-1', text: 'edited' }])
     )
   })
 

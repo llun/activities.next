@@ -28,6 +28,8 @@ import {
   updateStatusInteractionPolicy,
   updateStatusVisibility
 } from '@/lib/client'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
+import { readListPlace, saveListPlace } from '@/lib/components/posts/listPlaces'
 import { TranslationProvider } from '@/lib/components/posts/translation-context'
 import { ActorProfile } from '@/lib/types/domain/actor'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
@@ -168,6 +170,32 @@ const openSubmenu = async (name: string) => {
     expect(submenu).not.toBe(menu)
     return submenu
   })
+}
+
+// Picks `choice` twice: the first save fails, the second goes through.
+const expectKeptListsDropped = async (
+  status: StatusNote,
+  submenuName: string,
+  choice: string
+) => {
+  forgetListPlaces()
+  saveListPlace('entry', 'list', {
+    viewerId: null,
+    feeds: {},
+    state: null,
+    scroll: { scrollY: 0, anchors: [] }
+  })
+  render(<PostMenu status={status} isOwner canEdit={false} />)
+  for (const isKept of [true, false]) {
+    const submenu = await openSubmenu(submenuName)
+    await act(async () => {
+      fireEvent.click(within(submenu).getByRole('menuitem', { name: choice }))
+    })
+    await waitFor(() =>
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    )
+    expect(readListPlace('entry', 'list', null) !== null).toBe(isKept)
+  }
 }
 
 // Radix measures a radio's hidden form input with a ResizeObserver, which jsdom
@@ -976,6 +1004,17 @@ describe('PostMenu', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       })
 
+      it('drops the lists kept for Back once it is saved', async () => {
+        ;(updateStatusVisibility as jest.Mock)
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true)
+        await expectKeptListsDropped(
+          publicOwnStatus,
+          'Change visibility',
+          'Followers'
+        )
+      })
+
       it('does not call the API when the current visibility is chosen again', async () => {
         render(<PostMenu status={publicOwnStatus} isOwner canEdit={false} />)
 
@@ -1061,6 +1100,17 @@ describe('PostMenu', () => {
           statusId: ownStatus.id,
           quoteApprovalPolicy: 'nobody'
         })
+      })
+
+      it('drops the lists kept for Back once it is saved', async () => {
+        ;(updateStatusInteractionPolicy as jest.Mock)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({})
+        await expectKeptListsDropped(
+          publicOwnStatus,
+          'Change who can quote',
+          'No one'
+        )
       })
 
       it('shows an inline error when saving the quote policy fails', async () => {

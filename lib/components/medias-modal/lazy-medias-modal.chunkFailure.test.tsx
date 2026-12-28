@@ -28,8 +28,8 @@ describe('lazy MediasModal when its code cannot load', () => {
     vi.unstubAllGlobals()
   })
 
-  const press = () => {
-    const button = screen.getByRole('button', { name: 'Open photo 1' })
+  const press = (name = 'Open photo 1') => {
+    const button = screen.getByRole('button', { name })
     button.focus()
     fireEvent.click(button)
     return button
@@ -47,6 +47,16 @@ describe('lazy MediasModal when its code cannot load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(button).toHaveFocus()
+  })
+
+  it('hands focus back to the photo pressed last', async () => {
+    render(<PhotoPage />)
+    press()
+    const second = press('Open photo 2')
+    await screen.findByRole('alert')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(second).toHaveFocus()
   })
 
   it('tries again at the next press, with or without closing the message', async () => {

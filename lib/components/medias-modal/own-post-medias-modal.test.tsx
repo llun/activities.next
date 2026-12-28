@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
+import { galleryEditDetailsDialog } from '@/lib/components/gallery/lazyGalleryEditDetailsDialog'
 import type { GalleryItemEntity } from '@/lib/services/gallery/galleryEntities'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { urlToId } from '@/lib/utils/urlToId'
@@ -62,7 +63,7 @@ vi.mock('@/lib/components/gallery/GalleryEditDetailsDialog', () => ({
 // tests, so the viewer renders synchronously.
 beforeAll(async () => {
   await preloadMediasModal()
-  await import('@/lib/components/gallery/GalleryEditDetailsDialog')
+  await galleryEditDetailsDialog.preload()
 })
 
 const attachment = (

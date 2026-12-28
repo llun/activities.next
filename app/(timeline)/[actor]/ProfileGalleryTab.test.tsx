@@ -18,6 +18,7 @@ import {
   getGalleryMap,
   getGallerySubjects
 } from '@/lib/client'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import { SEARCH_DEBOUNCE_MS } from '@/lib/components/debounced-search-input'
 import { buildAlbumCard } from '@/lib/components/gallery/__fixtures__/galleryAlbums'
 import {
@@ -26,6 +27,10 @@ import {
 } from '@/lib/components/gallery/__fixtures__/galleryItems'
 import type { GalleryMediaQuery } from '@/lib/components/gallery/galleryMediaQuery'
 import type { GalleryMapResponse } from '@/lib/services/gallery/galleryEntities'
+import {
+  installFakeNavigation,
+  uninstallFakeNavigation
+} from '@/lib/testing/fakeNavigation'
 import type { Attachment } from '@/lib/types/domain/attachment'
 
 import { ProfileGalleryTab } from './ProfileGalleryTab'
@@ -475,6 +480,26 @@ describe('ProfileGalleryTab', () => {
         screen.queryByRole('navigation', { name: 'Gallery views' })
       ).toBeNull()
     })
+  })
+
+  it('opens the view it had on Back from a photo’s post', async () => {
+    getGalleryMapMock.mockResolvedValue(mapResponse)
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/@llun@llun.test?tab=gallery')
+    const { unmount } = renderTab()
+    await openSubview('Map')
+    fireEvent.click(await screen.findByRole('button', { name: 'point 11' }))
+    act(() => {
+      navigation.push('/@llun@llun.test/status-11')
+      unmount()
+    })
+    act(() => navigation.go(-1))
+    renderTab()
+    expect(
+      await screen.findByRole('button', { name: 'point 11' })
+    ).toBeInTheDocument()
+    uninstallFakeNavigation()
   })
 
   it('returns null when subviews is empty', () => {

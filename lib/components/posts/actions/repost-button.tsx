@@ -3,6 +3,7 @@ import { FC, useEffect, useState } from 'react'
 
 import { repostStatus, undoRepostStatus } from '@/lib/client'
 import { ApiRequestError } from '@/lib/client/http'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   ACTION_BUTTON_CLASS,
   ActionButtonError,
@@ -66,6 +67,17 @@ export const RepostButton: FC<RepostButtonProps> = ({
     repostCount > 0
       ? `${baseLabel}, ${repostCount} ${repostCount === 1 ? 'repost' : 'reposts'}`
       : baseLabel
+  const updateKeptLists = (announceId: string | null) =>
+    updateListPlaces(mainStatus.id, (target) => ({
+      ...target,
+      actorAnnounceStatusId: announceId,
+      totalShares: Math.max(
+        0,
+        (target.totalShares ?? 0) +
+          (announceId !== null ? 1 : 0) -
+          (target.actorAnnounceStatusId !== null ? 1 : 0)
+      )
+    }))
   const failureMessage = 'Failed to repost. Please try again.'
   const undoFailureMessage = 'Failed to undo repost. Please try again.'
 
@@ -98,6 +110,9 @@ export const RepostButton: FC<RepostButtonProps> = ({
               try {
                 if (await undoRepostStatus({ statusId: repostedStatusId })) {
                   setRepostedStatusId(null)
+                  // The viewer's own repost has a row on their profile.
+                  updateListPlaces(repostedStatusId, null)
+                  updateKeptLists(null)
                 } else {
                   setError(undoFailureMessage)
                 }
@@ -118,6 +133,7 @@ export const RepostButton: FC<RepostButtonProps> = ({
               const repostedStatus = await repostStatus({ statusId: status.id })
               if (repostedStatus) {
                 setRepostedStatusId(repostedStatus.statusId)
+                updateKeptLists(repostedStatus.statusId)
               } else {
                 setError(failureMessage)
               }

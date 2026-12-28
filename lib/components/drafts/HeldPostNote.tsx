@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 
-import { SAVED_NOTE_MS } from '@/lib/components/drafts/SavedToDraftsNote'
+import { SAVED_NOTE_MS } from '@/lib/components/drafts/PlainDraftsNote'
 import { TOAST_ACTION_CLASS, Toast } from '@/lib/components/surface/Toast'
 import type { HeldPost } from '@/lib/types/mastodon/heldPost'
 

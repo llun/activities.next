@@ -8,6 +8,7 @@ import type { Rule as MastodonRule } from '@/lib/types/mastodon/rule'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
 
 import { throwApiError } from './http'
+import { forgetListPlaces } from './listPlaceChanges'
 
 export type ReportCategory = 'spam' | 'legal' | 'violation' | 'other'
 
@@ -143,6 +144,7 @@ export const follow = async ({ targetActorId }: FollowParams) => {
   if (response.status !== 200) {
     await throwApiError(response, 'Could not follow this account.')
   }
+  // The lists kept for Back stay: a follow only adds posts they may show.
   return true
 }
 
@@ -176,6 +178,7 @@ export const updateFollowPreferences = async ({
   if (response.status !== 200) {
     await throwApiError(response, 'Could not change this follow.')
   }
+  if (reblogs !== undefined) forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -195,6 +198,7 @@ export const unfollow = async ({ targetActorId }: FollowParams) => {
   if (response.status !== 200) {
     await throwApiError(response, 'Could not unfollow this account.')
   }
+  forgetListPlaces()
   return true
 }
 
@@ -242,6 +246,8 @@ export const switchActor = async ({ actorId }: SwitchActorParams) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ actorId })
   })
+  // Not every switch loads a new document (`/auth/select-actor`).
+  if (response.ok) forgetListPlaces()
   return response.ok
 }
 
@@ -511,6 +517,7 @@ export const block = async ({
     }
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -525,6 +532,7 @@ export const unblock = async ({
     }
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -600,6 +608,7 @@ export const mute = async ({
     body: JSON.stringify(notifications === undefined ? {} : { notifications })
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -614,6 +623,7 @@ export const unmute = async ({
     }
   })
   if (response.status !== 200) return null
+  forgetListPlaces()
   return (await response.json()) as MastodonRelationship
 }
 
@@ -717,7 +727,10 @@ export const getActorStatuses = async ({
 
 export interface GetAccountStatusesPageParams {
   actorId: string
-  maxStatusId: string
+  // Absent for the newest page.
+  maxStatusId?: string
+  // Only posts with a processed fitness activity (the profile's Fitness tab).
+  onlyFitness?: boolean
   // A merged profile's network; the route ignores it for any other profile.
   network?: ProfileNetwork
 }
@@ -743,12 +756,14 @@ export interface GetAccountStatusesPageResult {
 export const getAccountStatusesPage = async ({
   actorId,
   maxStatusId,
+  onlyFitness,
   network
 }: GetAccountStatusesPageParams): Promise<GetAccountStatusesPageResult> => {
   const path = `/api/v1/accounts/${toIdPathSegment(actorId)}/statuses`
   const url = new URL(`${window.origin}${path}`)
   url.searchParams.append('format', 'activities_next')
-  url.searchParams.append('max_id', maxStatusId)
+  if (maxStatusId) url.searchParams.append('max_id', maxStatusId)
+  if (onlyFitness) url.searchParams.append('only_fitness', 'true')
   if (network) url.searchParams.append('network', network)
 
   const response = await fetch(url.toString(), {

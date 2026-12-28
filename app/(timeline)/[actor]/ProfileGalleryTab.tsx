@@ -34,6 +34,10 @@ import {
 } from '@/lib/components/gallery/galleryGridClasses'
 import { formatGalleryMapSummary } from '@/lib/components/gallery/galleryTaxonomy'
 import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
+import {
   SectionNavSelect,
   type SectionNavSelectTab
 } from '@/lib/components/section-nav-select'
@@ -64,6 +68,16 @@ interface Props {
   subviews: GallerySubview[]
   isCurrentUser?: boolean
   mapProvider: PublicMapProvider
+  /** The signed-in profile's id, when there is one. */
+  viewerId?: string
+}
+
+/** What the tab keeps for Back: the view, not its photos. */
+interface GalleryTabPlaceState {
+  view: GallerySubview
+  subject: { key: string; label: string } | null
+  category: MediaSubjectCategory | null
+  searchQuery: string
 }
 
 const SUBVIEW_TABS: Record<
@@ -338,22 +352,42 @@ export const ProfileGalleryTab: FC<Props> = ({
   handle,
   subviews: offeredSubviews,
   isCurrentUser = false,
-  mapProvider
+  mapProvider,
+  viewerId
 }) => {
   // An album opens at `/<handle>/albums/<id>`, which needs the handle.
   const subviews = handle
     ? offeredSubviews
     : offeredSubviews.filter((id) => id !== 'albums')
-  const [view, setView] = useState<GallerySubview>(subviews[0] ?? 'subjects')
-  const [subject, setSubject] = useState<{
-    key: string
-    label: string
-  } | null>(null)
-  const [category, setCategory] = useState<MediaSubjectCategory | null>(null)
+  // Back from a photo's post opens the view it was picked in; its photos are
+  // read again.
+  const place = { listKey: `gallery:${actorId}`, viewerId: viewerId ?? null }
+  const restored = useRestoredListPlace<GalleryTabPlaceState>(
+    place.listKey,
+    place.viewerId
+  )
+  const [view, setView] = useState<GallerySubview>(
+    restored?.state.view ?? subviews[0] ?? 'subjects'
+  )
+  const [subject, setSubject] = useState<GalleryTabPlaceState['subject']>(
+    restored?.state.subject ?? null
+  )
+  const [category, setCategory] = useState<MediaSubjectCategory | null>(
+    restored?.state.category ?? null
+  )
   // Local state, not `?q=`: the profile's tabs have no URL of their own, so a
   // search in the address bar could neither reopen this tab nor follow the
   // reader to another one.
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState(
+    restored?.state.searchQuery ?? ''
+  )
+  useKeepListPlace<GalleryTabPlaceState>({
+    ...place,
+    getContent: () => ({
+      feeds: {},
+      state: { view, subject, category, searchQuery }
+    })
+  })
 
   if (subviews.length === 0) {
     return null

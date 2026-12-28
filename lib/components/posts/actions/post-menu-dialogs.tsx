@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { FC, RefObject, useEffect, useState } from 'react'
 
 import { block, deleteStatus, mute } from '@/lib/client'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   BlueskyModerationNote,
   useBlueskyModerationReach
@@ -293,6 +294,7 @@ export const DeleteDialog: FC<DeleteDialogProps> = ({
     // Run success side-effects outside the try so a throwing onPostDeleted
     // callback can't mislabel a delete that already succeeded.
     if (deleted) {
+      updateListPlaces(status.id, null)
       onOpenChange(false)
       onPostDeleted?.(status)
     }

@@ -1,5 +1,7 @@
 import type { ListEntity } from '@/lib/types/mastodon/list'
 
+import { forgetListPlaces } from './listPlaceChanges'
+
 // Lists (https://docs.joinmastodon.org/methods/lists/).
 // The user's curated timelines and their members. Every list call goes through
 // here so components never call fetch() directly. List ids are opaque strings
@@ -62,6 +64,7 @@ export const updateList = async ({
     body: JSON.stringify(listRequestBody(params))
   })
   if (!response.ok) return null
+  forgetListPlaces()
   return (await response.json()) as ListEntity
 }
 
@@ -93,6 +96,7 @@ export const mutateListAccounts = async (
       body: JSON.stringify({ account_ids: accountIds })
     }
   )
+  if (response.ok) forgetListPlaces()
   return response.ok
 }
 

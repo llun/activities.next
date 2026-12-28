@@ -54,6 +54,10 @@ import {
   updateStatusVisibility
 } from '@/lib/client'
 import {
+  forgetListPlaces,
+  updateListPlaces
+} from '@/lib/client/listPlaceChanges'
+import {
   loadLinkedBlueskyAccount,
   useLinkedBlueskyAccount
 } from '@/lib/components/bluesky/blueskyAccountStore'
@@ -64,6 +68,7 @@ import {
 } from '@/lib/components/bookmarks/bookmarkFolderStore'
 import { getActorIdMention } from '@/lib/components/posts/actor'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
+import { withBookmarkChange } from '@/lib/components/posts/statusArray'
 import { useTranslationContext } from '@/lib/components/posts/translation-context'
 import {
   DropdownMenu,
@@ -575,6 +580,7 @@ export const PostMenu: FC<Props> = ({
       setActionError("Couldn't change post visibility. Please try again.")
       return
     }
+    forgetListPlaces()
     if (previous === 'public' && next !== 'public') {
       setCrosspost(null)
       setCrosspostRetryError(null)
@@ -614,7 +620,9 @@ export const PostMenu: FC<Props> = ({
       setActionError(
         "Couldn't change who can quote this post. Please try again."
       )
+      return
     }
+    forgetListPlaces()
   }
 
   // Whether the post ended up in `folderId`. A failure shows the menu's own
@@ -640,6 +648,9 @@ export const PostMenu: FC<Props> = ({
       }
       return false
     }
+    updateListPlaces(status.id, (target) =>
+      withBookmarkChange(target, true, folderId)
+    )
     setOwnBookmarked(true)
     setBookmarkFolderId(folderId)
     onBookmarkFolderChanged?.(status, folderId)

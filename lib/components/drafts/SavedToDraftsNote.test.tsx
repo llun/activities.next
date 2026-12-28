@@ -13,7 +13,8 @@ import {
 } from '@/lib/client/drafts'
 
 import { NotSavedToDraftsNote } from './NotSavedToDraftsNote'
-import { SAVED_NOTE_MS, SavedToDraftsNote } from './SavedToDraftsNote'
+import { SAVED_NOTE_MS } from './PlainDraftsNote'
+import { SavedToDraftsNote } from './SavedToDraftsNote'
 
 vi.mock('@/lib/client/drafts', () => ({
   DraftConflictError: class DraftConflictError extends Error {},

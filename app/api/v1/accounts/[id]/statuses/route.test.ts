@@ -1371,6 +1371,116 @@ describe('GET /api/v1/accounts/[id]/statuses', () => {
     })
   })
 
+  describe('only_fitness', () => {
+    let actorId: string
+    const statusIdFor = (name: string) => `${actorId}/statuses/${name}`
+
+    beforeAll(async () => {
+      actorId = await createLocalActor('fitness')
+      await database.createFollow({
+        actorId: ACTOR2_ID,
+        targetActorId: actorId,
+        status: FollowStatus.enum.Accepted,
+        inbox: `${ACTOR2_ID}/inbox`,
+        sharedInbox: `https://${TEST_DOMAIN}/inbox`
+      })
+      const now = Date.now()
+      const followersUrl = `${actorId}/followers`
+      const posts: Array<[string, string[], 'completed' | 'failed' | null]> = [
+        ['old-run', [ACTIVITY_STREAM_PUBLIC], 'completed'],
+        ['text', [ACTIVITY_STREAM_PUBLIC], null],
+        ['followers-run', [followersUrl], 'completed'],
+        ['private-run', [actorId], 'completed'],
+        ['failed-run', [ACTIVITY_STREAM_PUBLIC], 'failed'],
+        ['new-run', [ACTIVITY_STREAM_PUBLIC], 'completed'],
+        ['newer-text', [ACTIVITY_STREAM_PUBLIC], null]
+      ]
+      for (const [index, [name, to, fitness]] of posts.entries()) {
+        await database.createNote({
+          id: statusIdFor(name),
+          url: statusIdFor(name),
+          actorId,
+          text: name,
+          to,
+          cc: [],
+          createdAt: now + index
+        })
+        if (!fitness) continue
+        const file = await database.createFitnessFile({
+          actorId,
+          statusId: statusIdFor(name),
+          path: `fitness/${name}.fit`,
+          fileName: `${name}.fit`,
+          fileType: 'fit',
+          mimeType: 'application/vnd.ant.fit',
+          bytes: 256
+        })
+        await database.updateFitnessFileProcessingStatus(file!.id, fitness)
+      }
+    })
+
+    const getNames = async (query: string) => {
+      const response = await GET(createRequest(query), {
+        params: Promise.resolve({ id: urlToId(actorId) })
+      })
+      expect(response.status).toBe(200)
+      const data = (await response.json()) as Array<{ uri: string }>
+      return {
+        names: data.map(({ uri }) => uri.split('/').at(-1)),
+        link: response.headers.get('Link') ?? ''
+      }
+    }
+
+    it('gives each viewer the activities the profile shows them', async () => {
+      mockGetServerSession.mockResolvedValue(null)
+      expect((await getNames('?only_fitness=true')).names).toEqual([
+        'new-run',
+        'old-run'
+      ])
+
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor2.email }
+      })
+      expect((await getNames('?only_fitness=true')).names).toEqual([
+        'new-run',
+        'followers-run',
+        'old-run'
+      ])
+
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor3.email }
+      })
+      expect((await getNames('?only_fitness=true')).names).toEqual([
+        'new-run',
+        'old-run'
+      ])
+    })
+
+    it('counts the limit over activities only and pages with it', async () => {
+      mockGetServerSession.mockResolvedValue(null)
+      const first = await getNames('?only_fitness=true&limit=1')
+      expect(first.names).toEqual(['new-run'])
+      expect(first.link).toContain('only_fitness=true')
+      const second = await getNames(
+        `?only_fitness=true&limit=1&max_id=${encodeURIComponent(urlToId(statusIdFor('new-run')))}`
+      )
+      expect(second.names).toEqual(['old-run'])
+    })
+
+    it('never reads the live posts of an account from another server', async () => {
+      mockGetServerSession.mockResolvedValue({
+        user: { email: seedActor1.email }
+      })
+      mockGetRemoteActorStatuses.mockClear()
+      const response = await GET(createRequest('?only_fitness=true'), {
+        params: Promise.resolve({ id: urlToId(EXTERNAL_ACTOR1) })
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual([])
+      expect(mockGetRemoteActorStatuses).not.toHaveBeenCalled()
+    })
+  })
+
   it('preserves compatible filter params in pagination links', async () => {
     const now = Date.now() + 80_000
     const olderStatusId = `${ACTOR4_ID}/statuses/account-link-older`

@@ -26,7 +26,9 @@ import {
   runWhenIdle
 } from '@/lib/components/lazy/createPreloadable'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
+import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
+import { getListPlaceGeneration } from '@/lib/components/posts/listPlaces'
 import { Posts } from '@/lib/components/posts/posts'
 import {
   removeOriginalStatus,
@@ -38,6 +40,11 @@ import {
   initialTimelineContext,
   mergeTimelineContext
 } from '@/lib/components/posts/timelineContext'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
+import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ProfileTabStrip } from '@/lib/components/profile/ProfileTabStrip'
 import { RssLink } from '@/lib/components/rss-link'
 import { Alert } from '@/lib/components/surface/Alert'
@@ -64,7 +71,12 @@ import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import { cn } from '@/lib/utils'
 import type { PublicMapProvider } from '@/lib/utils/mapProvider'
 
-import { getCreatedStatusTab, splitProfileFeeds } from './profileFeedTabs'
+import {
+  appendUniqueStatuses,
+  getCreatedStatusTab,
+  splitProfileFeeds
+} from './profileFeedTabs'
+import { useProfileFitnessFeed } from './useProfileFitnessFeed'
 
 const loadActorMediaGallery = () =>
   import('./ActorMediaGallery').then((module) => module.ActorMediaGallery)
@@ -200,6 +212,19 @@ interface Props {
 
 const LOAD_MORE_PAGE_LIMIT = 5
 
+/** What the profile keeps for Back, beside its lists of posts. */
+interface ProfilePlaceState {
+  tab: ProfileTab
+  repliesTabIds: ReadonlySet<string> | null
+  timelineContext: TimelineContext
+  nextPageUrl: string | null
+  prevPageUrl: string | null
+  requireManualLoadMore: boolean
+  /** The server's pins the kept ones came from. */
+  pinnedSource: Status[] | undefined
+  isFitnessLoaded: boolean
+}
+
 // Keeps `?tab=` in step with the open tab without a navigation, so a reload, a
 // shared link and the network menu open the same tab. Posts has no entry.
 const syncTabQuery = (tab: ProfileTab) => {
@@ -221,24 +246,6 @@ const readAddressTab = () =>
 // One shared empty list, so the default prop keeps the same identity across
 // renders and the memo below holds when no subviews are given.
 const NO_GALLERY_SUBVIEWS: GallerySubview[] = []
-
-const hasFitnessFile = (status: Status) =>
-  status.type === StatusType.enum.Note && Boolean(status.fitness)
-
-const appendUniqueStatuses = (
-  previousStatuses: Status[],
-  nextStatuses: Status[]
-) => {
-  const statusIds = new Set(previousStatuses.map((status) => status.id))
-  return [
-    ...previousStatuses,
-    ...nextStatuses.filter((status) => {
-      if (statusIds.has(status.id)) return false
-      statusIds.add(status.id)
-      return true
-    })
-  ]
-}
 
 export const ActorTimelines: FC<Props> = ({
   host,
@@ -276,32 +283,65 @@ export const ActorTimelines: FC<Props> = ({
   const isMediaOnly =
     Boolean(isPixelfed || isMediaService || isMediaOnlyProp) &&
     tabVisibility.media
-  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
+  const place = {
+    listKey: `profile:${actorId}:${network ?? ''}`,
+    viewerId: currentActor?.id ?? null
+  }
+  const restored = useRestoredListPlace<ProfilePlaceState>(
+    place.listKey,
+    place.viewerId
+  )
+  // The Media tab opens later, with media this page came with.
+  const [placeGeneration] = useState(getListPlaceGeneration)
+  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
+    restored?.feeds.main.statuses ?? statuses
+  )
   const [currentPinnedStatuses, setCurrentPinnedStatuses] = useState<Status[]>(
-    () => pinnedStatuses ?? []
+    restored?.feeds.pinned.statuses ?? pinnedStatuses ?? []
   )
   // A pin or unpin refreshes the page, which sends the new list.
-  useEffect(() => {
+  const [pinnedSource, setPinnedSource] = useState(
+    restored ? restored.state.pinnedSource : pinnedStatuses
+  )
+  if (pinnedStatuses !== pinnedSource) {
+    setPinnedSource(pinnedStatuses)
     setCurrentPinnedStatuses(pinnedStatuses ?? [])
-  }, [pinnedStatuses])
+  }
   // Null for a remote profile, whose tabs split on "is it a reply" alone.
   const [currentRepliesTabIds, setCurrentRepliesTabIds] =
     useState<ReadonlySet<string> | null>(() =>
-      repliesTabStatusIds ? new Set(repliesTabStatusIds) : null
+      restored
+        ? restored.state.repliesTabIds
+        : repliesTabStatusIds
+          ? new Set(repliesTabStatusIds)
+          : null
     )
   const combinesSelfThreads = currentRepliesTabIds !== null
   const [currentTimelineContext, setCurrentTimelineContext] =
-    useState<TimelineContext>(() => initialTimelineContext(timelineContext))
-  const [currentStatusPagination, setCurrentStatusPagination] = useState({
-    nextPageUrl: statusPagination?.nextPageUrl ?? null,
-    prevPageUrl: statusPagination?.prevPageUrl ?? null,
-    nextMaxStatusId: statusPagination?.nextMaxStatusId ?? null
-  })
+    useState<TimelineContext>(
+      () =>
+        restored?.state.timelineContext ??
+        initialTimelineContext(timelineContext)
+    )
+  const [currentStatusPagination, setCurrentStatusPagination] = useState(
+    restored
+      ? {
+          nextPageUrl: restored.state.nextPageUrl,
+          prevPageUrl: restored.state.prevPageUrl,
+          nextMaxStatusId: restored.feeds.main.cursor
+        }
+      : {
+          nextPageUrl: statusPagination?.nextPageUrl ?? null,
+          prevPageUrl: statusPagination?.prevPageUrl ?? null,
+          nextMaxStatusId: statusPagination?.nextMaxStatusId ?? null
+        }
+  )
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
-  const [requireManualLoadMore, setRequireManualLoadMore] =
-    useState<boolean>(false)
+  const [requireManualLoadMore, setRequireManualLoadMore] = useState<boolean>(
+    restored?.state.requireManualLoadMore ?? false
+  )
   const loadMoreRef = useRef<HTMLDivElement>(null)
   const isLoadingRef = useRef<boolean>(false)
 
@@ -377,7 +417,7 @@ export const ActorTimelines: FC<Props> = ({
   }, [hasGalleryPanelTab, preloadGalleryPanels])
 
   const [activeTab, setActiveTab] = useState<ProfileTab>(
-    isMediaOnly ? 'media' : (initialTab ?? 'posts')
+    restored?.state.tab ?? (isMediaOnly ? 'media' : (initialTab ?? 'posts'))
   )
   const handleTabChange = useCallback((tab: ProfileTab) => {
     setActiveTab(tab)
@@ -415,13 +455,54 @@ export const ActorTimelines: FC<Props> = ({
     () => splitProfileFeeds(currentStatuses, currentRepliesTabIds),
     [currentStatuses, currentRepliesTabIds]
   )
-  const fitnessStatuses = useMemo(
-    () => currentStatuses.filter((status) => hasFitnessFile(status)),
-    [currentStatuses]
-  )
+  const isFitnessTabOpen = showFitnessTab && effectiveActiveTab === 'fitness'
+  const {
+    feed: fitnessFeed,
+    isLoading: isLoadingFitness,
+    hasError: hasFitnessError,
+    load: loadFitness,
+    updateStatuses: updateFitnessStatuses
+  } = useProfileFitnessFeed({
+    actorId,
+    isOpen: isFitnessTabOpen,
+    initialFeed: restored
+      ? { ...restored.feeds.fitness, isLoaded: restored.state.isFitnessLoaded }
+      : undefined
+  })
+  useKeepListPlace<ProfilePlaceState>({
+    ...place,
+    getContent: () => ({
+      feeds: {
+        main: {
+          statuses: currentStatuses,
+          cursor: currentStatusPagination.nextMaxStatusId
+        },
+        pinned: { statuses: currentPinnedStatuses, cursor: null },
+        fitness: { statuses: fitnessFeed.statuses, cursor: fitnessFeed.cursor }
+      },
+      state: {
+        tab: activeTab,
+        repliesTabIds: currentRepliesTabIds,
+        timelineContext: currentTimelineContext,
+        nextPageUrl: currentStatusPagination.nextPageUrl,
+        prevPageUrl: currentStatusPagination.prevPageUrl,
+        requireManualLoadMore,
+        pinnedSource,
+        isFitnessLoaded: fitnessFeed.isLoaded
+      }
+    })
+  })
+  const { loadMoreRef: fitnessLoadMoreRef } = useLoadMoreOnVisible({
+    enabled:
+      isFitnessTabOpen &&
+      fitnessFeed.statuses.length > 0 &&
+      !isLoadingFitness &&
+      !hasFitnessError,
+    onLoadMore: loadFitness
+  })
 
-  // The status cursor (outbox page or `max_id`) feeds the post/reply/fitness
-  // feeds (all derived from the loaded status list), so the standalone load
+  // The status cursor (outbox page or `max_id`) feeds the post and reply
+  // feeds (both derived from the loaded status list), so the standalone load
   // more control is offered on those tabs. For media-only profiles, the media
   // grid is the status feed, so it also paginates via this cursor.
   const canLoadMore =
@@ -432,8 +513,7 @@ export const ActorTimelines: FC<Props> = ({
     (isMediaOnly
       ? activeTab === 'media'
       : effectiveActiveTab === 'posts' ||
-        (showRepliesTab && effectiveActiveTab === 'replies') ||
-        (showFitnessTab && effectiveActiveTab === 'fitness'))
+        (showRepliesTab && effectiveActiveTab === 'replies'))
 
   // Read through refs so `handleStatusCreated` keeps one identity (memoized
   // post rows would otherwise all re-render on every status change).
@@ -469,21 +549,22 @@ export const ActorTimelines: FC<Props> = ({
     [isCurrentUser]
   )
 
-  // The pinned list shows the same posts as the feed, so every change to a
-  // post is applied to both.
-  const updateBothLists = useCallback(
+  // The pinned and Fitness lists show posts the feed can show too, so every
+  // change to a post is applied to all three.
+  const updateAllLists = useCallback(
     (update: (previousStatuses: Status[]) => Status[]) => {
       setCurrentStatuses(update)
       setCurrentPinnedStatuses(update)
+      updateFitnessStatuses(update)
     },
-    []
+    [updateFitnessStatuses]
   )
 
   const handlePostUpdated = useCallback(
     (updatedStatus: Status) => {
       // Announce-aware (like handlePostDeleted): also refreshes a boost row whose
       // original was the edited post. An edited status is always a note/poll.
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(
           previousStatuses,
           updatedStatus.id,
@@ -491,7 +572,7 @@ export const ActorTimelines: FC<Props> = ({
         )
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const handlePostDeleted = useCallback(
@@ -500,7 +581,7 @@ export const ActorTimelines: FC<Props> = ({
         currentStatusesRef.current,
         status.id
       )
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         removeOriginalStatus(previousStatuses, status.id)
       )
       // The database ignores a `max_id` that matches no row, so a cursor on
@@ -515,12 +596,12 @@ export const ActorTimelines: FC<Props> = ({
           : previous
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const handleLikeChanged = useCallback(
     (status: StatusNote | StatusPoll, isLiked: boolean) => {
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(previousStatuses, status.id, (target) => ({
           ...target,
           isActorLiked: isLiked,
@@ -530,7 +611,7 @@ export const ActorTimelines: FC<Props> = ({
         }))
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const handleBookmarkChanged = useCallback(
@@ -539,13 +620,13 @@ export const ActorTimelines: FC<Props> = ({
       isBookmarked: boolean,
       folderId?: string | null
     ) => {
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(previousStatuses, status.id, (target) =>
           withBookmarkChange(target, isBookmarked, folderId)
         )
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   // Reactions have to be synced alongside likes and bookmarks: those handlers
@@ -554,14 +635,14 @@ export const ActorTimelines: FC<Props> = ({
   // revert a chip the viewer just added.
   const handleReactionsChanged = useCallback(
     (status: StatusNote | StatusPoll, reactions: StatusReaction[]) => {
-      updateBothLists((previousStatuses) =>
+      updateAllLists((previousStatuses) =>
         updateMatchingStatus(previousStatuses, status.id, (target) => ({
           ...target,
           reactions
         }))
       )
     },
-    [updateBothLists]
+    [updateAllLists]
   )
 
   const loadMoreStatuses = useCallback(async () => {
@@ -824,7 +905,37 @@ export const ActorTimelines: FC<Props> = ({
     )
   }
 
-  // Posts, replies and fitness page through the outbox cursor with Load more;
+  // The empty state shows only once the server has said there is nothing.
+  const renderFitnessFeed = () => {
+    if (!fitnessFeed.isLoaded && !hasFitnessError) {
+      return (
+        <div role="status">
+          <span className="sr-only">Loading fitness activities</span>
+          <PostListSkeleton />
+        </div>
+      )
+    }
+    const canLoadFitness = Boolean(fitnessFeed.cursor) || hasFitnessError
+    return (
+      <>
+        {fitnessFeed.statuses.length > 0 || !canLoadFitness
+          ? renderFeed(fitnessFeed.statuses, noFitness)
+          : null}
+        {canLoadFitness ? (
+          <LoadMoreButton
+            containerRef={fitnessLoadMoreRef}
+            isLoading={isLoadingFitness}
+            error={
+              hasFitnessError ? 'Failed to load fitness activities' : undefined
+            }
+            onClick={loadFitness}
+          />
+        ) : null}
+      </>
+    )
+  }
+
+  // Posts and replies page through the outbox cursor with Load more;
   // a failed page says so above the button, which is also the way to retry.
   const loadMoreControl = canLoadMore ? (
     <>
@@ -885,6 +996,8 @@ export const ActorTimelines: FC<Props> = ({
           <LazyChunkBoundary>
             <ActorMediaGallery
               actorId={actorId}
+              viewerId={currentActor?.id}
+              placeGeneration={placeGeneration}
               initialAttachments={attachments}
               statuses={currentStatuses}
               isPixelfed={isPixelfed}
@@ -930,6 +1043,8 @@ export const ActorTimelines: FC<Props> = ({
           <ActorMediaGallery
             actorId={mediaActorId ?? actorId}
             network={network === 'all' ? network : undefined}
+            viewerId={currentActor?.id}
+            placeGeneration={placeGeneration}
             initialAttachments={mediaAttachments}
             statuses={currentStatuses}
             isPixelfed={false}
@@ -945,6 +1060,7 @@ export const ActorTimelines: FC<Props> = ({
             subviews={gallerySubviews}
             isCurrentUser={isCurrentUser}
             mapProvider={mapProvider}
+            viewerId={currentActor?.id}
           />
         </LazyChunkBoundary>
       )}
@@ -966,7 +1082,7 @@ export const ActorTimelines: FC<Props> = ({
               ) : null}
             </div>
           ) : null}
-          {renderFeed(fitnessStatuses, noFitness)}
+          {renderFitnessFeed()}
         </div>
       )}
 

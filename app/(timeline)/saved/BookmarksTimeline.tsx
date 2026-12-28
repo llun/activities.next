@@ -14,6 +14,7 @@ import { flushSync } from 'react-dom'
 
 import { bookmarkStatus, getBookmarks } from '@/lib/client'
 import { fileStatusInBookmarkFolder } from '@/lib/client/bookmarkFolders'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   seedBookmarkFolders,
   useBookmarkFolders
@@ -28,6 +29,10 @@ import {
   updateMatchingStatus,
   withBookmarkChange
 } from '@/lib/components/posts/statusArray'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
 import {
@@ -126,9 +131,25 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
   folders: initialFolders = NO_FOLDERS,
   initialFolder = ALL_BOOKMARKS
 }) => {
-  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
-  const [view, setView] = useState(initialFolder)
-  const viewRef = useRef(initialFolder)
+  const place = { listKey: 'saved', viewerId: currentActor.id }
+  const restored = useRestoredListPlace<{ view: string; hasMore: boolean }>(
+    place.listKey,
+    place.viewerId
+  )
+  const startView = restored?.state.view ?? initialFolder
+  // A post taken out of the view on its own page is not listed any more.
+  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
+    () =>
+      restored?.feeds.main.statuses.filter((status) => {
+        const original = getOriginalStatus(status)
+        return (
+          original.isActorBookmarked &&
+          isInView(startView, original.bookmarkFolderId ?? null)
+        )
+      }) ?? statuses
+  )
+  const [view, setView] = useState(startView)
+  const viewRef = useRef(startView)
   const [isSwitching, setSwitching] = useState(false)
   const [switchError, setSwitchError] = useState(false)
   const [isManaging, setManaging] = useState(false)
@@ -142,13 +163,15 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
     seedBookmarkFolders(currentActor.id, initialFolders)
   }, [currentActor.id, initialFolders])
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
-    Boolean(initialNextMaxBookmarkId)
+    restored?.state.hasMore ?? Boolean(initialNextMaxBookmarkId)
   )
   const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
-  const lastBookmarkIdRef = useRef<string | null>(initialNextMaxBookmarkId)
+  const lastBookmarkIdRef = useRef<string | null>(
+    restored ? restored.feeds.main.cursor : initialNextMaxBookmarkId
+  )
   // Bumped by every first-page load (`loadView`): a page that was in flight
   // when the feed was reset belongs to the old feed, even for the same view.
   const requestRef = useRef(0)
@@ -175,6 +198,24 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
   const [unsaved, setUnsaved] = useState<ReadonlyMap<string, string | null>>(
     () => new Map()
   )
+  // A post still unsaved is kept as unsaved, which the list leaves out on Back,
+  // unless an Undo that is still running saves it again by then. A view still
+  // on its way is not kept.
+  useKeepListPlace({
+    ...place,
+    getContent: () =>
+      isSwitching || switchError
+        ? null
+        : {
+            feeds: {
+              main: {
+                statuses: currentStatuses,
+                cursor: lastBookmarkIdRef.current
+              }
+            },
+            state: { view, hasMore: hasMoreStatuses }
+          }
+  })
   const onBookmarkChanged = useCallback(
     (
       status: StatusNote | StatusPoll,
@@ -223,6 +264,9 @@ export const BookmarksTimeline: FC<BookmarksTimelineProps> = ({
       } else if (!(await bookmarkStatus({ statusId }))) {
         throw new Error('Could not save the post again')
       }
+      updateListPlaces(statusId, (target) =>
+        withBookmarkChange(target, true, savedIn)
+      )
       flushSync(() => {
         if (savedIn !== folderId) {
           setCurrentStatuses((previousStatuses) =>

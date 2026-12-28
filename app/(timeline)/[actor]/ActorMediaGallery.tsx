@@ -1,13 +1,17 @@
 'use client'
 
 import { Copy, Heart, MessageCircle, Repeat2, Video } from 'lucide-react'
-import { FC, useEffect, useMemo, useState } from 'react'
+import { FC, useEffect, useMemo, useRef, useState } from 'react'
 
 import { getActorMedia } from '@/lib/client'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { Media } from '@/lib/components/posts/media'
 import { MediaCoverTile } from '@/lib/components/posts/media-cover-tile'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { usePostModerationContext } from '@/lib/components/preferences/PostModerationContext'
 import {
   attachmentModerationInput,
@@ -39,6 +43,10 @@ interface Props {
   className?: string
   /** A merged profile's network, which Load more pages through. */
   network?: ProfileNetwork
+  /** The signed-in profile's id, when there is one. */
+  viewerId?: string
+  /** `getListPlaceGeneration()` from when the page opened. */
+  placeGeneration?: number
 }
 
 export const ActorMediaGallery: FC<Props> = ({
@@ -48,7 +56,9 @@ export const ActorMediaGallery: FC<Props> = ({
   isPixelfed = false,
   isMediaOnly = false,
   className,
-  network
+  network,
+  viewerId,
+  placeGeneration
 }) => {
   const isMediaGrid = isPixelfed || isMediaOnly
   const moderationContext = usePostModerationContext()
@@ -56,10 +66,28 @@ export const ActorMediaGallery: FC<Props> = ({
     null
   )
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set())
-  const [attachments, setAttachments] =
-    useState<Attachment[]>(initialAttachments)
+  const place = {
+    listKey: `media:${actorId}:${network ?? ''}`,
+    viewerId: viewerId ?? null
+  }
+  const restored = useRestoredListPlace<{ hasMore: boolean }>(
+    place.listKey,
+    place.viewerId
+  )
+  const [attachments, setAttachments] = useState<Attachment[]>(
+    restored?.attachments ?? initialAttachments
+  )
   const [isLoadingMore, setIsLoadingMore] = useState(false)
-  const [hasMore, setHasMore] = useState(initialAttachments.length >= 25)
+  const [hasMore, setHasMore] = useState(
+    restored?.state.hasMore ?? initialAttachments.length >= 25
+  )
+  useKeepListPlace({
+    ...place,
+    generation: placeGeneration,
+    getContent: () => ({ feeds: {}, attachments, state: { hasMore } })
+  })
+  // What came back already starts from the page's own first attachments.
+  const appliedInitialRef = useRef(restored ? initialAttachments : null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -70,7 +98,11 @@ export const ActorMediaGallery: FC<Props> = ({
       if (derived.length > 0) {
         setAttachments(derived)
       }
-    } else if (initialAttachments.length > 0) {
+    } else if (
+      initialAttachments.length > 0 &&
+      appliedInitialRef.current !== initialAttachments
+    ) {
+      appliedInitialRef.current = initialAttachments
       setAttachments(initialAttachments)
     }
   }, [isMediaGrid, statuses, initialAttachments])

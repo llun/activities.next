@@ -5,6 +5,7 @@ import { FC, useCallback, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { getFavourites, likeStatus } from '@/lib/client'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { Posts } from '@/lib/components/posts/posts'
@@ -14,6 +15,10 @@ import {
   updateMatchingStatus,
   withBookmarkChange
 } from '@/lib/components/posts/statusArray'
+import {
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { useLoadMoreOnVisible } from '@/lib/components/posts/useLoadMoreOnVisible'
 import { ScrollToTopButton } from '@/lib/components/scroll-to-top-button'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
@@ -44,15 +49,28 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
   isMediaUploadEnabled,
   postLineLimit
 }) => {
-  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(statuses)
+  const place = { listKey: 'liked', viewerId: currentActor.id }
+  const restored = useRestoredListPlace<{ hasMore: boolean }>(
+    place.listKey,
+    place.viewerId
+  )
+  // A post unliked on its own page is not a liked post any more.
+  const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
+    () =>
+      restored?.feeds.main.statuses.filter(
+        (status) => getOriginalStatus(status).isActorLiked
+      ) ?? statuses
+  )
   const [hasMoreStatuses, setHasMoreStatuses] = useState<boolean>(
-    Boolean(initialNextMaxFavouriteId)
+    restored?.state.hasMore ?? Boolean(initialNextMaxFavouriteId)
   )
   const [loadMoreError, setLoadMoreError] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] =
     useState<boolean>(false)
   const isLoadingRef = useRef<boolean>(false)
-  const lastFavouriteIdRef = useRef<string | null>(initialNextMaxFavouriteId)
+  const lastFavouriteIdRef = useRef<string | null>(
+    restored ? restored.feeds.main.cursor : initialNextMaxFavouriteId
+  )
 
   const onPostDeleted = useCallback((status: Status) => {
     setCurrentStatuses((previousStatuses) =>
@@ -78,6 +96,22 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
     () => new Set()
   )
 
+  // Undo rows last until the page is left: a post still unliked is kept as
+  // unliked, which the list leaves out on Back, unless an Undo that is still
+  // running likes it again by then.
+  useKeepListPlace({
+    ...place,
+    getContent: () => ({
+      feeds: {
+        main: {
+          statuses: currentStatuses,
+          cursor: lastFavouriteIdRef.current
+        }
+      },
+      state: { hasMore: hasMoreStatuses }
+    })
+  })
+
   const onLikeChanged = useCallback(
     (status: StatusNote | StatusPoll, isLiked: boolean) => {
       if (!isLiked) {
@@ -85,7 +119,8 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
         setCurrentStatuses((previousStatuses) =>
           updateMatchingStatus(previousStatuses, status.id, (target) => ({
             ...target,
-            isActorLiked: false
+            isActorLiked: false,
+            totalLikes: Math.max(0, target.totalLikes - 1)
           }))
         )
       } else {
@@ -105,13 +140,19 @@ export const FavoritesTimeline: FC<FavoritesTimelineProps> = ({
     if (!(await likeStatus({ statusId }))) {
       throw new Error('Could not like the post again')
     }
+    updateListPlaces(statusId, (target) => ({
+      ...target,
+      isActorLiked: true,
+      totalLikes: target.totalLikes + Number(!target.isActorLiked)
+    }))
     // Rendered at once, so the restored post is in place when the Undo row
     // moves focus to its heart.
     flushSync(() => {
       setCurrentStatuses((previousStatuses) =>
         updateMatchingStatus(previousStatuses, statusId, (target) => ({
           ...target,
-          isActorLiked: true
+          isActorLiked: true,
+          totalLikes: target.totalLikes + Number(!target.isActorLiked)
         }))
       )
       setUnlikedIds((previous) => {

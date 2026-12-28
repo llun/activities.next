@@ -9,6 +9,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState
 } from 'react'
@@ -28,7 +29,19 @@ import {
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PageHeader } from '@/lib/components/page-header'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
+import type { ListPlaceScroll } from '@/lib/components/posts/listPlaces'
 import { Posts } from '@/lib/components/posts/posts'
+import {
+  removeOriginalStatus,
+  updateMatchingStatus,
+  withBookmarkChange
+} from '@/lib/components/posts/statusArray'
+import {
+  restoreScroll,
+  takeListPlace,
+  useKeepListPlace,
+  useRestoredListPlace
+} from '@/lib/components/posts/useListPlace'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -41,9 +54,10 @@ import { Button } from '@/lib/components/ui/button'
 import { Input } from '@/lib/components/ui/input'
 import { PostLineLimit } from '@/lib/types/database/rows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
-import type { Status } from '@/lib/types/domain/status'
+import type { Status, StatusNote, StatusPoll } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import type { Relationship as MastodonRelationship } from '@/lib/types/mastodon/account/relationship'
+import type { StatusReaction } from '@/lib/types/mastodon/statusReaction'
 import type { Tag } from '@/lib/types/mastodon/tag'
 import { cn } from '@/lib/utils'
 
@@ -113,6 +127,12 @@ const SearchOperatorList = () => (
     </dl>
   </details>
 )
+
+interface SearchPlaceState {
+  accounts: SearchResult['accounts']
+  hashtags: SearchResult['hashtags']
+  hasMore: boolean
+}
 
 const emptySearchResult = (): SearchResult => ({
   accounts: [],
@@ -338,7 +358,28 @@ export const SearchPageClient = ({
   )
   const canRank = hasSearchWords(submittedQuery)
   const sort: SearchSort = canRank ? (sortParam ?? 'relevance') : 'latest'
-  const [results, setResults] = useState<SearchResult>(emptySearchResult)
+  // Leaving a search and coming back shows the results it had, without asking
+  // again: on this page (Back between two searches) or from another one.
+  const viewerId = currentActor.id
+  const listKey = `search:${activeTab}:${sort}:${submittedQuery.trim()}`
+  const restored = useRestoredListPlace<SearchPlaceState>(listKey, viewerId)
+  // The search whose results were put back, so it is not run again.
+  const restoredKeyRef = useRef(restored ? listKey : null)
+  const [pendingScroll, setPendingScroll] = useState<ListPlaceScroll | null>(
+    null
+  )
+  useLayoutEffect(() => {
+    if (pendingScroll) return restoreScroll(pendingScroll)
+  }, [pendingScroll])
+  const [results, setResults] = useState<SearchResult>(() =>
+    restored
+      ? {
+          accounts: restored.state.accounts,
+          hashtags: restored.state.hashtags,
+          statuses: restored.feeds.main.statuses
+        }
+      : emptySearchResult()
+  )
   // The viewer's relationship with each listed profile, read in one request
   // per batch of new rows, so each row's Follow starts in the right state.
   const [relationships, setRelationships] = useState<
@@ -364,7 +405,22 @@ export const SearchPageClient = ({
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [error, setError] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
+  const [hasMore, setHasMore] = useState(restored?.state.hasMore ?? false)
+  const keepPlaceBeforePush = useKeepListPlace<SearchPlaceState>({
+    listKey,
+    viewerId,
+    getContent: () =>
+      isLoading || !hasResults(results)
+        ? null
+        : {
+            feeds: { main: { statuses: results.statuses, cursor: null } },
+            state: {
+              accounts: results.accounts,
+              hashtags: results.hashtags,
+              hasMore
+            }
+          }
+  })
   // Bumped by the failed search's Retry to run the same search again.
   const [retryCount, setRetryCount] = useState(0)
   const submittedQueryRef = useRef(submittedQuery)
@@ -395,6 +451,8 @@ export const SearchPageClient = ({
   }, [searchParams, setSubmittedQueryValue])
 
   useEffect(() => {
+    if (restoredKeyRef.current === listKey) return
+    restoredKeyRef.current = null
     const query = submittedQuery.trim()
     const requestId = requestIdRef.current + 1
     requestIdRef.current = requestId
@@ -406,6 +464,22 @@ export const SearchPageClient = ({
       setIsLoading(false)
       setIsLoadingMore(false)
       setHasMore(false)
+      return
+    }
+
+    const kept = takeListPlace<SearchPlaceState>(listKey, viewerId)
+    if (kept) {
+      restoredKeyRef.current = listKey
+      setResults({
+        accounts: kept.state.accounts,
+        hashtags: kept.state.hashtags,
+        statuses: kept.feeds.main.statuses
+      })
+      setHasMore(kept.state.hasMore)
+      setError(false)
+      setIsLoading(false)
+      setIsLoadingMore(false)
+      setPendingScroll(kept.scroll)
       return
     }
 
@@ -452,13 +526,14 @@ export const SearchPageClient = ({
     return () => {
       abortController.abort()
     }
-  }, [activeTab, submittedQuery, retryCount, sort])
+  }, [activeTab, submittedQuery, retryCount, sort, listKey, viewerId])
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const query = inputValue.trim()
     const nextTab = query ? activeTab : 'all'
-    const previousSubmittedQuery = submittedQueryRef.current
+    const isNewSearch = Boolean(query) && query !== submittedQueryRef.current
+    if (isNewSearch) keepPlaceBeforePush()
     if (!query) {
       setInputValue('')
       setSortParam(null)
@@ -466,7 +541,7 @@ export const SearchPageClient = ({
     setSubmittedQueryValue(query)
     setActiveTab(nextTab)
     const nextPath = getSearchPath(query, nextTab, query ? sortParam : null)
-    if (query && query !== previousSubmittedQuery) {
+    if (isNewSearch) {
       router.push(nextPath)
     } else {
       router.replace(nextPath)
@@ -589,15 +664,59 @@ export const SearchPageClient = ({
     </FramedList>
   )
 
-  const handlePostUpdated = useCallback(
-    (updated: Status) =>
+  const updateStatuses = useCallback(
+    (update: (statuses: Status[]) => Status[]) =>
       setResults((previous) => ({
         ...previous,
-        statuses: previous.statuses.map((item) =>
-          item.id === updated.id ? updated : item
-        )
+        statuses: update(previous.statuses)
       })),
     []
+  )
+  const updatePost = useCallback(
+    (
+      statusId: string,
+      patch: (target: StatusNote | StatusPoll) => StatusNote | StatusPoll
+    ) =>
+      updateStatuses((statuses) =>
+        updateMatchingStatus(statuses, statusId, patch)
+      ),
+    [updateStatuses]
+  )
+  const handlePostUpdated = useCallback(
+    (updated: Status) =>
+      updatePost(updated.id, () => updated as StatusNote | StatusPoll),
+    [updatePost]
+  )
+  const handlePostDeleted = useCallback(
+    (deleted: Status) =>
+      updateStatuses((statuses) => removeOriginalStatus(statuses, deleted.id)),
+    [updateStatuses]
+  )
+  // The results follow the buttons, so what is kept for Back does too.
+  const handleLikeChanged = useCallback(
+    (status: StatusNote | StatusPoll, isLiked: boolean) =>
+      updatePost(status.id, (target) => ({
+        ...target,
+        isActorLiked: isLiked,
+        totalLikes: Math.max(0, target.totalLikes + (isLiked ? 1 : -1))
+      })),
+    [updatePost]
+  )
+  const handleBookmarkChanged = useCallback(
+    (
+      status: StatusNote | StatusPoll,
+      isBookmarked: boolean,
+      folderId?: string | null
+    ) =>
+      updatePost(status.id, (target) =>
+        withBookmarkChange(target, isBookmarked, folderId)
+      ),
+    [updatePost]
+  )
+  const handleReactionsChanged = useCallback(
+    (status: StatusNote | StatusPoll, reactions: StatusReaction[]) =>
+      updatePost(status.id, (target) => ({ ...target, reactions })),
+    [updatePost]
   )
 
   const renderPosts = (statuses: Status[]) => (
@@ -610,6 +729,10 @@ export const SearchPageClient = ({
       isMediaUploadEnabled={isMediaUploadEnabled}
       postLineLimit={postLineLimit}
       onPostUpdated={handlePostUpdated}
+      onPostDeleted={handlePostDeleted}
+      onLikeChanged={handleLikeChanged}
+      onBookmarkChanged={handleBookmarkChanged}
+      onReactionsChanged={handleReactionsChanged}
     />
   )
 

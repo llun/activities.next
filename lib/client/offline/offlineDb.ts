@@ -1,3 +1,4 @@
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import type { Status } from '@/lib/types/domain/status'
 import type { TimelineParentPreview } from '@/lib/types/domain/timeline'
 
@@ -753,6 +754,7 @@ export const clearAllOfflineData = async (): Promise<void> => {
   memoryStorage.bootstrap.clear()
   memoryStorage.statuses.clear()
   memoryStorage.timelines.clear()
+  forgetListPlaces()
   try {
     const db = await openStoredDb()
     // Without one, whatever is stored cannot be read now, but it may be later.

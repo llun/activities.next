@@ -6,6 +6,7 @@ import { FC, ReactNode } from 'react'
 
 import { BackLink } from '@/lib/components/back-link'
 import { MAIN_CONTENT_ID } from '@/lib/components/layout/mainContent'
+import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { BILLING_PATH } from '@/lib/services/billing/plans'
 
 import {
@@ -41,7 +42,13 @@ export const PausedAccount: FC<PausedCardProps & { children: ReactNode }> = ({
   ...card
 }) => {
   const pathname = usePathname()
-  if (!OPEN_PATHS.includes(pathname)) return <PausedCard {...card} />
+  if (!OPEN_PATHS.includes(pathname)) {
+    return (
+      <LazyChunkBoundary>
+        <PausedCard {...card} />
+      </LazyChunkBoundary>
+    )
+  }
   return (
     <main
       data-page-slot=""

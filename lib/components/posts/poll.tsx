@@ -5,6 +5,7 @@ import { Check } from 'lucide-react'
 import { FC, useEffect, useState } from 'react'
 
 import { votePoll } from '@/lib/client'
+import { updateListPlaces } from '@/lib/client/listPlaceChanges'
 import { CustomEmojiText } from '@/lib/components/actors/ActorDisplayName'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
@@ -111,17 +112,24 @@ export const Poll: FC<Props> = ({ status, currentTime, currentActorId }) => {
       })
       setVotedChoices(selectedChoices)
       setSelectedChoices([])
-      if (result?.status?.choices) {
-        setChoices(result.status.choices)
-      } else {
-        setChoices((prev) =>
-          prev.map((choice, i) =>
+      const votedPoll = result?.status?.choices
+        ? result.status.choices
+        : choices.map((choice, i) =>
             selectedChoices.includes(i)
               ? { ...choice, totalVotes: choice.totalVotes + 1 }
               : choice
           )
-        )
-      }
+      setChoices(votedPoll)
+      updateListPlaces(status.id, (target) =>
+        target.type === StatusType.enum.Poll
+          ? {
+              ...target,
+              choices: votedPoll,
+              voted: true,
+              ownVotes: selectedChoices
+            }
+          : target
+      )
     } catch {
       setVoteError('Failed to submit vote. Please try again.')
     } finally {

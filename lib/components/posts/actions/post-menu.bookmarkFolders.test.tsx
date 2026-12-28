@@ -18,10 +18,12 @@ import {
   getBookmarkFolders,
   setStatusBookmarkFolder
 } from '@/lib/client'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import {
   resetBookmarkFolderStore,
   setBookmarkFolders
 } from '@/lib/components/bookmarks/bookmarkFolderStore'
+import { readListPlace, saveListPlace } from '@/lib/components/posts/listPlaces'
 import { withBookmarkChange } from '@/lib/components/posts/statusArray'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
 
@@ -182,6 +184,14 @@ describe('PostMenu saved post folder submenu', () => {
 
   it('bookmarks and files an unbookmarked post, then shows the check', async () => {
     const onBookmarkFolderChanged = vi.fn()
+    // A list the reader left for this post, kept for Back.
+    forgetListPlaces()
+    saveListPlace('entry', 'saved', {
+      viewerId: VIEWER,
+      feeds: { main: { statuses: [status], cursor: null } },
+      state: null,
+      scroll: { scrollY: 0, anchors: [] }
+    })
     render(
       <PostMenu
         viewerId={VIEWER}
@@ -204,6 +214,9 @@ describe('PostMenu saved post folder submenu', () => {
       folderId: 'f-birding'
     })
     expect(onBookmarkFolderChanged).toHaveBeenCalledWith(status, 'f-birding')
+    expect(
+      readListPlace('entry', 'saved', VIEWER)?.feeds.main.statuses
+    ).toEqual([withBookmarkChange(status, true, 'f-birding')])
     const reopened = await openFolderSubmenu()
     expect(
       within(reopened).getByRole('menuitemradio', { name: 'Birding' })

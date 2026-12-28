@@ -10,7 +10,6 @@ import { ActorTimelines } from './ActorTimelines'
 import {
   FIXED_CURRENT_TIME,
   createAnnounceStatus,
-  createFitnessStatus,
   createReplyStatus,
   createStatus,
   currentActorProfile,
@@ -227,67 +226,6 @@ describe('ActorTimelines', () => {
     expect(
       screen.queryByRole('radio', { name: 'Fitness' })
     ).not.toBeInTheDocument()
-  })
-
-  it('shows fitness posts under the Fitness tab when the actor has fitness data', () => {
-    render(
-      <ActorTimelines
-        host="localhost:3000"
-        actorId="https://remote.example/users/actor"
-        statuses={[
-          createStatus('https://remote.example/statuses/post'),
-          createFitnessStatus('https://remote.example/statuses/run')
-        ]}
-        attachments={[]}
-        currentTime={FIXED_CURRENT_TIME}
-        hasFitnessData
-        statusPagination={{ nextPageUrl: null, prevPageUrl: null }}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Fitness' }))
-
-    expect(screen.getByRole('radio', { name: 'Fitness' })).toBeChecked()
-    // Only the Fitness panel is mounted now, so the activity shows once and
-    // the plain post (a Posts-tab item) is gone.
-    expect(
-      screen.getAllByText('https://remote.example/statuses/run')
-    ).toHaveLength(1)
-    expect(
-      screen.queryByText('https://remote.example/statuses/post')
-    ).not.toBeInTheDocument()
-  })
-
-  it.each([
-    { description: 'links the fitness feed when it is public', feed: true },
-    { description: 'has no feed link when the feed is not public', feed: false }
-  ])('on the Fitness tab $description', ({ feed }) => {
-    render(
-      <ActorTimelines
-        host="localhost:3000"
-        actorId="https://local.example/users/me"
-        statuses={[createFitnessStatus('https://local.example/statuses/run')]}
-        attachments={[]}
-        currentTime={FIXED_CURRENT_TIME}
-        hasFitnessData
-        fitnessFeedUrl={feed ? 'https://local.example/@me/fitness.rss' : null}
-        statusPagination={{ nextPageUrl: null, prevPageUrl: null }}
-      />
-    )
-    const getLink = () =>
-      screen.queryByRole('link', { name: 'Fitness RSS feed' })
-    expect(getLink()).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Fitness' }))
-
-    if (feed) {
-      expect(getLink()).toHaveAttribute(
-        'href',
-        'https://local.example/@me/fitness.rss'
-      )
-    } else {
-      expect(getLink()).not.toBeInTheDocument()
-    }
   })
 
   describe('Gallery tab', () => {

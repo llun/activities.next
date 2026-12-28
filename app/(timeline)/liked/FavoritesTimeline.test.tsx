@@ -12,7 +12,12 @@ import {
 } from '@testing-library/react'
 
 import { getFavourites, likeStatus, undoLikeStatus } from '@/lib/client'
+import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
 import { createDeferred } from '@/lib/testing/deferred'
+import {
+  installFakeNavigation,
+  uninstallFakeNavigation
+} from '@/lib/testing/fakeNavigation'
 import {
   StatusAnnounce,
   StatusNote,
@@ -211,6 +216,112 @@ describe('FavoritesTimeline', () => {
     )
     expect(await screen.findByText('Favourited post')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unlike/ })).toBeInTheDocument()
+  })
+
+  it('still lists a post liked again from its Undo row on Back', async () => {
+    ;(likeStatus as jest.Mock).mockResolvedValue(true)
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/liked')
+    try {
+      const page = (
+        <FavoritesTimeline
+          host="activities.local"
+          currentActor={actor}
+          currentTime={currentTime}
+          statuses={[favouritedStatus]}
+          initialNextMaxFavouriteId={null}
+        />
+      )
+      const { unmount } = render(page)
+      fireEvent.click(screen.getByRole('button', { name: /Unlike/ }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+      expect(await screen.findByText('Favourited post')).toBeInTheDocument()
+
+      act(() => {
+        navigation.push('/post')
+        unmount()
+      })
+      act(() => navigation.go(-1))
+      render(page)
+      expect(screen.getByText('Favourited post')).toBeInTheDocument()
+    } finally {
+      uninstallFakeNavigation()
+    }
+  })
+
+  it('lists a post on Back whose Undo was answered after the page was left', async () => {
+    const pending = createDeferred<boolean>()
+    ;(likeStatus as jest.Mock).mockReturnValue(pending.promise)
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/liked')
+    try {
+      const page = (
+        <FavoritesTimeline
+          host="activities.local"
+          currentActor={actor}
+          currentTime={currentTime}
+          statuses={[favouritedStatus]}
+          initialNextMaxFavouriteId={null}
+        />
+      )
+      const { unmount } = render(page)
+      fireEvent.click(screen.getByRole('button', { name: /Unlike/ }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+      act(() => {
+        navigation.push('/post')
+        unmount()
+      })
+      await act(async () => pending.resolve(true))
+      act(() => navigation.go(-1))
+      render(page)
+      expect(screen.getByText('Favourited post')).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Unlike, 1 like' })
+      ).toBeInTheDocument()
+    } finally {
+      uninstallFakeNavigation()
+    }
+  })
+
+  it('does not list a post on Back that was left unliked', async () => {
+    window.scrollTo = vi.fn()
+    forgetListPlaces()
+    const navigation = installFakeNavigation('/liked')
+    try {
+      const page = (
+        <FavoritesTimeline
+          host="activities.local"
+          currentActor={actor}
+          currentTime={currentTime}
+          statuses={[
+            favouritedStatus,
+            {
+              ...favouritedStatus,
+              id: 'https://remote.example/users/author/statuses/another',
+              text: 'Another post'
+            }
+          ]}
+          initialNextMaxFavouriteId={null}
+        />
+      )
+      const { unmount } = render(page)
+      fireEvent.click(screen.getAllByRole('button', { name: /Unlike/ })[0])
+      await screen.findByRole('button', { name: 'Undo' })
+
+      act(() => {
+        navigation.push('/post')
+        unmount()
+      })
+      act(() => navigation.go(-1))
+      render(page)
+      expect(screen.getByText('Another post')).toBeInTheDocument()
+      expect(screen.queryByText('Favourited post')).not.toBeInTheDocument()
+    } finally {
+      uninstallFakeNavigation()
+    }
   })
 
   it('keeps a post that was liked again before its unlike was answered', async () => {

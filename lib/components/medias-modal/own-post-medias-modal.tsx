@@ -1,23 +1,18 @@
 'use client'
 
-import dynamic from 'next/dynamic'
 import { ComponentProps, FC, useMemo, useState } from 'react'
 
 import { toPostEditItem } from '@/lib/components/gallery/galleryItemEdit'
+import { galleryEditDetailsDialog } from '@/lib/components/gallery/lazyGalleryEditDetailsDialog'
+import { LoadFailedAlert } from '@/lib/components/lazy/LoadFailedAlert'
+import { useLoadOnPress } from '@/lib/components/lazy/useLoadOnPress'
 import { MediasModal } from '@/lib/components/medias-modal/lazy-medias-modal'
 import type { Attachment } from '@/lib/types/domain/attachment'
 
-// Rendered only while the owner is editing a photo, so keep it (and the media
-// details dialog behind it) out of every timeline page's initial bundle.
-const GalleryEditDetailsDialog = dynamic(
-  () =>
-    import('@/lib/components/gallery/GalleryEditDetailsDialog').then(
-      (module) => module.GalleryEditDetailsDialog
-    ),
-  { ssr: false }
-)
-
-type Props = Omit<ComponentProps<typeof MediasModal>, 'onEdit' | 'canEdit'> & {
+type Props = Omit<
+  ComponentProps<typeof MediasModal>,
+  'onEdit' | 'canEdit' | 'notice'
+> & {
   /** Called after an Edit details save, for a page that can refresh its post. */
   onAltTextSaved?: () => void
 }
@@ -67,6 +62,17 @@ export const OwnPostMediasModal: FC<Props> = ({
     return media ? toPostEditItem(media) : null
   }, [shown, editingMediaId])
 
+  const closeEditor = () => setEditingMediaId(null)
+  const {
+    phase: editorPhase,
+    reset: resetEditor,
+    dismiss: dismissEditorNotice
+  } = useLoadOnPress(
+    Boolean(albumsOwnerId && editing),
+    galleryEditDetailsDialog,
+    closeEditor
+  )
+
   const canEdit = (media: Attachment) =>
     Boolean(albumsOwnerId) && media.actorId === albumsOwnerId
 
@@ -82,17 +88,25 @@ export const OwnPostMediasModal: FC<Props> = ({
             : undefined
         }
         canEdit={canEdit}
+        notice={
+          editorPhase === 'failed' ? (
+            <LoadFailedAlert onClose={dismissEditorNotice}>
+              Press Edit again, or reload the page.
+            </LoadFailedAlert>
+          ) : null
+        }
         onClosed={() => {
-          setEditingMediaId(null)
+          closeEditor()
+          resetEditor()
           onClosed()
         }}
       />
-      {albumsOwnerId && editing ? (
-        <GalleryEditDetailsDialog
+      {albumsOwnerId && editing && editorPhase === 'shown' ? (
+        <galleryEditDetailsDialog.Component
           items={[editing]}
           initialMediaId={editing.mediaId}
           ownerId={albumsOwnerId}
-          onClose={() => setEditingMediaId(null)}
+          onClose={closeEditor}
           onSaved={(saved) => {
             onAltTextSaved?.()
             setAltTextById((current) => ({

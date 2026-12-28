@@ -64,6 +64,65 @@ describe('StatusDatabase actor queries', () => {
         ])
       })
 
+      it('pages through posts with a processed activity only', async () => {
+        const actorId = await createStatusFilterActor(
+          `fitness-${Math.random().toString(36).slice(2)}`
+        )
+        const fitness = [
+          'completed',
+          null,
+          'failed',
+          'completed',
+          'deleted',
+          'completed'
+        ] as const
+        const ids: string[] = []
+        for (const [index, state] of fitness.entries()) {
+          const id = `${actorId}/statuses/${index}`
+          ids.push(id)
+          await database.createNote({
+            id,
+            url: id,
+            actorId,
+            to: [ACTIVITY_STREAM_PUBLIC],
+            cc: [],
+            text: `Post ${index}`,
+            createdAt: Date.now() + index
+          })
+          if (!state) continue
+          const file = await database.createFitnessFile({
+            actorId,
+            statusId: id,
+            path: `fitness/${ids.length}-${actorId}.fit`,
+            fileName: `${index}.fit`,
+            fileType: 'fit',
+            mimeType: 'application/vnd.ant.fit',
+            bytes: 256
+          })
+          await database.updateFitnessFileProcessingStatus(
+            file!.id,
+            state === 'failed' ? 'failed' : 'completed'
+          )
+          if (state === 'deleted') {
+            await database.deleteFitnessFile({ id: file!.id })
+          }
+        }
+
+        const firstPage = await database.getActorStatuses({
+          actorId,
+          onlyFitness: true,
+          limit: 2
+        })
+        expect(firstPage.map(({ id }) => id)).toEqual([ids[5], ids[3]])
+        const secondPage = await database.getActorStatuses({
+          actorId,
+          onlyFitness: true,
+          limit: 2,
+          maxStatusId: ids[3]
+        })
+        expect(secondPage.map(({ id }) => id)).toEqual([ids[0]])
+      })
+
       it('batch-hydrates detected language for actor statuses', async () => {
         const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`
         const statusId = `${emptyActorId}/statuses/detected-${suffix}`

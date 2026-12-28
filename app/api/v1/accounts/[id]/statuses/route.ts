@@ -65,6 +65,11 @@ const StatusQueryParams = z.object({
     .enum(['true', 'false', '1', '0'])
     .transform((val) => val === 'true' || val === '1')
     .optional(),
+  // Not in Mastodon: only posts with a processed fitness activity.
+  only_fitness: z
+    .enum(['true', 'false', '1', '0'])
+    .transform((val) => val === 'true' || val === '1')
+    .optional(),
   exclude_replies: z
     .enum(['true', 'false', '1', '0'])
     .transform((val) => val === 'true' || val === '1')
@@ -169,7 +174,8 @@ export const GET = traceApiRoute(
         currentActor &&
         isBlueskyId(actor.id) &&
         isFirstPage &&
-        parsedParams.pinned !== true
+        parsedParams.pinned !== true &&
+        parsedParams.only_fitness !== true
       ) {
         await loadBlueskyAuthorFeed(database, currentActor, actor.id, {
           limit: Math.max(limit, PER_PAGE_LIMIT)
@@ -254,6 +260,7 @@ export const GET = traceApiRoute(
           minStatusId: minId || sinceId,
           limit,
           onlyMedia: parsedParams.only_media === true,
+          onlyFitness: parsedParams.only_fitness === true,
           excludeReplies: parsedParams.exclude_replies === true,
           excludeReblogs: parsedParams.exclude_reblogs === true,
           tagged: parsedParams.tagged,
@@ -353,6 +360,8 @@ export const GET = traceApiRoute(
         readableStatuses.length < limit &&
         parsedParams.pinned !== true &&
         !parsedParams.tagged &&
+        // Fitness activities exist only on this server's own posts.
+        parsedParams.only_fitness !== true &&
         !isLocalAccountActor(actor) &&
         !actor.privateKey &&
         // A Bluesky account has no outbox: its stored posts are the answer.
@@ -482,6 +491,7 @@ export const GET = traceApiRoute(
       linkBaseParams.set('limit', `${limit}`)
       for (const key of [
         'only_media',
+        'only_fitness',
         'exclude_replies',
         'exclude_reblogs',
         'pinned',
