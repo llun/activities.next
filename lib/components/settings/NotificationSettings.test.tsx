@@ -114,6 +114,77 @@ describe('Notification settings', () => {
     ).toBeDisabled()
   })
 
+  describe('in a browser tab on an iPhone', () => {
+    beforeEach(() => {
+      Reflect.deleteProperty(window, 'PushManager')
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
+      )
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn(() => ({ matches: false }))
+      )
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const renderSettings = () =>
+      render(
+        <NotificationSettings
+          actorId="actor-1"
+          accountEmail="alice@llun.test"
+          actors={actors}
+          notificationTypes={notificationTypes}
+        />
+      )
+
+    it('shows the Home Screen steps instead of saying push cannot work', async () => {
+      mockGetVapidKey.mockResolvedValue('vapid-key')
+      renderSettings()
+
+      const steps = await screen.findAllByRole('listitem')
+      expect(steps.map((step) => step.textContent)).toEqual([
+        'Tap Share in your browser.',
+        'Choose Add to Home Screen.',
+        'Open the site from its new icon on your Home Screen.',
+        'Come back to this page there and turn on Push notifications.'
+      ])
+      expect(
+        screen.queryByText("This browser can't receive push notifications.")
+      ).toBeNull()
+    })
+
+    it('shows no steps when the server sends no push', async () => {
+      mockGetVapidKey.mockResolvedValue(null)
+      renderSettings()
+
+      await waitFor(() =>
+        expect(
+          screen.queryByText('Loading push notification status')
+        ).toBeNull()
+      )
+      expect(screen.queryByText(/Home Screen/)).toBeNull()
+    })
+  })
+
+  it('says push cannot work in another browser without it', async () => {
+    Reflect.deleteProperty(window, 'PushManager')
+    render(
+      <NotificationSettings
+        actorId="actor-1"
+        accountEmail="alice@llun.test"
+        actors={actors}
+        notificationTypes={notificationTypes}
+      />
+    )
+
+    expect(
+      await screen.findByText("This browser can't receive push notifications.")
+    ).toBeInTheDocument()
+  })
+
   it('shows Saved on Channels when the Email switch saves', async () => {
     vi.mocked(updateEmailNotifications).mockResolvedValue(true)
     render(
