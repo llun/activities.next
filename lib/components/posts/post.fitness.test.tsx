@@ -671,6 +671,46 @@ describe('Post', () => {
     expect(fileName).toHaveClass('text-muted-foreground', 'font-mono')
   })
 
+  it('puts the date, gear and file on full rows under the first row on a phone', () => {
+    render(
+      <Post
+        host="activities.local"
+        currentTime={currentTime}
+        status={{
+          ...status,
+          summary: null,
+          fitness: {
+            ...fitnessBase,
+            activityType: 'ride',
+            gearId: 'gear-1',
+            gearName: 'Moots'
+          }
+        }}
+        onShowAttachment={vi.fn()}
+        onOpenStatus={vi.fn()}
+      />
+    )
+
+    // Row one, in reading order: the sport, the link, the file type.
+    const inOrder = [
+      screen.getByText('Ride', { selector: 'p' }),
+      screen.getByRole('link', { name: 'View activity' }),
+      screen.getByText(fitnessBase.fileType as string),
+      screen.getByTestId('fitness-card-meta'),
+      screen.getByText(fitnessBase.fileName as string)
+    ]
+    for (const [index, element] of inOrder.slice(1).entries()) {
+      expect(
+        inOrder[index].compareDocumentPosition(element) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
+    // jsdom lays nothing out: the last two span the card's columns, up to `sm`.
+    for (const row of inOrder.slice(3)) {
+      expect(row).toHaveClass('col-span-2', 'sm:col-span-1')
+    }
+  })
+
   it('drops stat cells whose metric the file does not provide', () => {
     render(
       <Post
