@@ -10,6 +10,7 @@ import {
   IMPORT_FITNESS_FILES_JOB_NAME,
   IMPORT_STRAVA_ARCHIVE_JOB_NAME
 } from '@/lib/jobs/names'
+import { isImportAllowed } from '@/lib/services/contentChecks/isImportAllowed'
 import {
   deleteFitnessFile,
   saveFitnessFile
@@ -44,6 +45,11 @@ vi.mock('@/lib/services/fitness-files', async () => ({
   ...(await vi.importActual('@/lib/services/fitness-files')),
   saveFitnessFile: vi.fn(),
   deleteFitnessFile: vi.fn()
+}))
+
+vi.mock('@/lib/services/contentChecks/isImportAllowed', () => ({
+  getStoredStatusVisibility: vi.fn().mockResolvedValue('public'),
+  isImportAllowed: vi.fn().mockResolvedValue(true)
 }))
 
 vi.mock('@/lib/services/queue', async () => ({
@@ -595,6 +601,46 @@ describe('importStravaArchiveJob', () => {
         statusId: 'status-1',
         name: 'Morning Ride'
       })
+    )
+  })
+
+  it('describes a photo by its sport when the content check refuses the name', async () => {
+    database.getFitnessFilesByIds.mockResolvedValue([
+      {
+        id: 'activity-file-1',
+        actorId: 'actor-1',
+        statusId: 'status-1',
+        importStatus: 'completed',
+        activityType: 'ride'
+      } as never
+    ])
+    vi.mocked(isImportAllowed).mockImplementation(
+      async (_database, _actor, _visibility, { texts }) => texts.length === 0
+    )
+    try {
+      await importStravaArchiveJob(database as unknown as Database, {
+        id: 'job-refused-name',
+        name: IMPORT_STRAVA_ARCHIVE_JOB_NAME,
+        data: {
+          importId: 'import-1',
+          actorId: 'actor-1',
+          archiveId: 'archive-1',
+          archiveFitnessFileId: 'archive-file-1',
+          batchId: 'strava-archive:archive-1',
+          visibility: 'public'
+        }
+      })
+    } finally {
+      vi.mocked(isImportAllowed).mockResolvedValue(true)
+    }
+
+    expect(mockSaveMedia).toHaveBeenCalledWith(
+      database,
+      expect.anything(),
+      expect.objectContaining({ description: 'Photo from a ride' })
+    )
+    expect(database.createAttachment).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Photo from a ride' })
     )
   })
 

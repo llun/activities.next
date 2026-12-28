@@ -3,7 +3,6 @@ import {
   getStoredStatusVisibility,
   isImportAllowed
 } from '@/lib/services/contentChecks/isImportAllowed'
-import { getActivityPhotoDescription } from '@/lib/services/fitness-files/activityPhotoDescription'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { MAX_IMPORTED_ACTIVITY_ATTACHMENTS } from '@/lib/services/medias/constants'
 import { getStoredMediaExtension } from '@/lib/services/medias/fileName'
@@ -13,6 +12,7 @@ import {
   getStravaActivityPhotos,
   isSupportedStravaPhotoMimeType
 } from '@/lib/services/strava/activity'
+import { getImportedPhotoDescription } from '@/lib/services/strava/getImportedPhotoDescription'
 import { Actor } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import { logger } from '@/lib/utils/logger'
@@ -130,10 +130,8 @@ export const attachStravaPhotosToStatus = async ({
   for (const photo of photos) {
     if (photo.id && isAttached(photo.id, 0)) seenPhotoIds.add(photo.id)
   }
-  const description = getActivityPhotoDescription({
-    activityName: activity.name,
-    activityType: activity.sport_type || activity.type
-  })
+  // Set by the first photo there is to store, then the same for the rest.
+  let description: string | undefined
 
   // Seen photos count against the Strava cap even once removed, so the import
   // and its re-checks together never attach more than four.
@@ -212,6 +210,13 @@ export const attachStravaPhotosToStatus = async ({
         { type: contentType }
       )
 
+      description ??= await getImportedPhotoDescription({
+        database,
+        actor,
+        statusId,
+        activityName: activity.name,
+        activityType: activity.sport_type || activity.type
+      })
       const storedMedia = await saveMedia(database, actor, {
         file: photoFile,
         description

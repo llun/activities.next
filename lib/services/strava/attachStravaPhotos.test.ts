@@ -6,6 +6,7 @@ import sharp from 'sharp'
 import { getConfig } from '@/lib/config'
 import { MediaStorageType } from '@/lib/config/mediaStorage'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { isImportAllowed } from '@/lib/services/contentChecks/isImportAllowed'
 import { LocalFileStorage } from '@/lib/services/medias/localFile'
 import type { StravaActivity } from '@/lib/services/strava/activity'
 import { attachStravaPhotosToStatus } from '@/lib/services/strava/attachStravaPhotos'
@@ -268,6 +269,53 @@ describe('attachStravaPhotosToStatus image storage format', () => {
       (await database.getAttachments({ statusId: unnamed.id }))[0].name
     ).toBe('Photo from a run')
   })
+
+  it.each([
+    ['refuses', async () => false],
+    ['fails on', async () => Promise.reject(new Error('down'))]
+  ])(
+    'leaves out a name the content check %s, asking once',
+    async (key, answer) => {
+      const status = await newStatus(`strava-photo-name-${key}`)
+      vi.mocked(isImportAllowed).mockImplementation(
+        async (_database, _actor, _visibility, { texts }) =>
+          texts.length === 0 || answer()
+      )
+      try {
+        await attach(
+          status.id,
+          '505',
+          [
+            { id: 'p1', url: 'https://strava.example/p1.jpg' },
+            { id: 'p2', url: 'https://strava.example/p2.jpg' }
+          ],
+          { name: 'A refused name', sport_type: 'Run' }
+        )
+        expect(
+          vi
+            .mocked(isImportAllowed)
+            .mock.calls.map(([, , , { texts }]) => texts)
+            .filter((texts) => texts.length > 0)
+        ).toEqual([['A refused name']])
+      } finally {
+        vi.mocked(isImportAllowed).mockResolvedValue(true)
+      }
+
+      const attachments = await database.getAttachments({ statusId: status.id })
+      expect(attachments.map(({ name }) => name)).toEqual([
+        'Photo from a run',
+        'Photo from a run'
+      ])
+      const medias = await database.getMediaByIdsForAccount({
+        mediaIds: attachments.map(({ mediaId }) => mediaId!),
+        accountId: actor.account!.id
+      })
+      expect(medias.map(({ description }) => description)).toEqual([
+        'Photo from a run',
+        'Photo from a run'
+      ])
+    }
+  )
 
   it('never attaches a photo twice, whatever it is described as', async () => {
     const status = await newStatus('strava-photo-again')

@@ -20,7 +20,6 @@ import {
   getEffectiveFitnessStorageConfig,
   saveFitnessFile
 } from '@/lib/services/fitness-files'
-import { getActivityPhotoDescription } from '@/lib/services/fitness-files/activityPhotoDescription'
 import { toImportErrorMessage } from '@/lib/services/fitness-files/importError'
 import { getSavedMediaAttachmentMetadata } from '@/lib/services/medias/attachmentMediaMetadata'
 import { MAX_IMPORTED_ACTIVITY_ATTACHMENTS } from '@/lib/services/medias/constants'
@@ -36,6 +35,7 @@ import {
   getArchiveMediaMimeType,
   toStravaArchiveFitnessFilePayload
 } from '@/lib/services/strava/archiveReader'
+import { getImportedPhotoDescription } from '@/lib/services/strava/getImportedPhotoDescription'
 import { Actor } from '@/lib/types/domain/actor'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
@@ -320,10 +320,8 @@ const attachActivityMediaToStatus = async ({
     return
   }
 
-  const description = getActivityPhotoDescription({
-    activityName: activity.activityName,
-    activityType
-  })
+  // Set by the first photo there is to store, then the same for the rest.
+  let description: string | undefined
   let attachedMediaCount = 0
   for (const mediaPath of activity.mediaPaths) {
     if (attachedMediaCount >= remainingSlots) {
@@ -359,6 +357,13 @@ const attachActivityMediaToStatus = async ({
           type: mimeType
         }
       )
+      description ??= await getImportedPhotoDescription({
+        database,
+        actor,
+        statusId,
+        activityName: activity.activityName,
+        activityType
+      })
       const storedMedia = await saveMedia(database, actor, {
         file: mediaFile,
         description
