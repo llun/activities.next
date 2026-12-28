@@ -44,10 +44,7 @@ export const sendQuoteRequestJob: JobHandle = createJobHandle(
       }
       const signingActor = await getFederationSigningActor(database, actor)
 
-      const instrument = getNoteFromStatus(status)
-      if (!instrument || instrument.type !== 'Note') {
-        return
-      }
+      if (getNoteFromStatus(status)?.type !== 'Note') return
 
       // Resolve the quoted author: prefer a locally cached copy of the quoted
       // status, otherwise dereference the note itself.
@@ -85,7 +82,13 @@ export const sendQuoteRequestJob: JobHandle = createJobHandle(
       })
       const inbox = person?.inbox ?? `${quotedAuthorId}/inbox`
 
-      await clearCreatedUnsent(database, [status])
+      // Read again: the lookups above take a while, and the post's route map can
+      // be added meanwhile.
+      const current = await database.getStatus({ statusId, withReplies: false })
+      const instrument = current && getNoteFromStatus(current)
+      if (!instrument || instrument.type !== 'Note') return
+
+      await clearCreatedUnsent(database, [current])
       await sendQuoteRequest({
         currentActor: actor,
         inbox,

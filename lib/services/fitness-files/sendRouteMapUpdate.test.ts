@@ -104,8 +104,16 @@ describe('sendRouteMapUpdate', () => {
 
   it('is not owed when the copy being sent has the current map', async () => {
     await send([await addMap()])
+    const copy = await readStatus()
+    // Another photo is no map change.
+    await database.createAttachment({
+      actorId: ACTOR1_ID,
+      statusId,
+      mediaType: 'image/webp',
+      url: `https://llun.test/photo-${counter}.webp`
+    })
 
-    await clearCreatedUnsent(database, [await readStatus()])
+    await clearCreatedUnsent(database, [copy])
 
     expect(await readStatus()).not.toHaveProperty('createdUnsent')
     expect(await readStatus()).not.toHaveProperty('routeMapUpdateOwed')

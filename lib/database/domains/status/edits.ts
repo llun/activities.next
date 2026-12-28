@@ -39,13 +39,14 @@ import { widensStatusAudience } from '@/lib/utils/widensStatusAudience'
 // that keep a revision write it to `status_history` in the same transaction as
 // the change. updateNote and updateNoteVisibility read the status they edit
 // through the injected hydration before their transactions, and each reads the
-// raw row inside its own transaction only around the moved-time marker:
-// updateNote drops a marker a concurrent visibility change cleared, and
-// updateNoteVisibility — in setContentMarker, only when the status is
-// marked and the audience changed — clears it as a compare-and-set on the
-// content. updatePoll and updateStatusQuoteApprovalPolicy read its row here,
-// and each edit returns it re-read through that hydration after. The three
-// that open a transaction reindex search after it.
+// raw row again inside its own transaction for the content markers: updateNote
+// always, since it rebuilds the content and takes them from that row, and
+// updateNoteVisibility — in setContentMarker, only when the status is marked
+// and the audience changed — to clear the moved-time one as a compare-and-set
+// on the content. updatePoll and updateStatusQuoteApprovalPolicy read its row
+// here, and each edit returns it re-read through that hydration after.
+// updateNote, updateNoteVisibility and updatePoll reindex search after their
+// transactions; the policy and the marker setters change nothing it indexes.
 //
 // appendStatusHistory is the one edit that edits nothing: it only records what
 // a status superseded. The archive import replays a status's old revisions
