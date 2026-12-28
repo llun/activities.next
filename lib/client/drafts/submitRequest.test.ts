@@ -217,12 +217,14 @@ describe('buildSubmitRequest', () => {
       expect(poll.fingerprint).not.toContain('language')
     })
 
-    it('sends no visibility for a draft written before the default was known', () => {
+    it('sends no visibility or quote policy for a draft written before the defaults were known', () => {
       const { params, fingerprint } = buildSubmitRequest(
-        draft({ visibility: undefined })
+        draft({ visibility: undefined, quoteApprovalPolicy: undefined })
       )
       expect(params.visibility).toBeUndefined()
+      expect(params).toMatchObject({ quoteApprovalPolicy: undefined })
       expect(JSON.parse(fingerprint)).not.toHaveProperty('visibility')
+      expect(JSON.parse(fingerprint)).not.toHaveProperty('quoteApprovalPolicy')
     })
 
     it('throws when an attachment has no mediaId', () => {

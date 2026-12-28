@@ -1460,7 +1460,8 @@ export interface PostingDefaults {
    * take that for Public, leave the post's visibility out instead.
    */
   visibility?: MastodonVisibility
-  quotePolicy: QuoteApprovalPolicy
+  /** Settings' "Who can quote"; undefined likewise, never "Anyone". */
+  quotePolicy?: QuoteApprovalPolicy
   /** Settings' posting language, as the server applies it (`en` when unset). */
   language: string
   /** Settings' "Mark media as sensitive by default". */
@@ -1469,11 +1470,10 @@ export interface PostingDefaults {
 
 // The author's posting defaults (Mastodon `GET /api/v1/preferences`), read
 // once by the composer: the defaults it shows for a new post. On any failure
-// the visibility stays unknown and the rest falls back to quotable by anyone /
+// the visibility and the quote policy stay unknown and the rest falls back to
 // the instance's posting language / not sensitive.
 export const getPostingDefaults = async (): Promise<PostingDefaults> => {
   const fallback: PostingDefaults = {
-    quotePolicy: 'public',
     language: getPostingLanguage(null),
     sensitive: false
   }
@@ -1489,7 +1489,7 @@ export const getPostingDefaults = async (): Promise<PostingDefaults> => {
     const visibility = preferences['posting:default:visibility']
     return {
       visibility: VISIBILITY_ORDER.find((value) => value === visibility),
-      quotePolicy: isQuoteApprovalPolicy(policy) ? policy : 'public',
+      quotePolicy: isQuoteApprovalPolicy(policy) ? policy : undefined,
       language: getPostingLanguage(
         typeof language === 'string' ? language : null
       ),

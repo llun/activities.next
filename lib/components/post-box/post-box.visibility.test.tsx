@@ -87,7 +87,7 @@ const composer = (props: Props = {}) => (
 const chip = () =>
   screen.getByRole('button', { name: /^(Set visibility, current|Visibility):/ })
 
-const pick = async (name: RegExp, group = 'Visibility') => {
+const pick = async (name: RegExp, group: string | RegExp = 'Visibility') => {
   fireEvent.keyDown(chip(), { key: 'ArrowDown' })
   fireEvent.click(
     within(await screen.findByRole('group', { name: group })).getByRole(
@@ -190,14 +190,69 @@ describe('PostBox posting privacy', () => {
       expect((await send('later')).visibility).toBe('private')
     })
 
-    it('never sends Public in its place when the request failed', async () => {
-      vi.mocked(getPostingDefaults).mockResolvedValue(defaults(undefined))
+    it('never sends Public or Anyone in its place when the request failed', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValue({
+        language: 'en',
+        sensitive: false
+      })
       render(composer())
       await act(async () => {})
 
       expect(chip()).toHaveTextContent('Default')
-      expect((await send('one')).visibility).toBeUndefined()
-      expect((await send('two')).visibility).toBeUndefined()
+      for (const text of ['one', 'two']) {
+        const sent = await send(text)
+        expect(sent.visibility).toBeUndefined()
+        expect(sent.quoteApprovalPolicy).toBeUndefined()
+      }
+    })
+
+    it('leaves who can quote to the server until the answer, then uses it', async () => {
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      render(composer())
+      await pick(/^public/i)
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Public, default for who can quote'
+      )
+
+      expect((await send('early')).quoteApprovalPolicy).toBeUndefined()
+
+      await act(async () => loading.resolve(defaults('public', 'nobody')))
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Public, No one can quote'
+      )
+      expect((await send('later')).quoteApprovalPolicy).toBe('nobody')
+    })
+
+    it('takes the answer that comes while a post is being sent for the next one', async () => {
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      const sending = createDeferred<void>()
+      const answer = createNoteMock.getMockImplementation()
+      createNoteMock.mockImplementationOnce(async (params) => {
+        await sending.promise
+        return answer!(params)
+      })
+      render(composer())
+      type('early')
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+      await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
+      expect(createNoteMock.mock.calls[0][0].quoteApprovalPolicy).toBe(
+        undefined
+      )
+
+      await act(async () => loading.resolve(defaults('private', 'nobody')))
+      await act(async () => sending.resolve())
+
+      await waitFor(() =>
+        expect(chip()).toHaveAccessibleName(
+          'Set visibility, current: Followers, No one can quote'
+        )
+      )
+      expect(await send('later')).toMatchObject({
+        visibility: 'private',
+        quoteApprovalPolicy: 'nobody'
+      })
     })
 
     it('retries a failed send exactly as it was, after the answer too', async () => {
@@ -220,7 +275,7 @@ describe('PostBox posting privacy', () => {
       vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
       render(composer())
       await pick(/^public/i)
-      await pick(/^followers/i, 'Who can quote')
+      await pick(/^followers/i, /^who can quote/i)
 
       await act(async () => loading.resolve(defaults('private', 'nobody')))
 

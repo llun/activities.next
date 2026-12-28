@@ -849,12 +849,16 @@ are not part of the Mastodon API and are safe for Mastodon clients to ignore.
   takes the author's Settings "Posting privacy" (`defaultPrivacy`, Mastodon's
   `default_privacy`, `source.privacy` and `posting:default:visibility`), as
   Mastodon does, and a reply takes the visibility of the post it answers, where
-  Mastodon gives it the author's default too. The route resolves it once
+  Mastodon gives it the author's default too (`PostStatusService`). The route resolves it once
   (`resolveVisibility`), and the plan limits, the content checks, a held post,
   a scheduled post's params and the created status all use that value; the
   Idempotency-Key hash keeps the request as sent, so a retry is answered with
-  the first post after the setting changed. A quote of or reply to a Bluesky
-  post is always public. Unlike Mastodon, the setting may be `direct`; a direct
+  the first post after the setting changed. A reply to a Bluesky post is public.
+  A quote of one goes to Bluesky, which has public posts alone, so a
+  followers-only or direct setting is refused with `422`, as asking for that
+  `visibility` is, and never made public; `public` and `unlisted` post it. An
+  omitted `quote_approval_policy` takes the author's "Who can quote"
+  (`defaultQuotePolicy`), for a scheduled post when it is published. Unlike Mastodon, the setting may be `direct`; a direct
   post that mentions nobody (and does not reply to a direct one) is refused with
   `422` (`DIRECT_POST_WITHOUT_MENTION_ERROR`).
 

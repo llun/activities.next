@@ -1892,6 +1892,94 @@ describe('POST /api/v1/statuses', () => {
       }
     )
 
+    describe('on Bluesky, which has only public posts', () => {
+      const lastVisibility = () =>
+        vi.mocked(replyToBlueskyPost).mock.calls.at(-1)?.[2].visibility
+
+      beforeEach(() => {
+        vi.mocked(replyToBlueskyPost).mockClear()
+      })
+
+      it.each(['private', 'direct'] as const)(
+        'refuses a quote under a %s default, as when it is asked for',
+        async (privacy) => {
+          const { statusId } = await storeBlueskyPost(
+            database,
+            `privacyquote${privacy}`
+          )
+          const quote = { status: 'A quote', quoted_status_id: statusId }
+          const refusal = {
+            status: 422,
+            body: {
+              error:
+                'Quotes of Bluesky posts are public: Bluesky has no followers-only or direct posts.'
+            }
+          }
+          await expect(
+            post({ ...quote, visibility: privacy })
+          ).resolves.toEqual(refusal)
+
+          await setPostingPrivacy(privacy)
+          await expect(post(quote)).resolves.toEqual(refusal)
+        }
+      )
+
+      it('takes a quote under an unlisted default, as when it is asked for', async () => {
+        const { statusId } = await storeBlueskyPost(
+          database,
+          'privacyquoteunlisted'
+        )
+        const quote = { status: 'A quote', quoted_status_id: statusId }
+        vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+        const asked = await post({ ...quote, visibility: 'unlisted' })
+        expect(lastVisibility()).toBe('unlisted')
+
+        await setPostingPrivacy('unlisted')
+        vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+        await expect(post(quote)).resolves.toEqual(asked)
+        expect(lastVisibility()).toBe('unlisted')
+      })
+
+      it('takes an explicit public, and any reply, under a private default', async () => {
+        const { statusId } = await storeBlueskyPost(database, 'privacyexplicit')
+        await setPostingPrivacy('private')
+        for (const [target, visibility] of [
+          ['quoted_status_id', 'public'],
+          ['in_reply_to_id', 'public'],
+          ['in_reply_to_id', undefined]
+        ] as const) {
+          vi.mocked(replyToBlueskyPost).mockResolvedValueOnce({ stored: false })
+          await post({ status: 'For all', [target]: statusId, visibility })
+          expect(lastVisibility()).toBe(visibility)
+        }
+        expect(replyToBlueskyPost).toHaveBeenCalledTimes(3)
+      })
+    })
+
+    it.each([
+      ['an empty string', JSON.stringify({ status: 'Hi', visibility: '' })],
+      ['null', JSON.stringify({ status: 'Hi', visibility: null })],
+      [
+        'an empty form field',
+        new URLSearchParams({ status: 'Hi', visibility: '' })
+      ]
+    ])('is not %s: that is refused with 422', async (_, body) => {
+      const response = await POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body,
+          headers: {
+            Origin: 'https://llun.test',
+            ...(typeof body === 'string'
+              ? { 'Content-Type': 'application/json' }
+              : {})
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(422)
+    })
+
     it('says what a post lacks when it is direct by default and mentions nobody', async () => {
       await setPostingPrivacy('direct')
 

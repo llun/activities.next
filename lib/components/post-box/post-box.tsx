@@ -170,6 +170,7 @@ import {
   addPollChoice,
   createChoices,
   createDefaultState,
+  fillDefaults,
   getPostVisibility,
   loadExtension,
   removeFitnessFile,
@@ -179,7 +180,6 @@ import {
   setBlueskyCrosspost,
   setContentWarning,
   setContentWarningVisibility,
-  setDefaultVisibility,
   setFitnessFile,
   setFitnessFileUploaded,
   setFitnessFileUploading,
@@ -628,11 +628,12 @@ export const PostBox: FC<Props> = ({
   // The actor's default quote policy (Mastodon posting:default:quote_policy),
   // fetched once and re-applied after each post so it stays sticky across the
   // resetExtension() that follows a successful create.
-  const defaultQuotePolicyRef = useRef<QuoteApprovalPolicy>('public')
-  // The author picked who can quote this post before the default was read.
-  const quotePolicyPickedRef = useRef(false)
-  // The author's Settings "Posting privacy"; unset until it is read, and for
-  // good when that fails. Never assume Public for it: see `getPostVisibility`.
+  // Unset, like the "Posting privacy" below, until it is read, and for good
+  // when that fails. Never assume "Anyone" or Public for them: an unset choice
+  // is left out of the request, and the server applies the setting.
+  const defaultQuotePolicyRef = useRef<QuoteApprovalPolicy | undefined>(
+    undefined
+  )
   const defaultVisibilityRef = useRef<MastodonVisibility | undefined>(undefined)
   // The author's Settings posting language and "Mark media as sensitive by
   // default": what a post shows (and the server applies) until the author
@@ -641,12 +642,6 @@ export const PostBox: FC<Props> = ({
     language: string
     sensitive: boolean
   }>({ language: getPostingLanguage(null), sensitive: false })
-  // Whether the composer is editing a post, read by the async default quote
-  // policy load so it never overwrites the edited post's own policy.
-  const editingRef = useRef(Boolean(editStatus))
-  useEffect(() => {
-    editingRef.current = Boolean(editStatus)
-  }, [editStatus])
 
   // On-device draft. The pre-fill a reply starts with is not the author's
   // text, so it alone never makes a draft.
@@ -771,23 +766,21 @@ export const PostBox: FC<Props> = ({
 
   useEffect(() => {
     let active = true
-    // Another profile's Posting privacy is not this one's.
+    // Another profile's defaults are not this one's.
     defaultVisibilityRef.current = undefined
+    defaultQuotePolicyRef.current = undefined
     getPostingDefaults().then(
-      ({ visibility, quotePolicy: policy, language, sensitive }) => {
+      ({ visibility, quotePolicy, language, sensitive }) => {
         if (!active) return
         setPostingDefaults({ language, sensitive })
-        defaultQuotePolicyRef.current = policy
+        defaultQuotePolicyRef.current = quotePolicy
         defaultVisibilityRef.current = visibility
         // A post already sent, or tried, without them must go out the same
         // again: a change would give the retry a new Idempotency-Key.
         if (submitInFlightRef.current || submitIdempotencyRef.current) return
-        if (visibility) dispatch(setDefaultVisibility(visibility))
-        // A reopened draft keeps the policy it was written with, and an edit
-        // shows the edited post's own.
-        if (!draft && !editingRef.current && !quotePolicyPickedRef.current) {
-          dispatch(setQuoteApprovalPolicy(policy))
-        }
+        // Only what is still unset: a reopened draft keeps what it was written
+        // with, and an edit shows the edited post's own.
+        dispatch(fillDefaults({ visibility, quoteApprovalPolicy: quotePolicy }))
       }
     )
     return () => {
@@ -1416,7 +1409,6 @@ export const PostBox: FC<Props> = ({
       visibility: getOpeningVisibility(),
       quoteApprovalPolicy: defaultQuotePolicyRef.current
     }
-    quotePolicyPickedRef.current = false
     postExtensionRef.current = { ...createDefaultState(), ...opening }
     dispatch(resetExtension(opening))
   }
@@ -2458,11 +2450,13 @@ export const PostBox: FC<Props> = ({
         attachments,
         contentWarning: seed.contentWarning,
         contentWarningVisible: seed.contentWarningVisible,
-        // Unset: it was written before the default was known. One already sent
-        // that way must go out the same again.
+        // Unset: it was written before the defaults were known. One already
+        // sent that way must go out the same again.
         visibility:
           seed.visibility ?? (seed.submit ? undefined : getOpeningVisibility()),
-        quoteApprovalPolicy: seed.quoteApprovalPolicy,
+        quoteApprovalPolicy:
+          seed.quoteApprovalPolicy ??
+          (seed.submit ? undefined : defaultQuotePolicyRef.current),
         blueskyCrosspost: seed.blueskyCrosspost,
         language: seed.language,
         sensitive: seed.sensitive,
@@ -3119,10 +3113,9 @@ export const PostBox: FC<Props> = ({
                   dispatch(setVisibility(visibility))
                 }
                 quotePolicy={postExtension.quoteApprovalPolicy}
-                onQuotePolicyChange={(policy) => {
-                  quotePolicyPickedRef.current = true
+                onQuotePolicyChange={(policy) =>
                   dispatch(setQuoteApprovalPolicy(policy))
-                }}
+                }
                 className="max-md:h-10"
               />
             )}

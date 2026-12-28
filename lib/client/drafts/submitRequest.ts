@@ -34,7 +34,7 @@ export const postBoxNoteFingerprint = (f: {
   attachmentIds: string[]
   fitnessFileId?: string | null
   visibility?: MastodonVisibility
-  quoteApprovalPolicy: QuoteApprovalPolicy
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   blueskyCrosspost?: boolean
   language?: string
   sensitive?: boolean

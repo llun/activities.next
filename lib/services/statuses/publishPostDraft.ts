@@ -76,8 +76,8 @@ export const publishPostDraft = async ({
     ...shared,
     replyNoteId: draft.replyStatusId,
     quotedStatusId: quote.quotedStatusId,
-    // As it was stored: a post kept back has the author's default in it.
-    quoteApprovalPolicy: draft.quoteApprovalPolicy,
+    // The draft's own, else the author's default (a scheduled post keeps none).
+    quoteApprovalPolicy: quote.quoteApprovalPolicy,
     attachments,
     fitnessFileId: draft.fitnessFileId,
     requiresPassedMedia

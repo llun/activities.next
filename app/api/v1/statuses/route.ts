@@ -480,13 +480,7 @@ export const POST = traceApiRoute(
             return {
               text: note.status,
               summary: note.spoiler_text,
-              // A quote of a Bluesky post is a Bluesky post: always public.
-              visibility:
-                !note.visibility &&
-                !parent &&
-                (await resolveQuotedBlueskyId(database, note.quoted_status_id))
-                  ? 'public'
-                  : resolveVisibility(parent),
+              visibility: resolveVisibility(parent),
               parent
             }
           }
@@ -713,6 +707,12 @@ export const POST = traceApiRoute(
           quotedStatusId?: string
         }) => {
           const kind = target.parentStatusId ? 'replies' : 'quotes'
+          // A quote is a new post, so the author's setting counts as if it was
+          // asked for: a followers-only or direct one is refused below, never
+          // made public on Bluesky.
+          const visibility = target.parentStatusId
+            ? note.visibility
+            : resolveVisibility(null)
           if (note.fitness_file_id) {
             return apiResponse({
               req,
@@ -736,7 +736,7 @@ export const POST = traceApiRoute(
           const check = await decideChange(
             database,
             currentActor,
-            note.visibility ?? 'public',
+            visibility ?? 'public',
             async () =>
               getDraftContent(database, currentActor, {
                 text: note.status,
@@ -761,7 +761,7 @@ export const POST = traceApiRoute(
               {
                 ...target,
                 text: note.status,
-                visibility: note.visibility,
+                visibility,
                 mediaIds: note.media_ids,
                 poll: note.poll,
                 spoilerText: note.spoiler_text,

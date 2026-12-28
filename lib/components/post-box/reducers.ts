@@ -25,7 +25,8 @@ export interface StatusExtension {
   // without one and the server applies it. Read it with `getPostVisibility`.
   visibility?: MastodonVisibility
   // Who may quote the post being composed (Mastodon 4.5 quote_approval_policy).
-  quoteApprovalPolicy: QuoteApprovalPolicy
+  // Unset like `visibility`, and left to the server in the same way.
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   fitnessFile?: {
     file: File
     uploading: boolean
@@ -41,12 +42,16 @@ export interface StatusExtension {
   sensitive?: boolean
 }
 
-// What the next post opens with; left out, its audience is not known yet.
-export const resetExtension = (
-  opening: Partial<
-    Pick<StatusExtension, 'visibility' | 'quoteApprovalPolicy'>
-  > = {}
-) => ({ type: 'resetExtension' as const, opening })
+type OpeningChoices = Pick<
+  StatusExtension,
+  'visibility' | 'quoteApprovalPolicy'
+>
+
+// What the next post opens with; a choice left out is not known yet.
+export const resetExtension = (opening: OpeningChoices = {}) => ({
+  type: 'resetExtension' as const,
+  opening
+})
 type ActionReset = ReturnType<typeof resetExtension>
 
 // Replaces the whole state: a reopened draft arrives as one piece.
@@ -140,13 +145,13 @@ export const setVisibility = (visibility: MastodonVisibility) => ({
 })
 type ActionSetVisibility = ReturnType<typeof setVisibility>
 
-// The author's Posting privacy, once it is known: fills in an audience nobody
-// has set yet and never replaces one.
-export const setDefaultVisibility = (visibility: MastodonVisibility) => ({
-  type: 'setDefaultVisibility' as const,
-  visibility
+// The author's Posting privacy and "Who can quote", once they are known: fills
+// in the choices nobody has made yet and never replaces one.
+export const fillDefaults = (defaults: OpeningChoices) => ({
+  type: 'fillDefaults' as const,
+  defaults
 })
-type ActionSetDefaultVisibility = ReturnType<typeof setDefaultVisibility>
+type ActionFillDefaults = ReturnType<typeof fillDefaults>
 
 export const setQuoteApprovalPolicy = (
   quoteApprovalPolicy: QuoteApprovalPolicy
@@ -213,7 +218,7 @@ type Actions =
   | ActionUpdateAttachment
   | ActionRemoveAttachment
   | ActionSetVisibility
-  | ActionSetDefaultVisibility
+  | ActionFillDefaults
   | ActionSetQuoteApprovalPolicy
   | ActionSetBlueskyCrosspost
   | ActionSetLanguage
@@ -255,8 +260,7 @@ export const createDefaultState = (): StatusExtension => ({
     choices: createDefaultChoices(),
     durationInSeconds: DEFAULT_DURATION,
     pollType: 'oneOf'
-  },
-  quoteApprovalPolicy: 'public'
+  }
 })
 
 // A workout is for followers at most, so attaching one never widens Direct.
@@ -442,13 +446,16 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
         visibility: action.visibility
       }
     }
-    case 'setDefaultVisibility': {
-      if (state.visibility) return state
+    case 'fillDefaults': {
+      const { visibility, quoteApprovalPolicy } = action.defaults
       return {
         ...state,
-        visibility: state.fitnessFile
-          ? getFitnessVisibility(action.visibility)
-          : action.visibility
+        visibility:
+          state.visibility ??
+          (visibility && state.fitnessFile
+            ? getFitnessVisibility(visibility)
+            : visibility),
+        quoteApprovalPolicy: state.quoteApprovalPolicy ?? quoteApprovalPolicy
       }
     }
     case 'setQuoteApprovalPolicy': {

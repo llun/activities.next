@@ -1985,20 +1985,18 @@ describe('client statuses module', () => {
       expect((await getPostingDefaults()).visibility).toBeUndefined()
     })
 
-    it('falls back to the server’s own defaults when a value is unset or the request fails', async () => {
+    it('claims no visibility or quote policy when they are unset or the request fails', async () => {
       fetchMock.mockResponse(
         JSON.stringify({ 'posting:default:language': null }),
         { status: 200 }
       )
       await expect(getPostingDefaults()).resolves.toEqual({
-        quotePolicy: 'public',
         language: 'en',
         sensitive: false
       })
 
       fetchMock.mockResponse('', { status: 500 })
       await expect(getPostingDefaults()).resolves.toEqual({
-        quotePolicy: 'public',
         language: 'en',
         sensitive: false
       })

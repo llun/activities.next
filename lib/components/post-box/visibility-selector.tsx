@@ -36,7 +36,10 @@ interface Props {
   visibility?: MastodonVisibility
   onVisibilityChange: (visibility: MastodonVisibility) => void
   disabled?: boolean
-  /** With its handler, the menu also offers "Who can quote" (the composer). */
+  /**
+   * With its handler, the menu also offers "Who can quote" (the composer).
+   * Undefined there: the author's setting, which is not known here (yet).
+   */
   quotePolicy?: QuoteApprovalPolicy
   onQuotePolicyChange?: (policy: QuoteApprovalPolicy) => void
   /** Which edge of the trigger the menu lines up with. */
@@ -101,8 +104,8 @@ interface MenuOptionsProps {
 }
 
 /**
- * The visibility choices and, when both quote props are given (the composer's
- * visibility chip), the "Who can quote" choices. Without them the same list
+ * The visibility choices and, when it has a handler (the composer's visibility
+ * chip), the "Who can quote" choices. Without one the same list
  * renders with no quote section.
  */
 export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
@@ -112,8 +115,6 @@ export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
   onQuotePolicyChange
 }) => {
   const quoteLabelId = useId()
-  const showQuotePolicy =
-    quotePolicy !== undefined && Boolean(onQuotePolicyChange)
 
   return (
     <>
@@ -163,7 +164,7 @@ export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
         })}
       </DropdownMenuGroup>
 
-      {showQuotePolicy ? (
+      {onQuotePolicyChange ? (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuGroup aria-labelledby={quoteLabelId}>
@@ -171,7 +172,7 @@ export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
               id={quoteLabelId}
               className="px-2 py-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
             >
-              Who can quote
+              {quotePolicy ? 'Who can quote' : 'Who can quote: default'}
             </DropdownMenuLabel>
             {QUOTE_POLICY_OPTIONS.map((option) => {
               const active = option.value === quotePolicy
@@ -181,7 +182,7 @@ export const VisibilityMenuOptions: FC<MenuOptionsProps> = ({
                   key={option.value}
                   role="menuitemradio"
                   aria-checked={active}
-                  onSelect={() => onQuotePolicyChange?.(option.value)}
+                  onSelect={() => onQuotePolicyChange(option.value)}
                   className={cn(
                     'flex min-h-10 cursor-pointer items-center gap-2.5 md:min-h-0',
                     active &&
@@ -243,11 +244,17 @@ export const VisibilitySelector: FC<Props> = ({
     quotePolicy !== 'public'
       ? QUOTE_POLICY_OPTIONS.find((option) => option.value === quotePolicy)
       : undefined
-  const RestrictedQuoteIcon = restrictedQuote?.Icon
+  // A known visibility beside an unknown quote policy: unmarked, the chip would
+  // read as quotable by anyone.
+  const isQuoteUnknown =
+    onQuotePolicyChange && !readOnlyReason && visibility && !quotePolicy
+  const QuoteIcon = isQuoteUnknown
+    ? UNKNOWN_DEFAULT_OPTION.Icon
+    : restrictedQuote?.Icon
 
   const triggerLabel = restrictedQuote
     ? `Set visibility, current: ${currentOption.label}, ${restrictedQuote.label} can quote`
-    : `Set visibility, current: ${currentOption.label}`
+    : `Set visibility, current: ${currentOption.label}${isQuoteUnknown ? ', default for who can quote' : ''}`
 
   if (readOnlyReason) {
     return (
@@ -272,11 +279,8 @@ export const VisibilitySelector: FC<Props> = ({
         >
           <CurrentIcon className="size-4" aria-hidden="true" />
           <span>{currentOption.label}</span>
-          {RestrictedQuoteIcon ? (
-            <RestrictedQuoteIcon
-              aria-hidden="true"
-              className="size-3.5 text-primary"
-            />
+          {QuoteIcon ? (
+            <QuoteIcon aria-hidden="true" className="size-3.5 text-primary" />
           ) : null}
         </Button>
         <span id={reasonId} className="sr-only">
@@ -310,11 +314,8 @@ export const VisibilitySelector: FC<Props> = ({
           >
             {currentOption.label}
           </span>
-          {RestrictedQuoteIcon ? (
-            <RestrictedQuoteIcon
-              aria-hidden="true"
-              className="size-3.5 text-primary"
-            />
+          {QuoteIcon ? (
+            <QuoteIcon aria-hidden="true" className="size-3.5 text-primary" />
           ) : null}
           <ChevronDown className="size-3.5" aria-hidden="true" />
         </Button>

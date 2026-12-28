@@ -376,9 +376,8 @@ describe('PostBox offline hand-off', () => {
       expect(await storedDrafts()).toHaveLength(1)
     })
 
-    it('queues a post whose posting privacy never loaded without an audience', async () => {
+    it('queues a post whose defaults never loaded without an audience or a quote policy', async () => {
       vi.mocked(getPostingDefaults).mockResolvedValueOnce({
-        quotePolicy: 'public',
         language: 'en',
         sensitive: false
       })
@@ -392,6 +391,7 @@ describe('PostBox offline hand-off', () => {
       const [draft] = await storedDrafts()
       expect(draft.queue).toMatchObject({ state: 'waiting' })
       expect(draft.visibility).toBeUndefined()
+      expect(draft.quoteApprovalPolicy).toBeUndefined()
     })
 
     it('queues a poll with its choices', async () => {
