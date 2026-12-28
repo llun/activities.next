@@ -120,7 +120,7 @@ describe('ProfileMoreMenu', () => {
     renderMenu()
     const menu = await openMenu()
     expect(itemNames(menu)).toEqual([
-      'Hide reposts from Mira OkaforPosts Mira Okafor writes still show in Home',
+      'Hide reposts from Mira OkaforPosts Mira Okafor writes still show in Timeline',
       'RSS feed',
       'Mute Mira Okafor',
       'Block Mira Okafor',
@@ -129,7 +129,7 @@ describe('ProfileMoreMenu', () => {
     expect(within(menu).getAllByRole('separator')).toHaveLength(2)
     expect(
       within(menu).getByRole('menuitem', { name: /Hide reposts/ })
-    ).toHaveAccessibleDescription('Posts Mira Okafor writes still show in Home')
+    ).toHaveAccessibleDescription('Posts Mira Okafor writes still show in Timeline')
     expect(
       within(menu).getByRole('menuitem', { name: 'RSS feed' })
     ).toHaveAttribute('href', 'https://remote.example/@mira.rss')

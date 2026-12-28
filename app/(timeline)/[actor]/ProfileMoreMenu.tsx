@@ -159,7 +159,7 @@ export const ProfileMoreMenu: FC<Props> = ({
                     id={hintId}
                     className="block text-xs text-muted-foreground"
                   >
-                    Posts {targetName} writes still show in Home
+                    Posts {targetName} writes still show in Timeline
                   </span>
                 ) : null}
               </span>

@@ -307,9 +307,9 @@ export const PreferencesSettings: FC<Props> = ({
           </FormRow>
 
           <FormRow
-            label="Show my own posts in Home"
+            label="Show my own posts in Timeline"
             htmlFor="reading-own-posts"
-            hint="Your posts appear in your Home timeline next to the people you follow."
+            hint="Your posts appear in your Timeline next to the people you follow."
             inline
           >
             {({ describedBy }) => (
@@ -323,9 +323,9 @@ export const PreferencesSettings: FC<Props> = ({
           </FormRow>
 
           <FormRow
-            label="Show my own reposts in Home"
+            label="Show my own reposts in Timeline"
             htmlFor="reading-own-boosts"
-            hint="Off keeps posts you reposted out of your own Home timeline. They still show on your profile."
+            hint="Off keeps posts you reposted out of your own Timeline. They still show on your profile."
             inline
           >
             {({ describedBy }) => (

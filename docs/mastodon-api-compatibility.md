@@ -305,8 +305,8 @@ product or security decision, not a gap to be closed.
   `api_versions.mastodon` stays 7: version 10 promises Collections, which
   are not served here. The web Home (`format=activities_next`) also follows
   the viewer's Reading switches in Settings › Posting & reading, Mastodon
-  5.0's appearance settings: Show my own posts in Home (`readingShowOwnPosts`,
-  on) and Show my own reposts in Home (`readingShowOwnBoosts`, off), applied
+  5.0's appearance settings: Show my own posts in Timeline (`readingShowOwnPosts`,
+  on) and Show my own reposts in Timeline (`readingShowOwnBoosts`, off), applied
   the same way (`getReadingExcludes`, used by the timeline route and the Home
   page's first page alike); Mastodon apps keep their own Home. Show interaction counts in
   feeds (`readingShowCounts`, on) hides the reply, boost and like numbers on
