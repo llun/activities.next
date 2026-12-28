@@ -419,7 +419,7 @@ export const StatusReplyBox: FC<Props> = ({
       postExtensionRef.current = nextExtension
       dispatch(loadExtension(nextExtension))
       userHasEditedTextRef.current = true
-      setInheritedVisibility(seed.visibility)
+      if (seed.visibility) setInheritedVisibility(seed.visibility)
       setInheritedLanguage(seed.language)
       textRef.current = seed.text
       setText(seed.text)

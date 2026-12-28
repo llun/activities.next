@@ -217,6 +217,14 @@ describe('buildSubmitRequest', () => {
       expect(poll.fingerprint).not.toContain('language')
     })
 
+    it('sends no visibility for a draft written before the default was known', () => {
+      const { params, fingerprint } = buildSubmitRequest(
+        draft({ visibility: undefined })
+      )
+      expect(params.visibility).toBeUndefined()
+      expect(JSON.parse(fingerprint)).not.toHaveProperty('visibility')
+    })
+
     it('throws when an attachment has no mediaId', () => {
       expect(() =>
         buildSubmitRequest(

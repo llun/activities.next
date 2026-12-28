@@ -32,6 +32,7 @@ import { getPostingLanguage } from '@/lib/utils/postingLanguage'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { convertEmojisToImages } from '@/lib/utils/text/convertEmojisToImages'
 import { toIdPathSegment } from '@/lib/utils/urlToId'
+import { VISIBILITY_ORDER } from '@/lib/utils/visibilityText'
 
 import { getCursorFromLinkHeader } from './accounts'
 import {
@@ -1454,6 +1455,11 @@ export const getDefaultQuotePolicy = async (): Promise<QuoteApprovalPolicy> => {
 }
 
 export interface PostingDefaults {
+  /**
+   * Settings' "Posting privacy". Undefined when it could not be read: never
+   * take that for Public, leave the post's visibility out instead.
+   */
+  visibility?: MastodonVisibility
   quotePolicy: QuoteApprovalPolicy
   /** Settings' posting language, as the server applies it (`en` when unset). */
   language: string
@@ -1462,8 +1468,9 @@ export interface PostingDefaults {
 }
 
 // The author's posting defaults (Mastodon `GET /api/v1/preferences`), read
-// once by the composer: the defaults it shows for a new post. Falls back to
-// public / the instance's posting language / not sensitive on any failure.
+// once by the composer: the defaults it shows for a new post. On any failure
+// the visibility stays unknown and the rest falls back to quotable by anyone /
+// the instance's posting language / not sensitive.
 export const getPostingDefaults = async (): Promise<PostingDefaults> => {
   const fallback: PostingDefaults = {
     quotePolicy: 'public',
@@ -1479,7 +1486,9 @@ export const getPostingDefaults = async (): Promise<PostingDefaults> => {
     const preferences = (await response.json()) as Record<string, unknown>
     const policy = preferences['posting:default:quote_policy']
     const language = preferences['posting:default:language']
+    const visibility = preferences['posting:default:visibility']
     return {
+      visibility: VISIBILITY_ORDER.find((value) => value === visibility),
       quotePolicy: isQuoteApprovalPolicy(policy) ? policy : 'public',
       language: getPostingLanguage(
         typeof language === 'string' ? language : null

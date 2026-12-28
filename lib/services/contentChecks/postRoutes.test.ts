@@ -212,6 +212,34 @@ describe('content checks of posts', () => {
     expect(checkServices.requests).toEqual([])
   })
 
+  it('checks and keeps back a post without a visibility as its author’s default', async () => {
+    checkServices.text = 'hold'
+    const setPostingPrivacy = (defaultPrivacy: 'unlisted' | 'private') =>
+      database.updateActor({ actorId: actor.id, defaultPrivacy })
+    try {
+      // For followers only, so not checked, as when it is asked for.
+      await setPostingPrivacy('private')
+      await expect(send({ status: 'Threat' })).resolves.toMatchObject({
+        status: 200,
+        body: { visibility: 'private' }
+      })
+      expect(checkServices.requests).toEqual([])
+
+      // It keeps the audience it was written for while it waits.
+      await setPostingPrivacy('unlisted')
+      await expect(send({ status: 'Threat' })).resolves.toMatchObject({
+        status: 422
+      })
+      const [post] = await heldPosts()
+      expect(post.draft.visibility).toBe('unlisted')
+    } finally {
+      await database.updateActor({
+        actorId: actor.id,
+        defaultPrivacy: 'public'
+      })
+    }
+  })
+
   it('publishes a post with something sensitive marked as such', async () => {
     checkServices.text = 'sensitive'
     const { status, body } = await send({ status: 'Bloody' })

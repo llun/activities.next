@@ -1,0 +1,332 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
+
+import { type PostingDefaults, getPostingDefaults } from '@/lib/client'
+import { createDeferred } from '@/lib/testing/deferred'
+import type { Status } from '@/lib/types/domain/status'
+import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
+import type { MastodonVisibility } from '@/lib/utils/getVisibility'
+
+import { PostBox } from './post-box'
+import {
+  choosePostOption,
+  createNoteMock,
+  createPollMock,
+  editStatus,
+  profile,
+  resetEditMediaMocks
+} from './post-box.testUtils'
+
+vi.mock('@/lib/client', () => ({
+  createNote: vi.fn(),
+  createPoll: vi.fn(),
+  deleteUnpostedMedia: vi.fn().mockResolvedValue(undefined),
+  deleteUnpostedFitnessFile: vi.fn().mockResolvedValue(true),
+  getCustomEmojis: vi.fn().mockResolvedValue([]),
+  getPostingDefaults: vi.fn(),
+  getGallerySettings: vi.fn().mockResolvedValue({
+    allowEmptyDescription: true,
+    altTextAvailable: false
+  }),
+  getMedia: vi.fn().mockRejectedValue(new Error('details unavailable')),
+  updateNote: vi.fn(),
+  uploadAttachment: vi.fn(),
+  uploadFitnessFile: vi.fn().mockResolvedValue({ id: 'fitness-1' })
+}))
+
+const defaults = (
+  visibility?: MastodonVisibility,
+  quotePolicy: PostingDefaults['quotePolicy'] = 'public'
+): PostingDefaults => ({
+  visibility,
+  quotePolicy,
+  language: 'en',
+  sensitive: false
+})
+
+/** A post of the author's own, so replying to it pre-fills no mention. */
+const target = (visibility: 'public' | 'private') =>
+  ({
+    ...editStatus,
+    id: `${profile.id}/statuses/${visibility}`,
+    attachments: [],
+    to:
+      visibility === 'public'
+        ? [ACTIVITY_STREAM_PUBLIC]
+        : [profile.followersUrl],
+    cc: []
+  }) as unknown as Status
+
+const workout = new File(['<gpx/>'], 'run.gpx', { type: 'application/gpx+xml' })
+
+type Props = Partial<React.ComponentProps<typeof PostBox>>
+
+const composer = (props: Props = {}) => (
+  <PostBox
+    host="activities.local"
+    profile={profile}
+    onDiscardReply={vi.fn()}
+    onPostCreated={vi.fn()}
+    onPostUpdated={vi.fn()}
+    onDiscardEdit={vi.fn()}
+    {...props}
+  />
+)
+
+const chip = () =>
+  screen.getByRole('button', { name: /^(Set visibility, current|Visibility):/ })
+
+const pick = async (name: RegExp, group = 'Visibility') => {
+  fireEvent.keyDown(chip(), { key: 'ArrowDown' })
+  fireEvent.click(
+    within(await screen.findByRole('group', { name: group })).getByRole(
+      'menuitemradio',
+      { name }
+    )
+  )
+  await waitFor(() =>
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  )
+}
+
+const type = (value: string) =>
+  fireEvent.change(screen.getByPlaceholderText('What is on your mind?'), {
+    target: { value }
+  })
+
+/** Sends what is typed and returns what the request carried. */
+const send = async (text: string) => {
+  const sent = createNoteMock.mock.calls.length
+  type(text)
+  fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+  await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(sent + 1))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Posting…' })).toBeNull()
+  )
+  return createNoteMock.mock.calls[sent][0]
+}
+
+const attachWorkout = (container: HTMLElement) =>
+  fireEvent.change(
+    container.querySelector(
+      'input[type="file"][accept=".fit,.gpx,.tcx"]'
+    ) as HTMLInputElement,
+    { target: { files: [workout] } }
+  )
+
+describe('PostBox posting privacy', () => {
+  beforeEach(() => {
+    resetEditMediaMocks()
+    vi.mocked(getPostingDefaults).mockResolvedValue(defaults('private'))
+  })
+
+  afterEach(cleanup)
+
+  it('opens on the saved posting privacy, sends it and returns to it', async () => {
+    render(composer())
+    await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+
+    await pick(/^unlisted/i)
+    expect((await send('first')).visibility).toBe('unlisted')
+
+    expect(chip()).toHaveTextContent('Followers')
+    expect((await send('second')).visibility).toBe('private')
+  })
+
+  it('returns to the saved posting privacy and quote policy after a poll', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    vi.mocked(getPostingDefaults).mockResolvedValue(
+      defaults('private', 'nobody')
+    )
+    render(composer())
+    await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+    await pick(/^public/i)
+    type('Which one?')
+    await choosePostOption('Poll')
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+
+    await waitFor(() =>
+      expect(createPollMock).toHaveBeenCalledWith(
+        expect.objectContaining({ visibility: 'public' })
+      )
+    )
+    await waitFor(() =>
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Followers, No one can quote'
+      )
+    )
+    vi.unstubAllGlobals()
+  })
+
+  describe('while it is not known', () => {
+    it('names no audience and leaves it to the server for a post sent meanwhile', async () => {
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      render(composer())
+      expect(chip()).toHaveTextContent('Default')
+
+      expect((await send('early')).visibility).toBeUndefined()
+
+      await act(async () => loading.resolve(defaults('private')))
+      expect(chip()).toHaveTextContent('Followers')
+      expect((await send('later')).visibility).toBe('private')
+    })
+
+    it('never sends Public in its place when the request failed', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults(undefined))
+      render(composer())
+      await act(async () => {})
+
+      expect(chip()).toHaveTextContent('Default')
+      expect((await send('one')).visibility).toBeUndefined()
+      expect((await send('two')).visibility).toBeUndefined()
+    })
+
+    it('retries a failed send exactly as it was, after the answer too', async () => {
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      createNoteMock.mockRejectedValueOnce(new Error('connection lost'))
+      render(composer())
+      const first = await send('once')
+
+      await act(async () => loading.resolve(defaults('private', 'nobody')))
+      const retry = await send('once')
+
+      // Another request under a new key could post it twice.
+      expect(retry).toEqual(first)
+      expect(chip()).toHaveTextContent('Followers')
+    })
+
+    it('keeps what the author picked before the answer', async () => {
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      render(composer())
+      await pick(/^public/i)
+      await pick(/^followers/i, 'Who can quote')
+
+      await act(async () => loading.resolve(defaults('private', 'nobody')))
+
+      expect(chip()).toHaveTextContent('Public')
+      expect(await send('picked')).toMatchObject({
+        visibility: 'public',
+        quoteApprovalPolicy: 'followers'
+      })
+    })
+  })
+
+  it('never uses the posting privacy of another profile', async () => {
+    vi.mocked(getPostingDefaults).mockResolvedValueOnce(defaults('public'))
+    const { rerender } = render(composer())
+    await waitFor(() => expect(chip()).toHaveTextContent('Public'))
+
+    const loading = createDeferred<PostingDefaults>()
+    vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+    rerender(composer({ profile: { ...profile, id: `${profile.id}-other` } }))
+    await waitFor(() => expect(chip()).toHaveTextContent('Default'))
+
+    await act(async () => loading.resolve(defaults('private')))
+    expect(chip()).toHaveTextContent('Followers')
+  })
+
+  describe('replies, quotes and edits', () => {
+    it('a reply follows the post it answers, also after one was sent', async () => {
+      const { rerender } = render(composer({ replyStatus: target('public') }))
+      await act(async () => {})
+      expect(chip()).toHaveTextContent('Public')
+      expect((await send('a reply')).visibility).toBe('public')
+      expect(chip()).toHaveTextContent('Public')
+
+      // Closing the reply leaves a new post.
+      rerender(composer())
+      await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+    })
+
+    it('a reply to a narrower post stays as narrow under a public default', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults('public'))
+      render(composer({ replyStatus: target('private') }))
+      await act(async () => {})
+
+      expect(chip()).toHaveTextContent('Followers')
+      expect((await send('a reply')).visibility).toBe('private')
+    })
+
+    it('a quote is a new post, and closing it opens another', async () => {
+      const { rerender } = render(composer({ quotedStatus: target('public') }))
+      await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+      await pick(/^public/i)
+
+      rerender(composer())
+      await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+    })
+
+    it('an edit shows the post’s own audience until it is closed', async () => {
+      const { rerender } = render(
+        composer({ editStatus: target('public') as typeof editStatus })
+      )
+      await act(async () => {})
+      expect(chip()).toHaveTextContent('Public')
+
+      rerender(composer())
+      await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+    })
+  })
+
+  describe('with a workout', () => {
+    it.each([
+      ['public', 'Followers', 'private'],
+      ['unlisted', 'Followers', 'private'],
+      ['private', 'Followers', 'private'],
+      ['direct', 'Direct', 'direct']
+    ] as const)(
+      'narrows a %s default to followers at most',
+      async (saved, label, sent) => {
+        vi.mocked(getPostingDefaults).mockResolvedValue(defaults(saved))
+        const { container } = render(composer())
+        await waitFor(() => expect(chip()).not.toHaveTextContent('Default'))
+
+        attachWorkout(container)
+
+        expect(chip()).toHaveTextContent(label)
+        expect((await send('ride')).visibility).toBe(sent)
+      }
+    )
+
+    // A workout shared to the app is there before the answer.
+    it('is for followers until a narrower default arrives', async () => {
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      render(composer({ initialFitnessFile: workout }))
+      expect(chip()).toHaveTextContent('Followers')
+
+      await act(async () => loading.resolve(defaults('direct')))
+
+      expect(chip()).toHaveTextContent('Direct')
+    })
+
+    it('sends followers-only when the default never arrives', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults(undefined))
+      render(composer({ initialFitnessFile: workout }))
+      await act(async () => {})
+
+      expect((await send('ride')).visibility).toBe('private')
+    })
+  })
+})

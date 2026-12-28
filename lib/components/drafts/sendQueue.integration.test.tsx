@@ -43,6 +43,7 @@ vi.mock('@/lib/client', async (importOriginal) => ({
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
   getPostingDefaults: vi.fn().mockResolvedValue({
+    visibility: 'public',
     quotePolicy: 'public',
     language: 'en',
     sensitive: false

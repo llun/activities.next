@@ -287,7 +287,7 @@ describe('routes under a used-up plan', () => {
     })
   })
 
-  it('takes the audience of a scheduled post without one from the profile', async () => {
+  it('takes the audience of a post without one from the profile, scheduled or not', async () => {
     const { id } = DatabaseSeed.actors.primary
     await database.updateActor({ actorId: id, defaultPrivacy: 'direct' })
     try {
@@ -304,7 +304,10 @@ describe('routes under a used-up plan', () => {
         return (await response.json()).error
       }
       const refusedDirect = expect.stringContaining('on their first day')
-      await expect(errorOf({})).resolves.not.toEqual(refusedDirect)
+      await expect(errorOf({})).resolves.toEqual(refusedDirect)
+      await expect(errorOf({ visibility: 'public' })).resolves.not.toEqual(
+        refusedDirect
+      )
       await expect(errorOf({ scheduled_at: scheduledAt })).resolves.toEqual(
         refusedDirect
       )

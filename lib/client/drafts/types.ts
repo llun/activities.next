@@ -116,7 +116,11 @@ export interface DraftRecord {
   text: string
   contentWarning: string
   contentWarningVisible: boolean
-  visibility: MastodonVisibility
+  /**
+   * Unset when written before the author's Posting privacy was known (offline,
+   * say): it is sent without one and the server applies that setting.
+   */
+  visibility?: MastodonVisibility
   quoteApprovalPolicy: QuoteApprovalPolicy
   /** The declared language the author picked; unset follows Settings. */
   language?: string

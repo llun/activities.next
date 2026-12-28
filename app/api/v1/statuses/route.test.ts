@@ -37,6 +37,7 @@ import { FederationPolicyUnavailableError } from '@/lib/services/federation/poli
 import { ROUTE_MAP_ATTACHMENT_NAME } from '@/lib/services/fitness-files/mapAttachments'
 import { hashToken } from '@/lib/services/guards/OAuthGuard'
 import {
+  DIRECT_POST_WITHOUT_MENTION_ERROR,
   MAX_STORED_MEDIA_ATTACHMENTS,
   SCHEDULED_STATUSES_UNAVAILABLE_ERROR
 } from '@/lib/services/mastodon/constants'
@@ -1816,6 +1817,100 @@ describe('POST /api/v1/statuses', () => {
     const note = getNoteFromStatus(status)
     expect(note?.sensitive).toBe(true)
     expect(note?.contentMap).toEqual({ fr: note?.content })
+  })
+
+  describe('an omitted visibility', () => {
+    const post = async (
+      body: Record<string, unknown>,
+      headers: Record<string, string> = {}
+    ) => {
+      const response = await POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://llun.test',
+            ...headers
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      return { status: response.status, body: await response.json() }
+    }
+    const setPostingPrivacy = (
+      defaultPrivacy: 'public' | 'unlisted' | 'private' | 'direct'
+    ) => database.updateActor({ actorId: ACTOR1_ID, defaultPrivacy })
+
+    afterEach(async () => {
+      await setPostingPrivacy('public')
+    })
+
+    it.each(['public', 'unlisted', 'private'] as const)(
+      'takes the author’s posting privacy, %s, for a note and a poll',
+      async (privacy) => {
+        await setPostingPrivacy(privacy)
+
+        const note = await post({ status: `Note, ${privacy} by default` })
+        expect(note.body.visibility).toBe(privacy)
+        const poll = await post({
+          status: `Poll, ${privacy} by default`,
+          poll: { options: ['a', 'b'], expires_in: 3600 }
+        })
+        expect(poll.body.visibility).toBe(privacy)
+      }
+    )
+
+    it('lets an explicit visibility win over it', async () => {
+      await setPostingPrivacy('private')
+      const { body } = await post({ status: 'For all', visibility: 'public' })
+      expect(body.visibility).toBe('public')
+    })
+
+    it.each([
+      ['public', 'private', { to: [ACTIVITY_STREAM_PUBLIC], cc: [] }],
+      ['private', 'public', { to: [`${ACTOR1_ID}/followers`], cc: [] }]
+    ] as const)(
+      'gives a reply the audience of its %s parent under a %s default',
+      async (expected, privacy, recipients) => {
+        const parentId = `${ACTOR1_ID}/statuses/omitted-visibility-${expected}`
+        await database.createNote({
+          id: parentId,
+          url: parentId,
+          actorId: ACTOR1_ID,
+          text: 'A parent',
+          to: [...recipients.to],
+          cc: [...recipients.cc]
+        })
+        await setPostingPrivacy(privacy)
+
+        const { body } = await post({
+          status: 'A reply',
+          in_reply_to_id: parentId
+        })
+        expect(body.visibility).toBe(expected)
+      }
+    )
+
+    it('says what a post lacks when it is direct by default and mentions nobody', async () => {
+      await setPostingPrivacy('direct')
+
+      await expect(post({ status: 'To whom?' })).resolves.toEqual({
+        status: 422,
+        body: { error: DIRECT_POST_WITHOUT_MENTION_ERROR }
+      })
+    })
+
+    it('answers a repeated key with its post after the setting changed', async () => {
+      await setPostingPrivacy('private')
+      const headers = { 'Idempotency-Key': 'omitted-visibility' }
+      const first = await post({ status: 'Only once' }, headers)
+      await setPostingPrivacy('public')
+      const again = await post({ status: 'Only once' }, headers)
+
+      expect(again.body.id).toBe(first.body.id)
+      expect(again.body.visibility).toBe('private')
+    })
   })
 
   describe('an omitted sensitive', () => {

@@ -33,6 +33,7 @@ vi.mock('@/lib/client', () => ({
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
   getPostingDefaults: vi.fn().mockResolvedValue({
+    visibility: 'public',
     quotePolicy: 'public',
     language: 'en',
     sensitive: false
@@ -288,7 +289,7 @@ describe('PostBox options menu', () => {
     // Who will see it is always in view beside Post.
     const chip = () =>
       screen.getByRole('button', { name: /^Set visibility, current:/ })
-    expect(chip()).toHaveTextContent('Public')
+    await waitFor(() => expect(chip()).toHaveTextContent('Public'))
     fireEvent.keyDown(chip(), { key: 'ArrowDown' })
     fireEvent.click(
       await screen.findByRole('menuitemradio', { name: /unlisted/i })

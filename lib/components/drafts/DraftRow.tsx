@@ -193,7 +193,7 @@ export const DraftRow: FC<Props> = ({
   const contextStatus = draft.replyTo ?? draft.quoteOf
   const ContextIcon = draft.replyTo ? Reply : Quote
   const meta = [
-    VISIBILITY_LABELS[draft.visibility],
+    draft.visibility ? VISIBILITY_LABELS[draft.visibility] : 'Default privacy',
     ...describeContent(draft),
     queue
       ? `Queued ${formatDistance(queue.queuedAt, currentTime)} ago`

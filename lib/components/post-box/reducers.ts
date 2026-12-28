@@ -20,7 +20,10 @@ export interface StatusExtension {
     durationInSeconds: Duration
     pollType: 'oneOf' | 'anyOf'
   }
-  visibility: MastodonVisibility
+  // Who will see the post. Unset only while the author's Posting privacy is
+  // not known here (still loading, or its request failed): the post is then sent
+  // without one and the server applies it. Read it with `getPostVisibility`.
+  visibility?: MastodonVisibility
   // Who may quote the post being composed (Mastodon 4.5 quote_approval_policy).
   quoteApprovalPolicy: QuoteApprovalPolicy
   fitnessFile?: {
@@ -38,7 +41,12 @@ export interface StatusExtension {
   sensitive?: boolean
 }
 
-export const resetExtension = () => ({ type: 'resetExtension' as const })
+// What the next post opens with; left out, its audience is not known yet.
+export const resetExtension = (
+  opening: Partial<
+    Pick<StatusExtension, 'visibility' | 'quoteApprovalPolicy'>
+  > = {}
+) => ({ type: 'resetExtension' as const, opening })
 type ActionReset = ReturnType<typeof resetExtension>
 
 // Replaces the whole state: a reopened draft arrives as one piece.
@@ -132,6 +140,14 @@ export const setVisibility = (visibility: MastodonVisibility) => ({
 })
 type ActionSetVisibility = ReturnType<typeof setVisibility>
 
+// The author's Posting privacy, once it is known: fills in an audience nobody
+// has set yet and never replaces one.
+export const setDefaultVisibility = (visibility: MastodonVisibility) => ({
+  type: 'setDefaultVisibility' as const,
+  visibility
+})
+type ActionSetDefaultVisibility = ReturnType<typeof setDefaultVisibility>
+
 export const setQuoteApprovalPolicy = (
   quoteApprovalPolicy: QuoteApprovalPolicy
 ) => ({
@@ -197,6 +213,7 @@ type Actions =
   | ActionUpdateAttachment
   | ActionRemoveAttachment
   | ActionSetVisibility
+  | ActionSetDefaultVisibility
   | ActionSetQuoteApprovalPolicy
   | ActionSetBlueskyCrosspost
   | ActionSetLanguage
@@ -239,9 +256,24 @@ export const createDefaultState = (): StatusExtension => ({
     durationInSeconds: DEFAULT_DURATION,
     pollType: 'oneOf'
   },
-  visibility: 'public',
   quoteApprovalPolicy: 'public'
 })
+
+// A workout is for followers at most, so attaching one never widens Direct.
+const getFitnessVisibility = (visibility: MastodonVisibility) =>
+  visibility === 'direct' ? 'direct' : 'private'
+
+/**
+ * Who will see the post, as the composer shows it, sends it and keeps it in a
+ * draft. Undefined means the author's Posting privacy, which only the server
+ * knows then.
+ */
+export const getPostVisibility = ({
+  visibility,
+  fitnessFile
+}: Pick<StatusExtension, 'visibility' | 'fitnessFile'>):
+  MastodonVisibility | undefined =>
+  visibility ?? (fitnessFile ? 'private' : undefined)
 
 export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
   state,
@@ -257,9 +289,9 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
           URL.revokeObjectURL(attachment.posterUrl)
         }
       })
-      // Reset everything including visibility to default state after posting.
+      // Reset everything after posting, to what the next post opens with.
       // A fresh state, so the next poll starts from empty choice objects.
-      return createDefaultState()
+      return { ...createDefaultState(), ...action.opening }
     }
     case 'loadExtension': {
       return action.extension
@@ -410,6 +442,15 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
         visibility: action.visibility
       }
     }
+    case 'setDefaultVisibility': {
+      if (state.visibility) return state
+      return {
+        ...state,
+        visibility: state.fitnessFile
+          ? getFitnessVisibility(action.visibility)
+          : action.visibility
+      }
+    }
     case 'setQuoteApprovalPolicy': {
       return {
         ...state,
@@ -436,8 +477,9 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
           file: action.file,
           uploading: false
         },
-        // Auto-set visibility to private when fitness file is attached
-        visibility: 'private' as MastodonVisibility
+        // Followers when a workout is attached; one attached before the
+        // author's default is known waits for it (see getPostVisibility).
+        visibility: state.visibility && getFitnessVisibility(state.visibility)
       }
     }
     case 'setFitnessFileUploading': {

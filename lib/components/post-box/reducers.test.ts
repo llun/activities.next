@@ -5,6 +5,7 @@ import {
   addPollChoice,
   createChoices,
   createDefaultState,
+  getPostVisibility,
   loadExtension,
   removeAttachment,
   removeFitnessFile,
@@ -77,7 +78,7 @@ describe('post-box reducers', () => {
 
     expect(nextState.poll.showing).toBe(false)
     expect(nextState.fitnessFile?.file).toBe(file)
-    expect(nextState.visibility).toBe('private')
+    expect(getPostVisibility(nextState)).toBe('private')
   })
 
   it('shows content warning input when text is set', () => {
@@ -514,7 +515,7 @@ describe('post-box reducers', () => {
 
     it('attaches the file as not yet uploading and forces private visibility', () => {
       const next = statusExtensionReducer(
-        createDefaultState(),
+        { ...createDefaultState(), visibility: 'public' },
         setFitnessFile(file)
       )
 

@@ -3,7 +3,8 @@ import { z } from 'zod'
 import {
   createNoteFromUserInput,
   getVisibilityFromReplyStatus,
-  resolveExistingIdempotentStatus
+  resolveExistingIdempotentStatus,
+  resolveStatusMentions
 } from '@/lib/actions/createNote'
 import { createPollFromUserInput } from '@/lib/actions/createPoll'
 import type {
@@ -51,6 +52,7 @@ import {
   corsErrorResponse
 } from '@/lib/services/guards/OAuthGuard'
 import {
+  DIRECT_POST_WITHOUT_MENTION_ERROR,
   MIN_POLL_OPTIONS,
   MIN_SCHEDULED_STATUS_AHEAD_MS,
   POLL_OPTIONS_CEILING,
@@ -99,7 +101,6 @@ import {
 import { isBlueskyId } from '@/lib/utils/blueskyId'
 import { BLUESKY_REPLY_SAVED_NOT_SHOWN_MESSAGE } from '@/lib/utils/blueskyText'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
-import type { MastodonVisibility } from '@/lib/utils/getVisibility'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import { getClientStatusId } from '@/lib/utils/publicId'
@@ -406,6 +407,15 @@ export const POST = traceApiRoute(
         const sensitive =
           note.sensitive ?? actorSettings?.defaultSensitive ?? false
 
+        // The post's one audience, for everything below: what the client asked
+        // for, else the audience of the post it answers, else the author's
+        // "Posting privacy" setting. (Mastodon gives a reply the setting too.)
+        const resolveVisibility = (parent: Status | null) =>
+          note.visibility ??
+          getVisibilityFromReplyStatus(parent) ??
+          actorSettings?.defaultPrivacy ??
+          'public'
+
         // A status carries either media/fitness or a poll, never both.
         if (
           note.poll &&
@@ -470,14 +480,13 @@ export const POST = traceApiRoute(
             return {
               text: note.status,
               summary: note.spoiler_text,
+              // A quote of a Bluesky post is a Bluesky post: always public.
               visibility:
-                note.visibility ??
-                getVisibilityFromReplyStatus(parent) ??
-                // A scheduled post takes the author's default audience below.
-                (note.scheduled_at?.trim()
-                  ? actorSettings?.defaultPrivacy
-                  : undefined) ??
-                'public',
+                !note.visibility &&
+                !parent &&
+                (await resolveQuotedBlueskyId(database, note.quoted_status_id))
+                  ? 'public'
+                  : resolveVisibility(parent),
               parent
             }
           }
@@ -609,15 +618,6 @@ export const POST = traceApiRoute(
             })
           }
 
-          // When the client omits visibility, a reply inherits its parent's
-          // visibility — as an immediate reply does in createNoteFromUserInput
-          // — so a scheduled reply to a direct or followers-only post cannot
-          // publish to a wider audience. Otherwise fall back to the actor's
-          // configured default privacy instead of always public.
-          const defaultPrivacy =
-            getVisibilityFromReplyStatus(replyStatus) ??
-            actorSettings?.defaultPrivacy ??
-            'public'
           const scheduled = await database.createScheduledStatus({
             actorId: currentActor.id,
             scheduledAt,
@@ -636,7 +636,8 @@ export const POST = traceApiRoute(
                   : {})
               },
               idempotencyKey ?? null,
-              defaultPrivacy,
+              // Resolved now, as the reply target is known to be readable.
+              resolveVisibility(replyStatus),
               clientId ?? null
             )
           })
@@ -885,7 +886,7 @@ export const POST = traceApiRoute(
         // form) to the parent status's stored URI and authorize readability
         // before proceeding. Return 404 when target is not found or not readable.
         let replyStatusId: string | undefined
-        let replyVisibility: MastodonVisibility | null = null
+        let replyTarget: Status | null = null
         if (note.in_reply_to_id) {
           const resolvedReplyId = await resolveStatusIdParam(
             database,
@@ -923,7 +924,7 @@ export const POST = traceApiRoute(
             })
           }
           replyStatusId = targetStatus.id
-          replyVisibility = getVisibilityFromReplyStatus(targetStatus)
+          replyTarget = targetStatus
         }
         if (!note.in_reply_to_id && quotedBlueskyStatus) {
           return postToBluesky({ quotedStatusId: quotedBlueskyStatus.id })
@@ -941,6 +942,8 @@ export const POST = traceApiRoute(
           })
         }
 
+        const visibility = resolveVisibility(replyTarget)
+
         // An account on a plan may have its posts checked before they are made.
         const decide = (
           draft: Pick<
@@ -951,12 +954,12 @@ export const POST = traceApiRoute(
           decideNewPost({
             database,
             actor: currentActor,
-            visibility: note.visibility ?? replyVisibility ?? 'public',
+            visibility,
             draft: {
               ...draft,
               text: note.status,
               summary: note.spoiler_text ?? null,
-              visibility: note.visibility,
+              visibility,
               replyStatusId,
               fitnessFileId: note.fitness_file_id,
               poll: note.poll
@@ -1000,7 +1003,7 @@ export const POST = traceApiRoute(
             endAt: Date.now() + note.poll.expires_in * 1000,
             pollType: note.poll.multiple ? 'anyOf' : 'oneOf',
             hideTotals: note.poll.hide_totals,
-            visibility: note.visibility,
+            visibility,
             sensitive: decision.sensitive,
             language: note.language ?? null,
             application,
@@ -1071,7 +1074,7 @@ export const POST = traceApiRoute(
             replyNoteId: replyStatusId,
             quotedStatusId,
             quoteApprovalPolicy,
-            visibility: note.visibility,
+            visibility,
             attachments,
             fitnessFileId: note.fitness_file_id,
             sensitive: decision.sensitive,
@@ -1085,13 +1088,28 @@ export const POST = traceApiRoute(
           })
           await recheckIfNeeded(database, decision, status)
         }
-        if (!status)
+        if (!status) {
+          // "Posting privacy" may be Direct, so say what such a post lacks.
+          const lacksMention =
+            visibility === 'direct' &&
+            !replyTarget &&
+            (
+              await resolveStatusMentions({
+                text: note.status,
+                currentActor,
+                replyStatus: null,
+                visibility
+              })
+            ).explicitMentions.length === 0
           return apiResponse({
             req,
             allowedMethods: CORS_HEADERS,
-            data: ERROR_422,
+            data: lacksMention
+              ? { error: DIRECT_POST_WITHOUT_MENTION_ERROR }
+              : ERROR_422,
             responseStatusCode: 422
           })
+        }
         statusSaved = true
 
         // Re-read with the viewer: the created status was hydrated without one,

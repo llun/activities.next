@@ -16,6 +16,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import {
   deleteAccountMedia,
   deleteUnpostedMedia,
+  getPostingDefaults,
   uploadAttachment
 } from '@/lib/client'
 import { probeNow, resetConnectionForTesting } from '@/lib/client/connection'
@@ -58,6 +59,7 @@ vi.mock('@/lib/client', () => ({
   getCustomEmojis: vi.fn().mockResolvedValue([]),
   getDefaultQuotePolicy: vi.fn().mockResolvedValue('public'),
   getPostingDefaults: vi.fn().mockResolvedValue({
+    visibility: 'public',
     quotePolicy: 'public',
     language: 'en',
     sensitive: false
@@ -372,6 +374,24 @@ describe('PostBox offline hand-off', () => {
       expect(deleteAccountMedia).not.toHaveBeenCalled()
       expect(createNoteMock).not.toHaveBeenCalled()
       expect(await storedDrafts()).toHaveLength(1)
+    })
+
+    it('queues a post whose posting privacy never loaded without an audience', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValueOnce({
+        quotePolicy: 'public',
+        language: 'en',
+        sensitive: false
+      })
+      render(composer())
+      await goOffline()
+      await typeAndWaitForSave('written offline')
+
+      fireEvent.click(queueButton())
+
+      await waitFor(() => expect(textarea()).toHaveValue(''))
+      const [draft] = await storedDrafts()
+      expect(draft.queue).toMatchObject({ state: 'waiting' })
+      expect(draft.visibility).toBeUndefined()
     })
 
     it('queues a poll with its choices', async () => {

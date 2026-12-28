@@ -3,6 +3,7 @@ import {
   Ban,
   Check,
   ChevronDown,
+  CircleDashed,
   Globe,
   Lock,
   type LucideIcon,
@@ -31,7 +32,8 @@ import {
 } from '@/lib/utils/visibilityText'
 
 interface Props {
-  visibility: MastodonVisibility
+  /** Undefined: the author's Posting privacy, which is not known here (yet). */
+  visibility?: MastodonVisibility
   onVisibilityChange: (visibility: MastodonVisibility) => void
   disabled?: boolean
   /** With its handler, the menu also offers "Who can quote" (the composer). */
@@ -74,6 +76,13 @@ export const VISIBILITY_OPTIONS: {
   description: VISIBILITY_HINTS[value]
 }))
 
+// Names no audience: the composer does not know which one the setting holds.
+const UNKNOWN_DEFAULT_OPTION = {
+  label: 'Default',
+  Icon: CircleDashed,
+  description: 'Uses the posting privacy saved in your settings'
+}
+
 export const QUOTE_POLICY_OPTIONS: {
   value: QuoteApprovalPolicy
   label: string
@@ -85,7 +94,7 @@ export const QUOTE_POLICY_OPTIONS: {
 ]
 
 interface MenuOptionsProps {
-  visibility: MastodonVisibility
+  visibility?: MastodonVisibility
   onVisibilityChange: (visibility: MastodonVisibility) => void
   quotePolicy?: QuoteApprovalPolicy
   onQuotePolicyChange?: (policy: QuoteApprovalPolicy) => void
@@ -225,8 +234,8 @@ export const VisibilitySelector: FC<Props> = ({
 }) => {
   const reasonId = useId()
   const currentOption =
-    VISIBILITY_OPTIONS.find((opt) => opt.value === visibility) ||
-    VISIBILITY_OPTIONS[0]
+    VISIBILITY_OPTIONS.find((opt) => opt.value === visibility) ??
+    UNKNOWN_DEFAULT_OPTION
   const CurrentIcon = currentOption.Icon
   const restrictedQuote =
     (onQuotePolicyChange || readOnlyReason) &&

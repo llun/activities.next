@@ -43,6 +43,11 @@ export const MAX_POLL_EXPIRATION_SECONDS = 60 * 60 * 24 * 31
 export const POLL_OPTIONS_CEILING = 50
 export const POLL_OPTION_CHARS_CEILING = 1000
 
+// A direct post is addressed to the people its text mentions, so without one
+// (or with only names no server knows) nobody could be sent it.
+export const DIRECT_POST_WITHOUT_MENTION_ERROR =
+  'This post would reach nobody. Mention at least one person who can be found, or choose another audience.'
+
 // Mastodon rejects a scheduled_at less than five minutes in the future.
 export const MIN_SCHEDULED_STATUS_AHEAD_MS = 5 * 60 * 1000
 export const SCHEDULED_AT_TOO_SOON_ERROR =

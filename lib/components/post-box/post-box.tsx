@@ -115,7 +115,10 @@ import {
   isBlueskyReplyAttachment
 } from '@/lib/utils/blueskyText'
 import { formatFileSize } from '@/lib/utils/formatFileSize'
-import { getStatusVisibility } from '@/lib/utils/getVisibility'
+import {
+  type MastodonVisibility,
+  getStatusVisibility
+} from '@/lib/utils/getVisibility'
 import { getPostingLanguage } from '@/lib/utils/postingLanguage'
 import { generatePublicId } from '@/lib/utils/publicId'
 import { scrollBehavior } from '@/lib/utils/scrollBehavior'
@@ -167,6 +170,7 @@ import {
   addPollChoice,
   createChoices,
   createDefaultState,
+  getPostVisibility,
   loadExtension,
   removeFitnessFile,
   removePollChoice,
@@ -175,6 +179,7 @@ import {
   setBlueskyCrosspost,
   setContentWarning,
   setContentWarningVisibility,
+  setDefaultVisibility,
   setFitnessFile,
   setFitnessFileUploaded,
   setFitnessFileUploading,
@@ -624,6 +629,11 @@ export const PostBox: FC<Props> = ({
   // fetched once and re-applied after each post so it stays sticky across the
   // resetExtension() that follows a successful create.
   const defaultQuotePolicyRef = useRef<QuoteApprovalPolicy>('public')
+  // The author picked who can quote this post before the default was read.
+  const quotePolicyPickedRef = useRef(false)
+  // The author's Settings "Posting privacy"; unset until it is read, and for
+  // good when that fails. Never assume Public for it: see `getPostVisibility`.
+  const defaultVisibilityRef = useRef<MastodonVisibility | undefined>(undefined)
   // The author's Settings posting language and "Mark media as sensitive by
   // default": what a post shows (and the server applies) until the author
   // picks otherwise in Post options. Each new post starts from them.
@@ -714,7 +724,7 @@ export const PostBox: FC<Props> = ({
       text: value,
       contentWarning: extension.contentWarning,
       contentWarningVisible: extension.contentWarningVisible,
-      visibility: extension.visibility,
+      visibility: getPostVisibility(extension),
       quoteApprovalPolicy: extension.quoteApprovalPolicy,
       // The explicit toggle, not the resolved default: the fingerprint must
       // not change when the linked account finishes loading.
@@ -761,14 +771,21 @@ export const PostBox: FC<Props> = ({
 
   useEffect(() => {
     let active = true
+    // Another profile's Posting privacy is not this one's.
+    defaultVisibilityRef.current = undefined
     getPostingDefaults().then(
-      ({ quotePolicy: policy, language, sensitive }) => {
+      ({ visibility, quotePolicy: policy, language, sensitive }) => {
         if (!active) return
         setPostingDefaults({ language, sensitive })
         defaultQuotePolicyRef.current = policy
+        defaultVisibilityRef.current = visibility
+        // A post already sent, or tried, without them must go out the same
+        // again: a change would give the retry a new Idempotency-Key.
+        if (submitInFlightRef.current || submitIdempotencyRef.current) return
+        if (visibility) dispatch(setDefaultVisibility(visibility))
         // A reopened draft keeps the policy it was written with, and an edit
         // shows the edited post's own.
-        if (!draft && !editingRef.current) {
+        if (!draft && !editingRef.current && !quotePolicyPickedRef.current) {
           dispatch(setQuoteApprovalPolicy(policy))
         }
       }
@@ -776,7 +793,7 @@ export const PostBox: FC<Props> = ({
     return () => {
       active = false
     }
-  }, [])
+  }, [profile.id])
 
   // Quote and poll are mutually exclusive (a quote post cannot carry a poll).
   // If a poll is open when a quote is started, close it so the poll create
@@ -1385,6 +1402,25 @@ export const PostBox: FC<Props> = ({
     fitnessLocalIdRef.current = null
   }
 
+  // Empties the composer for the next post, which opens with the audience of
+  // the post it answers (Bluesky has only public ones), else with the author's
+  // Settings defaults.
+  const getOpeningVisibility = () => {
+    if (isBlueskyOnly) return 'public'
+    return replyStatus
+      ? getStatusVisibility(replyStatus)
+      : defaultVisibilityRef.current
+  }
+  const resetPostExtension = () => {
+    const opening = {
+      visibility: getOpeningVisibility(),
+      quoteApprovalPolicy: defaultQuotePolicyRef.current
+    }
+    quotePolicyPickedRef.current = false
+    postExtensionRef.current = { ...createDefaultState(), ...opening }
+    dispatch(resetExtension(opening))
+  }
+
   decorativeIdsRef.current = decorativeIds
 
   // Whether a settled attachment still lacks the description the instance
@@ -1511,10 +1547,8 @@ export const PostBox: FC<Props> = ({
         // attachment when it ends and deletes its own orphan.
         submitIdempotencyRef.current = null
         setLockedMessage(null)
-        postExtensionRef.current = createDefaultState()
-        dispatch(resetExtension())
+        resetPostExtension()
         resetMediaState()
-        dispatch(setQuoteApprovalPolicy(defaultQuotePolicyRef.current))
         setText('')
         textRef.current = ''
         setAllowPost(false)
@@ -1538,6 +1572,9 @@ export const PostBox: FC<Props> = ({
       settleSend(handedOff)
     }
   }
+
+  // Undefined goes out as no `visibility`: the server applies the default.
+  const postVisibility = getPostVisibility(postExtension)
 
   const onPost = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
@@ -1605,7 +1642,7 @@ export const PostBox: FC<Props> = ({
           durationInSeconds: poll.durationInSeconds,
           pollType: poll.pollType,
           replyStatusId: replyStatus?.id,
-          visibility: postExtension.visibility,
+          visibility: postVisibility,
           blueskyCrosspost,
           language: postExtension.language,
           sensitive: postExtension.sensitive
@@ -1624,7 +1661,7 @@ export const PostBox: FC<Props> = ({
           durationInSeconds: poll.durationInSeconds,
           pollType: poll.pollType,
           replyStatus,
-          visibility: postExtension.visibility,
+          visibility: postVisibility,
           // The author's own picks only: an unset one is the Settings default,
           // which the server applies, so the key's fingerprint does not move
           // when the defaults finish loading.
@@ -1637,7 +1674,7 @@ export const PostBox: FC<Props> = ({
         submitIdempotencyRef.current = null
         setLockedMessage(null)
         void composerDraft.release()
-        dispatch(resetExtension())
+        resetPostExtension()
         resetMediaState()
         // Clear the draft like the note branch does. Leaving the question text
         // behind re-arms the (now poll-less) composer, so a second click posts
@@ -1767,7 +1804,7 @@ export const PostBox: FC<Props> = ({
           syncPendingLinkPreviewForStatus(updatedStatus)
         }
         onPostUpdated(updatedStatus)
-        dispatch(resetExtension())
+        resetPostExtension()
         resetMediaState()
 
         setText('')
@@ -1830,7 +1867,7 @@ export const PostBox: FC<Props> = ({
         quotedStatusId: quotedStatus?.id,
         attachmentIds: attachments.map((attachment) => attachment.id),
         fitnessFileId,
-        visibility: postExtension.visibility,
+        visibility: postVisibility,
         quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
         blueskyCrosspost,
         language: postExtension.language,
@@ -1851,7 +1888,7 @@ export const PostBox: FC<Props> = ({
         quotedStatus,
         attachments,
         fitnessFileId: isBlueskyOnly ? undefined : fitnessFileId,
-        visibility: isBlueskyOnly ? 'public' : postExtension.visibility,
+        visibility: isBlueskyOnly ? 'public' : postVisibility,
         quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
         language: postExtension.language,
         sensitive: postExtension.sensitive,
@@ -1869,11 +1906,8 @@ export const PostBox: FC<Props> = ({
       // The posted status owns the media now: drop the draft and its bytes only.
       void composerDraft.release()
       onPostCreated(status, storedAttachments)
-      dispatch(resetExtension())
+      resetPostExtension()
       resetMediaState()
-      // resetExtension() drops the policy back to the default 'public';
-      // re-apply the actor's configured default so it stays sticky.
-      dispatch(setQuoteApprovalPolicy(defaultQuotePolicyRef.current))
 
       setText('')
       setIsPosting(false)
@@ -1891,10 +1925,8 @@ export const PostBox: FC<Props> = ({
           keptFitnessFileIdsRef.current.add(createFitnessFileId)
         }
         void composerDraft.release()
-        postExtensionRef.current = createDefaultState()
-        dispatch(resetExtension())
+        resetPostExtension()
         resetMediaState()
-        dispatch(setQuoteApprovalPolicy(defaultQuotePolicyRef.current))
         setText('')
         textRef.current = ''
         setAllowPost(false)
@@ -1982,10 +2014,8 @@ export const PostBox: FC<Props> = ({
     setSubmitError(null)
     setText('')
     textRef.current = ''
-    postExtensionRef.current = createDefaultState()
-    dispatch(resetExtension())
+    resetPostExtension()
     resetMediaState()
-    dispatch(setQuoteApprovalPolicy(defaultQuotePolicyRef.current))
     setAllowPost(false)
   }
 
@@ -2428,7 +2458,10 @@ export const PostBox: FC<Props> = ({
         attachments,
         contentWarning: seed.contentWarning,
         contentWarningVisible: seed.contentWarningVisible,
-        visibility: seed.visibility,
+        // Unset: it was written before the default was known. One already sent
+        // that way must go out the same again.
+        visibility:
+          seed.visibility ?? (seed.submit ? undefined : getOpeningVisibility()),
         quoteApprovalPolicy: seed.quoteApprovalPolicy,
         blueskyCrosspost: seed.blueskyCrosspost,
         language: seed.language,
@@ -2585,10 +2618,8 @@ export const PostBox: FC<Props> = ({
       originalMediaIdsRef.current = new Set()
       setText('')
       textRef.current = ''
-      postExtensionRef.current = createDefaultState()
-      dispatch(resetExtension())
-      // Back to the author's default after an edit seeded the post's own.
-      dispatch(setQuoteApprovalPolicy(defaultQuotePolicyRef.current))
+      // Also back to the author's defaults after an edit seeded the post's own.
+      resetPostExtension()
       resetMediaState()
       setAllowPost(false)
     }
@@ -2606,15 +2637,6 @@ export const PostBox: FC<Props> = ({
       dispatch(setAttachments(seeded))
       setAllowPost(true)
       seeded.forEach((attachment) => void loadDetails(attachment.id))
-    }
-
-    if (!replyStatus || isBlueskyStatus(replyStatus)) {
-      // Reset visibility to public when not replying or replying on Bluesky.
-      dispatch(setVisibility('public'))
-    } else {
-      // Initialize visibility from reply status to inherit parent visibility
-      const replyVisibility = getStatusVisibility(replyStatus)
-      dispatch(setVisibility(replyVisibility))
     }
 
     const defaultReplyMessage =
@@ -2770,10 +2792,13 @@ export const PostBox: FC<Props> = ({
       ? (postExtension.blueskyCrosspost ?? crosspostAccount.crosspostByDefault)
       : undefined
   )
-  const blueskyCrosspostApplies = postExtension.visibility === 'public'
+  // While the default is not known the toggle stays usable: the server never
+  // copies a post that turns out not to be public.
+  const audienceForBluesky = postVisibility ?? 'public'
+  const blueskyCrosspostApplies = audienceForBluesky === 'public'
   const blueskyCrosspostCut = isBlueskyCrosspostCut({
     enabled: blueskyCrosspostOn,
-    visibility: postExtension.visibility,
+    visibility: audienceForBluesky,
     text,
     contentWarningVisible: postExtension.contentWarningVisible,
     contentWarning: postExtension.contentWarning,
@@ -3089,14 +3114,15 @@ export const PostBox: FC<Props> = ({
                     ? "Visibility can't change while editing. Use Change visibility in the post's menu."
                     : undefined
                 }
-                visibility={postExtension.visibility}
+                visibility={postVisibility}
                 onVisibilityChange={(visibility) =>
                   dispatch(setVisibility(visibility))
                 }
                 quotePolicy={postExtension.quoteApprovalPolicy}
-                onQuotePolicyChange={(policy) =>
+                onQuotePolicyChange={(policy) => {
+                  quotePolicyPickedRef.current = true
                   dispatch(setQuoteApprovalPolicy(policy))
-                }
+                }}
                 className="max-md:h-10"
               />
             )}

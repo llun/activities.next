@@ -37,6 +37,22 @@ describe('VisibilitySelector', () => {
     ).toBeInTheDocument()
   })
 
+  it('names no audience while the default is not known', async () => {
+    render(<VisibilitySelector onVisibilityChange={vi.fn()} />)
+
+    const trigger = screen.getByRole('button', {
+      name: 'Set visibility, current: Default'
+    })
+    expect(trigger).toHaveAttribute(
+      'title',
+      'Uses the posting privacy saved in your settings'
+    )
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    for (const option of await screen.findAllByRole('menuitemradio')) {
+      expect(option).toHaveAttribute('aria-checked', 'false')
+    }
+  })
+
   it('draws an outlined, select-like trigger in a form row', () => {
     const { rerender } = render(
       <VisibilitySelector visibility="private" onVisibilityChange={vi.fn()} />

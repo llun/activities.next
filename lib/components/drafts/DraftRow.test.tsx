@@ -149,6 +149,14 @@ describe('DraftRow', () => {
     ).toBeInTheDocument()
   })
 
+  it('names no audience for a draft written before the default was known', () => {
+    renderRow({ visibility: undefined })
+
+    expect(
+      screen.getByText('Default privacy · Saved 12 minutes ago')
+    ).toBeInTheDocument()
+  })
+
   it('names the account a reply answers and a post quotes', () => {
     const { unmount } = renderRow({
       composer: 'reply-box',

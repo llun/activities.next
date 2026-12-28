@@ -33,7 +33,7 @@ export const postBoxNoteFingerprint = (f: {
   quotedStatusId?: string | null
   attachmentIds: string[]
   fitnessFileId?: string | null
-  visibility: MastodonVisibility
+  visibility?: MastodonVisibility
   quoteApprovalPolicy: QuoteApprovalPolicy
   blueskyCrosspost?: boolean
   language?: string
@@ -60,7 +60,7 @@ export const postBoxPollFingerprint = (f: {
   durationInSeconds: Duration
   pollType: 'oneOf' | 'anyOf'
   replyStatusId?: string | null
-  visibility: MastodonVisibility
+  visibility?: MastodonVisibility
   blueskyCrosspost?: boolean
   language?: string
   sensitive?: boolean
@@ -82,7 +82,7 @@ export const replyBoxFingerprint = (f: {
   message: string
   contentWarning?: string | null
   inReplyToId: string
-  visibility: MastodonVisibility
+  visibility?: MastodonVisibility
   language?: string | null
   attachmentIds: string[]
   blueskyCrosspost?: boolean

@@ -1954,9 +1954,10 @@ describe('client statuses module', () => {
   })
 
   describe('getPostingDefaults', () => {
-    it('reads the quote policy, posting language and sensitive default', async () => {
+    it('reads the posting privacy, quote policy, language and sensitive default', async () => {
       fetchMock.mockResponse(
         JSON.stringify({
+          'posting:default:visibility': 'private',
           'posting:default:quote_policy': 'followers',
           'posting:default:language': 'de',
           'posting:default:sensitive': true
@@ -1965,10 +1966,23 @@ describe('client statuses module', () => {
       )
 
       await expect(getPostingDefaults()).resolves.toEqual({
+        visibility: 'private',
         quotePolicy: 'followers',
         language: 'de',
         sensitive: true
       })
+    })
+
+    it('leaves the posting privacy unknown, never public, when it cannot be read', async () => {
+      for (const [body, status] of [
+        ['', 500],
+        [JSON.stringify({ 'posting:default:visibility': 'limited' }), 200]
+      ] as const) {
+        fetchMock.mockResponse(body, { status })
+        expect((await getPostingDefaults()).visibility).toBeUndefined()
+      }
+      fetchMock.mockReject(new Error('offline'))
+      expect((await getPostingDefaults()).visibility).toBeUndefined()
     })
 
     it('falls back to the server’s own defaults when a value is unset or the request fails', async () => {
