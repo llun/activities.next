@@ -156,6 +156,13 @@ describe('StatusThread', () => {
     expect(screen.getByText('Ancestor Root')).toBeInTheDocument()
     expect(screen.getByText('Focused Status')).toBeInTheDocument()
     expect(screen.getByText('Direct Reply from Bob')).toBeInTheDocument()
+    // The j and k shortcuts stop at each of them, in the same order.
+    expect(
+      Array.from(
+        document.querySelectorAll<HTMLElement>('[data-post-row]'),
+        (row) => row.dataset.postRow
+      )
+    ).toEqual([root.id, focused.id, descendant.id])
   })
 
   it("centres only the focused post's header row on its avatar", () => {

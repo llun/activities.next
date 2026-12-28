@@ -12,6 +12,7 @@ interface Props {
 // hide: one muted row, with no author, content or actions.
 export const HiddenPostRow: FC<Props> = ({ isReply, className }) => (
   <div
+    data-hidden-post=""
     className={cn(
       'flex items-center gap-2 rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-sm text-muted-foreground',
       className

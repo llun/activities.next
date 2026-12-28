@@ -106,7 +106,11 @@ export const ThreadReplyNode: FC<ThreadReplyNodeProps> = ({
         </div>
       ) : null}
 
-      <article data-open-row="" className="relative pt-3">
+      <article
+        data-open-row=""
+        data-post-row={node.status.id}
+        className="relative pt-3"
+      >
         {lineAbove ? (
           <ThreadLineSegment edge="above" className="top-0 h-3" />
         ) : null}

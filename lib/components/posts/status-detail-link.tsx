@@ -52,6 +52,7 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
     return (
       <button
         type="button"
+        data-open-post=""
         className={className}
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
@@ -71,6 +72,7 @@ export const StatusDetailLink: FC<StatusDetailLinkProps> = ({
   return (
     <a
       href={href}
+      data-open-post=""
       className={className}
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}

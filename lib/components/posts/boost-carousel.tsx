@@ -23,6 +23,7 @@ export interface BoostCarouselProps {
   onLike?: (status: Status) => void
   onBookmark?: (status: Status) => void
   onDelete?: (status: Status) => void
+  onOpenStatus?: (status: Status) => void
 }
 
 export function BoostCarousel({
@@ -32,7 +33,8 @@ export function BoostCarousel({
   onBoost,
   onLike,
   onBookmark,
-  onDelete
+  onDelete,
+  onOpenStatus
 }: BoostCarouselProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -80,6 +82,7 @@ export function BoostCarousel({
         {statuses.map((status) => (
           <div
             key={status.id}
+            data-post-row={status.id}
             className="snap-start shrink-0 w-[280px] sm:w-[320px] rounded-lg border border-border bg-card p-3"
           >
             <Post
@@ -90,6 +93,7 @@ export function BoostCarousel({
               onLike={onLike}
               onBookmark={onBookmark}
               onDelete={onDelete}
+              onOpenStatus={onOpenStatus}
             />
           </div>
         ))}

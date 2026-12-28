@@ -9,6 +9,7 @@ import { getReplyCount } from '@/lib/components/posts/actions/replyCount'
 import { ActorAvatar } from '@/lib/components/posts/actor'
 import { Attachments } from '@/lib/components/posts/attachments'
 import { InlineStatusComposer } from '@/lib/components/posts/lazy-inline-status-composer'
+import { getOpenedPostLabel } from '@/lib/components/posts/openedPostLabel'
 import { getPostTranslation } from '@/lib/components/posts/post-body'
 import { QuoteCard } from '@/lib/components/posts/quote-card'
 import { ReactionRow } from '@/lib/components/posts/reaction-row'
@@ -344,6 +345,8 @@ export const ActivityPostFrame: FC<ActivityPostFrameProps> = ({
           <div
             // What "Load earlier posts" keeps still while posts land above it.
             data-activity-post
+            data-post-row={status.id}
+            data-post-label={getOpenedPostLabel(status, currentTime)}
             className={cn(
               POST_BODY_PADDING_CLASS,
               // The figure band ends the body and the action row's `border-t` is
