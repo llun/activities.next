@@ -51,9 +51,9 @@ describe('blueskyActionFailure', () => {
       timeout,
       Object.assign(new Error('aborted'), { name: 'AbortError' }),
       // As resolveHostWithDeadline throws it.
-      Object.assign(new Error('Unable to resolve remote host'), {
-        code: 'EAI_AGAIN'
-      })
+      ...['ENOTFOUND', 'EAI_AGAIN'].map((code) =>
+        Object.assign(new Error('Unable to resolve remote host'), { code })
+      )
     ]) {
       const failure = {
         status: 502,
@@ -67,6 +67,11 @@ describe('blueskyActionFailure', () => {
   it('leaves other errors and other locks to the caller', () => {
     for (const error of [
       new Error('boom'),
+      // The database's host, looked up by Node.
+      Object.assign(new Error('getaddrinfo ENOTFOUND db'), {
+        code: 'ENOTFOUND',
+        syscall: 'getaddrinfo'
+      }),
       new SafeRemoteFetchError('Unsafe address', 'ERR_UNSAFE_REMOTE_URL'),
       new BlueskyUnexpectedAnswerError('com.atproto.repo.createRecord')
     ]) {

@@ -664,7 +664,8 @@ can be believed on preview deployments, and it does not claim every subdomain
 under it as this server.
 
 **A CDN or reverse proxy in front of this server must forward every request
-header** on `/inbox` and `/users/*/inbox`, not a fixed list. Other servers choose
+header** on `/inbox`, `/users/*/inbox` and
+`/users/*/followers_synchronization`, not a fixed list. Other servers choose
 which headers they sign (Mastodon signs `Collection-Synchronization` on
 followers-only posts, and RFC 9421 senders need `Signature-Input` and
 `Content-Digest`), so a dropped one makes the app answer 401 and the post is

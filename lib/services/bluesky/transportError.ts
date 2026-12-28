@@ -9,10 +9,12 @@ export const isBlueskyTransportError = (error: unknown): boolean =>
     error.name === 'TimeoutError')
 
 // safeRemoteFetch throws a name that did not resolve as a plain error with the
-// code `dns.lookup` would give.
+// code `dns.lookup` would give, but without its `syscall`: an error that has one
+// is another connection of ours, such as the database's.
 const isUnresolvedHostError = (error: unknown): boolean =>
   error instanceof Error &&
   'code' in error &&
+  !('syscall' in error) &&
   (error.code === 'ENOTFOUND' || error.code === 'EAI_AGAIN')
 
 /**

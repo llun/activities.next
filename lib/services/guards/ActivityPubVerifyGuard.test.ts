@@ -69,6 +69,7 @@ describe('ActivityPubVerifySenderGuard', () => {
     harness = setupRecordingTracer()
     vi.clearAllMocks()
     mockCanFederateWithDomain.mockResolvedValue(true)
+    mockGetActorFromId.mockResolvedValue(null)
     mockClearDeliveryFailuresForDomain.mockResolvedValue(undefined)
     mockGetSenderPublicKey.mockResolvedValue('public-key')
     mockGetSenderPublicKeyDetails.mockResolvedValue({
@@ -276,7 +277,6 @@ describe('ActivityPubVerifySenderGuard', () => {
   ])(
     'still $description when a signed header did not arrive',
     async ({ object, federatable, status }) => {
-      mockGetActorFromId.mockResolvedValueOnce(null)
       mockCanFederateWithDomain.mockResolvedValue(federatable)
 
       const response = await ActivityPubVerifySenderGuard(vi.fn())(
