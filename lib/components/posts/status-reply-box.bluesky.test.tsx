@@ -242,9 +242,7 @@ describe('StatusReplyBox replying to a Bluesky post', () => {
         }
       }
     )
-    const postButton = screen.getByRole('button', { name: 'Post' })
-    await waitFor(() => expect(postButton).toBeEnabled())
-    fireEvent.click(postButton)
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
 
     await waitFor(() => {
       expect(createNote).toHaveBeenCalledWith(

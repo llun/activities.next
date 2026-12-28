@@ -405,93 +405,84 @@ describe('StatusReplyBox media', () => {
     })
   })
 
-  describe('a send right after a paste', () => {
+  describe('while a photo is being prepared', () => {
     const paste = (name: string) =>
       fireEvent.paste(screen.getByLabelText('Your reply'), {
         clipboardData: { files: [photo(name)], getData: () => '' }
+      })
+    const slowly = () => {
+      const resize = createDeferred<File>()
+      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+      return resize
+    }
+    const write = (value: string) =>
+      fireEvent.change(screen.getByLabelText('Your reply'), {
+        target: { value }
       })
     const settle = () =>
       act(() => new Promise<void>((done) => setTimeout(done, 30)))
 
     it.each([
+      ['pasted', () => paste('heron.png')],
       [
-        'Post',
-        () => fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-      ],
-      [
-        'Ctrl+Enter',
+        'dropped',
         () =>
-          fireEvent.keyDown(screen.getByLabelText('Your reply'), {
-            key: 'Enter',
-            code: 'Enter',
-            ctrlKey: true
+          fireEvent.drop(screen.getByLabelText('Your reply'), {
+            dataTransfer: { files: [photo('heron.png')], types: ['Files'] }
           })
-      ]
-    ])('waits for the photo with %s', async (_, send) => {
-      const resize = createDeferred<File>()
-      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
-      renderBox()
-      fireEvent.change(screen.getByLabelText('Your reply'), {
-        target: { value: 'A heron' }
-      })
-      paste('heron.png')
-      send()
-      expect(
-        await screen.findByRole('button', { name: 'Posting…' })
-      ).toBeDisabled()
-      await settle()
-      expect(createNote).not.toHaveBeenCalled()
+      ],
+      ['picked', () => attach('heron.png')]
+    ])(
+      'cannot be sent, and sends what is written once pressed again (%s)',
+      async (_, add) => {
+        renderBox()
+        // Opening the box focuses the text.
+        await settle()
+        write('I lo')
+        const post = screen.getByRole('button', { name: 'Post' })
+        post.focus()
+        const resize = slowly()
+        add()
 
-      resize.resolve(photo('heron.png'))
-      await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1))
-      expect(vi.mocked(createNote).mock.calls[0][0].attachments).toEqual([
-        expect.objectContaining({ id: 'media-heron.png' })
-      ])
-    })
+        expect(post).toHaveTextContent('Adding…')
+        expect(post).toHaveAttribute('aria-disabled', 'true')
+        expect(post).toBeEnabled()
+        fireEvent.click(post)
+        fireEvent.keyDown(screen.getByLabelText('Your reply'), {
+          key: 'Enter',
+          code: 'Enter',
+          ctrlKey: true
+        })
+        write('I love herons')
+        resize.resolve(photo('heron.png'))
+        await waitFor(() => expect(post).toHaveTextContent('Post'))
+        expect(post).not.toHaveAttribute('aria-disabled')
+        expect(post).toHaveFocus()
+        await settle()
+        // It never goes out by itself.
+        expect(createNote).not.toHaveBeenCalled()
 
-    it('does not send when the photo turns out to be refused', async () => {
-      const resize = createDeferred<File>()
-      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
+        fireEvent.click(post)
+        await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1))
+        expect(vi.mocked(createNote).mock.calls[0][0]).toMatchObject({
+          message: expect.stringContaining('I love herons'),
+          attachments: [{ id: 'media-heron.png' }]
+        })
+      }
+    )
+
+    it('is Post again when the photo cannot be read', async () => {
       renderBox()
-      fireEvent.change(screen.getByLabelText('Your reply'), {
-        target: { value: 'A heron' }
-      })
+      write('A heron')
+      const resize = slowly()
       paste('heron.png')
-      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-      await screen.findByRole('button', { name: 'Posting…' })
+      expect(screen.getByRole('button', { name: 'Adding…' })).toBeEnabled()
       resize.reject(new Error('broken'))
       expect(
         await screen.findByText('heron.png could not be read')
       ).toBeInTheDocument()
-      await settle()
-      expect(screen.getByRole('button', { name: 'Post' })).toBeEnabled()
+      expect(await screen.findByRole('button', { name: 'Post' })).toBeEnabled()
       expect(createNote).not.toHaveBeenCalled()
-    })
-
-    it('never sends to another post the box moved to meanwhile', async () => {
-      const resize = createDeferred<File>()
-      vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
-      const view = renderBox()
-      fireEvent.change(screen.getByLabelText('Your reply'), {
-        target: { value: 'A heron' }
-      })
-      paste('heron.png')
-      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-      view.rerender(
-        <StatusReplyBox
-          profile={profile}
-          replyStatus={{ ...replyStatus, id: `${replyStatus.id}-other` }}
-          isMediaUploadEnabled
-          onCancel={vi.fn()}
-          onPostCreated={vi.fn()}
-        />
-      )
-      resize.resolve(photo('heron.png'))
-      await settle()
-      expect(createNote).not.toHaveBeenCalled()
-      expect(
-        screen.queryByRole('button', { name: 'Posting…' })
-      ).not.toBeInTheDocument()
     })
 
     it('names a photo that another paste left no room for', async () => {

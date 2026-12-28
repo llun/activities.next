@@ -378,26 +378,39 @@ describe('PostBox offline hand-off', () => {
       expect(await storedDrafts()).toHaveLength(1)
     })
 
-    it('waits for a photo still being prepared', async () => {
+    it('hands nothing over while a video is being prepared', async () => {
       const resize = createDeferred<File>()
       const onHandedOff = vi.fn()
       render(composer({ onHandedOff }))
       await goOffline()
-      await typeAndWaitForSave('with a photo')
+      await typeAndWaitForSave('with a video')
       vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
-      attach('a.png')
-      fireEvent.click(queueButton())
+      const clip = new File(['a'], 'a.mp4', { type: 'video/mp4' })
+      fireEvent.change(
+        document.querySelector<HTMLInputElement>('input[name="file"]')!,
+        { target: { files: [clip] } }
+      )
+      const buttons = await screen.findAllByRole('button', { name: 'Adding…' })
+      expect(buttons).toHaveLength(2)
+      for (const button of buttons) {
+        expect(button).toBeEnabled()
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+        fireEvent.click(button)
+      }
+      fireEvent.keyDown(screen.getByRole('textbox'), {
+        key: 'Enter',
+        code: 'Enter',
+        ctrlKey: true
+      })
+
+      await act(async () => resize.resolve(clip))
+      // A video is never queued, and now the button says so.
+      await waitFor(() =>
+        expect(queueButton()).toHaveAttribute('aria-disabled', 'true')
+      )
       await advanceTimersByTimeAsync(50)
       expect(onHandedOff).not.toHaveBeenCalled()
-
-      await act(async () =>
-        resize.resolve(new File(['a'], 'a.png', { type: 'image/png' }))
-      )
-      await waitFor(() => expect(onHandedOff).toHaveBeenCalledTimes(1))
-      expect((await storedDrafts())[0]).toMatchObject({
-        queue: { state: 'waiting' },
-        attachments: [expect.objectContaining({ hasBlob: true })]
-      })
+      expect((await storedDrafts())[0].queue).toBeUndefined()
     })
 
     it('queues a post whose defaults never loaded without an audience or a quote policy', async () => {

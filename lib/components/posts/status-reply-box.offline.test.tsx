@@ -441,27 +441,37 @@ describe('StatusReplyBox offline hand-off', () => {
       expect(uploadAttachment).not.toHaveBeenCalled()
     })
 
-    it('waits for a photo still being prepared', async () => {
+    it('hands nothing over while a video is being prepared', async () => {
       const resize = createDeferred<File>()
       vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
       const onCancel = vi.fn()
       render(box(replyStatus, onCancel))
       await goOffline()
-      await typeAndWaitForSave('Reply with a photo')
-      attachPhoto('a.png')
-      fireEvent.click(queueButton())
-      await settleReal(50)
-      expect(onCancel).not.toHaveBeenCalled()
+      await typeAndWaitForSave('Reply with a video')
+      attachPhoto('a.mp4', 'video/mp4')
+      const buttons = await screen.findAllByRole('button', { name: 'Adding…' })
+      expect(buttons).toHaveLength(2)
+      for (const button of buttons) {
+        expect(button).toBeEnabled()
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+        fireEvent.click(button)
+      }
+      fireEvent.keyDown(screen.getByLabelText('Your reply'), {
+        key: 'Enter',
+        code: 'Enter',
+        ctrlKey: true
+      })
 
       await act(async () =>
-        resize.resolve(new File(['a'], 'a.png', { type: 'image/png' }))
+        resize.resolve(new File(['a'], 'a.mp4', { type: 'video/mp4' }))
       )
-      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1))
-      const [draft] = await stored()
-      expect(draft.queue).toBeDefined()
-      expect(draft.attachments).toEqual([
-        expect.objectContaining({ hasBlob: true })
-      ])
+      // A video is never queued, and now the button says so.
+      await waitFor(() =>
+        expect(queueButton()).toHaveAttribute('aria-disabled', 'true')
+      )
+      await settleReal(50)
+      expect(onCancel).not.toHaveBeenCalled()
+      expect((await stored())[0].queue).toBeUndefined()
     })
 
     it('keeps the text and says so when the draft cannot be stored', async () => {

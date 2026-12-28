@@ -840,8 +840,10 @@ describe('PostBox attachment ref guard', () => {
       await new Promise((r) => setTimeout(r, 0))
     })
 
-    const postButton = screen.getByRole('button', { name: 'Post' })
-    expect(postButton).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Adding…' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
 
     // Now batch B resolves against an already-settled postExtension: its
     // dispatch is a genuinely separate update the reducer rejects outright.
@@ -850,7 +852,7 @@ describe('PostBox attachment ref guard', () => {
       await new Promise((r) => setTimeout(r, 0))
     })
 
-    fireEvent.click(postButton)
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
 
     await waitFor(() => expect(createNoteMock).toHaveBeenCalled())
 
@@ -1322,8 +1324,7 @@ describe('PostBox idempotency key', () => {
     fireEvent.change(fileInput, {
       target: { files: [new File(['kept'], 'kept.png', { type: 'image/png' })] }
     })
-    const postButton = screen.getByRole('button', { name: 'Post' })
-    await waitFor(() => expect(postButton).toBeEnabled())
+    const postButton = await screen.findByRole('button', { name: 'Post' })
     fireEvent.click(postButton)
     await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
     expect(createNoteMock.mock.calls[0]?.[0]?.attachments).toHaveLength(1)
@@ -1369,36 +1370,6 @@ describe('PostBox idempotency key', () => {
     expect(createNoteMock.mock.calls[1]?.[0]?.idempotencyKey).not.toBe(
       lockedKey
     )
-  })
-
-  it('sends a photo still being prepared, and keeps it when the draft locks', async () => {
-    const resized = createDeferred<File>()
-    resizeImageMock.mockReturnValueOnce(resized.promise)
-    createNoteMock.mockRejectedValueOnce(new ApiRequestError('kept', 503))
-    renderComposer()
-    const textarea = screen.getByPlaceholderText('What is on your mind?')
-    fireEvent.change(textarea, { target: { value: 'First post' } })
-    const fileInput = Array.from(
-      document.querySelectorAll<HTMLInputElement>(
-        'input[type="file"][name="file"]'
-      )
-    ).at(-1)!
-    const file = new File(['late'], 'late.png', { type: 'image/png' })
-    fireEvent.change(fileInput, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    expect(
-      await screen.findByRole('button', { name: 'Posting…' })
-    ).toBeDisabled()
-    expect(createNoteMock).not.toHaveBeenCalled()
-
-    await act(async () => {
-      resized.resolve(file)
-      await resized.promise
-    })
-
-    await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
-    expect(createNoteMock).toHaveBeenCalledTimes(1)
-    expect(createNoteMock.mock.calls[0][0].attachments).toHaveLength(1)
   })
 
   it('syncs pending link preview tracking after creating a note', async () => {

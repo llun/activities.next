@@ -8,9 +8,8 @@ import {
   ACCEPTED_IMAGE_TYPES
 } from '@/lib/services/medias/constants'
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
-import { formatFileSize } from '@/lib/utils/formatFileSize'
 
-import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
+import { addComposerMediaFiles } from './prepareComposerMediaFiles'
 
 export interface UploadMediaButtonHandle {
   /**
@@ -46,7 +45,7 @@ interface Props {
   onUploadStart: () => void
   /**
    * Gets each batch that is being prepared, settled once its files are in the
-   * composer: a send must wait for it.
+   * composer: nothing can be sent until then.
    */
   onPreparing?: (work: Promise<void>) => void
   /**
@@ -142,47 +141,12 @@ export const UploadMediaButton: FC<Props> = ({
       onDuplicateError()
     }
 
-    const prepareAndAdd = async () => {
-      const {
-        attachments: processedAttachments,
-        oversizeFileNames,
-        unsupportedFileNames,
-        overLimitFileNames,
-        failedFileNames
-      } = await prepareComposerMediaFiles(filteredFiles, {
-        maxMediaFileSize,
-        maxAttachments: availableSlots
-      })
-      for (const attachment of processedAttachments) {
-        if (!onAddAttachment(attachment)) {
-          overLimitFileNames.push(attachment.file?.name ?? 'A file')
-        }
-      }
-
-      const rejected: string[] = notImageMessage ? [notImageMessage] : []
-      if (oversizeFileNames.length > 0) {
-        rejected.push(
-          `${oversizeFileNames.join(', ')} ${oversizeFileNames.length === 1 ? 'is' : 'are'} larger than the ${formatFileSize(maxMediaFileSize)} upload limit`
-        )
-      }
-      if (unsupportedFileNames.length > 0) {
-        rejected.push(
-          `${unsupportedFileNames.join(', ')} ${unsupportedFileNames.length === 1 ? 'is not a supported type' : 'are not supported types'}`
-        )
-      }
-      if (failedFileNames.length > 0) {
-        rejected.push(`${failedFileNames.join(', ')} could not be read`)
-      }
-      if (overLimitFileNames.length > 0) {
-        const cap = attachmentCapRef.current
-        rejected.push(
-          `${overLimitFileNames.join(', ')} ${overLimitFileNames.length === 1 ? 'was' : 'were'} left out: there is room for ${cap} ${cap === 1 ? 'attachment' : 'attachments'}`
-        )
-      }
-      report(rejected)
-    }
-
-    const work = prepareAndAdd()
+    const work = addComposerMediaFiles(filteredFiles, {
+      maxMediaFileSize,
+      maxAttachments: availableSlots,
+      getCap: () => attachmentCapRef.current,
+      onAddAttachment
+    }).then((refused) => report([notImageMessage, ...refused]))
     onPreparing?.(work)
   }
 

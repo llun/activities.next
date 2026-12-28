@@ -169,7 +169,7 @@ import {
 } from './fitness-file-input'
 import { PollChoices } from './poll-choices'
 import { PostOptionsMenu } from './post-options-menu'
-import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
+import { addComposerMediaFiles } from './prepareComposerMediaFiles'
 import { QuotedPreview } from './quoted-preview'
 import {
   type StatusExtension,
@@ -216,7 +216,11 @@ import {
   useComposerDraft
 } from './useComposerDraft'
 import { ComposerDropOverlay, useComposerFiles } from './useComposerFiles'
-import { useSendAfterMedia } from './useSendAfterMedia'
+import {
+  ADDING_LABEL,
+  getSendButtonProps,
+  usePreparingFiles
+} from './usePreparingFiles'
 import { VisibilitySelector } from './visibility-selector'
 
 // Only shown once a media's details are opened, so keep it (and its gallery
@@ -1645,20 +1649,9 @@ export const PostBox: FC<Props> = ({
     else void composerDraft.keep().then(moveOn, moveOn)
   }
 
-  const { trackPreparing, holdSend, isHoldingSend, cancelHeldSend } =
-    useSendAfterMedia({
-      // Media replaces a poll: that is not the post its author sent.
-      target: JSON.stringify([
-        replyStatus?.id,
-        quotedStatus?.id,
-        editStatus?.id,
-        profile.id,
-        postExtension.poll.showing
-      ]),
-      isHeld: settingsLoading,
-      run: (send) =>
-        void (send === 'post' ? onPost() : onHandOff(send === 'queue'))
-    })
+  const { trackPreparing, isPreparing, isPreparingNow } = usePreparingFiles()
+  // Still finding out whether the new files need a description, too.
+  const isAdding = !isPosting && (isPreparing || settingsLoading)
 
   // Offline: keep the post as a draft, or queue it to send when back online.
   // Runs under the same guards as `onPost`.
@@ -1672,7 +1665,7 @@ export const PostBox: FC<Props> = ({
     ) {
       return
     }
-    if (holdSend(queue ? 'queue' : 'save')) return
+    if (isPreparingNow()) return
     // Nothing worth keeping (an untouched composer): no empty record.
     if (getDraftContent() === null) return
     if (queue) {
@@ -1758,7 +1751,7 @@ export const PostBox: FC<Props> = ({
     ) {
       return
     }
-    if (holdSend('post')) return
+    if (isPreparingNow()) return
     submitInFlightRef.current = true
     // Set once the post went out: a re-target waiting for it then just moves on.
     let sent = false
@@ -2362,7 +2355,7 @@ export const PostBox: FC<Props> = ({
   // and the Web Share Target seed so both take the same path (upload, draft
   // blob, cap).
   const addAttachmentToComposer = (attachment: PostBoxAttachment): boolean => {
-    // A send waits for the batches being prepared (`useSendAfterMedia`), so
+    // Nothing is sent while a batch is being prepared (`usePreparingFiles`), so
     // this is only a guard: a late one must not change what is being posted.
     if (
       (isBlueskyOnly && !isBlueskyReplyAttachment(attachment)) ||
@@ -2430,8 +2423,6 @@ export const PostBox: FC<Props> = ({
     )
     return true
   }
-
-  const isSending = isPosting || isHoldingSend
 
   // Pasted and dropped files go in through the same two entries as picked ones:
   // the media button and the Fitness file item, each only where it is offered.
@@ -2882,19 +2873,27 @@ export const PostBox: FC<Props> = ({
         )
       )
     }
-    if (initialFitnessFile) onFitnessFileSelected(initialFitnessFile)
+    const notice = initialFitnessFile
+      ? onFitnessFileSelected(initialFitnessFile)
+      : undefined
     // The intake already skips media (with a notice) when uploads are off;
     // this keeps the composer from ever uploading behind that setting.
     if (!initialFiles?.length || !isMediaUploadEnabled) return
     const seedFiles = async () => {
-      const { attachments } = await prepareComposerMediaFiles(initialFiles, {
-        maxMediaFileSize,
-        maxAttachments: getMediaAttachmentCap(
+      const getCap = () =>
+        getMediaAttachmentCap(
           maxMediaAttachments,
           Boolean(postExtensionRef.current.fitnessFile)
         )
+      const refused = await addComposerMediaFiles(initialFiles, {
+        maxMediaFileSize,
+        maxAttachments: getCap(),
+        getCap,
+        onAddAttachment: addAttachmentToComposer
       })
-      attachments.forEach(addAttachmentToComposer)
+      if (refused.length > 0) {
+        setWarningMsg([notice, ...refused].filter(Boolean).join('. '))
+      }
     }
     trackPreparing(seedFiles())
     // The seed is taken once; the handlers are recreated every render.
@@ -3182,10 +3181,7 @@ export const PostBox: FC<Props> = ({
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')
                 }
-                onFilesRejected={(message) => {
-                  cancelHeldSend()
-                  setWarningMsg(message)
-                }}
+                onFilesRejected={(message) => setWarningMsg(message)}
                 onPreparing={trackPreparing}
                 onUploadStart={() => setWarningMsg(null)}
               />
@@ -3347,8 +3343,9 @@ export const PostBox: FC<Props> = ({
             {offlineSplit ? (
               <OfflineSubmitButtons
                 disabled={
-                  !allowPost || isSending || (isBlueskyOnly && draftLocked)
+                  !allowPost || isPosting || (isBlueskyOnly && draftLocked)
                 }
+                isAdding={isPreparing}
                 queueDisabledReason={queueDisabledReason}
                 reasonId={reasonId}
                 onSaveDraft={() => void onHandOff(false)}
@@ -3356,24 +3353,26 @@ export const PostBox: FC<Props> = ({
               />
             ) : (
               <Button
-                disabled={
+                {...getSendButtonProps(
+                  isAdding,
                   !allowPost ||
-                  isSending ||
-                  missingDescription ||
-                  settingsLoading ||
-                  hasBlueskyAttachments ||
-                  (isBlueskyOnly && draftLocked)
-                }
+                    isPosting ||
+                    missingDescription ||
+                    hasBlueskyAttachments ||
+                    (isBlueskyOnly && draftLocked)
+                )}
                 type="submit"
                 size="sm"
               >
-                {editStatus
-                  ? isSending
-                    ? 'Updating…'
-                    : 'Update'
-                  : isSending
-                    ? 'Posting…'
-                    : 'Post'}
+                {isAdding
+                  ? ADDING_LABEL
+                  : editStatus
+                    ? isPosting
+                      ? 'Updating…'
+                      : 'Update'
+                    : isPosting
+                      ? 'Posting…'
+                      : 'Post'}
               </Button>
             )}
           </div>

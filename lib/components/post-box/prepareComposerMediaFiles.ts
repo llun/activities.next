@@ -5,9 +5,21 @@ import {
 } from '@/lib/services/medias/constants'
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import { extractVideoPoster } from '@/lib/utils/extractVideoPoster'
+import { formatFileSize } from '@/lib/utils/formatFileSize'
 import { resizeImage } from '@/lib/utils/resizeImage'
 
 const MEDIA_TYPE = 'upload'
+
+/** A file that takes longer counts as unreadable: nothing is sent meanwhile. */
+export const PREPARE_TIMEOUT_MS = 60_000
+
+const withTimeout = async <T>(work: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Timed out')), PREPARE_TIMEOUT_MS)
+  })
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
+}
 
 export interface PrepareComposerMediaFilesOptions {
   /** Resolved `media.maxFileSize`, checked after resizing. */
@@ -53,10 +65,11 @@ export const prepareComposerMediaFiles = async (
   const attachments = (
     await Promise.all(
       accepted.map(async (targetFile): Promise<PostBoxAttachment | null> => {
-        const previewUrl = URL.createObjectURL(targetFile)
+        let previewUrl = ''
         let posterUrl: string | undefined
         let posterFile: File | undefined
         try {
+          previewUrl = URL.createObjectURL(targetFile)
           if (targetFile.type.startsWith('video')) {
             const extracted = await extractVideoPoster(targetFile)
             if (extracted) {
@@ -66,9 +79,11 @@ export const prepareComposerMediaFiles = async (
           }
 
           const tempId = crypto.randomUUID()
-          const file = await resizeImage(targetFile, MAX_WIDTH, MAX_HEIGHT, {
-            keepMetadata: true
-          })
+          const file = await withTimeout(
+            resizeImage(targetFile, MAX_WIDTH, MAX_HEIGHT, {
+              keepMetadata: true
+            })
+          )
           // The upload endpoint enforces the instance's resolved
           // media.maxFileSize, so reject over-cap files here rather than after
           // a full upload round trip. Checked after resizing, which is what
@@ -98,7 +113,7 @@ export const prepareComposerMediaFiles = async (
           if (posterUrl?.startsWith('blob:')) {
             URL.revokeObjectURL(posterUrl)
           }
-          URL.revokeObjectURL(previewUrl)
+          if (previewUrl) URL.revokeObjectURL(previewUrl)
           failedFileNames.push(targetFile.name)
           return null
         }
@@ -113,4 +128,57 @@ export const prepareComposerMediaFiles = async (
     overLimitFileNames,
     failedFileNames
   }
+}
+
+/**
+ * Prepares the files and adds them to the composer. Returns what to tell about
+ * those it left out, each by name.
+ */
+export const addComposerMediaFiles = async (
+  files: File[],
+  {
+    getCap,
+    onAddAttachment,
+    ...options
+  }: PrepareComposerMediaFilesOptions & {
+    /** The composer's whole cap once the files are ready. */
+    getCap: () => number
+    /** Says whether the composer took it: another batch may have filled it. */
+    onAddAttachment: (attachment: PostBoxAttachment) => boolean
+  }
+): Promise<string[]> => {
+  const {
+    attachments,
+    oversizeFileNames,
+    unsupportedFileNames,
+    overLimitFileNames,
+    failedFileNames
+  } = await prepareComposerMediaFiles(files, options)
+  for (const attachment of attachments) {
+    if (!onAddAttachment(attachment)) {
+      overLimitFileNames.push(attachment.file?.name ?? 'A file')
+    }
+  }
+
+  const refused: string[] = []
+  if (oversizeFileNames.length > 0) {
+    refused.push(
+      `${oversizeFileNames.join(', ')} ${oversizeFileNames.length === 1 ? 'is' : 'are'} larger than the ${formatFileSize(options.maxMediaFileSize)} upload limit`
+    )
+  }
+  if (unsupportedFileNames.length > 0) {
+    refused.push(
+      `${unsupportedFileNames.join(', ')} ${unsupportedFileNames.length === 1 ? 'is not a supported type' : 'are not supported types'}`
+    )
+  }
+  if (failedFileNames.length > 0) {
+    refused.push(`${failedFileNames.join(', ')} could not be read`)
+  }
+  if (overLimitFileNames.length > 0) {
+    const cap = getCap()
+    refused.push(
+      `${overLimitFileNames.join(', ')} ${overLimitFileNames.length === 1 ? 'was' : 'were'} left out: there is room for ${cap} ${cap === 1 ? 'attachment' : 'attachments'}`
+    )
+  }
+  return refused
 }

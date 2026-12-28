@@ -74,7 +74,11 @@ import {
   ComposerDropOverlay,
   useComposerFiles
 } from '@/lib/components/post-box/useComposerFiles'
-import { useSendAfterMedia } from '@/lib/components/post-box/useSendAfterMedia'
+import {
+  ADDING_LABEL,
+  getSendButtonProps,
+  usePreparingFiles
+} from '@/lib/components/post-box/usePreparingFiles'
 import { ActorInfo } from '@/lib/components/posts/actor'
 import { ReplyTargetContent } from '@/lib/components/posts/reply-target-content'
 import { SkeletonBar } from '@/lib/components/surface/Skeleton'
@@ -582,13 +586,7 @@ export const StatusReplyBox: FC<Props> = ({
     else void composerDraft.keep().then(moveOn, moveOn)
   }
 
-  const { trackPreparing, holdSend, isHoldingSend, cancelHeldSend } =
-    useSendAfterMedia({
-      target: replyStatus.id,
-      run: (send) =>
-        void (send === 'post' ? onPost() : onHandOff(send === 'queue'))
-    })
-  const isSending = isPosting || isHoldingSend
+  const { trackPreparing, isPreparing, isPreparingNow } = usePreparingFiles()
 
   // Offline: keep the reply as a draft, or queue it to send when back online.
   // Runs under the same guards as `onPost`.
@@ -601,7 +599,7 @@ export const StatusReplyBox: FC<Props> = ({
     ) {
       return
     }
-    if (holdSend(queue ? 'queue' : 'save')) return
+    if (isPreparingNow()) return
     // Nothing worth keeping (only the mention pre-fill): no empty record.
     if (getDraftContent() === null) return
     if (queue && (!allowPost || isBlueskyReply)) return
@@ -800,7 +798,7 @@ export const StatusReplyBox: FC<Props> = ({
     ) {
       return
     }
-    if (holdSend('post')) return
+    if (isPreparingNow()) return
     isSubmittingRef.current = true
     // Set once the reply went out: a re-target waiting for it then just moves on.
     let sent = false
@@ -960,7 +958,6 @@ export const StatusReplyBox: FC<Props> = ({
   const onCancelReply = () => {
     // A submit in flight owns the key: closing now would lose its result.
     if (isSubmittingRef.current) return
-    cancelHeldSend()
     // Text worth keeping stays in Drafts (and says so); a locked or empty
     // reply is dropped.
     if (!draftLocked && getDraftContent() !== null) {
@@ -1035,8 +1032,8 @@ export const StatusReplyBox: FC<Props> = ({
   }
 
   const onAddAttachment = (attachment: PostBoxAttachment): boolean => {
-    // Another batch may have filled the reply meanwhile. A send waits for the
-    // batches being prepared (`useSendAfterMedia`), so the rest is only a
+    // Another batch may have filled the reply meanwhile. Nothing is sent while a
+    // batch is being prepared (`usePreparingFiles`), so the rest is only a
     // guard: a late one would change the retried payload, and its key.
     if (
       (isBlueskyReply && !isBlueskyReplyAttachment(attachment)) ||
@@ -1414,10 +1411,7 @@ export const StatusReplyBox: FC<Props> = ({
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')
                 }
-                onFilesRejected={(message) => {
-                  cancelHeldSend()
-                  setWarningMsg(message)
-                }}
+                onFilesRejected={(message) => setWarningMsg(message)}
                 onPreparing={trackPreparing}
                 onUploadStart={() => setWarningMsg(null)}
               />
@@ -1484,7 +1478,8 @@ export const StatusReplyBox: FC<Props> = ({
                 </Button>
                 {offlineSplit ? (
                   <OfflineSubmitButtons
-                    disabled={!allowPost || isSending}
+                    disabled={!allowPost || isPosting}
+                    isAdding={isPreparing}
                     queueDisabledReason={queueDisabledReason}
                     reasonId={reasonId}
                     onSaveDraft={() => void onHandOff(false)}
@@ -1492,11 +1487,18 @@ export const StatusReplyBox: FC<Props> = ({
                   />
                 ) : (
                   <Button
-                    disabled={!allowPost || isSending || hasBlueskyAttachments}
+                    {...getSendButtonProps(
+                      isPreparing,
+                      !allowPost || isPosting || hasBlueskyAttachments
+                    )}
                     type="submit"
                     size="sm"
                   >
-                    {isSending ? 'Posting…' : 'Post'}
+                    {isPreparing
+                      ? ADDING_LABEL
+                      : isPosting
+                        ? 'Posting…'
+                        : 'Post'}
                   </Button>
                 )}
               </div>

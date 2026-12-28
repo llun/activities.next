@@ -11,7 +11,7 @@ import {
   waitFor
 } from '@testing-library/react'
 
-import { createPoll, searchAccounts, uploadFitnessFile } from '@/lib/client'
+import { searchAccounts, uploadFitnessFile } from '@/lib/client'
 import { resetConnectionForTesting } from '@/lib/client/connection'
 import { ApiRequestError, DRAFT_LOCKED_NOTICE } from '@/lib/client/http'
 import { DEFAULT_INSTANCE_LIMITS } from '@/lib/components/instance-limits'
@@ -27,7 +27,6 @@ import {
   resetPostBoxMediaMocks,
   uploadAttachmentMock
 } from './post-box-media.testUtils'
-import { choosePostOption } from './post-box.testUtils'
 
 vi.mock('@/lib/client', () => ({
   createNote: vi.fn(),
@@ -179,84 +178,71 @@ describe('PostBox pasted and dropped files', () => {
     expect(screen.getByText(/run\.gpx/)).toBeInTheDocument()
   })
 
-  describe('a send right after a paste', () => {
-    const pasteSlowly = (name = 'heron.png') => {
+  describe('while a photo is being prepared', () => {
+    const slowly = () => {
       const resize = createDeferred<File>()
       vi.mocked(resizeImage).mockReturnValueOnce(resize.promise)
-      paste([file(name)])
       return resize
     }
     const write = (value: string) =>
       fireEvent.change(textBox(), { target: { value } })
     const settle = () => act(() => new Promise((done) => setTimeout(done, 30)))
-
-    it.each([
-      [
-        'Post',
-        () => fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-      ],
-      [
-        'Ctrl+Enter',
-        () =>
-          fireEvent.keyDown(textBox(), {
-            key: 'Enter',
-            code: 'Enter',
-            ctrlKey: true
-          })
-      ]
-    ])('waits for the photo with %s', async (_, send) => {
-      renderPostBox()
-      write('A heron')
-      const resize = pasteSlowly()
-      send()
-      // Pressed again while it waits: still one post.
+    const pressShortcut = () =>
       fireEvent.keyDown(textBox(), {
         key: 'Enter',
         code: 'Enter',
         ctrlKey: true
       })
-      expect(
-        await screen.findByRole('button', { name: 'Posting…' })
-      ).toBeDisabled()
-      await settle()
-      expect(createNoteMock).not.toHaveBeenCalled()
 
-      resize.resolve(file('heron.png'))
-      await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
-      expect(createNoteMock.mock.calls[0][0]).toMatchObject({
-        message: 'A heron',
-        attachments: [{ id: 'media-heron.png' }]
-      })
-    })
+    it.each([
+      ['pasted', () => paste([file('heron.png')])],
+      ['dropped', () => drop([file('heron.png')])],
+      ['picked', () => attach('heron.png')]
+    ])(
+      'cannot be sent, and sends what is written once pressed again (%s)',
+      async (_, add) => {
+        renderPostBox()
+        write('I lo')
+        const post = screen.getByRole('button', { name: 'Post' })
+        post.focus()
+        const resize = slowly()
+        add()
 
-    it('does not send when the photo turns out to be refused', async () => {
+        expect(post).toHaveTextContent('Adding…')
+        expect(post).toHaveAttribute('aria-disabled', 'true')
+        expect(post).toBeEnabled()
+        fireEvent.click(post)
+        pressShortcut()
+        write('I love herons')
+        resize.resolve(file('heron.png'))
+        await waitFor(() => expect(post).toHaveTextContent('Post'))
+        expect(post).not.toHaveAttribute('aria-disabled')
+        expect(post).toHaveFocus()
+        await settle()
+        // It never goes out by itself.
+        expect(createNoteMock).not.toHaveBeenCalled()
+
+        fireEvent.click(post)
+        await waitFor(() => expect(createNoteMock).toHaveBeenCalledTimes(1))
+        expect(createNoteMock.mock.calls[0][0]).toMatchObject({
+          message: 'I love herons',
+          attachments: [{ id: 'media-heron.png' }]
+        })
+      }
+    )
+
+    it('is Post again when the photo cannot be read', async () => {
       renderPostBox()
       write('A heron')
-      const resize = pasteSlowly()
-      fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-      await screen.findByRole('button', { name: 'Posting…' })
+      const resize = slowly()
+      paste([file('heron.png')])
+      expect(screen.getByRole('button', { name: 'Adding…' })).toBeEnabled()
       resize.reject(new Error('broken'))
       expect(
         await screen.findByText('heron.png could not be read')
       ).toBeInTheDocument()
-      await settle()
-      expect(screen.getByRole('button', { name: 'Post' })).toBeEnabled()
-      expect(createNoteMock).not.toHaveBeenCalled()
-    })
-
-    it('does not send without the poll the photo replaced', async () => {
-      renderPostBox()
-      write('Which bird?')
-      await choosePostOption('Poll')
-      const resize = pasteSlowly()
-      fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
-      await screen.findByRole('button', { name: 'Posting…' })
-      resize.resolve(file('heron.png'))
-      await screen.findByRole('button', { name: /^Add media \(1\// })
-      await settle()
       expect(await screen.findByRole('button', { name: 'Post' })).toBeEnabled()
       expect(createNoteMock).not.toHaveBeenCalled()
-      expect(vi.mocked(createPoll)).not.toHaveBeenCalled()
     })
   })
 

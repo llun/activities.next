@@ -76,6 +76,9 @@ export const MentionSuggestions: FC<MentionSuggestionsProps> = ({
   isVisible = true
 }) => {
   const listId = useId()
+  // By person, not by place: a screen reader reads the chosen one again only
+  // when this id changes.
+  const optionId = ({ id }: MastodonAccount) => `${listId}-${id}`
   const [list, setList] = useState<OpenList | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const activeIndex = Math.max(
@@ -255,12 +258,12 @@ export const MentionSuggestions: FC<MentionSuggestionsProps> = ({
   const isOpen = list !== null
   useEffect(() => {
     const textarea = textareaRef.current
-    if (!textarea || !isOpen) return
+    if (!textarea || !list) return
     const values = {
       'aria-autocomplete': 'list',
       'aria-haspopup': 'listbox',
       'aria-controls': listId,
-      'aria-activedescendant': `${listId}-${activeIndex}`
+      'aria-activedescendant': optionId(list.accounts[activeIndex])
     }
     for (const [name, value] of Object.entries(values)) {
       textarea.setAttribute(name, value)
@@ -268,7 +271,7 @@ export const MentionSuggestions: FC<MentionSuggestionsProps> = ({
     document
       .getElementById(values['aria-activedescendant'])
       ?.scrollIntoView?.({ block: 'nearest' })
-  }, [textareaRef, listId, isOpen, activeIndex, list])
+  }, [textareaRef, listId, activeIndex, list])
   useEffect(() => {
     const textarea = textareaRef.current
     if (!textarea || !isOpen) return
@@ -328,7 +331,7 @@ export const MentionSuggestions: FC<MentionSuggestionsProps> = ({
             {list.accounts.map((account, index) => (
               <div
                 key={account.id}
-                id={`${listId}-${index}`}
+                id={optionId(account)}
                 role="option"
                 aria-selected={index === activeIndex}
                 onClick={() => pick(account)}

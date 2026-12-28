@@ -297,6 +297,23 @@ describe('MentionSuggestions', () => {
     )
   })
 
+  it('gives each person an id of their own, wherever they stand', async () => {
+    render(<Composer />)
+    await openList('@ow')
+    const id = active()?.id
+    expect(active()).toHaveTextContent('Owl One')
+    // As many people as before, another one first.
+    searchMock.mockResolvedValue([
+      account('owl-new', 'Owl New'),
+      owls[1],
+      owls[2]
+    ])
+    type('@owl')
+    await waitFor(() => expect(active()).toHaveTextContent('Owl New'))
+    expect(options()).toHaveLength(3)
+    expect(active()?.id).not.toBe(id)
+  })
+
   it('closes when the composer goes out of sight without a blur', async () => {
     const { rerender } = render(<Composer isVisible />)
     await openList()

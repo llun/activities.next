@@ -451,9 +451,7 @@ describe('StatusReplyBox', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it('sends a photo still being prepared, and keeps it when the reply locks', async () => {
-    const resized = createDeferred<File>()
-    resizeImageMock.mockReturnValueOnce(resized.promise)
+  it('keeps the photo in the retry when the reply locks', async () => {
     createNoteMock.mockRejectedValueOnce(new ApiRequestError('kept', 503))
     renderReplyBox()
     const textarea = screen.getByPlaceholderText('Reply to Llun...')
@@ -463,15 +461,7 @@ describe('StatusReplyBox', () => {
       document.querySelector<HTMLInputElement>('input[type="file"]')!,
       { target: { files: [file] } }
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    expect(screen.getByRole('button', { name: 'Posting…' })).toBeDisabled()
-    expect(createNoteMock).not.toHaveBeenCalled()
-
-    await act(async () => {
-      resized.resolve(file)
-      await resized.promise
-    })
-
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
     await waitFor(() => expect(textarea).toHaveAttribute('readonly'))
     expect(screen.getByRole('button', { name: /Add media \(/ })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
@@ -714,6 +704,10 @@ describe('StatusReplyBox', () => {
   it('keeps focus on the tiles, then the text box, as photos are removed', async () => {
     resizeImageMock.mockImplementation((file) => Promise.resolve(file))
     renderReplyBox()
+    // Opening the box focuses the text, a moment later.
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText('Reply to Llun...')).toHaveFocus()
+    )
     fireEvent.change(
       document.querySelector<HTMLInputElement>('input[type="file"]')!,
       {
