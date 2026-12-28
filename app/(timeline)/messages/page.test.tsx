@@ -1,3 +1,4 @@
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import type { DirectConversation } from '@/lib/types/database/operations'
 import { type Status, StatusType } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
@@ -15,6 +16,13 @@ vi.mock('@/lib/config', () => ({
 
 vi.mock('next/headers', () => ({
   headers: async () => new Headers({ host: 'second.example' })
+}))
+
+vi.mock('@/lib/services/domains/servedDomainSnapshot', async (original) => ({
+  ...(await original<
+    typeof import('@/lib/services/domains/servedDomainSnapshot')
+  >()),
+  ensureServedDomainsFresh: vi.fn()
 }))
 
 vi.mock('@/lib/database', () => ({
@@ -111,9 +119,13 @@ const conversation = (
 describe('messages page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockGetConfig.mockReturnValue({
-      host: 'example.com',
-      trustedHosts: ['second.example']
+    // Known only once the list of served domains is read again.
+    mockGetConfig.mockReturnValue({ host: 'example.com', trustedHosts: [] })
+    vi.mocked(ensureServedDomainsFresh).mockImplementation(async () => {
+      mockGetConfig.mockReturnValue({
+        host: 'example.com',
+        trustedHosts: ['second.example']
+      })
     })
     mockGetServerAuthSession.mockResolvedValue({ user: { id: 'account-1' } })
     mockGetActorFromSession.mockResolvedValue(currentActor)

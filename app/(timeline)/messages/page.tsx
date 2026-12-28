@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { getConfig } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
+import { ensureServedDomainsFresh } from '@/lib/services/domains/servedDomainSnapshot'
 import { headerHost } from '@/lib/services/guards/headerHost'
 import {
   getMastodonConversationAccountMap,
@@ -68,13 +69,16 @@ const Page = async () => {
   const hasMoreInitialStatuses = initialStatusPage.length > INITIAL_STATUS_LIMIT
   const initialStatuses = initialStatusPage.slice(0, INITIAL_STATUS_LIMIT)
 
+  // As the recipient search does, which leaves this domain off its handles.
+  await ensureServedDomainsFresh()
+  const visitedHost = headerHost(await headers())
+
   return (
     <MessagesPage
       // Another profile starts afresh, without this one's unsent text.
       key={actor.id}
       host={host}
-      // As the recipient search does, which leaves this domain off its handles.
-      visitedHost={headerHost(await headers())}
+      visitedHost={visitedHost}
       conversations={conversationsWithAccounts}
       initialConversationId={initialConversation?.id ?? null}
       initialStatuses={prepareStatusesForWeb(initialStatuses, host).map(
