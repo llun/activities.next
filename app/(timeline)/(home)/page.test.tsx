@@ -455,6 +455,19 @@ describe('(timeline)/(home) page', () => {
       })
     })
 
+    it("stays above the linked member's own Bluesky posts", async () => {
+      mockGetBlueskyAccount.mockResolvedValue({ did: 'did:plc:member' })
+      showPosts([
+        { ...mockStatus, actorId: 'https://bsky.app/profile/did:plc:member' }
+      ])
+      expect(await getGetStarted()).not.toBeNull()
+
+      showPosts([
+        { ...mockStatus, actorId: 'https://bsky.app/profile/did:plc:mira' }
+      ])
+      expect(await getGetStarted()).toBeNull()
+    })
+
     it("is gone once somebody else's post is in the timeline", async () => {
       showPosts([mockStatus, { ...mockStatus, actorId: 'https://a.test/u/1' }])
       expect(await getGetStarted()).toBeNull()

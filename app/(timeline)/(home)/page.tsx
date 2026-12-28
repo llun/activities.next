@@ -21,6 +21,7 @@ import { getPlanIncluded } from '@/lib/services/billing/planIncluded'
 import { BILLING_PATH } from '@/lib/services/billing/plans'
 import { getPlanPrices } from '@/lib/services/billing/stripe/prices'
 import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
+import { blueskyActorId } from '@/lib/services/bluesky/records'
 import {
   getDomainDisplayName,
   getDomainOwnName
@@ -253,12 +254,15 @@ const Page = async ({ searchParams }: PageProps = {}) => {
   const preparedStatuses = prepareStatusesForWeb(statuses, host).map((item) =>
     cleanJson(item)
   )
+  const ownBlueskyActorId = blueskyAccount
+    ? blueskyActorId(blueskyAccount.did)
+    : undefined
   // A Timeline with nobody else's post in it, not one a filter narrowed.
   const mayGetStarted =
     !settings?.getStartedHidden &&
     !nextMaxStatusId &&
     !network &&
-    showsOnlyOwnPosts(statuses, actor.id)
+    showsOnlyOwnPosts(statuses, [actor.id, ownBlueskyActorId])
   // Only for such a member who follows nobody yet: a follow still waiting for
   // an answer, or one on Bluesky, is a follow too.
   const hasOtherFollow =
@@ -311,6 +315,7 @@ const Page = async ({ searchParams }: PageProps = {}) => {
           }
           postLineLimit={settings?.postLineLimit}
           getStarted={getStarted}
+          ownBlueskyActorId={ownBlueskyActorId}
         />
       </div>
     </>

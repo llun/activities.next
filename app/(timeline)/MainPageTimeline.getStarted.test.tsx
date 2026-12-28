@@ -141,6 +141,58 @@ describe('MainPageTimeline Get started list', () => {
     expect(queryList()).toBeNull()
   })
 
+  it("stays above the linked member's own Bluesky post", async () => {
+    const ownBlueskyActorId = 'https://bsky.app/profile/did:plc:member'
+    render(
+      <MainPageTimeline
+        host="activities.local"
+        currentTime={FIXED_CURRENT_TIME}
+        profile={profile}
+        isMediaUploadEnabled={false}
+        statuses={[createStatus('bluesky', { actorId: ownBlueskyActorId })]}
+        getStarted={nothingDone}
+        ownBlueskyActorId={ownBlueskyActorId}
+      />
+    )
+
+    expect(await findList()).toBeInTheDocument()
+  })
+
+  it('loads the older posts of others the server finds under an own post', async () => {
+    const ownPost = createStatus('own')
+    vi.mocked(getTimeline).mockResolvedValue({
+      statuses: [ownPost, othersPost],
+      nextMaxStatusId: null,
+      prevMinStatusId: ownPost.id
+    } as Awaited<ReturnType<typeof getTimeline>>)
+    const props = {
+      host: 'activities.local',
+      currentTime: FIXED_CURRENT_TIME,
+      profile,
+      isMediaUploadEnabled: false
+    }
+    const { rerender } = render(
+      <MainPageTimeline
+        {...props}
+        statuses={[ownPost]}
+        getStarted={nothingDone}
+      />
+    )
+    await findList()
+    expect(getTimeline).not.toHaveBeenCalled()
+
+    rerender(
+      <MainPageTimeline
+        {...props}
+        statuses={[ownPost, othersPost]}
+        getStarted={null}
+      />
+    )
+
+    expect(await screen.findByText('Feed of 2')).toBeInTheDocument()
+    expect(getTimeline).toHaveBeenCalledTimes(1)
+  })
+
   it('stays put through Refresh, without rendering the page again', async () => {
     const page = createDeferred<Awaited<ReturnType<typeof getTimeline>>>()
     vi.mocked(getTimeline).mockReturnValue(page.promise)

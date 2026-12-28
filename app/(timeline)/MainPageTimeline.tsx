@@ -149,6 +149,8 @@ export interface MainPageTimelineProps {
    * in it. Left out once the list is done or hidden.
    */
   getStarted?: GetStartedProgress | null
+  /** The actor id of the linked Bluesky account, whose posts are own posts. */
+  ownBlueskyActorId?: string
 }
 
 // Back shows the page as first fetched, so who hid the list is kept here for as
@@ -270,7 +272,8 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   network,
   hasNetworkMenu = false,
   emptyState,
-  getStarted
+  getStarted,
+  ownBlueskyActorId
 }) => {
   const offlineTimeline = homeOfflineTimelineKey(network)
   const openStatusPath = useOpenStatusPath()
@@ -1614,13 +1617,20 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
     }
   }, [refreshOnMount, refreshTimeline])
 
-  // An empty feed has no post to poll from, so posts the server finds on a
-  // later render (GetStarted asks again on a return) are its first page.
+  // GetStarted asks the server again on a return. The poll reads only newer
+  // posts, from the top one, so an empty feed, or one of own posts only that
+  // now has older posts by others under them, loads its page again.
   useEffect(() => {
-    if (statuses.length > 0 && currentStatusesRef.current.length === 0) {
+    const ownActorIds = [profile.id, ownBlueskyActorId]
+    const current = currentStatusesRef.current
+    if (
+      (statuses.length > 0 && current.length === 0) ||
+      (showsOnlyOwnPosts(current, ownActorIds) &&
+        !showsOnlyOwnPosts(statuses, ownActorIds))
+    ) {
       void refreshTimeline({ automatic: true })
     }
-  }, [statuses, refreshTimeline])
+  }, [statuses, refreshTimeline, profile.id, ownBlueskyActorId])
 
   useEffect(() => {
     const pollNewerPosts = async () => {
@@ -1709,7 +1719,7 @@ export const MainPageTimeline: FC<MainPageTimelineProps> = ({
   const getStartedProgress =
     getStarted &&
     !isGetStartedHidden &&
-    showsOnlyOwnPosts(currentStatuses, profile.id)
+    showsOnlyOwnPosts(currentStatuses, [profile.id, ownBlueskyActorId])
       ? {
           ...getStarted,
           hasPosted: getStarted.hasPosted || currentStatuses.length > 0
