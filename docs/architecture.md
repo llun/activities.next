@@ -2956,7 +2956,8 @@ false`), so users who never opted in are not advertised to remote servers
     `Requested` row and posts the Follow, named after that row, to this
     server's own inbox, and `createFollower` answers it there (accepts it, or
     raises the `follow_request` notification). Any other Follow that meets a
-    `Requested` row is a retry and answers nothing.
+    `Requested` row is a retry and answers nothing. A silenced follower only
+    ever asks, as in Mastodon, whatever the target's switch says.
     An account archive always says it (`exportedActorSettings` writes the
     unset flag as `true`), and the settings import reads an archive without it
     as `true`, so moving an old profile into a new one keeps its approval on.

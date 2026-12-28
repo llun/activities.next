@@ -85,7 +85,8 @@ describe('a follow between two members of this server', () => {
   const follow = async (
     name: string,
     locked: boolean,
-    verificationCode?: string
+    verificationCode?: string,
+    silenced = false
   ) => {
     const follower = await createMember(`${name}-follower`)
     const target = await createMember(`${name}-target`, verificationCode)
@@ -93,6 +94,9 @@ describe('a follow between two members of this server', () => {
       actorId: target.id,
       manuallyApprovesFollowers: locked
     })
+    if (silenced) {
+      await database.setActorSilenced({ actorId: follower.id, silenced })
+    }
     await expect(
       followActor({
         database,
@@ -124,15 +128,17 @@ describe('a follow between two members of this server', () => {
   })
 
   it.each([
-    ['who approves followers', 'locked', true, undefined],
-    ['whose address is not confirmed', 'pending', false, 'code']
+    ['who approves followers', 'locked', true, undefined, false],
+    ['whose address is not confirmed', 'pending', false, 'code', false],
+    ['when the follower is silenced', 'silenced', false, undefined, true]
   ])(
     'waits for a target %s, and tells them once',
-    async (_, name, locked, code) => {
+    async (_, name, locked, code, silenced) => {
       const { follower, stored, notifications } = await follow(
         name,
         locked,
-        code
+        code,
+        silenced
       )
 
       expect(stored?.status).toBe('Requested')

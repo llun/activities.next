@@ -115,8 +115,11 @@ export const createFollower = async ({
       targetActorId: targetActor.id.replace(/\/+$/, '')
     }))
 
+  // Mastodon: a silenced account only ever asks to follow (FollowService).
   const mustApprove =
-    mayNotActYet || (manuallyApprovesFollowers && !bridgeSharingEnabled)
+    mayNotActYet ||
+    Boolean(followerActor.silencedAt) ||
+    (manuallyApprovesFollowers && !bridgeSharingEnabled)
 
   if (existingFollow) {
     // A member of this server: `followActor` stored the row before it sent this

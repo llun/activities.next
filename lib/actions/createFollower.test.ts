@@ -141,6 +141,33 @@ describe('createFollower', () => {
     expect(follow?.status).toBe(FollowStatus.enum.Accepted)
   })
 
+  it('holds a silenced follower of an account that approves nobody', async () => {
+    const actorId = 'https://another.network/users/silenced-friend'
+    await createFollower({
+      database,
+      followRequest: MockFollowRequest({ actorId, targetActorId: actor.id })
+    })
+    const first = await database.getAcceptedOrRequestedFollow({
+      actorId,
+      targetActorId: actor.id
+    })
+    await database.updateFollowStatus({ followId: first!.id, status: 'Undo' })
+    await database.setActorSilenced({ actorId, silenced: true })
+    await createFollower({
+      database,
+      followRequest: {
+        ...MockFollowRequest({ actorId, targetActorId: actor.id }),
+        id: `${actorId}#follows/again`
+      }
+    })
+
+    const follow = await database.getAcceptedOrRequestedFollow({
+      actorId,
+      targetActorId: actor.id
+    })
+    expect(follow?.status).toBe(FollowStatus.enum.Requested)
+  })
+
   it('holds a follower of a profile whose setting was never written', async () => {
     getActorSettingsSpy = vi
       .spyOn(database, 'getActorSettings')
