@@ -6,7 +6,8 @@ import { isEmailNotificationOn } from './notificationChannelDefaults'
 /**
  * Check if email notifications are enabled for a specific notification type.
  * A type the actor never set follows its default (`EMAIL_OFF_BY_DEFAULT`):
- * on, except the frequent kinds (new posts, ended polls, edits).
+ * on, except the frequent kinds (likes, reposts, reactions, new posts, ended
+ * polls, edits).
  * @param database Database instance
  * @param actorId Actor ID to check settings for
  * @param notificationType Notification type to check

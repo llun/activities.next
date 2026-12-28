@@ -520,8 +520,9 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
   notification mute still stops them); `update` goes through it. A keyword
   filter that hides the post hides the notification, as for every type that
   carries a status. Email for `status`, `poll` and `update` is off until the
-  member turns it on in Settings › Notifications; `admin.report` emails by
-  default (`notificationChannelDefaults.ts`). Push is on for all four.
+  member turns it on in Settings › Notifications, as it is for favourites,
+  reposts and reactions; `admin.report` emails by default
+  (`notificationChannelDefaults.ts`). Push is on for all four.
   - **`status` (post alerts)** follows Mastodon's `FeedInsertWorker#notify?`:
     `notifyPostAlert` runs once a new post is stored (local, from the inbox, or
     a fitness post at its first publish), for each local account that follows

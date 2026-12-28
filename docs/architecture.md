@@ -2079,9 +2079,11 @@ legacy shape left to copy.
   `isEmailNotificationOn` (`lib/services/notifications/notificationChannelDefaults.ts`)
   decides both whether the server sends (`shouldSendEmailForNotification`) and
   what Settings › Notifications shows: every kind emails while its switch is
-  unset except new posts (`status`), ended polls (`poll`) and edits
+  unset except likes (`like`), reposts (`reblog`), reactions
+  (`emoji_reaction`), new posts (`status`), ended polls (`poll`) and edits
   (`update`), which come often and stay in-app and push only until turned
-  on. New reports (`admin_report`, `adminReport.ts`) email by default and
+  on; likes and reposts from Bluesky are the same kinds. A stored switch
+  always wins over the default. New reports (`admin_report`, `adminReport.ts`) email by default and
   their row shows only to admins.
 - **Escaping lives in the block builders, not the templates.** A builder takes
   plain strings and escapes them itself, so a template cannot forget one. Nothing
