@@ -269,6 +269,31 @@ describe('Strava Webhook API', () => {
     )
   })
 
+  it('refuses a body over the cap before looking anything up', async () => {
+    const response = await POST(
+      new NextRequest('http://llun.test/api/v1/webhooks/strava/token-123', {
+        method: 'POST',
+        body: JSON.stringify({ object_type: 'x'.repeat(64 * 1024) })
+      }),
+      { params: Promise.resolve({ webhookToken: 'token-123' }) }
+    )
+
+    expect(response.status).toBe(413)
+    expect(mockDb.getFitnessSettingsByWebhookToken).not.toHaveBeenCalled()
+  })
+
+  it('answers 400 for a body that is not JSON', async () => {
+    const response = await POST(
+      new NextRequest('http://llun.test/api/v1/webhooks/strava/token-123', {
+        method: 'POST',
+        body: 'not json'
+      }),
+      { params: Promise.resolve({ webhookToken: 'token-123' }) }
+    )
+
+    expect(response.status).toBe(400)
+  })
+
   // Strava delivers every athlete's events to the app's one subscription, so an
   // activity create event without an owner cannot be attributed to a
   // connection. It must be refused, not queued with the check skipped.

@@ -6,6 +6,7 @@ import type {
   GetFriendsOfFriendsSuggestionsParams
 } from '@/lib/database/domains/suggestion/types'
 import type { Db } from '@/lib/database/kysely'
+import { jsonFlagIsNotTrue } from '@/lib/database/kysely/dialect'
 import { isActorDiscoverable } from '@/lib/database/kysely/visibility/discoverable'
 import { isActorListedInScope } from '@/lib/database/kysely/visibility/domainScope'
 import { FollowStatus } from '@/lib/types/domain/follow'
@@ -36,6 +37,13 @@ export const getFriendsOfFriendsSuggestions = async (
       'candidate_actors.id',
       'f2.targetActorId'
     )
+    // An account that hides its follows is no source of them, as on Mastodon.
+    .leftJoin(
+      'actors as followed_actors',
+      'followed_actors.id',
+      'f1.targetActorId'
+    )
+    .where(jsonFlagIsNotTrue(db, 'followed_actors.settings', 'hideCollections'))
     .where(isActorDiscoverable(db, 'candidate_actors'))
     .where('f1.actorId', '=', actorId)
     .where('f1.status', '=', FollowStatus.enum.Accepted)

@@ -19,6 +19,7 @@ import { FollowListPage, generateFollowListMetadata } from './FollowListPage'
 const mockDatabase = {
   getFollowers: vi.fn(),
   getFollowing: vi.fn(),
+  getActorSettings: vi.fn(),
   getActorsFromIds: vi.fn(),
   getActorFromId: vi.fn(),
   // No merge row: the profile has one network.

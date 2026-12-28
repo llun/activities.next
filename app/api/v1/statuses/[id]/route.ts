@@ -16,6 +16,7 @@ import {
 } from '@/lib/services/bluesky/interactions'
 import {
   BlueskyNotOwnPostError,
+  blueskyStatusDid,
   editOwnBlueskyPost
 } from '@/lib/services/bluesky/ownPostEdit'
 import { BLUESKY_EDIT_LOCK_PREFIX } from '@/lib/services/bluesky/postEdit'
@@ -467,9 +468,16 @@ export const PUT = traceApiRoute(
               return actionLimitResponse(req, CORS_HEADERS, planLimit)
             }
           }
+          // The author of a Bluesky post is its account there, never the
+          // profile linked to it. Another account's post gets no check here:
+          // editOwnBlueskyPost refuses it below.
+          const linkedDid = (
+            await database.getBlueskyAccount({ actorId: currentActor.id })
+          )?.did
           const decision =
             existingStatus.type === StatusType.enum.Announce ||
-            existingStatus.actorId !== currentActor.id
+            !linkedDid ||
+            blueskyStatusDid(existingStatus) !== linkedDid
               ? null
               : await decideEdit(existingStatus, mediaIds)
           if (decision && !decision.allowed) {

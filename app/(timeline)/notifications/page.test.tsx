@@ -96,7 +96,7 @@ const buildDatabase = (notifications: Notification[]) => ({
   getNotifications: vi.fn().mockResolvedValue(notifications),
   getNotificationsCount: vi.fn().mockResolvedValue(notifications.length),
   getMastodonActorFromId: vi.fn().mockResolvedValue(null),
-  getStatus: vi.fn().mockResolvedValue(null),
+  getStatusesByIds: vi.fn().mockResolvedValue([]),
   getFollowFromId: vi.fn().mockResolvedValue(acceptedFollow),
   getAcceptedOrRequestedFollow: vi.fn().mockResolvedValue(null)
 })
@@ -107,6 +107,21 @@ describe('notifications page', () => {
     mockGetConfig.mockReturnValue({ host: 'llun.social' })
     mockGetServerAuthSession.mockResolvedValue({ user: { id: 'account-1' } })
     mockGetActorFromSession.mockResolvedValue({ id: viewerActorId })
+  })
+
+  it('loads the post of a notification only as the viewer may read it', async () => {
+    const database = buildDatabase([
+      { ...likeNotification, statusId: 'https://remote.example/posts/1' }
+    ])
+    mockGetDatabase.mockReturnValue(database)
+
+    await Page({ searchParams: Promise.resolve({}) })
+
+    expect(database.getStatusesByIds).toHaveBeenCalledWith({
+      statusIds: ['https://remote.example/posts/1'],
+      visibleToActorId: viewerActorId,
+      withReplies: false
+    })
   })
 
   it('resolves the follow state by the notification followId for follow_request rows', async () => {

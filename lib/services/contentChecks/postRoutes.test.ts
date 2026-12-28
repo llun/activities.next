@@ -579,6 +579,44 @@ describe('content checks of posts', () => {
     })
   })
 
+  it('reads the edit of the profile’s own Bluesky post', async () => {
+    const did = `did:plc:${'f'.repeat(24)}`
+    const actorId = (await database.upsertBlueskyActor({
+      did,
+      handle: 'own.bsky.social'
+    })) as string
+    const { statusId } = (await database.upsertBlueskyPost({
+      uri: `at://${did}/app.bsky.feed.post/own`,
+      cid: 'cid-own',
+      did,
+      rkey: 'own',
+      actorId,
+      text: '<p>Hello</p>',
+      createdAt: Date.now(),
+      attachments: []
+    }))!
+    await database.saveBlueskyAccount({
+      actorId: actor.id,
+      did,
+      handle: 'own.bsky.social',
+      pdsUrl: 'https://pds.example.net/',
+      authType: 'app_password',
+      domainHandle: false
+    })
+    try {
+      checkServices.text = 'hold'
+      await expect(
+        change(urlToId(statusId), { status: 'Threat' })
+      ).resolves.toMatchObject({
+        status: 422,
+        body: { error: expect.stringContaining('Reason: violence') }
+      })
+      expect(JSON.parse(requestsTo('text')[0].body).input).toContain('Threat')
+    } finally {
+      await database.deleteBlueskyAccount({ actorId: actor.id })
+    }
+  })
+
   it('refuses a reply to a Bluesky post at once', async () => {
     const did = `did:plc:${'e'.repeat(24)}`
     const actorId = (await database.upsertBlueskyActor({

@@ -43,6 +43,21 @@ describe('CreateAccountRequest', () => {
     }
   )
 
+  // better-auth refuses to sign in with a longer one.
+  it.each([
+    [128, true],
+    [129, false]
+  ])('takes a password of %i characters: %s', (length, success) => {
+    const parsed = CreateAccountRequest.safeParse({
+      username: 'long',
+      name: '',
+      email: 'test@example.com',
+      password: 'x'.repeat(length)
+    })
+
+    expect(parsed.success).toBe(success)
+  })
+
   it('still accepts a username that merely reads as a null literal', () => {
     const parsed = CreateAccountRequest.safeParse({
       username: 'null',

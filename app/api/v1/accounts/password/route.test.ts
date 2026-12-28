@@ -108,6 +108,25 @@ describe('POST /api/v1/accounts/password', () => {
     mockDb.getActorsForAccount.mockResolvedValue([actor])
   })
 
+  it('refuses a password too long to sign in with', async () => {
+    const response = await POST(
+      new NextRequest('http://llun.test/api/v1/accounts/password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: 'old-password',
+          newPassword: 'x'.repeat(129)
+        }),
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://llun.test'
+        }
+      }),
+      { params: Promise.resolve({}) }
+    )
+    expect(response.status).toBe(422)
+    expect(mockDb.changePassword).not.toHaveBeenCalled()
+  })
+
   it('answers 429 past 10 password changes per account while another account passes', async () => {
     expect(PASSWORD_CHANGE_LIMIT).toBe(10)
     const call = () =>

@@ -341,6 +341,33 @@ describe('getMastodonNotification', () => {
       )
     })
 
+    it('leaves out a post the viewer may not read', async () => {
+      const id = `${actor2Id}/statuses/followers-only`
+      await database.createNote({
+        id,
+        url: id,
+        actorId: actor2Id,
+        text: 'for followers',
+        to: [`${actor2Id}/followers`],
+        cc: []
+      })
+      const notification = await database.createNotification({
+        actorId: actor1Id,
+        type: NotificationType.enum.mention,
+        sourceActorId: actor2Id,
+        statusId: id
+      })
+
+      const [asStranger, asAuthor] = await Promise.all(
+        [actor1Id, actor2Id].map((currentActorId) =>
+          getMastodonNotification(database, notification, { currentActorId })
+        )
+      )
+      expect(asStranger).not.toBeNull()
+      expect(asStranger?.status).toBeUndefined()
+      expect(asAuthor?.status?.uri).toBe(id)
+    })
+
     it('gives each notification in a page its own status', async () => {
       const first = await createStatus('page-first', 'first page body')
       const second = await createStatus('page-second', 'second page body')

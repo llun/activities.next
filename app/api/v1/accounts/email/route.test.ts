@@ -7,9 +7,14 @@ import {
   EMAIL_CHANGE_LIMIT,
   resetRouteRateLimitsForTests
 } from '@/lib/services/auth/routeRateLimits'
+import { isEmailAllowedForAccount } from '@/lib/services/domains/signUpDomain'
 import { ACTOR1_ID, seedActor1 } from '@/lib/stub/seed/actor1'
 
 import { POST } from './route'
+
+vi.mock('@/lib/services/domains/signUpDomain', () => ({
+  isEmailAllowedForAccount: vi.fn().mockResolvedValue(true)
+}))
 
 const mockBcryptCompare = vi.fn()
 vi.mock('bcrypt', () => ({
@@ -393,6 +398,38 @@ describe('POST /api/v1/accounts/email', () => {
       error: 'Current password is incorrect'
     })
     expect(mockDb.requestEmailChange).not.toHaveBeenCalled()
+  })
+
+  it('refuses an address the server does not let sign in', async () => {
+    mockDb.getActorsForAccount.mockResolvedValue([
+      { ...actor, account: { ...account, passwordHash: 'password-hash' } }
+    ])
+    mockBcryptCompare.mockResolvedValue(true)
+    vi.mocked(isEmailAllowedForAccount).mockImplementation(
+      async (_database, email) => email !== 'new-email@llun.test'
+    )
+
+    const response = await POST(
+      new NextRequest('http://llun.test/api/v1/accounts/email', {
+        method: 'POST',
+        body: JSON.stringify({
+          newEmail: 'new-email@llun.test',
+          currentPassword: 'right-password'
+        }),
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://llun.test'
+        }
+      }),
+      { params: Promise.resolve({}) }
+    )
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({
+      error: 'Email is not allowed on this server'
+    })
+    expect(mockDb.requestEmailChange).not.toHaveBeenCalled()
+    vi.mocked(isEmailAllowedForAccount).mockResolvedValue(true)
   })
 
   it('accepts the change with the correct current password', async () => {

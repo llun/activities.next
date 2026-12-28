@@ -8,6 +8,7 @@ import {
   checkEmailChangeRateLimit,
   checkPasswordChangeRateLimit
 } from '@/lib/services/auth/routeRateLimits'
+import { isEmailAllowedForAccount } from '@/lib/services/domains/signUpDomain'
 import { sendMail } from '@/lib/services/email'
 import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildChangeEmail } from '@/lib/services/email/templates/changeEmail'
@@ -140,6 +141,23 @@ export const POST = traceApiRoute(
           allowedMethods: [],
           data: { error: 'Current password is incorrect' },
           responseStatusCode: 400
+        })
+      }
+
+      // Sign-in asks the same (`getAccountFromSession`): an address outside
+      // the allowed emails would lock its owner out once confirmed.
+      if (
+        !(await isEmailAllowedForAccount(
+          database,
+          newEmail,
+          currentActor.account.id
+        ))
+      ) {
+        return apiResponse({
+          req,
+          allowedMethods: [],
+          data: { error: 'Email is not allowed on this server' },
+          responseStatusCode: HTTP_STATUS.FORBIDDEN
         })
       }
 

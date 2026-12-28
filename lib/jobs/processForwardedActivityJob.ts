@@ -7,6 +7,7 @@ import { signedActivityPubRequest } from '@/lib/activities/signedRequest'
 import { isLocalDomain } from '@/lib/services/domains/localDomains'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
+import { isPublicOrUnlisted } from '@/lib/services/statusAccess'
 import { ENTITY_TYPE_QUESTION, Tombstone } from '@/lib/types/activitypub'
 import {
   isSameActivityPubOrigin,
@@ -155,8 +156,21 @@ export const processForwardedActivityJob = createJobHandle(
         const tombstone = isActivityPubDocumentResponse(response, objectId)
           ? await getValidatedTombstone(response.body, objectId)
           : null
+        // A 404 proves nothing about a post the instance actor may not read:
+        // the origin gives the same answer for a followers-only or direct post
+        // that still exists, so anyone could have it deleted here. The origin
+        // delivers the Delete of such a post directly.
+        const stored =
+          statusCode === 404
+            ? await database.getStatus({
+                statusId: objectId,
+                withReplies: false
+              })
+            : null
         const confirmed =
-          statusCode === 404 || statusCode === 410 || Boolean(tombstone)
+          (statusCode === 404 && (!stored || isPublicOrUnlisted(stored))) ||
+          statusCode === 410 ||
+          Boolean(tombstone)
         if (!confirmed) {
           span.setAttribute('outcome', 'delete_unconfirmed')
           span.setAttribute('originStatusCode', statusCode)

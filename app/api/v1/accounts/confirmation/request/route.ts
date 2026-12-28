@@ -22,10 +22,16 @@ import {
   checkEmailConfirmationIpRateLimit
 } from '@/lib/services/auth/routeRateLimits'
 import { isAccountConfirmationPending } from '@/lib/services/guards/accountState'
+import {
+  SMALL_REQUEST_BODY_MAX_BYTES,
+  isRequestBodyTooLargeError,
+  readRequestTextWithLimit
+} from '@/lib/utils/boundedRequestBody'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
   ERROR_400,
+  ERROR_413,
   ERROR_500,
   StatusCode,
   apiRateLimitedResponse,
@@ -126,8 +132,14 @@ export const POST = traceApiRoute(
 
     let body: unknown
     try {
-      body = await request.json()
-    } catch {
+      // Unauthenticated: bound the body before it is buffered and parsed.
+      body = JSON.parse(
+        await readRequestTextWithLimit(request, SMALL_REQUEST_BODY_MAX_BYTES)
+      )
+    } catch (error) {
+      if (isRequestBodyTooLargeError(error)) {
+        return respond(request, 413, ERROR_413)
+      }
       return respond(request, 400, ERROR_400)
     }
     const parsed = ConfirmationEmailRequest.safeParse(body)

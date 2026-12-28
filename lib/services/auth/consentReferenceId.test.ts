@@ -1,9 +1,14 @@
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
+import { isEmailAllowedForAccount } from '@/lib/services/domains/signUpDomain'
 import { storeOwnedBlueskyActor } from '@/lib/stub/blueskyPost'
 import { Actor } from '@/lib/types/domain/actor'
 
 import { resolveConsentReferenceId } from './consentReferenceId'
+
+vi.mock('@/lib/services/domains/signUpDomain', () => ({
+  isEmailAllowedForAccount: vi.fn().mockResolvedValue(true)
+}))
 
 const ACCOUNT_ID = 'account-1'
 const FIRST_ACTOR = 'https://llun.test/users/first'
@@ -51,6 +56,17 @@ describe('resolveConsentReferenceId', () => {
       id: ACCOUNT_ID,
       approvedAt: null
     } as never)
+    await expect(
+      resolveConsentReferenceId({
+        database,
+        session: { userId: ACCOUNT_ID, actorId: SECOND_ACTOR }
+      })
+    ).rejects.toMatchObject({ status: 'FORBIDDEN' })
+  })
+
+  it('gives an account whose address is no longer allowed no grant', async () => {
+    const database = databaseWith()
+    vi.mocked(isEmailAllowedForAccount).mockResolvedValueOnce(false)
     await expect(
       resolveConsentReferenceId({
         database,

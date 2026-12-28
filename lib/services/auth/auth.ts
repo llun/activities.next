@@ -23,8 +23,14 @@ import { getActiveServedDomainNames } from '@/lib/services/domains/servedDomainS
 import type { WindowCounterResult } from '@/lib/services/gallery/lookups/rateLimit'
 import { isAccountApprovalPending } from '@/lib/services/guards/accountState'
 import { UsableScopes } from '@/lib/types/database/operations'
+import {
+  SMALL_REQUEST_BODY_MAX_BYTES,
+  isRequestBodyTooLargeError,
+  readRequestBodyWithLimit
+} from '@/lib/utils/boundedRequestBody'
 import { getTrustedClientIp } from '@/lib/utils/getTrustedClientIp'
 import { logger } from '@/lib/utils/logger'
+import { ERROR_413 } from '@/lib/utils/response'
 import { selectAccountActor } from '@/lib/utils/selectAccountActor'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
 
@@ -34,7 +40,9 @@ import {
   AUTH_BASE_PATH,
   AUTH_ERROR_PATH,
   OAUTH_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
-  OAUTH_GRANT_TYPES
+  OAUTH_GRANT_TYPES,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH
 } from './constants'
 import { kyselyAdapter } from './kyselyAdapter'
 import { markSessionLive } from './liveSessions'
@@ -88,7 +96,23 @@ const DISABLED_AUTH_PATHS = [
   // No sign-in provider can be unlinked from the app. Left mounted, this would
   // let any fresh session delete the account's own `credential` row (its
   // password) whenever the account holds a second provider row.
-  '/unlink-account'
+  '/unlink-account',
+  // Apps register through /api/v1/apps only. These would let any session
+  // register a client whose `backchannel_logout_uri` this server then calls at
+  // sign-out, with no check of where that name resolves.
+  '/oauth2/create-client',
+  '/oauth2/update-client',
+  '/oauth2/get-client',
+  '/oauth2/get-clients',
+  '/oauth2/delete-client',
+  '/oauth2/client/rotate-secret',
+  '/admin/oauth2/create-client',
+  '/admin/oauth2/update-client',
+  // The app's own /oauth/userinfo is the advertised one. Neither of these asks
+  // whether the profile or its account was suspended since the token was
+  // issued.
+  '/oauth2/userinfo',
+  '/oauth2/introspect'
 ] as const
 
 let hasWarnedMissingAuthClientIp = false
@@ -96,6 +120,32 @@ let hasWarnedMissingAuthClientIp = false
 export const resetMissingAuthClientIpWarningForTests = () => {
   hasWarnedMissingAuthClientIp = false
 }
+
+// better-auth buffers and parses a body of any size before it looks at who is
+// asking. Null when the body is over the cap.
+const withBoundedBody = async (request: Request): Promise<Request | null> => {
+  if (!request.body) return request
+  try {
+    const body = await readRequestBodyWithLimit(
+      request,
+      SMALL_REQUEST_BODY_MAX_BYTES
+    )
+    return new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: new Uint8Array(body)
+    })
+  } catch (error) {
+    if (isRequestBodyTooLargeError(error)) return null
+    throw error
+  }
+}
+
+const bodyTooLargeResponse = () =>
+  new Response(JSON.stringify(ERROR_413), {
+    status: 413,
+    headers: { 'content-type': 'application/json' }
+  })
 
 const withTrustedClientIpHeader = (request: Request): Request => {
   const candidate = getTrustedClientIp(request)
@@ -493,6 +543,9 @@ const buildAuth = (baseURL: string, serviceName: string) => {
         // endpoint answers `unsupported_grant_type` for it. See OAUTH_GRANT_TYPES.
         grantTypes: [...OAUTH_GRANT_TYPES],
         allowDynamicClientRegistration: false,
+        // The client endpoints are off (DISABLED_AUTH_PATHS); this holds for
+        // any a later version of the plugin adds.
+        clientPrivileges: () => false,
         postLogin: {
           page: '/oauth/authorize',
           // Consent is handled at /oauth/authorize; no additional redirect needed
@@ -523,6 +576,8 @@ const buildAuth = (baseURL: string, serviceName: string) => {
       enabled: config.auth?.enableCredential !== false,
       disableSignUp: true,
       requireEmailVerification: true,
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
       password: {
         hash: hashPassword,
         verify: ({ hash, password }: { hash: string; password: string }) =>
@@ -640,11 +695,13 @@ const buildAuth = (baseURL: string, serviceName: string) => {
     // filter uses `Array.prototype.includes` on the concrete pathname, so a
     // parameterized pattern like `/reset-password/:token` would otherwise slip
     // past `onRequest` and reach the router.
-    handler: (request: Request) => {
+    handler: async (request: Request) => {
       if (isDisabledAuthPath(request)) {
-        return Promise.resolve(new Response('Not Found', { status: 404 }))
+        return new Response('Not Found', { status: 404 })
       }
-      return baseAuth.handler(withTrustedClientIpHeader(request))
+      const trusted = withTrustedClientIpHeader(request)
+      const bounded = await withBoundedBody(trusted)
+      return bounded ? baseAuth.handler(bounded) : bodyTooLargeResponse()
     }
   }
 }

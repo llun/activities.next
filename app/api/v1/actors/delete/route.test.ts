@@ -110,6 +110,21 @@ describe('POST /api/v1/actors/delete', () => {
     expect(req.bodyUsed).toBe(false)
   })
 
+  it('refuses to delete a suspended profile', async () => {
+    useQueue(false)
+    const actorId = await createSubActor('delete-suspended')
+    await database.setActorSuspended({ actorId, suspended: true })
+
+    const response = await POST(deleteRequest({ actorId }), {
+      params: Promise.resolve({})
+    })
+
+    expect(response.status).toBe(403)
+    expect(published).toEqual([])
+    const status = await database.getActorDeletionStatus({ id: actorId })
+    expect(status?.status ?? null).toBeNull()
+  })
+
   it('queues an immediate deletion at once', async () => {
     useQueue(false)
     const actorId = await createSubActor('delete-now')

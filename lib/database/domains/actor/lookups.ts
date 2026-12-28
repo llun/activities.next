@@ -399,7 +399,12 @@ export const getActorsScheduledForDeletion = async (
       eb.or([
         eb.and([
           eb('deletionStatus', 'in', ['scheduled', 'deleting']),
-          eb('deletionScheduledAt', '<=', timestampValue(beforeDate))
+          eb('deletionScheduledAt', '<=', timestampValue(beforeDate)),
+          // deleteActorJob holds a schedule while the actor is suspended.
+          eb.or([
+            eb('deletionStatus', '=', 'deleting'),
+            eb('suspendedAt', 'is', null)
+          ])
         ]),
         eb.and([
           eb('deletionStatus', '=', 'deleting'),

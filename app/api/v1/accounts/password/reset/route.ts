@@ -2,9 +2,18 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
 import { getDatabase } from '@/lib/database'
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH
+} from '@/lib/services/auth/constants'
 import { hashPassword } from '@/lib/services/auth/passwordHash'
 import { hashPasswordResetCode } from '@/lib/services/auth/passwordResetCode'
 import { checkPasswordResetRateLimit } from '@/lib/services/auth/routeRateLimits'
+import {
+  SMALL_REQUEST_BODY_MAX_BYTES,
+  isRequestBodyTooLargeError,
+  readRequestTextWithLimit
+} from '@/lib/utils/boundedRequestBody'
 import { HttpMethod } from '@/lib/utils/http-headers'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -22,7 +31,7 @@ import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const ResetPasswordRequest = z.object({
   code: z.string().min(1),
-  newPassword: z.string().min(8)
+  newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH)
 })
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.POST]
@@ -68,8 +77,18 @@ export const POST = traceApiRoute(
 
     let body: unknown
     try {
-      body = await request.json()
-    } catch {
+      // Unauthenticated: bound the body before it is buffered and parsed.
+      body = JSON.parse(
+        await readRequestTextWithLimit(request, SMALL_REQUEST_BODY_MAX_BYTES)
+      )
+    } catch (error) {
+      if (isRequestBodyTooLargeError(error)) {
+        return apiCorsError(
+          request,
+          CORS_HEADERS,
+          HTTP_STATUS.PAYLOAD_TOO_LARGE
+        )
+      }
       return apiResponse({
         req: request,
         allowedMethods: CORS_HEADERS,

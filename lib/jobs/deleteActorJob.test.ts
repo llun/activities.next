@@ -863,6 +863,27 @@ describe('deleteActorJob', () => {
       expect(await database.getActorFromId({ id: actorId })).toBeNull()
     })
 
+    it('holds a due schedule while the actor is suspended', async () => {
+      const scheduledAt = new Date(Date.now() - 1000)
+      const actorId = await createScheduled('suspended', scheduledAt)
+      const due = async () =>
+        (
+          await database.getActorsScheduledForDeletion({
+            beforeDate: new Date()
+          })
+        ).some((actor) => actor.id === actorId)
+
+      await database.setActorSuspended({ actorId, suspended: true })
+      await run(actorId, scheduledAt.getTime())
+      expect(await database.getActorFromId({ id: actorId })).not.toBeNull()
+      expect(await due()).toBe(false)
+
+      await database.setActorSuspended({ actorId, suspended: false })
+      expect(await due()).toBe(true)
+      await run(actorId, scheduledAt.getTime())
+      expect(await database.getActorFromId({ id: actorId })).toBeNull()
+    })
+
     it('does not delete an actor before its scheduled time', async () => {
       const scheduledAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
       const actorId = await createScheduled('early', scheduledAt)

@@ -403,6 +403,15 @@ describe('POST /api/v1/accounts/password/reset/request', () => {
     expect(mockDb.requestPasswordReset).not.toHaveBeenCalled()
   })
 
+  it('refuses a body over the cap with 413', async () => {
+    const response = await POST(buildRawRequest('x'.repeat(64 * 1024 + 1)), {
+      params: Promise.resolve({})
+    })
+
+    expect(response.status).toBe(413)
+    expect(mockDb.getAccountFromEmail).not.toHaveBeenCalled()
+  })
+
   it('returns a CORS-aware bad request response for malformed JSON bodies', async () => {
     const request = buildRawRequest('{')
 

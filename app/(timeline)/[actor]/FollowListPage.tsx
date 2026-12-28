@@ -22,6 +22,7 @@ import { PageHeader } from '@/lib/components/page-header'
 import { Alert } from '@/lib/components/surface/Alert'
 import { Button } from '@/lib/components/ui/button'
 import { getDatabase } from '@/lib/database'
+import { areFollowListsHidden } from '@/lib/services/accounts/followListsHidden'
 import {
   BLUESKY_GRAPH_PAGE_LIMIT,
   canReadBlueskyGraph,
@@ -222,6 +223,14 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
   // it on Bluesky, and reads nothing from Bluesky.
   const signInForList = Boolean(listActor) && !currentActor
 
+  const listsHidden =
+    !listActor &&
+    (await areFollowListsHidden(
+      database,
+      actorProfile.person.id,
+      currentActor?.id
+    ))
+
   let actorIds: string[] = []
   let blueskyNextMaxId: string | null = null
   let blueskyUnavailable = false
@@ -245,7 +254,7 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
     } else {
       blueskyUnavailable = true
     }
-  } else if (!listActor) {
+  } else if (!listActor && !listsHidden) {
     const follows = await config.getFollows(database, actorProfile.person.id)
     actorIds = config.extractActorIds(follows)
   }
@@ -322,8 +331,12 @@ export const FollowListPage: FC<FollowListPageProps> = async ({
       isLoggedIn={isLoggedIn}
       currentActorId={currentActor?.id}
       blockedActorIds={blockedActorIds}
-      emptyMessage={config.emptyMessage}
-      emptyHint={config.emptyHint}
+      emptyMessage={listsHidden ? 'This list is hidden' : config.emptyMessage}
+      emptyHint={
+        listsHidden
+          ? 'This account keeps its followers and following private.'
+          : config.emptyHint
+      }
       loadMore={
         listActor
           ? {

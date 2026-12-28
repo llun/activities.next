@@ -915,6 +915,15 @@ describe('POST /api/v1/accounts with a Bearer app token', () => {
     }
   )
 
+  it('refuses a body over the cap with 413', async () => {
+    const res = await postRegister(
+      APP_TOKEN,
+      `username=${'x'.repeat(64 * 1024)}`
+    )
+    expect(res.status).toBe(413)
+    expect(registerAccount).not.toHaveBeenCalled()
+  })
+
   // Mastodon requires the agreement on every API registration, policies or
   // not, so the route refuses before registerAccount and always tells it the
   // agreement was accepted.

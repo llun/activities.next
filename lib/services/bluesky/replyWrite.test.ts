@@ -14,6 +14,7 @@ import { blueskyActorId, blueskyPostId } from '@/lib/services/bluesky/records'
 import { blueskyReplyFailedGroupKey } from '@/lib/services/bluesky/replyFailedGroupKey'
 import {
   BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE,
+  BLUESKY_REPLY_ACTOR_BLOCKED_MESSAGE,
   BLUESKY_REPLY_COLLISION_MESSAGE,
   BLUESKY_REPLY_IMAGE_MISSING_MESSAGE,
   BLUESKY_REPLY_NOT_LINKED_MESSAGE,
@@ -847,6 +848,26 @@ describe('Bluesky reply write job', () => {
         statusId,
         BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE
       )
+    })
+
+    it('fails when its author was suspended after it was queued', async () => {
+      const { statusId } = await createPending()
+      await database.setActorSuspended({ actorId: replierId, suspended: true })
+
+      try {
+        await postPendingBlueskyReply(database, statusId)
+      } finally {
+        await database.setActorSuspended({
+          actorId: replierId,
+          suspended: false
+        })
+      }
+
+      expect(post).not.toHaveBeenCalled()
+      expect(await database.getBlueskyReplyWrite({ statusId })).toMatchObject({
+        state: 'failed',
+        error: BLUESKY_REPLY_ACTOR_BLOCKED_MESSAGE
+      })
     })
 
     it('fails when the server no longer allows Bluesky', async () => {

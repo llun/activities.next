@@ -209,6 +209,12 @@ describe('POST /api/v1/accounts/confirmation/request', () => {
     expect(sendConfirmationEmail).not.toHaveBeenCalled()
   })
 
+  it('refuses a body over the cap with 413', async () => {
+    const response = await POST(request({ email: 'x'.repeat(64 * 1024) }))
+    expect(response.status).toBe(413)
+    expect(mockDb.getAccountFromEmail).not.toHaveBeenCalled()
+  })
+
   it.each([['not json'], [{}], [{ email: 'not-an-email' }]])(
     'refuses a malformed body (%j) with 400',
     async (body) => {

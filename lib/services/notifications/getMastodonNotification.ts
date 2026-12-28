@@ -82,11 +82,13 @@ const resolveNotificationStatuses = async (
   ]
   if (statusIds.length === 0) return resolved
 
-  // Deliberately fetched without a viewer, exactly as the per-notification path
-  // did: the v1 notification entity has never carried the viewer's own action
-  // state on its status.
+  // Deliberately fetched without `currentActorId`: the v1 notification entity
+  // has never carried the viewer's own action state on its status. It is
+  // left out when the recipient may no longer read it (a post they were notified
+  // about may since be out of their audience).
   const domainStatuses = await database.getStatusesByIds({
     statusIds,
+    visibleToActorId: currentActorId ?? notifications[0].actorId,
     withReplies: false
   })
   const mastodonStatuses = await getMastodonStatuses(

@@ -504,6 +504,13 @@ Post search finds the viewer's library, the posts they wrote, liked, bookmarked 
   an account raises for itself (activity imports, gear reminders, a poll's own
   author) are exempt.
 
+- **A notification carries its post only while the recipient may read it.**
+  The post is fetched with `visibleToActorId` for the v1 and v2 APIs,
+  notification requests and the web page. For one made followers-only or
+  direct after the notification, or whose author has since removed the
+  recipient, v1 and the web page keep the notification without its post, and
+  v2 drops the group, which needs a `status_id`.
+
 - **`status`, `poll`, `update` and `admin.report` are stored as `status`,
   `poll`, `update` and `admin_report`** and served under Mastodon's names in
   v1, the grouped v2 API, `types[]`/`exclude_types[]` (`status` also covers the
@@ -1851,6 +1858,14 @@ sharing. The code is in `lib/services/bluesky/`:
   Bluesky followers and following under
   [Linked Bluesky accounts](#linked-bluesky-accounts).
 
+- **`hide_collections` hides a local account's follow lists.** For anyone but
+  the owner, `GET /api/v1/accounts/:id/followers` and `/following` answer an
+  empty list, `GET /api/v1/accounts/familiar_followers` neither answers for the
+  account nor names it, friends-of-friends suggestions do not draw on its
+  follows, and the web pages say the list is hidden
+  (`areFollowListsHidden`, `lib/services/accounts/followListsHidden.ts`; a new
+  surface that lists follows asks it too). Counts stay visible, as on Mastodon.
+
 - **Remote follow lists are read live from the remote collections.** Mastodon
   answers `GET /api/v1/accounts/:id/followers` and `/following` for a remote
   account from the relationships it already knows about, so a small instance
@@ -2390,6 +2405,7 @@ domain)` index and the ledger arm of `isUsernameExists` fold casing at every
 - **Audio and Event objects are stored as Notes, as Mastodon does for its `CONVERTED_TYPES`.** Funkwhale sends tracks as `Audio`, Mobilizon and Gancio send `Event`; `getJobMessage`'s `NOTE_TYPES`, `BaseNote`, the create/update note jobs and `fetchQuoteTargetForCreate` accept both. An `Audio` stores its playable rendition (the `audio/*` Link, whose type Funkwhale writes as `mimeType`) as an audio attachment and takes the `text/html` Link as the status url (`getStatusUrl`); an `Event` has no attachment, and `getContent` puts its `startTime` and location name (string, `{ name }` or the first of an array) between the title and the description. `normalizeActivityPubContent` keeps an Audio's `url` array whole, as for Video.
 - **Article and Page `name` is rendered as a bold title paragraph, as for Video, Audio and Event.** Lemmy (Page) and WriteFreely/Plume/WordPress (Article) send the title only in `name`; `getContent` prepends `<p><strong>name</strong></p>` and, when the object has no body, adds a link to its `url`. Mastodon renders converted types as title plus link; we keep the body. `summary` is the content warning for every type, as in Mastodon, and the serializer reports `sensitive` when a summary is present.
 - **Forwarded ActivityPub deliveries (ActivityPub §7.1.2 inbox forwarding) pass the signature guard with `forwarded: true` instead of 403 `sender_actor_mismatch`.** Because the payload is signed by the forwarding server rather than the document's author, it cannot be trusted directly. Forwarded `Create`, `Update`, and `Delete` activities route to `ProcessForwardedActivityJob` (`names.ts:PROCESS_FORWARDED_ACTIVITY_JOB_NAME`) to verify and re-fetch the object from the author's origin server before executing side effects; all other forwarded activity types (`Follow`, `Accept`, `Reject`, `Like`, `Undo`) lack an origin verification path and are acknowledged with `202 Accepted` and dropped without side effects.
+- **A `Block` counts only when its `id` is on the blocking actor's origin** (`applyRemoteBlock`).
 - **A community (`Group`) Announce that wraps a whole activity is treated as a forwarded activity.** Lemmy, Mbin and Kbin relay a member's `Update`, `Delete` and votes as `Announce(<activity>)` signed by the group, so the inner activity's author never signed it. `getJobMessage` checks the Announce actor against the signer as usual, then hands a wrapped `Update`/`Delete` to `getForwardedJobMessage`, i.e. `ProcessForwardedActivityJob`'s origin re-fetch, with no `verifiedSenderActorId`, provided the inner activity's `id` is on the inner actor's origin (the re-fetch job dedups on that id, so a foreign id would let a signer pre-empt another server's real activity); any other wrapped type (`Like`, `Dislike`, `Undo`, ...) is dropped rather than being boosted by the activity's own id. A wrapped `Create` stays on the ordinary boost path.
 - **A `Delete` whose `object` is a bare string is an account delete when it is the verified sender, and otherwise a status delete when it names a stored status.** Pleroma/Akkoma, GoToSocial and Lemmy delete posts this way. As in Mastodon, `deleteObjectJob` checks the id against the verified sender first; any other id is looked up as a status, and that delete is scoped to the verified sender exactly as a Tombstone delete is, so naming someone else's status deletes nothing and never falls back to an actor delete. When no status can be read for the id, the sender-scoped delete still runs, so an orphan boost row of the sender (its boosted original gone) is removed as before; the span then carries `objectNotFound`, and `senderMismatch` only when a stored status belongs to someone else or an Announce's actor is not the sender.
 - **A `Delete` may also embed the whole object, of any type.** Like Mastodon (`value_or_id`), `deleteObjectJob` reads only the embedded object's string `id` and handles it exactly like the bare-string id above, in the same order: an id equal to the verified sender deletes that account, and any other id that names a stored status deletes the status (scoped to the verified sender, so naming someone else's status deletes nothing). This holds for a full `Note`/`Page`, an actor, a `Tombstone` (a Tombstone naming the sender's own id deletes the account), or a type we do not know (BookWyrm's `Review`); there is no type allow-list. Two refusals: an embedded `Announce` never takes this path (an `Undo(Announce)` is routed to this job and must never delete an account or a status by id), and a message without `verifiedSenderActorId` (only legacy queued messages) neither deletes an account nor runs an unscoped status delete for an embedded object; bare-string ids and Tombstones from such messages keep their previous behaviour.
@@ -2520,12 +2536,9 @@ quotedStatusId)`), and also binds attribution by requiring that `attributedTo` s
     discovery surface an unlisted note must stay off, and `getFederatedStatusDeliveryInboxes`
     forwards only listed-public statuses to relays for the same reason.
   - A **followers-only** Announce of a non-public target is still admitted on purpose (pinned by
-    `preserves authorized private announce of a followers-only status`), and `mainTimelineRule` fans
-    it to the announcer's local followers with no audience check on the boosted status.
-  - The Mastodon API then withholds it from any viewer who could not read the original —
-    `getMastodonStatus` drops an Announce whose original fails `canActorReadStatus` — but the web
-    UI's signed-in home timeline renders `getTimeline({ timeline: MAIN })` rows without that pass,
-    so that one surface is still open.
+    `preserves authorized private announce of a followers-only status`), and `mainTimelineRule` puts
+    it only in the home timelines of the announcer's local followers who may read the original too
+    (`canActorReadStatus` asks about both). `getMastodonStatus` asks again on every API read.
   - Local boosts are gated before they exist: `userAnnounce` (`lib/actions/announce.ts`) refuses
     anything but a readable public/unlisted status, or the booster's own followers-only post boosted
     back to the same followers (Mastodon's `StatusPolicy#reblog?`).

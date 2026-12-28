@@ -19,6 +19,8 @@ import { seedActor1 } from '@/lib/stub/seed/actor1'
 import { logger } from '@/lib/utils/logger'
 import { isPublicId } from '@/lib/utils/publicId'
 
+import { verifyAccount } from './accounts'
+
 describe('AccountDatabase', () => {
   const { actors } = DatabaseSeed
   const table: TestDatabaseTable = getTestDatabaseTable()
@@ -229,6 +231,54 @@ describe('AccountDatabase', () => {
         const account = await database.getAccountFromId({ id: accountId })
         expect(account?.verificationCode).toBe(verificationCode)
         expect(account?.emailVerified).toBeFalsy()
+      })
+
+      it('does not confirm an address swapped in after the code was read', async () => {
+        const testDb = createTestDatabase()
+        await testDb.prepare()
+        await testDb.database.migrate()
+        try {
+          const verificationCode = `pending-${crypto.randomUUID()}`
+          const rotated = `rotated-${crypto.randomUUID()}`
+          const accountId = await testDb.database.createAccount({
+            email: `mine@${TEST_DOMAIN}`,
+            username: 'racer',
+            passwordHash: TEST_PASSWORD_HASH,
+            domain: TEST_DOMAIN,
+            privateKey: 'privateKey-racer',
+            publicKey: 'publicKey-racer',
+            verificationCode
+          })
+          // Lands between verifyAccount's read and its update.
+          let swapped = false
+          const racing = testDb.db.withPlugin({
+            transformQuery: ({ node }) => node,
+            transformResult: async ({ result }) => {
+              if (!swapped) {
+                swapped = true
+                await testDb.database.repointUnconfirmedAccountEmail({
+                  accountId,
+                  email: `theirs@${TEST_DOMAIN}`,
+                  verificationCode: rotated
+                })
+              }
+              return result
+            }
+          })
+
+          expect(await verifyAccount(racing, { verificationCode })).toBeNull()
+
+          const account = await testDb.database.getAccountFromId({
+            id: accountId
+          })
+          expect(account).toMatchObject({
+            email: `theirs@${TEST_DOMAIN}`,
+            verificationCode: rotated,
+            emailVerified: false
+          })
+        } finally {
+          await testDb.destroy()
+        }
       })
 
       it('leaves an already-confirmed account untouched', async () => {

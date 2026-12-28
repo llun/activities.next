@@ -97,8 +97,9 @@ const Page = async ({ searchParams }: Props) => {
 
       let status = null
       if (notification.statusId) {
-        const loadedStatus = await database.getStatus({
-          statusId: notification.statusId,
+        const [loadedStatus] = await database.getStatusesByIds({
+          statusIds: [notification.statusId],
+          visibleToActorId: actor.id,
           withReplies: false
         })
         status = loadedStatus ? prepareStatusForWeb(loadedStatus, host) : null

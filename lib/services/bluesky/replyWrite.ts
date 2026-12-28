@@ -40,6 +40,7 @@ import {
   QUOTE_WITH_MEDIA_EMBED_TYPE,
   buildImagesEmbed,
   embedMedia,
+  isActorUsable,
   uploadImage
 } from './crosspost'
 import {
@@ -78,6 +79,8 @@ export const BLUESKY_REPLY_WRITE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 export const BLUESKY_REPLY_NOT_LINKED_MESSAGE =
   'Your Bluesky account is no longer linked.'
+export const BLUESKY_REPLY_ACTOR_BLOCKED_MESSAGE =
+  'This profile can’t post right now.'
 export const BLUESKY_REPLY_ACCOUNT_CHANGED_MESSAGE =
   'A different Bluesky account is linked now.'
 export const BLUESKY_REPLY_SESSION_ENDED_MESSAGE =
@@ -394,6 +397,10 @@ const writeToPds = async (
       throw new BlueskyActionError(BLUESKY_NOT_ALLOWED_MESSAGE)
     }
     const actor = await database.getActorFromId({ id: write.actorId })
+    // Suspended, disabled or being deleted since the reply was queued.
+    if (actor && !isActorUsable(actor)) {
+      throw new BlueskyActionError(BLUESKY_REPLY_ACTOR_BLOCKED_MESSAGE)
+    }
     const agent = actor ? await getBlueskyAgent(database, actor) : null
     if (!agent) throw new BlueskyActionError(BLUESKY_REPLY_NOT_LINKED_MESSAGE)
     if (agent.did !== write.did) {

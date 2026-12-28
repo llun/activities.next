@@ -5,10 +5,16 @@ import { getDatabase } from '@/lib/database'
 import { IMPORT_STRAVA_ACTIVITY_JOB_NAME } from '@/lib/jobs/names'
 import { getQueue } from '@/lib/services/queue'
 import { resolveStravaDefaultVisibility } from '@/lib/services/strava/defaultVisibility'
+import {
+  SMALL_REQUEST_BODY_MAX_BYTES,
+  isRequestBodyTooLargeError,
+  readRequestTextWithLimit
+} from '@/lib/utils/boundedRequestBody'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
 import { apiResponse } from '@/lib/utils/response'
 import { timingSafeStringEqual } from '@/lib/utils/timingSafeStringEqual'
+import { toLoggableError } from '@/lib/utils/toLoggableError'
 import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 type Params = { webhookToken: string }
@@ -123,8 +129,25 @@ export const POST = traceApiRoute(
   async (req: NextRequest, context: { params: Promise<Params> }) => {
     const { webhookToken } = await context.params
 
+    // Unauthenticated: bound the body before it is buffered and parsed.
+    let bodyRaw: unknown
     try {
-      const bodyRaw = await req.json()
+      bodyRaw = JSON.parse(
+        await readRequestTextWithLimit(req, SMALL_REQUEST_BODY_MAX_BYTES)
+      )
+    } catch (error) {
+      const isTooLarge = isRequestBodyTooLargeError(error)
+      return apiResponse({
+        req,
+        allowedMethods: [],
+        data: {
+          error: isTooLarge ? 'Payload Too Large' : 'Invalid webhook payload'
+        },
+        responseStatusCode: isTooLarge ? 413 : 400
+      })
+    }
+
+    try {
       const parsedBody = StravaWebhookEventSchema.safeParse(bodyRaw)
 
       if (!parsedBody.success) {
@@ -239,7 +262,10 @@ export const POST = traceApiRoute(
         responseStatusCode: 200
       })
     } catch (error) {
-      logger.error({ message: 'Strava webhook processing error', error })
+      logger.error({
+        message: 'Strava webhook processing error',
+        err: toLoggableError(error)
+      })
       return apiResponse({
         req,
         allowedMethods: [],
