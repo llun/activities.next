@@ -883,6 +883,15 @@ describe('deleteActorJob', () => {
         await expect(
           database.getActorDeletionStatus({ id: actorId })
         ).resolves.toEqual({ status: null, scheduledAt: null })
+        await expect(
+          db
+            .selectFrom('search_documents')
+            .select('discoverable')
+            .where('entityType', '=', 'account')
+            .where('entityId', '=', actorId)
+            .executeTakeFirst()
+            .then((row) => Boolean(row?.discoverable))
+        ).resolves.toBe(true)
       }
     )
 

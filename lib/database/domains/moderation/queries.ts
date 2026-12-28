@@ -31,7 +31,10 @@ import type {
 } from '@/lib/database/domains/moderation/types'
 import { revokeAccountOAuthTokens } from '@/lib/database/domains/oauth/queries'
 import { deletePdsRepoData } from '@/lib/database/domains/pds/queries'
-import { deleteActorSearchDocument } from '@/lib/database/domains/search/accounts'
+import {
+  deleteActorSearchDocument,
+  indexActorSearchDocument
+} from '@/lib/database/domains/search/accounts'
 import { type Db, inTransaction, isInTransaction } from '@/lib/database/kysely'
 import {
   isLocalActor,
@@ -50,13 +53,17 @@ export const setActorSuspended = async (
     // before ends here, also while a worker is about to run it
     // (`startActorDeletion` claims only a scheduled one). An admin's own
     // deletion needs the suspension first, so it is never the one cleared.
-    await db
+    const { numUpdatedRows } = await db
       .updateTable('actors')
       .set({ deletionStatus: null, deletionScheduledAt: null })
       .where('id', '=', actorId)
       .where('suspendedAt', 'is', null)
       .where('deletionStatus', '=', 'scheduled')
-      .execute()
+      .executeTakeFirst()
+    // Scheduling it took the profile out of search.
+    if (numUpdatedRows > 0n) {
+      await indexActorSearchDocument(db, { id: actorId })
+    }
   }
   await db
     .updateTable('actors')
