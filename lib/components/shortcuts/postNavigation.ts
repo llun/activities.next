@@ -1,7 +1,12 @@
-import { POST_ROW_SELECTOR } from './pageShortcut'
+import { ENTER_OPENS, POST_ROW_SELECTOR } from './pageShortcut'
 
-/** The link in a post's header that opens it (`StatusDetailLink`). */
+/**
+ * What Enter clicks, the first one in the row: the link in a post's header
+ * (`StatusDetailLink`), a notification's subject, else the person it is about.
+ */
 const OPEN_POST_SELECTOR = '[data-open-post]'
+/** A repost in the carousel, a strip that scrolls sideways. */
+const CAROUSEL_ROW_SELECTOR = `[role="region"] > ${POST_ROW_SELECTOR}`
 const ROW_GAP = 8
 // How far past the last post the page scrolls, so what loads more posts there
 // (`useLoadMoreOnVisible`) comes into view.
@@ -28,13 +33,17 @@ const getRows = () =>
     (row) => row.checkVisibility?.() ?? true
   )
 
+const getCarousel = (row: HTMLElement) =>
+  row.matches(CAROUSEL_ROW_SELECTOR) ? row.parentElement : null
+
 /**
  * The bottom edge of whatever is stuck to the top of the screen above `row`
  * (the page header, the phone bar, the connection strip), found by looking at
  * what is painted there: their heights differ per page and width.
  */
 const getHeaderBottom = (row: HTMLElement): number => {
-  const { left, width } = row.getBoundingClientRect()
+  // A repost can sit past the side of the screen; its carousel never does.
+  const { left, width } = (getCarousel(row) ?? row).getBoundingClientRect()
   let bottom = 0
   // Bars stack, so look again under each one found.
   for (let bars = 0; bars < 4; bars++) {
@@ -71,16 +80,19 @@ const getFirstOnScreen = (rows: HTMLElement[], headerBottom: number) => {
     )
     return below === -1 ? rows.length - 1 : below
   }
-  // A post already scrolled away but for its end gives way to the next one.
-  const { top, bottom } = rows[first].getBoundingClientRect()
-  const isEndOfPost =
-    top < headerBottom &&
-    bottom - headerBottom < (window.innerHeight - headerBottom) / 2
-  return isEndOfPost &&
-    rows[first + 1] &&
-    isOnScreen(rows[first + 1], headerBottom)
-    ? first + 1
-    : first
+  // A post already scrolled away but for its end gives way to the next one
+  // (reposts side by side all scroll away together).
+  const isEndOfPost = (row: HTMLElement) => {
+    const { top, bottom } = row.getBoundingClientRect()
+    return (
+      top < headerBottom &&
+      bottom - headerBottom < (window.innerHeight - headerBottom) / 2
+    )
+  }
+  const better = rows.findIndex(
+    (row) => isOnScreen(row, headerBottom) && !isEndOfPost(row)
+  )
+  return better === -1 ? first : better
 }
 
 const aroundRow = (index: number): Place => ({
@@ -154,10 +166,27 @@ const findOwn = (row: HTMLElement, selector: string) =>
     (element) => element.closest(POST_ROW_SELECTOR) === row
   )
 
+// A click in the blank part of a row that can take focus gives it the focus.
+// The reader did not ask for that row, so Enter must not leave the page. Only
+// clicks inside a row count: one in the list of shortcuts gives the focus back
+// to the row, and Enter still opens it.
+document.addEventListener(
+  'pointerdown',
+  ({ target }) => {
+    if ((target as Element).closest?.(POST_ROW_SELECTOR)) clearEnterOpens()
+  },
+  true
+)
+
+const clearEnterOpens = () =>
+  document
+    .querySelectorAll(`[${ENTER_OPENS}]`)
+    .forEach((row) => row.removeAttribute(ENTER_OPENS))
+
 /**
  * Makes the row take focus and say which post it is. Done here, not in the
- * row's own markup, so a click in a post does not move the focus to it and the
- * feed ships nothing for it.
+ * row's own markup, so the feed ships nothing for it. The `tabindex` stays
+ * when the focus moves on, so the list of shortcuts can give it back.
  */
 const prepareRow = (row: HTMLElement) => {
   if (!row.hasAttribute('tabindex')) row.tabIndex = -1
@@ -166,15 +195,25 @@ const prepareRow = (row: HTMLElement) => {
   }
   const { postLabel } = row.dataset
   if (postLabel) row.setAttribute('aria-label', postLabel)
-  if (row.hasAttribute('aria-label')) return
-  // The opened post has no link to itself: its date stands in.
-  const name = findOwn(row, OPEN_POST_SELECTOR) ?? findOwn(row, 'time')
-  if (name) row.setAttribute('aria-labelledby', getElementId(name))
+  if (!row.hasAttribute('aria-label')) {
+    const name = findOwn(row, OPEN_POST_SELECTOR) ?? findOwn(row, 'time')
+    if (name) row.setAttribute('aria-labelledby', getElementId(name))
+    // One line in place of a post the reader's settings hide.
+    else row.setAttribute('aria-label', row.textContent.trim())
+  }
   const text = findOwn(row, '.markdown-content')
   if (text) row.setAttribute('aria-describedby', getElementId(text))
 }
 
 const scrollToRow = (row: HTMLElement) => {
+  const carousel = getCarousel(row)
+  if (carousel) {
+    const strip = carousel.getBoundingClientRect()
+    const { left, right } = row.getBoundingClientRect()
+    if (left < strip.left || right > strip.right) {
+      carousel.scrollBy({ left: left - strip.left, behavior: 'instant' })
+    }
+  }
   // Twice: a header that only sticks once the page has moved is measured
   // where it ends up.
   for (let pass = 0; pass < 2; pass++) {
@@ -205,6 +244,8 @@ export const movePostFocus = (direction: 'next' | 'previous') => {
   }
   const row = rows[index]
   prepareRow(row)
+  clearEnterOpens()
+  if (findOwn(row, OPEN_POST_SELECTOR)) row.setAttribute(ENTER_OPENS, '')
   scrollToRow(row)
   row.focus({ preventScroll: true })
   lastPlace = { path: window.location.pathname, ids: rows.map(getId), index }

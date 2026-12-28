@@ -764,6 +764,7 @@ export const TimelineFeed: FC<TimelineFeedProps> = ({
                   onLike={onLike}
                   onBookmark={onBookmark}
                   onDelete={onDelete}
+                  onOpenStatus={openStatus}
                 />
               </div>
             )

@@ -51,7 +51,8 @@ describe('getPageShortcut', () => {
   })
 
   it('repeats only j and k while held', () => {
-    document.body.innerHTML = '<article data-post-row="1"></article>'
+    document.body.innerHTML =
+      '<article data-post-row="1" data-enter-opens></article>'
     const row = document.querySelector('article')!
     expect(getPageShortcut(press({ key: 'j', repeat: true }))).toBe('next')
     expect(getPageShortcut(press({ key: 'k', repeat: true }))).toBe('previous')
@@ -62,9 +63,10 @@ describe('getPageShortcut', () => {
     ).toBeNull()
   })
 
-  it('takes Enter only when the post itself has the focus', () => {
+  it('takes Enter only on the post j or k moved to, itself in focus', () => {
     document.body.innerHTML = `
-      <article data-post-row="1"><a href="/a">A</a><button>B</button></article>`
+      <article data-post-row="1" data-enter-opens><a href="/a">A</a><button>B</button></article>
+      <section data-post-row="2" tabindex="-1"></section>`
     const enter = (selector: string, init: KeyboardEventInit = {}) =>
       getPageShortcut(
         press({ key: 'Enter', ...init }, document.querySelector(selector)!)
@@ -75,6 +77,8 @@ describe('getPageShortcut', () => {
     expect(enter('a')).toBeNull()
     expect(enter('button')).toBeNull()
     expect(enter('body')).toBeNull()
+    // Focused some other way: a click in its blank space, a landing scroll.
+    expect(enter('section')).toBeNull()
   })
 
   it.each(KEYS)('never takes %s while typing', (key) => {

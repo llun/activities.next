@@ -231,6 +231,57 @@ describe('PageShortcuts', () => {
     expect(onOpen).toHaveBeenCalledOnce()
   })
 
+  it('does not open a post the reader clicked in after j went to it', async () => {
+    renderPage(rows('a', 'b'))
+    await press('j')
+    await press('j')
+    // The browser focuses the nearest element with a tabindex.
+    for (const id of ['b', 'a']) {
+      fireEvent.pointerDown(getRow(id))
+      getRow(id).focus()
+      expect(fireEvent.keyDown(getRow(id), { key: 'Enter' })).toBe(true)
+    }
+    expect(onOpen).not.toHaveBeenCalled()
+    await press('j')
+    await press('Enter')
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith('b')
+  })
+
+  it('opens only the post it moved to last', async () => {
+    renderPage(rows('a', 'b'))
+    await press('j')
+    await press('j')
+    getRow('a').focus()
+    expect(fireEvent.keyDown(getRow('a'), { key: 'Enter' })).toBe(true)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('scrolls the carousel to a repost past its side', async () => {
+    render(
+      <main>
+        <PageShortcuts onNewPost={onNewPost} />
+        <div role="region" aria-label="Reposts carousel">
+          <div data-post-row="a">A</div>
+          <div data-post-row="b">B</div>
+        </div>
+      </main>
+    )
+    const carousel = screen.getByRole('region')
+    carousel.scrollBy = vi.fn() as typeof carousel.scrollBy
+    carousel.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300)
+    getRow('a').getBoundingClientRect = () => new DOMRect(0, 0, 320, 300)
+    getRow('b').getBoundingClientRect = () => new DOMRect(332, 0, 320, 300)
+    document.elementsFromPoint = () => []
+    await press('j')
+    expect(carousel.scrollBy).not.toHaveBeenCalled()
+    await press('j')
+    expect(getRow('b')).toHaveFocus()
+    expect(carousel.scrollBy).toHaveBeenCalledExactlyOnceWith({
+      left: 332,
+      behavior: 'instant'
+    })
+  })
+
   it('leaves j and k to the browser on a page without posts', () => {
     render(<PageShortcuts onNewPost={onNewPost} />)
     expect(fireEvent.keyDown(document.body, { key: 'j' })).toBe(true)
@@ -259,12 +310,15 @@ describe('PageShortcuts', () => {
     expect(
       Array.from(dialog.querySelectorAll('kbd'), (key) => key.textContent)
     ).toEqual(['n', 'j', 'k', 'Enter', '?'])
-    // The dialog has the keyboard.
+    // The dialog has the keyboard, and a click in it is not one in a post.
+    fireEvent.pointerDown(dialog)
     await press('j')
     await press('n')
     expect(onNewPost).not.toHaveBeenCalled()
     fireEvent.keyDown(dialog, { key: 'Escape' })
     await vi.waitFor(() => expect(getRow('a')).toHaveFocus())
+    await press('Enter')
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith('a')
     await press('n')
     expect(onNewPost).toHaveBeenCalledOnce()
   })

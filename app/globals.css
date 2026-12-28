@@ -1182,9 +1182,8 @@ html:has([data-gallery-wide]) {
    the focus ring in the row's own box, since a feed row clips and its
    neighbours paint over anything outside it, and just outside a thread row,
    which has no padding of its own. Unlayered, so it beats `outline-none` on
-   the rows that otherwise only take focus to hand over the reading position.
-   Reposts keep the ring their carousel draws. */
-[data-post-row]:not([role='region']):focus-visible {
+   the rows that otherwise only take focus to hand over the reading position. */
+[data-post-row]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 4px;
 }
@@ -1193,7 +1192,8 @@ html:has([data-gallery-wide]) {
     [data-combined-post],
     [data-notification-id],
     [data-activity-post],
-    [aria-current]
+    [aria-current],
+    [role='region'] > *
   ):focus-visible {
   outline-offset: -2px;
 }

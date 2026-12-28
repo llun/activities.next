@@ -17,6 +17,7 @@ import { OwnPostMediasModal } from '@/lib/components/medias-modal/own-post-media
 import { OPENED_ROW_TINT } from '@/lib/components/posts/combined-post-list-item'
 import { CombinedPart } from '@/lib/components/posts/combinedThreadModel'
 import { InlineStatusComposer } from '@/lib/components/posts/lazy-inline-status-composer'
+import { getOpenedPostLabel } from '@/lib/components/posts/openedPostLabel'
 import { Post } from '@/lib/components/posts/post'
 import { ReplyToast } from '@/lib/components/posts/reply-toast'
 import { SelfThreadRun } from '@/lib/components/posts/self-thread-run'
@@ -47,6 +48,7 @@ import { useInlineComposer } from '@/lib/components/posts/useInlineComposer'
 import { useOpenStatusPath } from '@/lib/components/posts/useOpenStatusPath'
 import { useScrollOpenedPostIntoView } from '@/lib/components/posts/useScrollOpenedPostIntoView'
 import { AlwaysShowCounts } from '@/lib/components/preferences/PlaybackPreferencesContext'
+import { useIsPostHidden } from '@/lib/components/preferences/usePostModeration'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Button } from '@/lib/components/ui/button'
 import type { ActorProfile } from '@/lib/types/domain/actor'
@@ -590,6 +592,7 @@ export const StatusThread: FC<StatusThreadProps> = ({
     )
   }
 
+  const isPostHidden = useIsPostHidden()
   const actualFocusedStatus =
     status.type === StatusType.enum.Announce
       ? getOriginalStatus(status)
@@ -980,6 +983,11 @@ export const StatusThread: FC<StatusThreadProps> = ({
                 data-testid={`status-${status.id}`}
                 data-row-status-ids={status.id}
                 data-post-row={status.id}
+                data-post-label={
+                  isPostHidden(status)
+                    ? undefined
+                    : getOpenedPostLabel(status, currentTime)
+                }
                 tabIndex={-1}
                 aria-current={openedRowIsMarked ? 'location' : undefined}
                 className={cn(

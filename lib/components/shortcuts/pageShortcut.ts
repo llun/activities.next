@@ -3,6 +3,12 @@ export type PageShortcut = 'new-post' | 'next' | 'previous' | 'open' | 'help'
 /** A post `j` and `k` stop at; the value is the post's id. */
 export const POST_ROW_SELECTOR = '[data-post-row]'
 
+/**
+ * On the one row `j` or `k` moved to, when it has something to open
+ * (`postNavigation.ts` sets it): Enter works there only.
+ */
+export const ENTER_OPENS = 'data-enter-opens'
+
 const SHORTCUTS: Partial<Record<string, PageShortcut>> = {
   n: 'new-post',
   j: 'next',
@@ -16,8 +22,8 @@ const SHORTCUTS: Partial<Record<string, PageShortcut>> = {
  * them: no Ctrl, Cmd or Alt (Shift only for `?`, which most layouts need it
  * for), not mid-IME composition, not while typing, and not while a dialog,
  * menu or the photo viewer is open over the page (those own the keyboard).
- * Only `j` and `k` repeat while held, and Enter counts only when the post
- * itself has the focus, never a link or button in it. `n`, `j`, `k` and `?`
+ * Only `j` and `k` repeat while held, and Enter counts only on a post `j` or
+ * `k` moved to, never on a link or button in it. `n`, `j`, `k` and `?`
  * are the keys Mastodon's web app uses.
  */
 export const getPageShortcut = (
@@ -44,7 +50,7 @@ export const getPageShortcut = (
   }
   if (
     shortcut === 'open' &&
-    !(event.target as Element | null)?.matches?.(POST_ROW_SELECTOR)
+    !(event.target as Element | null)?.matches?.(`[${ENTER_OPENS}]`)
   ) {
     return null
   }

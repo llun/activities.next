@@ -6,6 +6,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { type ComponentProps } from 'react'
 
 import { PostModerationProvider } from '@/lib/components/preferences/PostModerationContext'
+import { stopAndPressEnter } from '@/lib/components/shortcuts/stopAndPressEnter.testUtils'
 import { Mastodon } from '@/lib/types/activitypub'
 import { StatusNote, StatusType } from '@/lib/types/domain/status'
 
@@ -923,6 +924,51 @@ describe('NotificationItem', () => {
     expect(row?.querySelector('[data-open-post]')).toHaveAccessibleName(
       'Ride liked your post'
     )
+  })
+
+  describe('what Enter opens after j', () => {
+    const opened = vi.fn()
+    // Next's Link leaves a prevented click alone, so nothing navigates.
+    const onClick = (event: MouseEvent) => {
+      event.preventDefault()
+      opened((event.target as Element).closest('a')?.getAttribute('href'))
+    }
+    beforeEach(() => {
+      opened.mockReset()
+      window.addEventListener('click', onClick, true)
+    })
+    afterEach(() => window.removeEventListener('click', onClick, true))
+
+    it.each([
+      ['a like', 'like', { statusId: status.id, status }, null],
+      ['a follow', 'follow', {}, '/@ride@llun.social'],
+      ['a follow request', 'follow_request', {}, '/@ride@llun.social'],
+      ['a like of a post that is gone', 'like', {}, '/@ride@llun.social']
+    ] as const)('%s', async (_, type, extra, profile) => {
+      const { container } = renderNotificationItem({
+        id: 'notification-enter',
+        type,
+        ...extra
+      })
+      const { row, enterTaken } = await stopAndPressEnter()
+      expect(row).toHaveAttribute('data-notification-id', 'notification-enter')
+      expect(row).toHaveAccessibleName(/^Ride /)
+      expect(enterTaken).toBe(true)
+      expect(opened).toHaveBeenCalledExactlyOnceWith(
+        profile ?? overlayLink(container)?.getAttribute('href')
+      )
+    })
+
+    it('leaves Enter to the browser on a notice with nothing to open', async () => {
+      renderNotificationItem({
+        id: 'notification-none',
+        type: 'activity_import'
+      })
+      const { row, enterTaken } = await stopAndPressEnter()
+      expect(row).toHaveAttribute('data-notification-id', 'notification-none')
+      expect(enterTaken).toBe(false)
+      expect(opened).not.toHaveBeenCalled()
+    })
   })
 
   describe('one row shape', () => {

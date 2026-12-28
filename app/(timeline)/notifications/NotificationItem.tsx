@@ -133,6 +133,9 @@ export const NotificationItem = ({
       <Link
         href={`/@${acc.acct}`}
         prefetch={false}
+        // What Enter opens in a row with no post of its own; the whole-row
+        // link, earlier in the row, comes first where there is one.
+        data-open-post=""
         className="font-semibold text-foreground hover:underline"
       >
         <ActorDisplayName

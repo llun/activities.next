@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom'
 import { screen } from '@testing-library/react'
 
+import { stopAndPressEnter } from '@/lib/components/shortcuts/stopAndPressEnter.testUtils'
+
 import {
   POST_BAND_BLEED_CLASS,
   POST_BODY_PADDING_CLASS,
@@ -97,6 +99,13 @@ describe('FitnessStatusDetail post layout', () => {
       column.compareDocumentPosition(screen.getByTestId('activity-replies')) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+  })
+
+  it('is a stop for j and k named for its author, with nothing for Enter to open', async () => {
+    renderDetail()
+    const body = getPost().querySelector('[data-activity-post]') as HTMLElement
+    expect(await stopAndPressEnter()).toEqual({ row: body, enterTaken: false })
+    expect(body).toHaveAccessibleName(/^Post by .+, .+ ago$/)
   })
 
   it('keeps the body padding, the band bleed and the media bleed in step', () => {
