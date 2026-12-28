@@ -2,6 +2,7 @@
 
 import {
   Archive,
+  ArrowDown,
   ArrowLeft,
   Loader2,
   MessageSquare,
@@ -62,6 +63,7 @@ import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import { cn } from '@/lib/utils'
 import { isImeKeyDown } from '@/lib/utils/isImeKeyDown'
 import { generatePublicId } from '@/lib/utils/publicId'
+import { scrollBehavior } from '@/lib/utils/scrollBehavior'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 import { MessageBubble } from './MessageBubble'
@@ -173,9 +175,16 @@ const arrivalAnnouncement = (arrived: Status[]) => {
     : `${arrived.length} new messages. Latest, ${message}`
 }
 
-// The conversation with what its thread now shows: the last message (the one a
-// reply answers) and, when someone else's message arrived, unread, which the
-// page then marks read as it does on opening.
+// Whether the reader has the end of the thread in view, whichever of the thread
+// and the page scrolls.
+const isEndOnScreen = (threadContainer: HTMLElement) =>
+  threadContainer.scrollHeight -
+    threadContainer.scrollTop -
+    threadContainer.clientHeight <=
+    THREAD_END_SLACK_PX &&
+  threadContainer.getBoundingClientRect().bottom <=
+    window.innerHeight + THREAD_END_SLACK_PX
+
 // Whether a message names someone the conversation does not list yet.
 const hasNewParticipant = (
   conversation: DirectConversationView,
@@ -190,6 +199,9 @@ const hasNewParticipant = (
   )
 }
 
+// The conversation with what its thread now shows: the last message (the one a
+// reply answers) and, when someone else's message arrived, unread, which the
+// page marks read once the reader reaches it.
 const withThread = (
   conversation: DirectConversationView,
   loaded: Status[],
@@ -314,6 +326,9 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     medias: Attachment[]
     initialSelection: number
   } | null>(null)
+  // Messages arrived below what the reader has on screen. They stay unread until
+  // the end of the thread is reached.
+  const [hasNewBelow, setHasNewBelow] = useState(false)
   // Messages that arrived while the thread was open, for screen readers. The id
   // keys the line, so two equal messages are both read out.
   const [announcement, setAnnouncement] = useState<{
@@ -336,6 +351,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   // Where the end of the thread was on screen when an update that should stay
   // pinned to it was applied.
   const pinnedThreadEndRef = useRef<number | null>(null)
+  // A thread just opened (or shown again on a phone) starts at its newest
+  // message, once it is on screen.
+  const shouldLandAtEndRef = useRef(true)
+  const messageFormRef = useRef<HTMLFormElement | null>(null)
   // The conversation whose messages the thread holds; null until they loaded.
   const loadedConversationIdRef = useRef<string | null>(null)
   const selectedConversationIdRef = useRef(selectedConversationId)
@@ -453,6 +472,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       latestThreadRequestIdRef.current += 1
       loadedConversationIdRef.current = null
       pinnedThreadEndRef.current = null
+      shouldLandAtEndRef.current = true
+      setHasNewBelow(false)
       // Never one person's messages under another's name, not even when the
       // next thread fails to load.
       setThreadStatuses([])
@@ -520,16 +541,14 @@ export const MessagesPage: FC<MessagesPageProps> = ({
 
       const threadContainer = threadContainerRef.current
       if (isUpdate && threadContainer) {
-        const endOnScreen = threadContainer.getBoundingClientRect().bottom
-        const isAtEnd =
-          stayAtEnd ||
-          (threadContainer.scrollHeight -
-            threadContainer.scrollTop -
-            threadContainer.clientHeight <=
-            THREAD_END_SLACK_PX &&
-            endOnScreen <= window.innerHeight + THREAD_END_SLACK_PX)
-        if (isAtEnd) pinnedThreadEndRef.current = endOnScreen
-        else lastAutoScrolledStatusIdRef.current = next.statuses[0]?.id ?? null
+        if (stayAtEnd || isEndOnScreen(threadContainer)) {
+          pinnedThreadEndRef.current =
+            threadContainer.getBoundingClientRect().bottom
+          setHasNewBelow(false)
+        } else {
+          lastAutoScrolledStatusIdRef.current = next.statuses[0]?.id ?? null
+          if (arrived.length > 0) setHasNewBelow(true)
+        }
       }
 
       setThreadStatuses(next.statuses)
@@ -678,6 +697,49 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     page.scrollTop += threadContainer.getBoundingClientRect().bottom - threadEnd
   }, [threadStatuses])
 
+  // On a phone the thread is off screen while the conversation list shows, and
+  // a message nobody can see must not be marked read.
+  const isThreadOnScreen =
+    isDesktop ||
+    !showConversationListOnMobile ||
+    (currentConversations.length === 0 && !hasMoreConversations)
+
+  const scrollToThreadEnd = useCallback((behavior?: ScrollBehavior) => {
+    const threadContainer = threadContainerRef.current
+    if (!threadContainer) return
+    threadContainer.scrollTop = threadContainer.scrollHeight
+    messageFormRef.current?.scrollIntoView?.({ block: 'nearest', behavior })
+  }, [])
+
+  // The browser would leave a long conversation at its oldest loaded message.
+  useLayoutEffect(() => {
+    if (!shouldLandAtEndRef.current || !isThreadOnScreen) return
+    if (isThreadLoading || threadStatuses.length === 0) return
+    // The messages the page came with are still being loaded again.
+    if (loadedConversationIdRef.current === null) return
+    shouldLandAtEndRef.current = false
+    scrollToThreadEnd()
+    setHasNewBelow(false)
+  }, [isThreadLoading, isThreadOnScreen, scrollToThreadEnd, threadStatuses])
+
+  useEffect(() => {
+    if (!hasNewBelow || !isThreadOnScreen) return
+    const check = () => {
+      const threadContainer = threadContainerRef.current
+      if (threadContainer && isEndOnScreen(threadContainer)) {
+        setHasNewBelow(false)
+      }
+    }
+    // Captured, since a scroll inside the thread does not bubble.
+    const options = { capture: true, passive: true }
+    window.addEventListener('scroll', check, options)
+    window.addEventListener('resize', check)
+    return () => {
+      window.removeEventListener('scroll', check, options)
+      window.removeEventListener('resize', check)
+    }
+  }, [hasNewBelow, isThreadOnScreen])
+
   // The message box is a new element for each conversation; sending the first
   // message of one must not take the keyboard away.
   useLayoutEffect(() => {
@@ -738,6 +800,9 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       shouldPreserveScroll = result.statuses.some(
         (status) => !existingStatusIds.has(status.id)
       )
+      // Older messages go in above: what is on screen stays where it is.
+      pinnedThreadEndRef.current =
+        threadContainer?.getBoundingClientRect().bottom ?? null
       setThreadStatuses((previousStatuses) => {
         const seenIds = new Set(previousStatuses.map((status) => status.id))
         const newStatuses = result.statuses.filter(
@@ -786,12 +851,6 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     void loadThread(selectedConversationId)
   }, [loadThread, selectedConversationId])
 
-  // On a phone the thread is off screen while the conversation list shows, and
-  // a message nobody can see must not be marked read.
-  const isThreadOnScreen =
-    isDesktop ||
-    !showConversationListOnMobile ||
-    (currentConversations.length === 0 && !hasMoreConversations)
   // After the effect that loads the thread, so its first run finds that load
   // in flight and does not ask twice.
   useOpenConversationRefresh({
@@ -804,6 +863,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
 
   useEffect(() => {
     if (!selectedConversationId || !selectedConversation?.unread) return
+    if (!isThreadOnScreen || hasNewBelow) return
     if (pendingReadConversationIdsRef.current.has(selectedConversationId)) {
       // A message arrived while the last read was being sent.
       readAgainConversationIdsRef.current.add(selectedConversationId)
@@ -870,6 +930,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       })
   }, [
     currentActor.id,
+    hasNewBelow,
+    isThreadOnScreen,
     selectedConversation?.unread,
     selectedConversationId,
     readRetryNonce
@@ -1326,7 +1388,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         >
           <Frame
             className={cn(
-              'grid min-w-0 flex-1 overflow-hidden md:min-h-0',
+              // From `md` the panes scroll, not the page, so its messages must not
+              // size it; below, the page does. `clip`, not `hidden`: that would
+              // hold the sticky New messages button.
+              'grid min-w-0 flex-1 overflow-clip md:min-h-96 md:contain-size',
               hasConversations &&
                 'md:grid-cols-[minmax(260px,34%)_minmax(0,1fr)] lg:grid-cols-[minmax(320px,30%)_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]'
             )}
@@ -1447,7 +1512,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
             <div
               aria-label="Conversation thread"
               className={cn(
-                'flex min-h-[60svh] min-w-0 flex-col md:min-h-0',
+                // Scrolls itself only when a long recipient list outgrows it.
+                'flex min-h-[60svh] min-w-0 flex-col md:min-h-0 md:overflow-y-auto',
                 showConversationListOnMobile &&
                   hasConversations &&
                   'max-md:hidden'
@@ -1461,7 +1527,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                   title="Back to conversations"
                   aria-label="Back to conversations"
                   className={hasConversations ? 'md:hidden' : 'hidden'}
-                  onClick={() => setShowConversationListOnMobile(true)}
+                  onClick={() => {
+                    shouldLandAtEndRef.current = true
+                    setShowConversationListOnMobile(true)
+                  }}
                 >
                   <ArrowLeft className="size-4" />
                 </Button>
@@ -1665,9 +1734,33 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                 )}
               </div>
 
+              {hasNewBelow && (
+                <div className="pointer-events-none sticky bottom-4 z-10 flex h-0 items-end justify-center">
+                  <Button
+                    type="button"
+                    variant="pill"
+                    onClick={() => {
+                      scrollToThreadEnd(scrollBehavior())
+                      // The button goes away; a touch keyboard must not open.
+                      if (!isTouchOnly) {
+                        messageInputRef.current?.focus({ preventScroll: true })
+                      }
+                    }}
+                    className="pointer-events-auto mb-3 h-9 gap-2 bg-popover pl-3 pr-4 text-popover-foreground shadow-lg dark:bg-popover dark:hover:bg-accent animate-in fade-in-0 slide-in-from-bottom-1 duration-200"
+                  >
+                    <ArrowDown
+                      className="text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    New messages
+                  </Button>
+                </div>
+              )}
+
               <form
+                ref={messageFormRef}
                 onSubmit={sendMessage}
-                className="space-y-3 border-t p-4 md:p-5"
+                className="scroll-mb-4 space-y-3 border-t p-4 md:p-5"
               >
                 <div className="flex items-end gap-2">
                   <Textarea

@@ -251,17 +251,27 @@ describe('MessagesPage open conversation refresh', () => {
         removeEventListener: vi.fn()
       }))
     )
-    renderMessagesPage([ada])
+    const firstRead = createDeferred<boolean>()
+    vi.mocked(markConversationRead).mockReturnValueOnce(firstRead.promise)
+    renderMessagesPage([{ ...ada, unread: true }])
     await wait(0)
+    // Another message arrives before the first is marked read.
+    load.mockResolvedValue(page(fromAda('new', 'Hello'), status('old', 'Old')))
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    expect(load).toHaveBeenCalledTimes(2)
     fireEvent.click(
       screen.getByRole('button', { name: 'Back to conversations' })
     )
+    await act(async () => firstRead.resolve(true))
     await wait(CONVERSATION_REFRESH_INTERVAL_MS * 2)
-    expect(load).toHaveBeenCalledTimes(1)
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(markConversationRead).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Unread')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Ada/ }))
     await wait(0)
-    expect(load).toHaveBeenCalledTimes(2)
+    expect(load).toHaveBeenCalledTimes(3)
+    expect(markConversationRead).toHaveBeenCalledTimes(2)
   })
 
   describe('who a reply reaches', () => {
@@ -341,12 +351,62 @@ describe('MessagesPage open conversation refresh', () => {
       return thread
     }
 
-    it('stays for someone reading further up', async () => {
-      expect((await arriveAt(200)).scrollTop).toBe(200)
+    const newMessages = () =>
+      screen.queryByRole('button', { name: 'New messages' })
+
+    it('starts at the newest message of a conversation, each time one opens', async () => {
+      renderMessagesPage([ada, bea])
+      const thread = screen.getByLabelText('Message thread')
+      Object.defineProperty(thread, 'scrollHeight', { value: 900 })
+      const showForm = vi.fn()
+      thread.parentElement!.querySelector('form')!.scrollIntoView = showForm
+      await wait(0)
+      expect(thread.scrollTop).toBe(900)
+      expect(showForm).toHaveBeenCalledTimes(1)
+
+      thread.scrollTop = 0
+      fireEvent.click(screen.getByRole('button', { name: /Bea/ }))
+      await wait(0)
+      expect(thread.scrollTop).toBe(900)
+      expect(showForm).toHaveBeenCalledTimes(2)
+    })
+
+    it('stays for someone reading further up, unread until they reach the end', async () => {
+      const thread = await arriveAt(200)
+      expect(thread.scrollTop).toBe(200)
+      expect(newMessages()).toBeInTheDocument()
+      expect(markConversationRead).not.toHaveBeenCalled()
+      expect(screen.getByText('Unread')).toBeInTheDocument()
+
+      thread.scrollTop = 400
+      fireEvent.scroll(thread)
+      expect(newMessages()).toBeInTheDocument()
+      expect(markConversationRead).not.toHaveBeenCalled()
+
+      thread.scrollTop = 600
+      fireEvent.scroll(thread)
+      await wait(0)
+      expect(newMessages()).toBeNull()
+      expect(markConversationRead).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes to the end from the New messages button', async () => {
+      const thread = await arriveAt(200)
+      fireEvent.click(newMessages()!)
+      expect(thread.scrollTop).toBe(900)
+      expect(
+        screen.getByRole('textbox', { name: 'Message text' })
+      ).toHaveFocus()
+      fireEvent.scroll(thread)
+      await wait(0)
+      expect(newMessages()).toBeNull()
+      expect(markConversationRead).toHaveBeenCalledTimes(1)
     })
 
     it('follows the new message at the bottom', async () => {
       expect((await arriveAt(600)).scrollTop).toBe(900)
+      expect(newMessages()).toBeNull()
+      expect(markConversationRead).toHaveBeenCalledTimes(1)
     })
 
     it('moves a page that scrolls by what the thread grew, only when its end is on screen', async () => {
