@@ -477,6 +477,7 @@ export const regenerateFitnessMapsJob = createJobHandle(
             statusId,
             addedAttachmentIds: newMapAttachmentIds.get(statusId) ?? [],
             removedAttachmentIds: oldMapAttachmentIds.get(statusId),
+            changed: changedStatusIds.has(statusId),
             stillOwed: unfinishedStatusIds.has(statusId),
             messageId: message.id
           })

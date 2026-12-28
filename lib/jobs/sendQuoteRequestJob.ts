@@ -8,6 +8,7 @@ import { SEND_QUOTE_REQUEST_JOB_NAME } from '@/lib/jobs/names'
 import { canFederateWithDomain } from '@/lib/services/federation/domainPolicy'
 import { getFederationSigningActor } from '@/lib/services/federation/getFederationSigningActor'
 import { JobHandle } from '@/lib/services/queue/type'
+import { clearCreatedUnsent } from '@/lib/services/statuses/clearCreatedUnsent'
 import { isBlueskyStatus } from '@/lib/types/domain/status'
 import { isSameActivityPubOrigin } from '@/lib/utils/activitypub'
 import { isBlueskyId } from '@/lib/utils/blueskyId'
@@ -84,6 +85,7 @@ export const sendQuoteRequestJob: JobHandle = createJobHandle(
       })
       const inbox = person?.inbox ?? `${quotedAuthorId}/inbox`
 
+      await clearCreatedUnsent(database, [status])
       await sendQuoteRequest({
         currentActor: actor,
         inbox,

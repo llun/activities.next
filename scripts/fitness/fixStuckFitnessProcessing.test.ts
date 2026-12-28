@@ -61,7 +61,7 @@ describe('fixStuckFitnessProcessing', () => {
 
     expect(exitCode).toBe(0)
     expect(mockRegenerateFitnessMapsJob).toHaveBeenCalledWith(database, {
-      id: expect.stringContaining('fitness-file-1'),
+      id: expect.stringMatching(/fitness-file-1:\d+$/),
       name: REGENERATE_FITNESS_MAPS_JOB_NAME,
       data: {
         actorId: 'actor-1',

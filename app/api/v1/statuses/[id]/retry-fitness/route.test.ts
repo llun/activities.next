@@ -278,6 +278,28 @@ describe('POST /api/v1/statuses/[id]/retry-fitness', () => {
     expect(parked?.mapError).toBe('tile server down')
   })
 
+  it('retries a completed file whose post still owes other servers a map change', async () => {
+    const { status, file } = await seedFitnessStatus(database, 'map-not-sent')
+    await database.updateFitnessFileProcessingStatus(file.id, 'completed')
+    expect((await callRetry(status.id)).status).toBe(422)
+
+    await database.setStatusRouteMapUpdateOwed({
+      statusId: status.id,
+      owed: true
+    })
+    expect(await database.getStatus({ statusId: status.id })).toHaveProperty(
+      'fitness.mapFailure',
+      'not-sent'
+    )
+
+    expect((await callRetry(status.id)).status).toBe(200)
+    expect(getQueue().publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ retryingMapFailure: true })
+      })
+    )
+  })
+
   it('does not mark an ordinary failed retry as a map failure', async () => {
     const { status, file } = await seedFitnessStatus(database, 'plain-failed')
     await database.updateFitnessFileProcessingStatus(file.id, 'failed')

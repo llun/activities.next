@@ -583,6 +583,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
       // THIS run, which is exactly when the email is sent — a first import.
       let mapImageUrl: string | undefined
       let newMapAttachmentId: string | undefined
+      let removedMap = false
       let failedToRemoveMap = false
 
       // Set when the route map could not be produced or stored. Recorded on the
@@ -738,6 +739,7 @@ const processFitnessFileJobUnlocked = createJobHandle(
           await database.setStatusRouteMapUpdateOwed({ statusId, owed: true })
         }
         if (await dropPreviousMap()) {
+          removedMap = previousMapAttachments.length > 0
           await database.updateFitnessFileActivityData(fitnessFileId, {
             hasMapData: false,
             mapImagePath: null,
@@ -868,16 +870,26 @@ const processFitnessFileJobUnlocked = createJobHandle(
       })
 
       // A first import's Create carries the map. A map that could not be removed
-      // is still there: its retry sends the Update. Contained like finishFirstImport, for the same reason.
+      // is still there: its retry sends the Update. Contained like
+      // finishFirstImport, for the same reason.
       if (!publishSendNote && !failedToRemoveMap) {
         try {
+          const removedAttachmentIds = previousMapAttachments.map(
+            ({ id }) => id
+          )
           await sendRouteMapUpdate({
             database,
             actorId,
             statusId,
             addedAttachmentIds: newMapAttachmentId ? [newMapAttachmentId] : [],
-            removedAttachmentIds: previousMapAttachments.map(({ id }) => id),
-            messageId: message.id
+            removedAttachmentIds,
+            changed: Boolean(newMapAttachmentId) || removedMap,
+            // Some callers use one job id for every run over a file.
+            messageId: [
+              message.id,
+              newMapAttachmentId,
+              ...removedAttachmentIds
+            ].join(':')
           })
         } catch (error) {
           logger.error({

@@ -20,7 +20,8 @@ export const StatusFitnessFile = z.object({
   // the reason is a raw error string that can name internal infrastructure —
   // the owner reads that on their own fitness files page. `missing`: none could
   // be produced. `stale`: the previous one is still shown, because the run that
-  // should have replaced it failed.
+  // should have replaced it failed. `not-sent`: the map is right here, and
+  // other servers were not told that it changed.
   mapFailure: z.enum(['missing', 'stale', 'not-sent']).optional(),
   totalDistanceMeters: z.number().optional(),
   totalDurationSeconds: z.number().optional(),

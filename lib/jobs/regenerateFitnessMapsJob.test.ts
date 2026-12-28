@@ -22,7 +22,6 @@ import { Status, StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
-import { ROUTE_MAP_UPDATE_ERROR } from '@/lib/utils/routeMapUpdateError'
 
 vi.mock('@/lib/services/queue', async () => ({
   getQueue: vi.fn().mockReturnValue({
@@ -1152,9 +1151,10 @@ describe('regenerateFitnessMapsJob', () => {
       await expect(run('job-edit-queue', [fitnessFileId])).rejects.toThrow(
         'queue down'
       )
-      expect(
-        (await database.getFitnessFile({ id: fitnessFileId }))?.mapError
-      ).toBe(ROUTE_MAP_UPDATE_ERROR)
+      expect(await readNote(statusId)).toHaveProperty(
+        'fitness.mapFailure',
+        'not-sent'
+      )
       vi.mocked(getQueue().publish).mockClear()
 
       hideRoute()
@@ -1178,6 +1178,32 @@ describe('regenerateFitnessMapsJob', () => {
       const history = await database.getStatusEditHistory({ statusId })
       expect(history).toHaveLength(1)
       expect(history[0].attachments).toEqual([])
+    })
+
+    it('is sent and still owed when one map changed and another could not go', async () => {
+      const { statusId, entries } = await setupStatusWithMultipleOldMaps()
+      await database.updateFitnessFilePrimary(entries[1].fitnessFileId, false)
+      const [main, stray] = entries.map((entry) => entry.fitnessFileId)
+      const deleteAttachments = database.deleteAttachmentsByIds.bind(database)
+      const spy = vi
+        .spyOn(database, 'deleteAttachmentsByIds')
+        .mockImplementationOnce(deleteAttachments)
+        .mockRejectedValueOnce(new Error('database gone'))
+
+      await run('job-edit-partly', [main, stray])
+      spy.mockRestore()
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(1)
+      expect(await readNote(statusId)).toHaveProperty(
+        'routeMapUpdateOwed',
+        true
+      )
+
+      await run('job-edit-rest', [stray])
+
+      expect(getQueue().publish).toHaveBeenCalledTimes(2)
+      expect((await readNote(statusId)).attachments).toHaveLength(1)
+      expect(await readNote(statusId)).not.toHaveProperty('routeMapUpdateOwed')
     })
 
     it('is not recorded when the maps did not change', async () => {

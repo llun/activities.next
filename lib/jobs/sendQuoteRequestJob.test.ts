@@ -72,7 +72,8 @@ describe('sendQuoteRequestJob', () => {
       actorId: ACTOR1_ID,
       text: 'quoting a remote note',
       to: [ACTIVITY_STREAM_PUBLIC],
-      cc: []
+      cc: [],
+      createdUnsent: true
     })
     return id
   }
@@ -126,6 +127,10 @@ describe('sendQuoteRequestJob', () => {
     await runJob(jobData(statusId))
 
     expect(sendQuoteRequest).toHaveBeenCalledTimes(1)
+    // The quoted server has the whole note now.
+    expect(
+      await database.getStatus({ statusId, withReplies: false })
+    ).not.toHaveProperty('createdUnsent')
     const params = vi.mocked(sendQuoteRequest).mock.calls[0][0]
     expect(params).toMatchObject({
       inbox: `${REMOTE_AUTHOR_ID}/inbox`,

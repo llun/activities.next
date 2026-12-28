@@ -19,7 +19,6 @@ import { Actor } from '@/lib/types/domain/actor'
 import { StatusType } from '@/lib/types/domain/status'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 import { logger } from '@/lib/utils/logger'
-import { ROUTE_MAP_UPDATE_ERROR } from '@/lib/utils/routeMapUpdateError'
 
 import {
   createProcessFileHelpers,
@@ -729,7 +728,7 @@ describe('processFitnessFileJob', () => {
         await expectOneEditWithoutMedia(ids.statusId)
       })
 
-      it('queues none for a post never sent, or when the new map fails', async () => {
+      it('queues none when the new map fails', async () => {
         const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
         mockSaveMedia.mockResolvedValueOnce(
           await storeMapMedia('medias/kept-1.webp')
@@ -762,8 +761,7 @@ describe('processFitnessFileJob', () => {
         expect(
           await database.getFitnessFile({ id: ids.fitnessFileId })
         ).toMatchObject({
-          processingStatus: 'completed',
-          mapError: ROUTE_MAP_UPDATE_ERROR
+          processingStatus: 'completed'
         })
         // What the owner is told on the post.
         expect(
@@ -776,14 +774,45 @@ describe('processFitnessFileJob', () => {
         expect(
           (await database.getFitnessFile({ id: ids.fitnessFileId }))?.mapError
         ).toBeUndefined()
+      })
 
-        const unsent = await createStatusWithFitnessFile({
+      it('queues none for a post never sent, and owes none once it is', async () => {
+        const ids = await createStatusWithFitnessFile({
           text: 'Morning run',
           createdUnsent: true
         })
-        await run('job-map-none-import', unsent, { publishSendNote: false })
-        await run('job-map-none-import-again', unsent, reprocess)
-        expect(getUpdates(unsent.statusId)).toEqual([])
+        let owedFirst: unknown
+        const createAttachment = database.createAttachment.bind(database)
+        vi.spyOn(database, 'createAttachment').mockImplementationOnce(
+          async (params) => {
+            owedFirst = await database.getStatus({ statusId: ids.statusId })
+            return createAttachment(params)
+          }
+        )
+        await run('job-map-unsent', ids, { publishSendNote: false })
+        await run('job-map-unsent-again', ids, reprocess)
+
+        const status = await database.getStatus({ statusId: ids.statusId })
+        expect(status).toHaveProperty('attachments.0.isRouteMap', true)
+        // A run that dies while it attaches the map still owes the Update.
+        expect(owedFirst).toHaveProperty('routeMapUpdateOwed', true)
+        expect(getUpdates(ids.statusId)).toEqual([])
+
+        await database.clearStatusCreatedUnsent({ statusId: ids.statusId })
+        mockGenerateMapImage.mockRejectedValueOnce(new Error('tiles down'))
+        await run('job-map-unsent-failed', ids, reprocess)
+        expect(getUpdates(ids.statusId)).toEqual([])
+      })
+
+      it('queues one for every change under a job id used again', async () => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        await run('job-map-same-first', ids)
+        await run('job-map-same', ids, reprocess)
+        await run('job-map-same', ids, reprocess)
+
+        const updates = getUpdates(ids.statusId)
+        expect(updates).toHaveLength(2)
+        expect(updates[0].id).not.toBe(updates[1].id)
       })
 
       it('sends none while the old map cannot be removed, then one', async () => {

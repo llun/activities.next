@@ -102,4 +102,31 @@ describe('answers that hand an unsent post to other servers', () => {
     expect(await response.text()).toContain(statusId)
     expect(await isUnsent(statusId)).toBe(false)
   })
+
+  it('a boost, whose answer holds the post', async () => {
+    const statusId = `${IMPORTED_ID}-boosted`
+    const note = { actorId: ACTOR_ID, to: [ACTIVITY_STREAM_PUBLIC], cc: [] }
+    await database.createNote({
+      ...note,
+      id: statusId,
+      url: statusId,
+      text: 'Imported ride',
+      createdUnsent: true
+    })
+    await database.createAnnounce({
+      ...note,
+      id: `${statusId}-boost`,
+      originalStatusId: statusId
+    })
+
+    const response = await get(
+      getStatus,
+      'statuses/x',
+      'application/activity+json',
+      'imported-boosted-boost'
+    )
+
+    expect(await response.json()).toMatchObject({ id: statusId })
+    expect(await isUnsent(statusId)).toBe(false)
+  })
 })

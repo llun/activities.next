@@ -4,14 +4,13 @@ import { getQueue } from '@/lib/services/queue'
 import { recordAttachmentsEdit } from '@/lib/services/statuses/recordAttachmentsEdit'
 import { StatusType } from '@/lib/types/domain/status'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
-import { ROUTE_MAP_UPDATE_ERROR } from '@/lib/utils/routeMapUpdateError'
 
 /**
  * Tells other servers that a job changed a post's route map: the old one can
  * show a route the owner has since hidden. The job sets the post's
  * `routeMapUpdateOwed` before it changes the map, and only a queued Update
- * clears it, so a run that dies leaves the Update to the next run. One that
- * cannot queue it also offers the owner the map retry, through `mapError`.
+ * clears it. Until then the next run sends it, and the post offers its owner
+ * the map retry.
  *
  * Skipped, with its edit revision, for a post that never left this server
  * (`createdUnsent`): an Update could publish it elsewhere, and its Create will
@@ -23,6 +22,7 @@ export const sendRouteMapUpdate = async ({
   statusId,
   addedAttachmentIds,
   removedAttachmentIds,
+  changed,
   stillOwed = false,
   messageId
 }: {
@@ -31,32 +31,21 @@ export const sendRouteMapUpdate = async ({
   statusId: string
   addedAttachmentIds: string[]
   removedAttachmentIds?: string[]
+  // This run changed the map; otherwise only an Update still owed is sent.
+  changed: boolean
   // Another map of the post could not be removed yet.
   stillOwed?: boolean
   messageId: string
 }): Promise<void> => {
   // Read now, not when the job started: the post may have been sent meanwhile.
   const status = await database.getStatus({ statusId, withReplies: false })
-  if (
-    status?.type !== StatusType.enum.Note ||
-    !status.routeMapUpdateOwed ||
-    status.createdUnsent
-  ) {
-    return
-  }
+  if (status?.type !== StatusType.enum.Note) return
+  if (!changed && !status.routeMapUpdateOwed) return
 
-  const setPrimaryMapError = async (from: string | null, to: string | null) => {
-    const files = await database.getFitnessFilesByStatus({ statusId })
-    const primary = files.find((file) => file.isPrimary !== false)
-    if (primary && (from === null || primary.mapError === from)) {
-      await database.updateFitnessFileActivityData(primary.id, { mapError: to })
-    }
-  }
-
-  const updateId = getHashFromString(
-    `${statusId}:${messageId}:send-update-note:fitness-map`
-  )
-  try {
+  if (!status.createdUnsent) {
+    const updateId = getHashFromString(
+      `${statusId}:${messageId}:send-update-note:fitness-map`
+    )
     await recordAttachmentsEdit({
       database,
       statusId,
@@ -70,12 +59,8 @@ export const sendRouteMapUpdate = async ({
       name: SEND_UPDATE_NOTE_JOB_NAME,
       data: { actorId, statusId }
     })
-  } catch (error) {
-    await setPrimaryMapError(null, ROUTE_MAP_UPDATE_ERROR)
-    throw error
   }
   if (!stillOwed) {
     await database.setStatusRouteMapUpdateOwed({ statusId, owed: false })
   }
-  await setPrimaryMapError(ROUTE_MAP_UPDATE_ERROR, null)
 }
