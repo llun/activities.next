@@ -46,6 +46,8 @@ import {
 import { cn } from '@/lib/utils'
 import { EMOJI_SHORTCODE_REGEX } from '@/lib/utils/text/getEmojiTags'
 
+import { reloadAsSwitchedProfile } from './ownedPage'
+
 // Both dialogs are split out: the sign-out flow pulls in the auth client and
 // the offline and drafts code, which every page's sidebar would otherwise
 // carry (see the route JS budgets). Their chunks preload as the menu is
@@ -204,7 +206,7 @@ export function ActorSwitcher({
           // safe ignore
         }
         // Use hard navigation to ensure full page reload with new actor
-        window.location.reload()
+        reloadAsSwitchedProfile()
       } else {
         revokeProfileUnloadAllowance()
         setError('Failed to switch profile')
@@ -242,7 +244,7 @@ export function ActorSwitcher({
   const handleActorCreated = () => {
     setIsDialogOpen(false)
     // Use hard navigation to ensure full page reload with new actor
-    window.location.reload()
+    reloadAsSwitchedProfile()
   }
 
   const avatar40 = (
