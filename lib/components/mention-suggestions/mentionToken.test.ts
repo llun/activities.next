@@ -6,8 +6,8 @@ import {
 
 // `|` is the caret.
 const tokenAt = (text: string) => {
-  const caret = text.indexOf('|')
-  return findMentionToken(text.replace('|', ''), caret)
+  const [before, after] = text.split('|')
+  return findMentionToken(before + after, before.length)
 }
 
 describe('findMentionToken', () => {
