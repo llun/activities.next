@@ -9,6 +9,7 @@ import {
 } from './agent'
 import { BlueskyLockTimeoutError } from './client'
 import { blueskyFollowFailure } from './follow'
+import { isRetryableBlueskyWriteError } from './postRecord'
 
 const options = { lockPrefix: 'bluesky-like:', busy: 'Busy.' }
 
@@ -37,7 +38,7 @@ describe('blueskyActionFailure', () => {
     ).toBe(502)
   })
 
-  it('answers 502 when the Bluesky server gives no usable answer', () => {
+  it('answers 502 when the Bluesky server cannot be reached', () => {
     const reset = Object.assign(new Error('socket hang up'), {
       name: 'RemoteTransportError',
       code: 'ECONNRESET'
@@ -48,8 +49,11 @@ describe('blueskyActionFailure', () => {
     for (const error of [
       reset,
       timeout,
-      new SafeRemoteFetchError('Unable to resolve remote host', 'ENOTFOUND'),
-      new BlueskyUnexpectedAnswerError('com.atproto.repo.createRecord')
+      Object.assign(new Error('aborted'), { name: 'AbortError' }),
+      // As resolveHostWithDeadline throws it.
+      Object.assign(new Error('Unable to resolve remote host'), {
+        code: 'EAI_AGAIN'
+      })
     ]) {
       const failure = {
         status: 502,
@@ -61,12 +65,40 @@ describe('blueskyActionFailure', () => {
   })
 
   it('leaves other errors and other locks to the caller', () => {
-    expect(blueskyActionFailure(new Error('boom'), options)).toBeNull()
+    for (const error of [
+      new Error('boom'),
+      new SafeRemoteFetchError('Unsafe address', 'ERR_UNSAFE_REMOTE_URL'),
+      new BlueskyUnexpectedAnswerError('com.atproto.repo.createRecord')
+    ]) {
+      expect(blueskyActionFailure(error, options)).toBeNull()
+      expect(blueskyFollowFailure(error)).toBeNull()
+    }
     expect(
       blueskyActionFailure(
         new BlueskyLockTimeoutError('bluesky-app-password-refresh:did'),
         options
       )
     ).toBeNull()
+  })
+})
+
+describe('isRetryableBlueskyWriteError', () => {
+  it.each([
+    ['RemoteTransportError', true],
+    ['AbortError', true],
+    ['TimeoutError', true],
+    ['Error', false]
+  ])('answers for a %s: %s', (name, expected) => {
+    expect(
+      isRetryableBlueskyWriteError(Object.assign(new Error('x'), { name }))
+    ).toBe(expected)
+  })
+
+  it('never retries an address safeRemoteFetch refused', () => {
+    expect(
+      isRetryableBlueskyWriteError(
+        new SafeRemoteFetchError('Unsafe address', 'ERR_UNSAFE_REMOTE_URL')
+      )
+    ).toBe(false)
   })
 })

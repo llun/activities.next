@@ -668,7 +668,8 @@ header** on `/inbox` and `/users/*/inbox`, not a fixed list. Other servers choos
 which headers they sign (Mastodon signs `Collection-Synchronization` on
 followers-only posts, and RFC 9421 senders need `Signature-Input` and
 `Content-Digest`), so a dropped one makes the app answer 401 and the post is
-lost. It logs `Refused a signed request` with the missing header names.
+lost. It logs `Refused a signed request` with the missing header names, except
+for a dropped `Signature-Input`, which leaves nothing to tell what was signed.
 
 **The federation-policy exemption** is the served domains plus every
 `federation.allowActorDomains` entry (`ACTIVITIES_ALLOW_ACTOR_DOMAINS`, or the

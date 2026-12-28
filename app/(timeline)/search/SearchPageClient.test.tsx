@@ -211,6 +211,16 @@ describe('SearchPageClient', () => {
     Reflect.deleteProperty(globalThis, 'ResizeObserver')
   })
 
+  it('is a plain /search?q= form until the scripts have loaded', () => {
+    renderSearchPage()
+
+    expect(screen.getByRole('search')).toHaveAttribute('action', '/search')
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveAttribute(
+      'name',
+      'q'
+    )
+  })
+
   it('initializes from the URL query and renders grouped all results', async () => {
     mockSearch.mockResolvedValueOnce({
       accounts: [

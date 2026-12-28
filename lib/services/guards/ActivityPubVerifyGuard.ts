@@ -397,6 +397,21 @@ const getSignatureSchemeAttributes = (
 ): RejectionAttributes =>
   scheme === 'rfc9421' ? { signature_scheme: 'rfc9421' } : {}
 
+// Signed headers that are not on the request, so no key can verify it. Compared
+// as names, because `Headers.has` throws on one that is not a valid name.
+// `host` is left out: it is read through headerHost, which has a fallback.
+const getMissingSignedHeaders = (
+  request: NextRequest,
+  signature: InboundSignature
+) => {
+  const received = new Set(request.headers.keys())
+  return (
+    signature.scheme === 'rfc9421'
+      ? signature.parsed.components
+      : signature.signedHeaders
+  ).filter((name) => !/^[(@]|^host$/.test(name) && !received.has(name))
+}
+
 const checkCavageSignature = async (
   request: NextRequest,
   requestSignature: string
@@ -432,28 +447,6 @@ const checkCavageSignature = async (
         created_param: signatureParts.created,
         server_time: new Date().toISOString()
       }
-    }
-  }
-
-  // The sender signed a header that never arrived, so no key can verify this.
-  // Nearly always a proxy or CDN in front of this server drops it (Mastodon
-  // signs Collection-Synchronization on followers-only posts), which loses
-  // those posts without a trace unless it is said here.
-  const missingHeaders = signedHeaders.filter(
-    (name) =>
-      !name.startsWith('(') && name !== 'host' && !request.headers.has(name)
-  )
-  if (missingHeaders.length > 0) {
-    logger.warn({
-      message:
-        'Refused a signed request: a signed header did not arrive. Check that the proxy or CDN forwards it',
-      missingHeaders,
-      keyId: signatureParts.keyId
-    })
-    return {
-      ok: false,
-      reason: 'signed_header_missing',
-      extra: { missing_headers: missingHeaders }
     }
   }
 
@@ -578,6 +571,26 @@ export const ActivityPubVerifySenderGuard =
     const { signature } = signatureCheck
     const schemeAttributes = getSignatureSchemeAttributes(signature.scheme)
 
+    // Nearly always a proxy or CDN in front of this server dropped the header
+    // (Mastodon signs Collection-Synchronization on followers-only posts), which
+    // loses those posts without a trace unless it is said here.
+    const missingHeaders = getMissingSignedHeaders(request, signature)
+    const rejectMissingHeaders = () => {
+      logger.warn({
+        message:
+          'Refused a signed request: a signed header did not arrive. Check that the proxy or CDN forwards it',
+        missingHeaders,
+        keyId: signature.keyId
+      })
+      return rejectRequest(
+        request,
+        401,
+        allowedMethods,
+        'signed_header_missing',
+        { missing_headers: missingHeaders, ...schemeAttributes }
+      )
+    }
+
     const digestResult =
       signature.scheme === 'rfc9421'
         ? await contentDigestMatches(request, signature.parsed.components)
@@ -592,6 +605,7 @@ export const ActivityPubVerifySenderGuard =
       )
     }
     if (!digestResult.valid) {
+      if (missingHeaders.length > 0) return rejectMissingHeaders()
       return rejectRequest(
         request,
         401,
@@ -690,6 +704,10 @@ export const ActivityPubVerifySenderGuard =
         }
       )
     }
+
+    // Only here, where the signature would be checked: the answers above (202 for
+    // the deletion of an actor never seen, 403 for a blocked domain) stand.
+    if (missingHeaders.length > 0) return rejectMissingHeaders()
 
     const requestTarget = `${request.method.toLowerCase()} ${requestUrl.pathname}${requestUrl.search}`
     const verifyWithKey = async (publicKey: string) => {

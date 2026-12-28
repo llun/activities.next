@@ -1,8 +1,5 @@
 import { logger } from '@/lib/utils/logger'
-import { SafeRemoteFetchError } from '@/lib/utils/safeRemoteFetch'
 import { toLoggableError } from '@/lib/utils/toLoggableError'
-
-import { BlueskyUnexpectedAnswerError } from './agent'
 
 /** No answer arrived: the connection was reset or refused, or it timed out. */
 export const isBlueskyTransportError = (error: unknown): boolean =>
@@ -11,18 +8,23 @@ export const isBlueskyTransportError = (error: unknown): boolean =>
     error.name === 'AbortError' ||
     error.name === 'TimeoutError')
 
+// safeRemoteFetch throws a name that did not resolve as a plain error with the
+// code `dns.lookup` would give.
+const isUnresolvedHostError = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  (error.code === 'ENOTFOUND' || error.code === 'EAI_AGAIN')
+
 /**
- * The 502 a route answers when a Bluesky server could not be reached or gave
- * an answer that cannot be read, or null for any other error.
+ * The 502 a route answers when a Bluesky server could not be reached, or null
+ * for any other error. An address safeRemoteFetch refuses and an answer that
+ * cannot be read stay errors: trying again does not help, and an operator has
+ * to see them.
  */
 export const blueskyUnreachableFailure = (
   error: unknown
 ): { status: 502; error: string } | null => {
-  if (
-    !isBlueskyTransportError(error) &&
-    !(error instanceof SafeRemoteFetchError) &&
-    !(error instanceof BlueskyUnexpectedAnswerError)
-  ) {
+  if (!isBlueskyTransportError(error) && !isUnresolvedHostError(error)) {
     return null
   }
   logger.warn({
