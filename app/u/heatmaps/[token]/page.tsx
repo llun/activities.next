@@ -50,6 +50,7 @@ const Page: FC<PageProps> = async ({ params }) => {
       // Sign in comes back to this shared page.
       signinUrl={signInHref(`/u/heatmaps/${encodeURIComponent(token)}`)}
       signupUrl="/auth/signup"
+      domainName={data.domainName}
       logoSrc={await getVisitedBrandAssetSrc('/logo-nav.png')}
     />
   )

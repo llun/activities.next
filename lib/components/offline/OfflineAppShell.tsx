@@ -100,9 +100,11 @@ export const SHARE_SESSION_CONFIRM_TIMEOUT_MS = 8_000
 interface Props {
   /** The brand mark of the paused-account page. */
   logoSrc?: string
+  /** The visited domain's own name, beside the logo (see `Logo`). */
+  domainName?: string | null
 }
 
-export function OfflineAppShell({ logoSrc }: Props = {}) {
+export function OfflineAppShell({ logoSrc, domainName }: Props = {}) {
   const router = useRouter()
   const view = getShellView(usePathname())
   // The worker serves this shell for `/?network=` too (offline only).
@@ -417,8 +419,8 @@ export function OfflineAppShell({ logoSrc }: Props = {}) {
           <MobileNavigationProvider>
             <PendingProfileNavigationProvider>
               <div className="min-h-dvh">
-                <Sidebar isLoading />
-                <MobileNav />
+                <Sidebar isLoading domainName={domainName} />
+                <MobileNav domainName={domainName} />
                 <main
                   id={MAIN_CONTENT_ID}
                   data-app-shell=""
@@ -592,6 +594,7 @@ export function OfflineAppShell({ logoSrc }: Props = {}) {
                             isAdmin={bootstrap.isAdmin}
                             lists={formattedLists}
                             features={bootstrap.features}
+                            domainName={domainName}
                           />
                           <MobileNav
                             user={user}
@@ -604,6 +607,7 @@ export function OfflineAppShell({ logoSrc }: Props = {}) {
                             isAdmin={bootstrap.isAdmin}
                             lists={formattedLists}
                             features={bootstrap.features}
+                            domainName={domainName}
                           />
                         </UnreadCountProvider>
                         <main

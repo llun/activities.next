@@ -12,6 +12,10 @@ import { getServerAuthSession } from '@/lib/services/auth/getSession'
 import { canChangeExtraStorage } from '@/lib/services/billing/access'
 import { getAccountPlan } from '@/lib/services/billing/accountPlan'
 import { UNPAID_SIGN_UP_MS } from '@/lib/services/billing/lapse'
+import {
+  describePlanProfiles,
+  getPlanIncluded
+} from '@/lib/services/billing/planIncluded'
 import { PLAN_LIMITS, type PlanPrice } from '@/lib/services/billing/plans'
 import { addPrices, getPriceForMember } from '@/lib/services/billing/priceTerms'
 import {
@@ -70,7 +74,6 @@ const Page = async ({ searchParams }: Props) => {
   const checkoutId = typeof checkout === 'string' && checkout ? checkout : null
   const { extraStorageStepBytes } = getBillingConfig()
   const limits = PLAN_LIMITS[plan.plan]
-  const profiles = `${limits.maxProfiles} ${limits.maxProfiles === 1 ? 'profile' : 'profiles'}`
 
   if (plan.access === 'unpaid') {
     return (
@@ -84,11 +87,11 @@ const Page = async ({ searchParams }: Props) => {
           interval={plan.billingInterval}
           prices={await getPlanPrices(plan.plan)}
           included={[
-            `${profiles}, with ${formatFileSize(await getQuotaLimit(database, account.id))} for photos and videos`,
-            ...(plan.plan === 'shared'
-              ? ['Public posts are checked before they go out']
-              : []),
-            'Cancel any time'
+            describePlanProfiles(plan.plan),
+            ...getPlanIncluded({
+              plan: plan.plan,
+              storageBytes: await getQuotaLimit(database, account.id)
+            })
           ]}
           keptUntil={account.createdAt + UNPAID_SIGN_UP_MS}
           statementName={getBillingConfig().managedPayments ? 'LINK.COM' : null}

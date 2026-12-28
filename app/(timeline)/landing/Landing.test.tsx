@@ -41,6 +41,7 @@ const renderLanding = (statuses: Status[], signupOpen?: boolean) =>
       statuses={statuses}
       serviceName="Activities"
       signupOpen={signupOpen}
+      hasFitness
     />
   )
 
@@ -185,6 +186,7 @@ describe('Landing', () => {
         statuses={[]}
         serviceName="Bird Notes"
         signupOpen={false}
+        hasFitness
         domain="birds.example"
       />
     )
@@ -196,6 +198,65 @@ describe('Landing', () => {
       screen.getByText(/birds\.example isn.t accepting new members right now/)
     ).toBeInTheDocument()
     expect(screen.getByText(/Want to join Bird Notes\?/)).toBeInTheDocument()
+  })
+
+  it.each([true, false])(
+    'signs in with a passkey on the sign-in page (sign-ups open: %s)',
+    (signupOpen) => {
+      renderLanding([], signupOpen)
+
+      expect(
+        screen.getByRole('link', { name: 'Sign in with a passkey' })
+      ).toHaveAttribute('href', '/auth/signin')
+      expect(screen.queryByText(/Continue with a passkey/)).toBeNull()
+    }
+  )
+
+  describe('the agreement line', () => {
+    const renderWith = (terms: boolean, privacy: boolean) =>
+      render(
+        <Landing
+          host="run.example"
+          heroLogoSrc="/logo.png"
+          feedLogoSrc="/logo-nav.png"
+          currentTime={1_700_000_000_000}
+          statuses={[]}
+          serviceName="Run Club"
+          hasFitness
+          agreement={{ terms, privacy }}
+        />
+      )
+
+    it.each([
+      [true, true, 'Terms and Privacy Policy.', ['Terms', 'Privacy Policy']],
+      [true, false, 'Terms.', ['Terms']],
+      [false, true, 'Privacy Policy.', ['Privacy Policy']]
+    ])(
+      'links what the domain has (terms: %s, privacy: %s)',
+      (terms, privacy, ending, names) => {
+        renderWith(terms, privacy)
+
+        const line = screen.getByText(/^By continuing you agree to the/)
+        expect(line).toHaveTextContent(
+          `By continuing you agree to the ${ending}`,
+          { normalizeWhitespace: true }
+        )
+        const hrefs: Record<string, string> = {
+          Terms: '/terms-of-service',
+          'Privacy Policy': '/privacy-policy'
+        }
+        expect(
+          within(line)
+            .getAllByRole('link')
+            .map((link) => [link.textContent, link.getAttribute('href')])
+        ).toEqual(names.map((name) => [name, hrefs[name]]))
+      }
+    )
+
+    it('is not there when the domain has neither', () => {
+      renderWith(false, false)
+      expect(screen.queryByText(/By continuing/)).toBeNull()
+    })
   })
 
   describe('on a domain that sells a plan', () => {
@@ -212,7 +273,9 @@ describe('Landing', () => {
             month: { amount: 300, currency: 'USD' },
             year: { amount: 3600, currency: 'USD' }
           }}
+          included={['Photos and videos up to 4 GB', 'Cancel any time']}
           paidDomain={{ description: 'A calm place for photos.' }}
+          hasFitness
           {...props}
         />
       )
@@ -220,8 +283,16 @@ describe('Landing', () => {
     it("names the price, and is nobody's own server", () => {
       renderPaid()
       expect(
-        screen.getByText('$3 a month or $36 a year. No ads, cancel any time.')
+        screen.getByText('$3 a month or $36 a year. No ads.')
       ).toBeInTheDocument()
+      const included = screen.getByRole('list', {
+        name: 'What your plan includes'
+      })
+      expect(
+        within(included)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent)
+      ).toEqual(['Photos and videos up to 4 GB', 'Cancel any time'])
       expect(screen.getByText('A calm place for photos.')).toBeInTheDocument()
       expect(screen.queryByText('Self-hosted')).toBeNull()
       expect(screen.queryByText(/a server you own/)).toBeNull()
@@ -235,6 +306,7 @@ describe('Landing', () => {
       expect(
         screen.getByText('Create an account or sign in to continue.')
       ).toBeInTheDocument()
+      expect(screen.queryByRole('list')).toBeNull()
     })
 
     it('says to come back tomorrow when today is full', () => {

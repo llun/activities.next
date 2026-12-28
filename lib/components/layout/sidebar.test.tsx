@@ -1434,6 +1434,39 @@ describe('Sidebar', () => {
   })
 })
 
+describe('Sidebar logo', () => {
+  const homeLinks = (domainName?: string | null) => {
+    render(
+      <NavPreferencesProvider>
+        <Sidebar domainName={domainName} />
+      </NavPreferencesProvider>
+    )
+    // The full sidebar's, then the rail's (jsdom hides neither).
+    return screen.getAllByRole('link', { name: / home$/, hidden: true })
+  }
+
+  it("shows the domain's own name, and names the rail's logo with it", () => {
+    const [full, rail] = homeLinks('Field Notes of a Very Long Winter')
+
+    expect(full).toHaveAccessibleName('Field Notes of a Very Long Winter home')
+    expect(full).toHaveClass('min-w-0')
+    // Cut short beside the New post keycap, which never shrinks.
+    expect(
+      within(full).getByText('Field Notes of a Very Long Winter')
+    ).toHaveClass('truncate')
+    expect(rail).toHaveAccessibleName('Field Notes of a Very Long Winter home')
+    expect(rail).toHaveTextContent('')
+  })
+
+  it('says Activities where nobody named the domain', () => {
+    const [full, rail] = homeLinks(null)
+
+    expect(full).toHaveTextContent('Activities')
+    expect(full).toHaveAccessibleName('Activities home')
+    expect(rail).toHaveAccessibleName('Activities home')
+  })
+})
+
 describe('Sidebar New post entry', () => {
   const renderWithNewPost = (variant?: 'drawer') => {
     mockPathname.mockReturnValue('/notifications')

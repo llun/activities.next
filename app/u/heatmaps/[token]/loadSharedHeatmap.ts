@@ -2,7 +2,10 @@ import { cache } from 'react'
 
 import { getBaseURL } from '@/lib/config'
 import { getDatabase } from '@/lib/database'
-import { getDomainDisplayName } from '@/lib/services/domains/domainDisplayName'
+import {
+  getDomainDisplayName,
+  getDomainOwnName
+} from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedSignUpDomain } from '@/lib/services/domains/visitedSignUpDomain'
 import { getSharedHeatmapPyramid } from '@/lib/services/fitness-files/heatmapTiles/sharedPyramid'
@@ -21,6 +24,8 @@ export interface SharedHeatmapPageData {
   view: SharedHeatmapView
   /** The visited domain's name, for the card's `og:site_name`. */
   siteName: string
+  /** Its own name, for the logo and the footer; null while it has none. */
+  domainName: string | null
   /**
    * The actor's own canonical origin, which the card builds its image URL
    * against. Resolved here because deriving it needs the heatmap row.
@@ -133,6 +138,7 @@ export const loadSharedHeatmap = cache(
     return {
       view,
       siteName: getDomainDisplayName(identity),
+      domainName: getDomainOwnName(identity),
       origin,
       signupOpen: signUpDomain.open
     }
