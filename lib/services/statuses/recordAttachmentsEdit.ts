@@ -9,7 +9,7 @@ import { toLoggableError } from '@/lib/utils/toLoggableError'
  * media, and a later `updatedAt`. Call it before queueing the Update. Those
  * writes leave `updatedAt` alone, and Mastodon ignores the media of an Update
  * whose `updated` is not newer than the version it has.
- * Only for a note whose Create went out, the same condition as the Update.
+ * Call it on the same condition as the Update.
  *
  * Never throws: the media is on the post already, and the caller still has its
  * Update to queue.
@@ -24,8 +24,6 @@ export const recordAttachmentsEdit = async ({
   database: Database
   statusId: string
   addedAttachmentIds: string[]
-  // Left out of the revision as well: it is as public as the post, and what a
-  // job removes is a route map that may show a route the owner has hidden.
   removedAttachmentIds?: string[]
   // The same on a retry of the job, so that it adds no second revision.
   editKey: string
@@ -49,9 +47,12 @@ export const recordAttachmentsEdit = async ({
           summary: status.summary ?? null,
           sensitive: status.sensitive ?? false,
           // Worked out from the current ones, not from a copy the job read
-          // earlier: another job may have changed the note in between.
+          // earlier: another job may have changed the note in between. No route
+          // map, not even the current one: the history is as public as the
+          // post, and the owner may hide that route later.
           attachments: status.attachments.filter(
-            ({ id }) =>
+            ({ id, isRouteMap }) =>
+              !isRouteMap &&
               !addedAttachmentIds.includes(id) &&
               !removedAttachmentIds.includes(id)
           ),

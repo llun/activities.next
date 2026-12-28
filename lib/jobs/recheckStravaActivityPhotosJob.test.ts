@@ -367,7 +367,8 @@ describe('recheckStravaActivityPhotosJob on a stored post', () => {
       statusId,
       mediaType: 'image/jpeg',
       url: 'https://llun.test/api/v1/files/medias/map.jpg',
-      name: 'Activity route map'
+      name: 'Activity route map',
+      isRouteMap: true
     })
     const file = await database.createFitnessFile({
       actorId: ACTOR1_ID,
@@ -425,9 +426,8 @@ describe('recheckStravaActivityPhotosJob on a stored post', () => {
     expect(history).toHaveLength(1)
     expect(history[0]).toMatchObject({
       text: 'Ride',
-      attachments: before.attachments.map(({ id }) =>
-        expect.objectContaining({ id })
-      ),
+      // The route map, the only earlier media, stays out of the history.
+      attachments: [],
       supersededAt: after.updatedAt
     })
 
@@ -483,8 +483,7 @@ describe('recheckStravaActivityPhotosJob on a stored post', () => {
     await runRecheck(statusId)
 
     const [revision] = await database.getStatusEditHistory({ statusId })
-    expect(revision.attachments?.map(({ name }) => name).sort()).toEqual([
-      'Activity route map',
+    expect(revision.attachments?.map(({ name }) => name)).toEqual([
       'Attached meanwhile'
     ])
   })

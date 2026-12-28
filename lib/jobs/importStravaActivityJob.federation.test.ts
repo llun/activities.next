@@ -406,14 +406,15 @@ describe('importStravaActivityJob federation', () => {
         batchId: getStravaActivityBatchId(stravaActivityId)
       })
       const statusId = file.statusId as string
+      const status = (await database.getStatus({
+        statusId,
+        withReplies: false
+      })) as StatusNote
       return {
-        status: (await database.getStatus({
-          statusId,
-          withReplies: false
-        })) as StatusNote,
+        status,
         // Only the media edits: writing the caption is an edit of its own.
         mediaEdits: (await database.getStatusEditHistory({ statusId })).filter(
-          (revision) => revision.attachments?.length
+          (revision) => revision.text === status.text
         )
       }
     }
@@ -430,11 +431,9 @@ describe('importStravaActivityJob federation', () => {
       expect(getUpdated(status) > hoisted.sendNoteSnapshots[0].updated).toBe(
         true
       )
-      // The version the Create carried: the route map alone.
+      // The Create carried the route map alone, which stays out of the history.
       expect(mediaEdits).toHaveLength(1)
-      expect(mediaEdits[0].attachments).toEqual([
-        expect.objectContaining({ isRouteMap: true })
-      ])
+      expect(mediaEdits[0].attachments).toEqual([])
 
       await importActivity('2010', 10, { publishSendNote: true })
 
@@ -456,7 +455,9 @@ describe('importStravaActivityJob federation', () => {
       expect(merged.status.id).toBe(first.status.id)
       expect(getUpdated(merged.status) > getUpdated(first.status)).toBe(true)
       expect(merged.mediaEdits).toHaveLength(2)
-      expect(merged.mediaEdits[1].attachments).toEqual(first.status.attachments)
+      expect(merged.mediaEdits[1].attachments).toEqual(
+        first.status.attachments.filter(({ isRouteMap }) => !isRouteMap)
+      )
     })
 
     it.each([
