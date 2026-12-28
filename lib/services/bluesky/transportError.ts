@@ -21,12 +21,16 @@ const isUnresolvedHostError = (error: unknown): boolean =>
 // session, and keeps it as `cause`.
 const MAX_CAUSES = 5
 
-const isUnreachableError = (error: unknown, depth = 0): boolean =>
-  isBlueskyTransportError(error) ||
-  isUnresolvedHostError(error) ||
-  (error instanceof Error &&
-    depth < MAX_CAUSES &&
-    isUnreachableError(error.cause, depth + 1))
+const isUnreachableError = (error: unknown, depth = 0): boolean => {
+  // An error of got itself (it has `options`) never comes from Bluesky, since
+  // safeRemoteFetch replaces those: it is a photo read from our own storage.
+  if (!(error instanceof Error) || 'options' in error) return false
+  return (
+    isBlueskyTransportError(error) ||
+    isUnresolvedHostError(error) ||
+    (depth < MAX_CAUSES && isUnreachableError(error.cause, depth + 1))
+  )
+}
 
 /**
  * The 502 a route answers when a Bluesky server could not be reached, or null

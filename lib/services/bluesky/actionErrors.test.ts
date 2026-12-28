@@ -13,6 +13,8 @@ import { isRetryableBlueskyWriteError } from './postRecord'
 
 const options = { lockPrefix: 'bluesky-like:', busy: 'Busy.' }
 
+const timeout = Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+
 describe('blueskyActionFailure', () => {
   it('maps the typed errors to route answers', () => {
     expect(
@@ -43,9 +45,6 @@ describe('blueskyActionFailure', () => {
       name: 'RemoteTransportError',
       code: 'ECONNRESET'
     })
-    const timeout = Object.assign(new Error('timed out'), {
-      name: 'TimeoutError'
-    })
     for (const error of [
       reset,
       timeout,
@@ -73,6 +72,12 @@ describe('blueskyActionFailure', () => {
   it('leaves other errors and other locks to the caller', () => {
     for (const error of [
       new Error('boom'),
+      // got's own timeout, as safeImageFetch throws it for a photo in our
+      // storage.
+      Object.assign(new Error('timed out', { cause: timeout }), {
+        name: 'TimeoutError',
+        options: {}
+      }),
       // The database's host, looked up by Node.
       Object.assign(new Error('getaddrinfo ENOTFOUND db'), {
         code: 'ENOTFOUND',
