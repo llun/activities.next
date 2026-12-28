@@ -2952,6 +2952,11 @@ false`), so users who never opted in are not advertised to remote servers
     Mastodon `locked`, the Person and the settings switch): profiles made
     before the flag was written have none, and they keep approving by hand.
     Never change that fallback, and never fill the flag in for an old profile.
+    A follow between two members goes the same way: `followActor` stores the
+    `Requested` row and posts the Follow, named after that row, to this
+    server's own inbox, and `createFollower` answers it there (accepts it, or
+    raises the `follow_request` notification). Any other Follow that meets a
+    `Requested` row is a retry and answers nothing.
     An account archive always says it (`exportedActorSettings` writes the
     unset flag as `true`), and the settings import reads an archive without it
     as `true`, so moving an old profile into a new one keeps its approval on.

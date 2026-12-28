@@ -9,6 +9,7 @@ import {
 import { notifyLocalFollow } from '@/lib/services/notifications/notifyLocalFollow'
 import { FollowStatus } from '@/lib/types/domain/follow'
 import { actorIdsMatch } from '@/lib/utils/activitypub'
+import { isLocalAccountActor } from '@/lib/utils/blueskyId'
 import { BLUESKY_BRIDGE_ACTOR_ID } from '@/lib/utils/blueskySharing'
 import { getHashFromString } from '@/lib/utils/getHashFromString'
 
@@ -114,10 +115,38 @@ export const createFollower = async ({
       targetActorId: targetActor.id.replace(/\/+$/, '')
     }))
 
+  const mustApprove =
+    mayNotActYet || (manuallyApprovesFollowers && !bridgeSharingEnabled)
+
   if (existingFollow) {
+    // A member of this server: `followActor` stored the row before it sent this
+    // Follow, which is named after it, so nobody has answered it yet. A row of
+    // anybody else is one this handler made, and the Follow a retry.
+    const isUnanswered =
+      existingFollow.status === FollowStatus.enum.Requested &&
+      isLocalAccountActor(followerActor) &&
+      followRequest.id ===
+        `https://${followerActor.domain}/${existingFollow.id}`
+
+    if (isUnanswered && mustApprove) {
+      const notified = await database.getNotificationFromFollowId({
+        followId: existingFollow.id
+      })
+      if (!notified) {
+        await notifyLocalFollow({
+          database,
+          targetActor,
+          followerActor,
+          followId: existingFollow.id,
+          type: 'follow_request'
+        })
+      }
+      return followRequest
+    }
     if (
-      bridgeSharingEnabled &&
-      existingFollow.status === FollowStatus.enum.Requested
+      isUnanswered ||
+      (bridgeSharingEnabled &&
+        existingFollow.status === FollowStatus.enum.Requested)
     ) {
       await database.updateFollowStatus({
         followId: existingFollow.id,
@@ -133,6 +162,7 @@ export const createFollower = async ({
     }
     if (
       bridgeSharingEnabled ||
+      isUnanswered ||
       (existingFollow.status === FollowStatus.enum.Accepted && !mayNotActYet)
     ) {
       await acceptFollow(targetActor, followerActor.inboxUrl, followRequest)
@@ -158,7 +188,7 @@ export const createFollower = async ({
   // A server may use the id again after an Undo or a Reject.
   const followId = sameActivity ? undefined : inboundFollowId
 
-  if (mayNotActYet || (manuallyApprovesFollowers && !bridgeSharingEnabled)) {
+  if (mustApprove) {
     // Create follow with Requested status, don't auto-accept
     const { follow, inserted } = await database.createFollowIfAbsent({
       id: followId,
