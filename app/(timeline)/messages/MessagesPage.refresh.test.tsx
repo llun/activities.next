@@ -1,0 +1,299 @@
+/**
+ * @vitest-environment jsdom
+ */
+import '@testing-library/jest-dom'
+import { act, fireEvent, screen, within } from '@testing-library/react'
+
+import { getConversationStatuses, markConversationRead } from '@/lib/client'
+import { resetConnectionForTesting } from '@/lib/client/connection'
+import { createDeferred } from '@/lib/testing/deferred'
+import type { Status } from '@/lib/types/domain/status'
+
+import {
+  conversation,
+  currentTime,
+  renderMessagesPage,
+  resetMessagesPageMocks,
+  status
+} from './MessagesPage.testUtils'
+import {
+  CONVERSATION_REFRESH_INTERVAL_MS,
+  CONVERSATION_REFRESH_TIMEOUT_MS
+} from './useOpenConversationRefresh'
+
+vi.mock('@/lib/client', () => ({
+  createDirectMessage: vi.fn(),
+  getConversationStatuses: vi.fn(),
+  getConversations: vi.fn(),
+  hideConversation: vi.fn(),
+  markConversationRead: vi.fn(),
+  searchAccounts: vi.fn()
+}))
+
+const ada = conversation({ id: 'first', participantName: 'Ada' })
+const bea = conversation({ id: 'second', participantName: 'Bea' })
+
+const fromAda = (id: string, text: string, minutes = 1): Status =>
+  ({
+    ...status(id, text),
+    actorId: 'https://example.com/users/ada',
+    actor: { username: 'ada', name: 'Ada' },
+    createdAt: currentTime + minutes * 60_000
+  }) as Status
+const page = (...statuses: Status[]) => ({ statuses, nextMaxStatusId: null })
+
+const load = vi.mocked(getConversationStatuses)
+const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+const setVisibility = (state: 'visible' | 'hidden') =>
+  act(async () => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: state
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+const announced = () =>
+  screen
+    .getAllByRole('status')
+    .map((node) => node.textContent)
+    .join('')
+
+describe('MessagesPage open conversation refresh', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetMessagesPageMocks()
+    load.mockReset()
+    load.mockResolvedValue(page(status('old', 'Old one')))
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState')
+    resetConnectionForTesting()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows, announces once and marks read a message that arrives', async () => {
+    renderMessagesPage([bea, ada], 'first')
+    await wait(0)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(markConversationRead).not.toHaveBeenCalled()
+
+    load.mockResolvedValue(page(fromAda('new', 'Hello'), status('old', 'Old')))
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(
+      within(screen.getByLabelText('Message thread')).getByText('Hello')
+    ).toBeInTheDocument()
+    expect(announced()).toBe('New message. Ada: Hello')
+    expect(markConversationRead).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'first'
+    })
+    // The row shows it too, and moves up as the server orders it.
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Hello')
+    expect(screen.queryByText('Unread')).toBeNull()
+
+    const line = screen.getByText('New message. Ada: Hello')
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    expect(load).toHaveBeenCalledTimes(3)
+    expect(screen.getByText('New message. Ada: Hello')).toBe(line)
+    expect(markConversationRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts several new messages and leaves out your own', async () => {
+    renderMessagesPage([ada])
+    await wait(0)
+    load.mockResolvedValue(
+      page(
+        fromAda('c', 'Third', 3),
+        status('mine', 'Mine'),
+        fromAda('a', 'First'),
+        status('old', 'Old')
+      )
+    )
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    expect(announced()).toBe('2 new messages. Latest, Ada: Third')
+  })
+
+  it('stops while the page is hidden and asks at once when it is back', async () => {
+    renderMessagesPage([ada])
+    await wait(0)
+    await setVisibility('hidden')
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS * 4)
+    expect(load).toHaveBeenCalledTimes(1)
+
+    await setVisibility('visible')
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops while offline and asks at once when the connection is back', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('offline'))
+    vi.stubGlobal('fetch', fetchMock)
+    renderMessagesPage([ada])
+    await wait(0)
+    await act(async () => {
+      window.dispatchEvent(new Event('offline'))
+    })
+    // The app's own health checks keep failing for a while.
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS + 1_000)
+    expect(load).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockResolvedValue({ ok: true })
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('never has two requests in flight and gives up on one that hangs', async () => {
+    renderMessagesPage([ada])
+    await wait(0)
+    load.mockReturnValue(createDeferred<ReturnType<typeof page>>().promise)
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(load).toHaveBeenCalledTimes(2)
+    const signal = load.mock.calls[1][0].signal
+    await wait(CONVERSATION_REFRESH_TIMEOUT_MS)
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('drops an answer for a conversation that is no longer open', async () => {
+    const late = createDeferred<ReturnType<typeof page>>()
+    renderMessagesPage([ada, bea])
+    await wait(0)
+    load.mockReturnValueOnce(late.promise)
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    load.mockResolvedValue(page(status('bea', 'From the other thread')))
+    fireEvent.click(screen.getByRole('button', { name: /Bea/ }))
+    await wait(0)
+
+    await act(async () => late.resolve(page(fromAda('new', 'For Ada only'))))
+
+    expect(screen.queryByText('For Ada only')).toBeNull()
+    expect(screen.getByText('From the other thread')).toBeInTheDocument()
+    expect(announced()).toBe('')
+    expect(markConversationRead).not.toHaveBeenCalled()
+  })
+
+  it('keeps the messages on screen, without an alert, when a refresh fails', async () => {
+    renderMessagesPage([ada])
+    await wait(0)
+    load.mockRejectedValue(new Error('boom'))
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Old one')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('never shows one thread under another when that one fails to load', async () => {
+    renderMessagesPage([ada, bea])
+    await wait(0)
+    load.mockRejectedValueOnce(new Error('boom'))
+    fireEvent.click(screen.getByRole('button', { name: /Bea/ }))
+    await wait(0)
+    expect(screen.queryByText('Old one')).toBeNull()
+
+    // The next refresh stands in for Retry, and nothing in it is "new".
+    load.mockResolvedValue(page(fromAda('x', 'There now')))
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+    expect(
+      within(screen.getByLabelText('Message thread')).getByText('There now')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(announced()).toBe('')
+  })
+
+  it('does not read messages nobody sees while a phone shows the list', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }))
+    )
+    renderMessagesPage([ada])
+    await wait(0)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Back to conversations' })
+    )
+    await wait(CONVERSATION_REFRESH_INTERVAL_MS * 2)
+    expect(load).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /Ada/ }))
+    await wait(0)
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  describe('scroll position', () => {
+    const arriveAt = async (scrollTop: number) => {
+      renderMessagesPage([ada])
+      const thread = screen.getByLabelText('Message thread')
+      Object.defineProperties(thread, {
+        scrollHeight: { configurable: true, value: 900 },
+        clientHeight: { configurable: true, value: 300 }
+      })
+      await wait(0)
+      thread.scrollTop = scrollTop
+      load.mockResolvedValue(page(fromAda('new', 'Hello'), status('old', 'O')))
+      await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+      expect(within(thread).getByText('Hello')).toBeInTheDocument()
+      return thread
+    }
+
+    it('stays for someone reading further up', async () => {
+      expect((await arriveAt(200)).scrollTop).toBe(200)
+    })
+
+    it('follows the new message at the bottom', async () => {
+      expect((await arriveAt(600)).scrollTop).toBe(900)
+    })
+
+    it('moves a page that scrolls by what the thread grew, only when its end is on screen', async () => {
+      const scroller = document.createElement('div')
+      Object.defineProperty(document, 'scrollingElement', {
+        configurable: true,
+        value: scroller
+      })
+      try {
+        renderMessagesPage([ada])
+        const thread = screen.getByLabelText('Message thread')
+        let bottom = 700
+        const rowHeight = 50
+        const initialRows = 1
+        thread.getBoundingClientRect = () =>
+          ({
+            bottom:
+              bottom +
+              (thread.querySelectorAll('.items-end').length - initialRows) *
+                rowHeight
+          }) as DOMRect
+        await wait(0)
+        scroller.scrollTop = 100
+
+        load.mockResolvedValue(page(fromAda('n1', 'One'), status('old', 'O')))
+        await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+        expect(scroller.scrollTop).toBe(100 + rowHeight)
+
+        bottom = 5_000
+        load.mockResolvedValue(
+          page(
+            fromAda('n2', 'Two', 2),
+            fromAda('n1', 'One'),
+            status('old', 'O')
+          )
+        )
+        await wait(CONVERSATION_REFRESH_INTERVAL_MS)
+        expect(scroller.scrollTop).toBe(100 + rowHeight)
+      } finally {
+        Reflect.deleteProperty(document, 'scrollingElement')
+      }
+    })
+  })
+})

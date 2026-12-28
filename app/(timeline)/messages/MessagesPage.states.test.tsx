@@ -56,6 +56,11 @@ describe('MessagesPage empty, loading and failed states', () => {
     it('is one empty state with one New message, which opens the composer', () => {
       renderMessagesPage([], null)
 
+      // Anyone can be written to: the server asks for no follow.
+      expect(screen.queryByText(/people you follow/)).toBeNull()
+      expect(
+        screen.getByText(/whether or not you follow them/)
+      ).toBeInTheDocument()
       // No two-pane frame, no list, no second or third New message.
       expect(screen.queryByLabelText('Conversation list')).toBeNull()
       expect(screen.queryByLabelText('Conversation thread')).toBeNull()

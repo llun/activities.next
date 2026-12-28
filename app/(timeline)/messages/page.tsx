@@ -68,6 +68,8 @@ const Page = async () => {
 
   return (
     <MessagesPage
+      // Another profile starts afresh, without this one's unsent text.
+      key={actor.id}
       host={host}
       conversations={conversationsWithAccounts}
       initialConversationId={initialConversation?.id ?? null}

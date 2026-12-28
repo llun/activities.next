@@ -69,12 +69,10 @@ describe('client conversations module', () => {
       )
     })
 
-    it('returns empty conversations when response is not ok', async () => {
+    it('rejects when the response is not ok, so a failure never reads as no conversations', async () => {
       fetchMock.mockResponseOnce('Server error', { status: 500 })
 
-      const result = await getConversations()
-
-      expect(result).toEqual({ conversations: [] })
+      await expect(getConversations()).rejects.toMatchObject({ status: 500 })
     })
 
     it('returns empty array when response json does not contain conversations property', async () => {
@@ -146,17 +144,24 @@ describe('client conversations module', () => {
       )
     })
 
-    it('returns empty statuses and null nextMaxStatusId on error response', async () => {
+    it('rejects on an error response, so a failure never reads as an empty thread', async () => {
       fetchMock.mockResponseOnce('Not found', { status: 404 })
 
-      const result = await getConversationStatuses({
-        conversationId: 'conv-404'
-      })
+      await expect(
+        getConversationStatuses({ conversationId: 'conv-404' })
+      ).rejects.toMatchObject({ status: 404 })
+    })
 
-      expect(result).toEqual({
-        statuses: [],
-        nextMaxStatusId: null
-      })
+    it('passes the abort signal on', async () => {
+      fetchMock.mockResponseOnce(JSON.stringify({}), { status: 200 })
+      const { signal } = new AbortController()
+
+      await getConversationStatuses({ conversationId: 'conv-123', signal })
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ signal })
+      )
     })
 
     it('handles missing fields in response payload gracefully', async () => {

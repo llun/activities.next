@@ -16,6 +16,7 @@ import {
   KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -29,10 +30,14 @@ import {
   markConversationRead,
   searchAccounts
 } from '@/lib/client'
-import type { DirectConversationView } from '@/lib/client'
+import type {
+  DirectConversationView,
+  GetConversationStatusesResult
+} from '@/lib/client'
 import { AccountHandle } from '@/lib/components/actors/AccountHandle'
 import { MediasModal } from '@/lib/components/medias-modal/medias-modal'
 import { PageHeader } from '@/lib/components/page-header'
+import { useIsDesktop } from '@/lib/components/photo-editor/useIsDesktop'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { Frame } from '@/lib/components/surface/Frame'
@@ -43,17 +48,22 @@ import { Button } from '@/lib/components/ui/button'
 import { ConfirmDialog } from '@/lib/components/ui/confirm-dialog'
 import { Input } from '@/lib/components/ui/input'
 import { Textarea } from '@/lib/components/ui/textarea'
+import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus'
+import { useIsTouchOnly } from '@/lib/hooks/useIsTouchOnly'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import type { Attachment } from '@/lib/types/domain/attachment'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 import { cn } from '@/lib/utils'
+import { isImeKeyDown } from '@/lib/utils/isImeKeyDown'
 import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 import { MessageBubble } from './MessageBubble'
 import { MessageThreadSkeleton } from './MessageThreadSkeleton'
 import { INITIAL_CONVERSATIONS_LIMIT } from './constants'
+import { getArrivedStatuses, mergeNewestPage } from './threadUpdate'
 import { useMessageTimeFormat } from './useMessageTimeFormat'
+import { useOpenConversationRefresh } from './useOpenConversationRefresh'
 
 interface MessagesPageProps {
   host: string
@@ -78,7 +88,17 @@ const LOAD_MORE_CONVERSATIONS_ERROR = 'Could not load more conversations'
 const MARK_READ_ERROR = 'Could not mark conversation as read'
 const SEARCH_ERROR = 'Could not search for account'
 const HIDE_ERROR = 'Could not hide conversation'
+const SENT_NOT_REFRESHED_ERROR =
+  'Message sent, but could not load your conversations'
 
+// The draft of a message to someone new, beside one draft per conversation id.
+const NEW_MESSAGE_DRAFT = 'new'
+// How far the end of the thread may be off screen and still count as read to
+// the end.
+const THREAD_END_SLACK_PX = 48
+const ANNOUNCED_TEXT_LENGTH = 200
+
+const THREAD_PAGE_LIMIT = 40
 const READ_RETRY_COOLDOWN_MS = 30_000
 const LOAD_MORE_CONVERSATIONS_LIMIT = 20
 const RECIPIENT_SEARCH_DEBOUNCE_MS = 300
@@ -100,14 +120,58 @@ const conversationTitle = (conversation: DirectConversationView) => {
   return conversation.accounts.map(accountLabel).join(', ')
 }
 
-const conversationSubtitle = (conversation: DirectConversationView) => {
+const messageText = (status: Status) =>
+  status.type === 'Note' || status.type === 'Poll'
+    ? htmlToPlainText(status.text) || 'Message'
+    : 'Message'
+
+const conversationSubtitle = (conversation: DirectConversationView) =>
+  messageText(conversation.lastStatus)
+
+// What a screen reader hears when messages arrive in the open conversation:
+// the newest one, with the count when there are more.
+const arrivalAnnouncement = (arrived: Status[]) => {
+  const [newest] = arrived
+  const name = newest.actor?.name || newest.actor?.username
+  const text = messageText(newest).slice(0, ANNOUNCED_TEXT_LENGTH)
+  const message = name ? `${name}: ${text}` : text
+  return arrived.length === 1
+    ? `New message. ${message}`
+    : `${arrived.length} new messages. Latest, ${message}`
+}
+
+// The conversation with what its thread now shows: the last message (the one a
+// reply answers) and, when someone else's message arrived, unread, which the
+// page then marks read as it does on opening.
+const withThread = (
+  conversation: DirectConversationView,
+  loaded: Status[],
+  { statuses }: GetConversationStatusesResult,
+  hasArrived: boolean
+): DirectConversationView => {
+  const newest = statuses[0]
+  if (!newest) return conversation
+  const isNewer = newest.createdAt > conversation.lastStatusCreatedAt
+  const isLastStatusDeleted =
+    loaded.some((status) => status.id === conversation.lastStatus.id) &&
+    !statuses.some((status) => status.id === conversation.lastStatus.id)
   if (
-    conversation.lastStatus.type === 'Note' ||
-    conversation.lastStatus.type === 'Poll'
+    !isNewer &&
+    !isLastStatusDeleted &&
+    newest.id !== conversation.lastStatus.id
   ) {
-    return htmlToPlainText(conversation.lastStatus.text) || 'Message'
+    return hasArrived ? { ...conversation, unread: true } : conversation
   }
-  return 'Message'
+  return {
+    ...conversation,
+    lastStatus: newest,
+    lastStatusId: newest.id,
+    lastStatusCreatedAt: newest.createdAt,
+    unread:
+      conversation.unread ||
+      hasArrived ||
+      (isNewer && newest.actorId !== conversation.actorId)
+  }
 }
 
 const conversationSubtitleCacheKey = (conversation: DirectConversationView) => {
@@ -167,9 +231,12 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   const [recipientSearchResults, setRecipientSearchResults] = useState<
     MastodonAccount[]
   >([])
-  const [message, setMessage] = useState('')
+  // Unsent text by conversation id, or NEW_MESSAGE_DRAFT, whose recipients are
+  // `selectedRecipients`. In memory only, so it goes when the page does.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [sendingDraftKeys, setSendingDraftKeys] = useState<string[]>([])
+  const [failedDraftKeys, setFailedDraftKeys] = useState<string[]>([])
   const [isResolvingRecipient, setResolvingRecipient] = useState(false)
-  const [isSending, setSending] = useState(false)
   const [isThreadLoading, setThreadLoading] = useState(false)
   const [isLoadingMoreStatuses, setLoadingMoreStatuses] = useState(false)
   const [isLoadingMoreConversations, setLoadingMoreConversations] =
@@ -190,11 +257,32 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     medias: Attachment[]
     initialSelection: number
   } | null>(null)
+  // Messages that arrived while the thread was open, for screen readers. The id
+  // keys the line, so two equal messages are both read out.
+  const [announcement, setAnnouncement] = useState<{
+    id: string
+    text: string
+  } | null>(null)
+  const isTouchOnly = useIsTouchOnly()
+  const isDesktop = useIsDesktop()
+  const isOnline = useConnectionStatus().state === 'online'
   const latestThreadRequestIdRef = useRef(0)
+  // The thread load or Load more in flight: a refresh waits for it.
+  const pendingThreadRequestIdRef = useRef<number | null>(null)
+  const latestConversationsRequestIdRef = useRef(0)
+  const sendingDraftKeysRef = useRef(new Set<string>())
+  const messageInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const refocusMessageInputRef = useRef(false)
+  // Where the end of the thread was on screen when an update that should stay
+  // pinned to it was applied.
+  const pinnedThreadEndRef = useRef<number | null>(null)
+  // The conversation whose messages the thread holds; null until they loaded.
+  const loadedConversationIdRef = useRef<string | null>(null)
   const selectedConversationIdRef = useRef(selectedConversationId)
   const threadContainerRef = useRef<HTMLDivElement | null>(null)
   const lastFailedReadAtRef = useRef(new Map<string, number>())
   const pendingReadConversationIdsRef = useRef(new Set<string>())
+  const readAgainConversationIdsRef = useRef(new Set<string>())
   const latestReadRequestIdRef = useRef(new Map<string, number>())
   const latestRecipientSearchRequestIdRef = useRef(0)
   const recipientSearchTimeoutRef = useRef<number | null>(null)
@@ -220,6 +308,21 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     () => [...threadStatuses].reverse(),
     [threadStatuses]
   )
+  // Read by requests that finish after a render they did not start from.
+  const latestRef = useRef({
+    threadStatuses,
+    nextMaxStatusId,
+    currentConversations,
+    showConversationListOnMobile
+  })
+  useLayoutEffect(() => {
+    latestRef.current = {
+      threadStatuses,
+      nextMaxStatusId,
+      currentConversations,
+      showConversationListOnMobile
+    }
+  })
   const conversationPreviewData = useMemo(() => {
     const previousCache = conversationPreviewCacheRef.current
     const nextCache = new Map<string, ConversationPreviewCacheEntry>()
@@ -245,6 +348,9 @@ export const MessagesPage: FC<MessagesPageProps> = ({
   const composerRecipients = selectedConversation
     ? selectedConversation.accounts
     : selectedRecipients
+  const draftKey = selectedConversation?.id ?? NEW_MESSAGE_DRAFT
+  const message = drafts[draftKey] ?? ''
+  const isSending = sendingDraftKeys.includes(draftKey)
   const headerAccount = composerRecipients[0] ?? null
   const headerTitle = selectedConversation
     ? conversationTitle(selectedConversation)
@@ -276,11 +382,23 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         abortRecipientSearch()
         latestRecipientSearchRequestIdRef.current += 1
         setResolvingRecipient(false)
-        setSelectedRecipients([])
         setRecipientSearchResults([])
         setRecipientQuery('')
       }
+      // Seen in the conversation being left; its text stays there.
+      const leftDraftKey = selectedConversationIdRef.current
+      setFailedDraftKeys((keys) =>
+        keys.filter((key) => key !== (leftDraftKey ?? NEW_MESSAGE_DRAFT))
+      )
       latestThreadRequestIdRef.current += 1
+      loadedConversationIdRef.current = null
+      pinnedThreadEndRef.current = null
+      // Never one person's messages under another's name, not even when the
+      // next thread fails to load.
+      setThreadStatuses([])
+      setNextMaxStatusId(null)
+      setThreadLoading(conversationId !== null)
+      setAnnouncement(null)
       selectedConversationIdRef.current = conversationId
       lastAutoScrolledStatusIdRef.current = null
       pendingOlderScrollAnchorRef.current = null
@@ -289,33 +407,120 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     [abortRecipientSearch, clearRecipientSearchTimeout]
   )
 
+  // Puts the newest page of a conversation on screen without moving the reader:
+  // the thread follows new messages only when its end is already on screen.
+  const applyNewestPage = useCallback(
+    (
+      conversationId: string,
+      page: GetConversationStatusesResult,
+      { stayAtEnd = false }: { stayAtEnd?: boolean } = {}
+    ) => {
+      const loaded = {
+        statuses: latestRef.current.threadStatuses,
+        nextMaxStatusId: latestRef.current.nextMaxStatusId
+      }
+      // A thread that had not loaded yet has no old messages to tell the new
+      // ones from.
+      const isUpdate = loadedConversationIdRef.current === conversationId
+      const arrived = isUpdate
+        ? getArrivedStatuses(loaded.statuses, page.statuses, currentActor.id)
+        : []
+      const next = isUpdate ? mergeNewestPage(loaded, page) : page
+      loadedConversationIdRef.current = conversationId
+
+      const threadContainer = threadContainerRef.current
+      if (isUpdate && threadContainer) {
+        const endOnScreen = threadContainer.getBoundingClientRect().bottom
+        const isAtEnd =
+          stayAtEnd ||
+          (threadContainer.scrollHeight -
+            threadContainer.scrollTop -
+            threadContainer.clientHeight <=
+            THREAD_END_SLACK_PX &&
+            endOnScreen <= window.innerHeight + THREAD_END_SLACK_PX)
+        if (isAtEnd) pinnedThreadEndRef.current = endOnScreen
+        else lastAutoScrolledStatusIdRef.current = next.statuses[0]?.id ?? null
+      }
+
+      setThreadStatuses(next.statuses)
+      setNextMaxStatusId(next.nextMaxStatusId)
+      setCurrentConversations((previousConversations) =>
+        previousConversations
+          .map((conversation) =>
+            conversation.id === conversationId
+              ? withThread(
+                  conversation,
+                  isUpdate ? loaded.statuses : [],
+                  page,
+                  arrived.length > 0
+                )
+              : conversation
+          )
+          .sort((a, b) => b.lastStatusCreatedAt - a.lastStatusCreatedAt)
+      )
+      if (arrived.length > 0) {
+        setAnnouncement({
+          id: arrived[0].id,
+          text: arrivalAnnouncement(arrived)
+        })
+        // An earlier read that failed left it unread: try again.
+        setReadRetryNonce((nonce) => nonce + 1)
+      }
+    },
+    [currentActor.id]
+  )
+
   const loadThread = useCallback(
     async (conversationId: string, options: { silent?: boolean } = {}) => {
       const requestId = latestThreadRequestIdRef.current + 1
       latestThreadRequestIdRef.current = requestId
+      pendingThreadRequestIdRef.current = requestId
       if (!options.silent) {
+        loadedConversationIdRef.current = null
         setThreadLoading(true)
       }
       setLoadingMoreStatuses(false)
       try {
         const result = await getConversationStatuses({
           conversationId,
-          limit: 40
+          limit: THREAD_PAGE_LIMIT
         })
         if (latestThreadRequestIdRef.current !== requestId) return
-        setThreadStatuses(result.statuses)
-        setNextMaxStatusId(result.nextMaxStatusId)
+        applyNewestPage(conversationId, result, { stayAtEnd: options.silent })
       } catch (_error) {
         if (latestThreadRequestIdRef.current === requestId) {
           setError(LOAD_THREAD_ERROR)
         }
       } finally {
+        if (pendingThreadRequestIdRef.current === requestId) {
+          pendingThreadRequestIdRef.current = null
+        }
         if (latestThreadRequestIdRef.current === requestId) {
           setThreadLoading(false)
         }
       }
     },
-    []
+    [applyNewestPage]
+  )
+
+  const refreshThread = useCallback(
+    async (conversationId: string, signal: AbortSignal) => {
+      // Checked by id, since choosing another conversation drops the request.
+      const requestId = latestThreadRequestIdRef.current
+      if (pendingThreadRequestIdRef.current === requestId) return
+      const result = await getConversationStatuses({
+        conversationId,
+        limit: THREAD_PAGE_LIMIT,
+        signal
+      })
+      // Dropped when the thread was changed, loaded or paged meanwhile.
+      if (signal.aborted || latestThreadRequestIdRef.current !== requestId) {
+        return
+      }
+      applyNewestPage(conversationId, result)
+      setError((current) => (current === LOAD_THREAD_ERROR ? null : current))
+    },
+    [applyNewestPage]
   )
 
   useEffect(() => {
@@ -344,14 +549,37 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     threadContainer.scrollTop = threadContainer.scrollHeight
   }, [displayStatuses.length, newestDisplayedStatusId])
 
+  // The page, not the thread, scrolls when the thread is as tall as its
+  // messages. Moving it by what the thread grew keeps the composer in place.
+  useLayoutEffect(() => {
+    const threadEnd = pinnedThreadEndRef.current
+    pinnedThreadEndRef.current = null
+    const threadContainer = threadContainerRef.current
+    const page = document.scrollingElement
+    if (threadEnd === null || !threadContainer || !page) return
+    page.scrollTop += threadContainer.getBoundingClientRect().bottom - threadEnd
+  }, [threadStatuses])
+
+  // The message box is a new element for each conversation; sending the first
+  // message of one must not take the keyboard away.
+  useLayoutEffect(() => {
+    if (!refocusMessageInputRef.current) return
+    refocusMessageInputRef.current = false
+    messageInputRef.current?.focus()
+  }, [draftKey])
+
   const handleMessageKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
       if (event.key !== 'Enter' || event.shiftKey) return
+      if (isImeKeyDown(event.nativeEvent)) return
+      // Return adds a line on a touch keyboard, which has no Shift+Enter.
+      // Ctrl or Cmd with it still sends, for a keyboard joined to a tablet.
+      if (isTouchOnly && !event.metaKey && !event.ctrlKey) return
 
       event.preventDefault()
       event.currentTarget.form?.requestSubmit()
     },
-    []
+    [isTouchOnly]
   )
 
   const loadMoreStatuses = useCallback(async () => {
@@ -360,6 +588,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     setError(null)
     const requestId = latestThreadRequestIdRef.current + 1
     latestThreadRequestIdRef.current = requestId
+    pendingThreadRequestIdRef.current = requestId
     const threadContainer = threadContainerRef.current
     pendingOlderScrollAnchorRef.current = threadContainer
       ? {
@@ -374,7 +603,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       const result = await getConversationStatuses({
         conversationId: selectedConversationId,
         maxStatusId: nextMaxStatusId,
-        limit: 40
+        limit: THREAD_PAGE_LIMIT
       })
       if (latestThreadRequestIdRef.current !== requestId) {
         if (pendingOlderScrollAnchorRef.current?.requestId === requestId) {
@@ -407,6 +636,9 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       ) {
         pendingOlderScrollAnchorRef.current = null
       }
+      if (pendingThreadRequestIdRef.current === requestId) {
+        pendingThreadRequestIdRef.current = null
+      }
       if (latestThreadRequestIdRef.current === requestId) {
         setLoadingMoreStatuses(false)
       }
@@ -433,9 +665,27 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     void loadThread(selectedConversationId)
   }, [loadThread, selectedConversationId])
 
+  // On a phone the thread is off screen while the conversation list shows, and
+  // a message nobody can see must not be marked read.
+  const isThreadOnScreen =
+    isDesktop ||
+    !showConversationListOnMobile ||
+    (currentConversations.length === 0 && !hasMoreConversations)
+  // After the effect that loads the thread, so its first run finds that load
+  // in flight and does not ask twice.
+  useOpenConversationRefresh({
+    conversationId:
+      isOnline && isThreadOnScreen && selectedConversation
+        ? selectedConversation.id
+        : null,
+    refresh: refreshThread
+  })
+
   useEffect(() => {
     if (!selectedConversationId || !selectedConversation?.unread) return
     if (pendingReadConversationIdsRef.current.has(selectedConversationId)) {
+      // A message arrived while the last read was being sent.
+      readAgainConversationIdsRef.current.add(selectedConversationId)
       return
     }
     const lastFailedAt =
@@ -482,6 +732,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         if (!isLatestRequest()) return
         if (markedRead) {
           lastFailedReadAtRef.current.delete(conversationId)
+          setError((current) => (current === MARK_READ_ERROR ? null : current))
           return
         }
         restoreUnreadState()
@@ -489,22 +740,36 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       .catch(restoreUnreadState)
       .finally(() => {
         pendingReadConversationIdsRef.current.delete(conversationId)
+        if (readAgainConversationIdsRef.current.delete(conversationId)) {
+          setReadRetryNonce((nonce) => nonce + 1)
+        }
       })
   }, [selectedConversation?.unread, selectedConversationId, readRetryNonce])
 
+  // Loads the newest conversations over the list. Older ones already loaded
+  // stay, and so does the open one: without it the composer under the reader's
+  // text would turn into a new message.
   const refreshConversations = useCallback(async () => {
+    const requestId = latestConversationsRequestIdRef.current + 1
+    latestConversationsRequestIdRef.current = requestId
     const result = await getConversations({
       limit: INITIAL_CONVERSATIONS_LIMIT + 1
     })
-    const nextConversations = result.conversations.slice(
-      0,
-      INITIAL_CONVERSATIONS_LIMIT
+    const newest = result.conversations.slice(0, INITIAL_CONVERSATIONS_LIMIT)
+    if (latestConversationsRequestIdRef.current !== requestId) return newest
+
+    const hasOlder = result.conversations.length > INITIAL_CONVERSATIONS_LIMIT
+    const newestIds = new Set(newest.map((conversation) => conversation.id))
+    const kept = latestRef.current.currentConversations.filter(
+      (conversation) =>
+        !newestIds.has(conversation.id) &&
+        (hasOlder || conversation.id === selectedConversationIdRef.current)
     )
-    setCurrentConversations(nextConversations)
+    setCurrentConversations([...newest, ...kept])
     setHasMoreConversations(
-      result.conversations.length > INITIAL_CONVERSATIONS_LIMIT
+      (hadMore) => hasOlder && (kept.length === 0 || hadMore)
     )
-    return nextConversations
+    return newest
   }, [])
 
   const loadMoreConversations = useCallback(async () => {
@@ -646,14 +911,10 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     setComposing(true)
     setShowConversationListOnMobile(false)
     selectConversation(null)
-    setThreadStatuses([])
-    setNextMaxStatusId(null)
-    setSelectedRecipients([])
     setRecipientSearchResults([])
     setRecipientQuery('')
     latestRecipientSearchRequestIdRef.current += 1
     setResolvingRecipient(false)
-    setMessage('')
     setError(null)
   }, [selectConversation])
 
@@ -679,64 +940,88 @@ export const MessagesPage: FC<MessagesPageProps> = ({
     [selectConversation]
   )
 
-  const sendMessage = useCallback(
-    async (event: FormEvent) => {
-      event.preventDefault()
-      setError(null)
+  // Everything after the request goes by the draft it was sent from: the reader
+  // may have another conversation open by then, whose text and place stay as
+  // they are.
+  const sendMessage = async (event: FormEvent) => {
+    event.preventDefault()
+    // Enter submits without the Send button, which is off in these two cases.
+    if (sendingDraftKeysRef.current.has(draftKey) || !message.trim()) return
+    setError(null)
 
-      if (composerRecipients.length === 0 && !selectedConversation) {
-        setError('Choose at least one recipient')
-        return
-      }
+    if (composerRecipients.length === 0 && !selectedConversation) {
+      setError('Choose at least one recipient')
+      return
+    }
 
-      setSending(true)
-      try {
-        const sentStatus = await createDirectMessage({
-          message,
-          recipients: composerRecipients,
-          replyStatus: selectedConversation?.lastStatus
-        })
-        setMessage('')
-        setSelectedRecipients([])
-        setRecipientSearchResults([])
-        setRecipientQuery('')
-        latestRecipientSearchRequestIdRef.current += 1
-        setResolvingRecipient(false)
-        const refreshedConversations = await refreshConversations()
-        const matchedConversation = sentStatus.uri
-          ? refreshedConversations.find(
-              (conversation) => conversation.lastStatus.id === sentStatus.uri
-            )
-          : undefined
-        const nextConversationId =
-          selectedConversation?.id ??
-          matchedConversation?.id ??
-          refreshedConversations[0]?.id ??
-          null
-        // When the conversation changes, selectConversation triggers the
-        // thread-loading effect; only reload explicitly when staying on the
-        // same conversation (a reply), where that effect does not re-run.
-        const isSameConversation =
-          selectedConversation?.id === nextConversationId
-        selectConversation(nextConversationId)
-        if (nextConversationId && isSameConversation) {
-          await loadThread(nextConversationId, { silent: true })
-        }
-      } catch (_error) {
-        setError('Could not send message')
-      } finally {
-        setSending(false)
+    sendingDraftKeysRef.current.add(draftKey)
+    setSendingDraftKeys((keys) => [...keys, draftKey])
+    setFailedDraftKeys((keys) => keys.filter((key) => key !== draftKey))
+    const finishSending = () => {
+      sendingDraftKeysRef.current.delete(draftKey)
+      setSendingDraftKeys((keys) => keys.filter((key) => key !== draftKey))
+    }
+    const clearDraft = () =>
+      setDrafts(({ [draftKey]: _sent, ...others }) => others)
+
+    let sentStatus: Awaited<ReturnType<typeof createDirectMessage>>
+    try {
+      sentStatus = await createDirectMessage({
+        message,
+        recipients: composerRecipients,
+        replyStatus: selectedConversation?.lastStatus
+      })
+    } catch (_error) {
+      setFailedDraftKeys((keys) => [...keys, draftKey])
+      finishSending()
+      return
+    }
+
+    if (selectedConversation) {
+      clearDraft()
+      finishSending()
+      // The thread load below reports its own failure and updates this row.
+      await refreshConversations().catch(() => undefined)
+      if (selectedConversationIdRef.current === selectedConversation.id) {
+        await loadThread(selectedConversation.id, { silent: true })
       }
-    },
-    [
-      composerRecipients,
-      loadThread,
-      message,
-      refreshConversations,
-      selectConversation,
-      selectedConversation
-    ]
-  )
+      return
+    }
+
+    let refreshedConversations: DirectConversationView[] = []
+    try {
+      refreshedConversations = await refreshConversations()
+    } catch (_error) {
+      setError(SENT_NOT_REFRESHED_ERROR)
+    }
+    const isStillOpen =
+      selectedConversationIdRef.current === null &&
+      !latestRef.current.showConversationListOnMobile
+    clearDraft()
+    finishSending()
+    setSelectedRecipients([])
+    // The conversation the message went to. Never merely the newest one: the
+    // next thing typed would go to someone else.
+    const recipientIds = new Set(
+      composerRecipients.map((recipient) => recipient.id)
+    )
+    const sentConversation =
+      refreshedConversations.find(
+        (conversation) =>
+          Boolean(sentStatus.uri) &&
+          conversation.lastStatus.id === sentStatus.uri
+      ) ??
+      refreshedConversations.find(
+        (conversation) =>
+          conversation.accounts.length === recipientIds.size &&
+          conversation.accounts.every((account) => recipientIds.has(account.id))
+      )
+    if (sentConversation && isStillOpen) {
+      refocusMessageInputRef.current =
+        document.activeElement === messageInputRef.current
+      selectConversation(sentConversation.id)
+    }
+  }
 
   // What Retry runs for the failures that can be tried again. A failure not
   // listed here (a message that did not send, an account that was not found)
@@ -756,6 +1041,11 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         return () => {
           setError(null)
           void loadMoreConversations()
+        }
+      case SENT_NOT_REFRESHED_ERROR:
+        return () => {
+          setError(null)
+          refreshConversations().catch(() => setError(SENT_NOT_REFRESHED_ERROR))
         }
       case MARK_READ_ERROR:
         // Choosing the open conversation again lifts the read cooldown and
@@ -791,6 +1081,22 @@ export const MessagesPage: FC<MessagesPageProps> = ({
       ) ?? null)
     : null
 
+  // A message that did not send is named by who it was for, wherever the reader
+  // is now; in its own conversation the text beside it says the rest.
+  const failedDraftKey = failedDraftKeys.includes(draftKey)
+    ? draftKey
+    : failedDraftKeys[0]
+  const failedConversation = currentConversations.find(
+    (conversation) => conversation.id === failedDraftKey
+  )
+  const failedElsewhereTitle = failedConversation
+    ? `Your message to ${conversationTitle(failedConversation)} was not sent. The text is still there.`
+    : 'Your new message was not sent. The text is still there, under New.'
+  const failedSendTitle =
+    failedDraftKey === draftKey
+      ? 'Could not send message'
+      : failedElsewhereTitle
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 md:gap-6">
       <PageHeader
@@ -798,7 +1104,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
         // row, which continues it; cancel it below `md`.
         className="max-md:-mt-5"
         title="Messages"
-        description="Direct conversations with people you follow."
+        description="Direct conversations with people here and on other servers."
         actions={
           isEmptyInbox ? undefined : (
             <Button variant="outline" size="sm" onClick={startNewConversation}>
@@ -820,7 +1126,8 @@ export const MessagesPage: FC<MessagesPageProps> = ({
             </Button>
           }
         >
-          Conversations with people you follow show up here.
+          Your conversations show up here. You can write to people on this
+          server and on others, whether or not you follow them.
         </EmptyState>
       ) : (
         <section
@@ -917,6 +1224,11 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                       })}
                     </ul>
                   ) : null}
+                  {failedDraftKey && showConversationListOnMobile && (
+                    <div className="border-t p-3 md:hidden">
+                      <Alert title={failedElsewhereTitle} />
+                    </div>
+                  )}
                   {error === LOAD_MORE_CONVERSATIONS_ERROR && (
                     <div className="border-t p-3">
                       <Alert title={error} onRetry={retryError()} />
@@ -1014,6 +1326,7 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                           <button
                             type="button"
                             onClick={() => removeRecipient(account.id)}
+                            disabled={isSending}
                             aria-label={`Remove ${accountLabel(account)}`}
                             className="text-muted-foreground hover:text-foreground"
                           >
@@ -1039,11 +1352,13 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                         }
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
+                            if (isImeKeyDown(event.nativeEvent)) return
                             event.preventDefault()
                             void searchForRecipients()
                           }
                         }}
                         id="message-recipient"
+                        disabled={isSending}
                         name="recipient"
                         autoComplete="off"
                         placeholder="Search name or @user@example.com"
@@ -1090,6 +1405,12 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                   ) : null}
                 </div>
               )}
+
+              <p role="status" aria-live="polite" className="sr-only">
+                {announcement && (
+                  <span key={announcement.id}>{announcement.text}</span>
+                )}
+              </p>
 
               <div
                 ref={threadContainerRef}
@@ -1160,9 +1481,21 @@ export const MessagesPage: FC<MessagesPageProps> = ({
               >
                 <div className="flex items-end gap-2">
                   <Textarea
+                    // Its own element, so undo and a half-typed word stay with
+                    // the conversation they were typed in.
+                    key={draftKey}
+                    ref={messageInputRef}
                     value={message}
-                    onChange={(event) => setMessage(event.target.value)}
+                    onChange={(event) => {
+                      const text = event.target.value
+                      setDrafts((previous) => ({
+                        ...previous,
+                        [draftKey]: text
+                      }))
+                    }}
                     onKeyDown={handleMessageKeyDown}
+                    readOnly={isSending}
+                    enterKeyHint={isTouchOnly ? 'enter' : 'send'}
                     name="message"
                     aria-label="Message text"
                     autoComplete="off"
@@ -1193,9 +1526,11 @@ export const MessagesPage: FC<MessagesPageProps> = ({
                     <span>Send</span>
                   </Button>
                 </div>
-                {error && error !== LOAD_MORE_CONVERSATIONS_ERROR && (
+                {error && error !== LOAD_MORE_CONVERSATIONS_ERROR ? (
                   <Alert title={error} onRetry={retryError()} />
-                )}
+                ) : failedDraftKey ? (
+                  <Alert title={failedSendTitle} />
+                ) : null}
               </form>
             </div>
           </Frame>

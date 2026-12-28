@@ -2,6 +2,8 @@ import type { DirectConversation } from '@/lib/types/database/operations'
 import type { Status } from '@/lib/types/domain/status'
 import type { Account as MastodonAccount } from '@/lib/types/mastodon/account'
 
+import { throwApiError } from './http'
+
 export type DirectConversationView = DirectConversation & {
   accounts: MastodonAccount[]
 }
@@ -31,7 +33,9 @@ export const getConversations = async ({
     method: 'GET',
     headers: { Accept: 'application/json' }
   })
-  if (!response.ok) return { conversations: [] }
+  if (!response.ok) {
+    return throwApiError(response, 'Failed to load conversations')
+  }
 
   const data = (await response.json()) as Partial<GetConversationsResult>
   return { conversations: data.conversations ?? [] }
@@ -42,6 +46,7 @@ export interface GetConversationStatusesParams {
   maxStatusId?: string
   minStatusId?: string
   limit?: number
+  signal?: AbortSignal
 }
 
 export interface GetConversationStatusesResult {
@@ -53,7 +58,8 @@ export const getConversationStatuses = async ({
   conversationId,
   maxStatusId,
   minStatusId,
-  limit
+  limit,
+  signal
 }: GetConversationStatusesParams): Promise<GetConversationStatusesResult> => {
   const url = new URL(
     `${window.origin}/api/v1/conversations/${conversationId}/statuses`
@@ -65,11 +71,10 @@ export const getConversationStatuses = async ({
 
   const response = await fetch(url.toString(), {
     method: 'GET',
-    headers: { Accept: 'application/json' }
+    headers: { Accept: 'application/json' },
+    signal
   })
-  if (!response.ok) {
-    return { statuses: [], nextMaxStatusId: null }
-  }
+  if (!response.ok) return throwApiError(response, 'Failed to load messages')
 
   const data = (await response.json()) as Partial<GetConversationStatusesResult>
   return {
