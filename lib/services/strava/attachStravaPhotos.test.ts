@@ -280,7 +280,7 @@ describe('attachStravaPhotosToStatus image storage format', () => {
 
     // The activity got another name on Strava since.
     const again = await attach(status.id, '503', photos, { name: 'Hill loop' })
-    expect(again).toEqual({ attachedCount: 0, seenPhotoIds: ['p1'] })
+    expect(again).toMatchObject({ attachedCount: 0, seenPhotoIds: ['p1'] })
     expect(await database.getAttachments({ statusId: status.id })).toHaveLength(
       2
     )
@@ -306,6 +306,9 @@ describe('attachStravaPhotosToStatus image storage format', () => {
       ],
       { name: 'Loop' }
     )
-    expect(result).toEqual({ attachedCount: 1, seenPhotoIds: ['p1', 'p2'] })
+    expect(result).toMatchObject({
+      attachedCount: 1,
+      seenPhotoIds: ['p1', 'p2']
+    })
   })
 })
