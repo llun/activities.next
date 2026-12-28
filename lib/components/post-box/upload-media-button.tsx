@@ -1,5 +1,5 @@
 import { ImagePlus } from 'lucide-react'
-import { FC, SyntheticEvent, useRef } from 'react'
+import { FC, Ref, SyntheticEvent, useImperativeHandle, useRef } from 'react'
 
 import { useInstanceLimits } from '@/lib/components/instance-limits'
 import { Button } from '@/lib/components/ui/button'
@@ -12,7 +12,16 @@ import { formatFileSize } from '@/lib/utils/formatFileSize'
 
 import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
 
+export interface UploadMediaButtonHandle {
+  /**
+   * Adds files as if they were picked with the button: what pasting and
+   * dropping call, so every check and message is the button's own.
+   */
+  addFiles: (files: File[]) => void
+}
+
 interface Props {
+  ref?: Ref<UploadMediaButtonHandle>
   isMediaUploadEnabled?: boolean
   /** Disables picking, e.g. while the post is submitting. */
   disabled?: boolean
@@ -44,6 +53,7 @@ interface Props {
 }
 
 export const UploadMediaButton: FC<Props> = ({
+  ref,
   isMediaUploadEnabled,
   disabled = false,
   disabledReason,
@@ -64,14 +74,10 @@ export const UploadMediaButton: FC<Props> = ({
     if (!input || disabled) return
     input.click()
   }
-  const onSelectFile = async (
-    event: SyntheticEvent<HTMLInputElement, Event>
-  ) => {
-    // Copy the (live) FileList first, then clear the input so picking the same
-    // file again still fires `change` — including after an early return below.
-    const input = event.currentTarget
-    const pickedFiles = input.files ? Array.from(input.files) : []
-    input.value = ''
+  const isDisabled = disabled || Boolean(disabledReason)
+  const addFiles = async (pickedFiles: File[]) => {
+    // No button, nothing to add files with.
+    if (!isMediaUploadEnabled || isDisabled) return
     const notImageNames = imagesOnly
       ? pickedFiles
           .filter((file) => !file.type.toLowerCase().startsWith('image/'))
@@ -83,7 +89,6 @@ export const UploadMediaButton: FC<Props> = ({
         )
       : pickedFiles
 
-    if (disabled) return
     if (!pickedFiles.length) return
 
     onUploadStart()
@@ -101,7 +106,13 @@ export const UploadMediaButton: FC<Props> = ({
     // constant, so raising the admin setting raises the picker with it. The
     // composer lowers it by one while a workout file is attached.
     const availableSlots = attachmentCap - attachments.length
-    if (availableSlots <= 0) return
+    if (availableSlots <= 0) {
+      // Only a paste or a drop gets here: the button is disabled by now.
+      onFilesRejected?.(
+        `No room for more media (${attachments.length}/${attachmentCap})`
+      )
+      return
+    }
 
     const filteredFiles = selectedFiles.filter((file) => {
       return !attachments.some(
@@ -145,11 +156,23 @@ export const UploadMediaButton: FC<Props> = ({
     })
   }
 
+  const onSelectFile = (event: SyntheticEvent<HTMLInputElement, Event>) => {
+    // Copy the (live) FileList first, then clear the input so picking the same
+    // file again still fires `change`, whatever becomes of this pick.
+    const input = event.currentTarget
+    const pickedFiles = input.files ? Array.from(input.files) : []
+    input.value = ''
+    void addFiles(pickedFiles)
+  }
+
+  useImperativeHandle(ref, () => ({
+    addFiles: (files) => void addFiles(files)
+  }))
+
   if (!isMediaUploadEnabled) {
     return null
   }
 
-  const isDisabled = disabled || Boolean(disabledReason)
   const label = disabledReason
     ? `Add media (${disabledReason})`
     : `Add media (${attachments.length}/${attachmentCap})`

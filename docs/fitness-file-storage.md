@@ -488,7 +488,7 @@ On both paths a recording with the same start and duration (within a second) and
 
 ## User-Facing Features
 
-- **Fitness file** item in the post box's **Post options** menu (new posts only; hidden when replying or editing). It opens the file picker of a hidden `.fit`/`.gpx`/`.tcx` input (`FitnessFileInput`), which keeps the extension check and its error message
+- **Fitness file** item in the post box's **Post options** menu (new posts only; hidden when replying or editing). It opens the file picker of a hidden `.fit`/`.gpx`/`.tcx` input (`FitnessFileInput`), which keeps the extension check and its error message. A workout file dropped on or pasted into a new post goes in the same way
 - Fitness activity status detail (see **The activity page** below); for an activity with several recordings, a picker in the "Recorded with" line, the owner's download button and "Make primary" (see **Several recordings of one activity**), the owner's Compare (see [Comparing recordings](#comparing-recordings)), and the owner's "Add recording" (see **Adding a recording to a post**)
 - Settings pages for storage usage, file management, default visibility, Strava, training zones (`/fitness/zones`), privacy locations, the ride caption averages switch, and route map regeneration
 - Fitness overview with a viewer-local training calendar, date range picker and per-day activity details, and the route heatmap view

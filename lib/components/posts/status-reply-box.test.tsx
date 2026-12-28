@@ -352,7 +352,7 @@ describe('StatusReplyBox', () => {
         screen.getByRole('button', { name: /Add media \(1\// })
       ).toBeInTheDocument()
     )
-    // Each tile is a button that removes its photo, so it works from the
+    // Each tile has a button that removes its photo, so it works from the
     // keyboard too.
     const tile = screen.getByRole('button', { name: 'Remove photo 1' })
     expect(tile).toBeEnabled()
@@ -361,7 +361,8 @@ describe('StatusReplyBox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
     await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
 
-    // The tile is re-keyed once its upload resolves, so look it up again.
+    // Neither the tile nor its Remove button does anything now.
+    expect(tile).toBeDisabled()
     const lockedTile = document.querySelector<HTMLElement>(
       'button.aspect-square'
     )!
@@ -370,6 +371,7 @@ describe('StatusReplyBox', () => {
     expect(lockedTile).not.toHaveClass('cursor-pointer')
     // Removing a tile would change the payload, so a click does nothing.
     fireEvent.click(lockedTile)
+    fireEvent.click(tile)
     expect(document.querySelectorAll('button.aspect-square')).toHaveLength(1)
     for (const name of ['All (2)', 'Author first', 'Author only']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()

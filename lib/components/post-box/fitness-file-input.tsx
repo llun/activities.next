@@ -2,6 +2,11 @@ import { FC, Ref, SyntheticEvent, useImperativeHandle, useRef } from 'react'
 
 import { ACCEPTED_FITNESS_FILE_EXTENSIONS } from '@/lib/services/fitness-files/constants'
 
+export const isFitnessFile = (file: File) =>
+  ACCEPTED_FITNESS_FILE_EXTENSIONS.some((extension) =>
+    file.name.toLowerCase().endsWith(extension)
+  )
+
 export interface FitnessFileInputHandle {
   /** Opens the browser's file picker, as if the hidden input was clicked. */
   open: () => void
@@ -37,12 +42,8 @@ export const FitnessFileInput: FC<Props> = ({
     if (!event.currentTarget.files.length) return
 
     const file = event.currentTarget.files[0]
-    const extension = file.name.toLowerCase().split('.').pop()
 
-    if (
-      !extension ||
-      !ACCEPTED_FITNESS_FILE_EXTENSIONS.includes(`.${extension}`)
-    ) {
+    if (!isFitnessFile(file)) {
       onError(
         `Invalid file type. Please upload ${ACCEPTED_FITNESS_FILE_EXTENSIONS.join(', ')} files only.`
       )

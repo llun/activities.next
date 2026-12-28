@@ -64,6 +64,7 @@ import type {
   MediaDetailsDialogItem,
   MediaDetailsSavedItem
 } from '@/lib/components/media-details/media-details-dialog'
+import { LazyMentionSuggestions } from '@/lib/components/mention-suggestions/LazyMentionSuggestions'
 import { ContentWarning } from '@/lib/components/posts/content-warning'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
 import { withRefreshedStatusBody } from '@/lib/components/posts/statusArray'
@@ -160,7 +161,11 @@ import {
   isWithinLengthLimit
 } from './composerValidation'
 import { EmojiPickerButton } from './emoji-picker-button'
-import { FitnessFileInput, FitnessFileInputHandle } from './fitness-file-input'
+import {
+  FitnessFileInput,
+  FitnessFileInputHandle,
+  isFitnessFile
+} from './fitness-file-input'
 import { PollChoices } from './poll-choices'
 import { PostOptionsMenu } from './post-options-menu'
 import { prepareComposerMediaFiles } from './prepareComposerMediaFiles'
@@ -196,7 +201,10 @@ import {
   updateAttachment
 } from './reducers'
 import { ReplyPreview } from './reply-preview'
-import { UploadMediaButton } from './upload-media-button'
+import {
+  UploadMediaButton,
+  type UploadMediaButtonHandle
+} from './upload-media-button'
 import {
   DRAFT_CONFLICT_SEND_NOTICE,
   DRAFT_NOT_SAVED_SEND_NOTICE,
@@ -206,6 +214,7 @@ import {
   toDraftAttachment,
   useComposerDraft
 } from './useComposerDraft'
+import { ComposerDropOverlay, useComposerFiles } from './useComposerFiles'
 import { VisibilitySelector } from './visibility-selector'
 
 // Only shown once a media's details are opened, so keep it (and its gallery
@@ -2401,6 +2410,34 @@ export const PostBox: FC<Props> = ({
     )
   }
 
+  // Pasted and dropped files go in through the same two entries as picked ones:
+  // the media button and the Fitness file item, each only where it is offered.
+  const uploadMediaRef = useRef<UploadMediaButtonHandle>(null)
+  const isLocked = isPosting || draftLocked
+  const mediaCap = isBlueskyOnly
+    ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
+    : getMediaAttachmentCap(
+        maxMediaAttachments,
+        Boolean(postExtension.fitnessFile)
+      )
+  const takesFitnessFile = !replyStatus && !editStatus
+  const addFiles = (files: File[]) => {
+    if (isLocked) return
+    const workout = takesFitnessFile ? files.find(isFitnessFile) : undefined
+    if (workout) onFitnessFileSelected(workout)
+    const media = files.filter((file) => file !== workout)
+    if (media.length > 0) uploadMediaRef.current?.addFiles(media)
+  }
+  const { isDragging, fileHandlers } = useComposerFiles({
+    enabled:
+      !isLocked &&
+      (takesFitnessFile ||
+        (Boolean(isMediaUploadEnabled) &&
+          !isBlueskyOwnEdit &&
+          postExtension.attachments.length < mediaCap)),
+    onFiles: addFiles
+  })
+
   // Hands the composer's workout file to the batch importer. The file is staged
   // in the share database, which `/fitness/files` reads and deletes.
   const onBatchImportFitnessFile = async () => {
@@ -2954,11 +2991,21 @@ export const PostBox: FC<Props> = ({
     <>
       <form
         ref={formRef}
+        className="relative"
         onSubmit={onSubmit}
         onInput={composerDraft.schedule}
         // Likewise for poll choices; after the choice took the new text.
         onChange={followAudience}
+        {...fileHandlers}
       >
+        <ComposerDropOverlay
+          show={isDragging}
+          label={
+            isMediaUploadEnabled
+              ? 'Drop to add to your post'
+              : 'Drop a workout file to add it'
+          }
+        />
         <div className="flex items-start gap-3 mb-3">
           <Avatar className="size-12">
             <AvatarImage
@@ -3018,6 +3065,10 @@ export const PostBox: FC<Props> = ({
                   placeholder="What is on your mind?"
                   value={text}
                   readOnly={draftLocked}
+                />
+                <LazyMentionSuggestions
+                  textareaRef={postBoxRef}
+                  authorDomain={profile.domain}
                 />
               </div>
             </div>
@@ -3088,19 +3139,13 @@ export const PostBox: FC<Props> = ({
           <div className="flex min-w-0 items-center gap-1">
             {isBlueskyOwnEdit ? null : (
               <UploadMediaButton
+                ref={uploadMediaRef}
                 isMediaUploadEnabled={isMediaUploadEnabled}
                 attachments={postExtension.attachments}
                 fileNames={fileNames}
-                disabled={isPosting || draftLocked}
+                disabled={isLocked}
                 imagesOnly={isBlueskyOnly}
-                maxAttachments={
-                  isBlueskyOnly
-                    ? Math.min(maxMediaAttachments, BLUESKY_MAX_POST_IMAGES)
-                    : getMediaAttachmentCap(
-                        maxMediaAttachments,
-                        Boolean(postExtension.fitnessFile)
-                      )
-                }
+                maxAttachments={mediaCap}
                 onAddAttachment={addAttachmentToComposer}
                 onDuplicateError={() =>
                   setWarningMsg('Some files are already selected')
@@ -3157,7 +3202,7 @@ export const PostBox: FC<Props> = ({
                 }
               />
             ) : null}
-            {!replyStatus && !editStatus ? (
+            {takesFitnessFile ? (
               <FitnessFileInput
                 ref={fitnessFileInputRef}
                 onFileSelected={onFitnessFileSelected}
