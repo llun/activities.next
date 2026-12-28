@@ -53,7 +53,10 @@ import {
   updateStatusInteractionPolicy,
   updateStatusVisibility
 } from '@/lib/client'
-import { updateListPlaces } from '@/lib/client/listPlaceChanges'
+import {
+  forgetListPlaces,
+  updateListPlaces
+} from '@/lib/client/listPlaceChanges'
 import {
   loadLinkedBlueskyAccount,
   useLinkedBlueskyAccount
@@ -577,6 +580,7 @@ export const PostMenu: FC<Props> = ({
       setActionError("Couldn't change post visibility. Please try again.")
       return
     }
+    forgetListPlaces()
     if (previous === 'public' && next !== 'public') {
       setCrosspost(null)
       setCrosspostRetryError(null)
@@ -616,7 +620,9 @@ export const PostMenu: FC<Props> = ({
       setActionError(
         "Couldn't change who can quote this post. Please try again."
       )
+      return
     }
+    forgetListPlaces()
   }
 
   // Whether the post ended up in `folderId`. A failure shows the menu's own

@@ -45,6 +45,8 @@ interface Props {
   network?: ProfileNetwork
   /** The signed-in profile's id, when there is one. */
   viewerId?: string
+  /** `getListPlaceGeneration()` from when the page opened. */
+  placeGeneration?: number
 }
 
 export const ActorMediaGallery: FC<Props> = ({
@@ -55,7 +57,8 @@ export const ActorMediaGallery: FC<Props> = ({
   isMediaOnly = false,
   className,
   network,
-  viewerId
+  viewerId,
+  placeGeneration
 }) => {
   const isMediaGrid = isPixelfed || isMediaOnly
   const moderationContext = usePostModerationContext()
@@ -80,6 +83,7 @@ export const ActorMediaGallery: FC<Props> = ({
   )
   useKeepListPlace({
     ...place,
+    generation: placeGeneration,
     getContent: () => ({ feeds: {}, attachments, state: { hasMore } })
   })
   // What came back already starts from the page's own first attachments.

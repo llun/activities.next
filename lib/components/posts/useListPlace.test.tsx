@@ -206,6 +206,33 @@ describe('useListPlace', () => {
     expect(window.scrollY).toBe(50)
   })
 
+  it('does not keep posts from before the lists were forgotten', () => {
+    const { unmount, rerender } = render(<List statuses={loaded} />)
+    act(() => forgetListPlaces())
+    // More posts on screen do not make the first ones new.
+    rerender(<List statuses={[...loaded]} />)
+    leaveByLink(unmount)
+    goBack()
+    const back = render(<List statuses={fresh} />)
+    expect(getRowTexts()).toEqual(['fresh'])
+
+    // Read again since, the list is kept again.
+    leaveByLink(back.unmount)
+    goBack()
+    render(<List statuses={loaded} />)
+    expect(getRowTexts()).toEqual(['fresh'])
+  })
+
+  it('keeps what the list was narrowed to after they were forgotten', () => {
+    const { unmount, rerender } = render(<List statuses={loaded} />)
+    act(() => forgetListPlaces())
+    rerender(<List statuses={loaded} listKey="other" />)
+    leaveByLink(unmount)
+    goBack()
+    render(<List statuses={fresh} listKey="other" />)
+    expect(getRowTexts()).toEqual(['a', 'b', 'c'])
+  })
+
   it('opens afresh in a browser without the Navigation API', () => {
     uninstallFakeNavigation()
     const { unmount } = render(<List statuses={loaded} />)

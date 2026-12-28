@@ -8,8 +8,11 @@ import {
 
 import {
   block,
+  follow,
   mute,
+  switchActor,
   unblock,
+  unfollow,
   unmute,
   updateFollowPreferences
 } from './accounts'
@@ -56,6 +59,9 @@ describe('lists kept for Back', () => {
     ['an unblock', () => unblock({ targetActorId })],
     ['a mute', () => mute({ targetActorId })],
     ['an unmute', () => unmute({ targetActorId })],
+    ['a follow', () => follow({ targetActorId })],
+    ['an unfollow', () => unfollow({ targetActorId })],
+    ['a profile switch', () => switchActor({ actorId: targetActorId })],
     [
       'hiding reposts',
       () => updateFollowPreferences({ targetActorId, reblogs: false })

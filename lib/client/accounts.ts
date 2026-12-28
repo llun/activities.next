@@ -144,6 +144,7 @@ export const follow = async ({ targetActorId }: FollowParams) => {
   if (response.status !== 200) {
     await throwApiError(response, 'Could not follow this account.')
   }
+  forgetListPlaces()
   return true
 }
 
@@ -197,6 +198,7 @@ export const unfollow = async ({ targetActorId }: FollowParams) => {
   if (response.status !== 200) {
     await throwApiError(response, 'Could not unfollow this account.')
   }
+  forgetListPlaces()
   return true
 }
 
@@ -244,6 +246,8 @@ export const switchActor = async ({ actorId }: SwitchActorParams) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ actorId })
   })
+  // Not every switch loads a new document (`/auth/select-actor`).
+  if (response.ok) forgetListPlaces()
   return response.ok
 }
 

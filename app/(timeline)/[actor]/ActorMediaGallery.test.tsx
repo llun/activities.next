@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { getActorMedia } from '@/lib/client'
 import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
+import { getListPlaceGeneration } from '@/lib/components/posts/listPlaces'
 import {
   PostModerationContext,
   type PostModerationContextValue
@@ -613,6 +614,32 @@ describe('ActorMediaGallery', () => {
     expect(
       screen.queryByRole('button', { name: 'Load more' })
     ).not.toBeInTheDocument()
+    uninstallFakeNavigation()
+  })
+
+  it('does not keep media its page read before the lists were forgotten', () => {
+    window.scrollTo = vi.fn()
+    const navigation = installFakeNavigation('/@llun')
+    const placeGeneration = getListPlaceGeneration()
+    // Unfollowed from the profile, before the Media tab was opened.
+    forgetListPlaces()
+    const gallery = (id: string) =>
+      render(
+        <ActorMediaGallery
+          actorId="https://activities.local/users/llun"
+          initialAttachments={[buildAttachment({ id, name: id })]}
+          placeGeneration={placeGeneration}
+        />
+      )
+    const { unmount } = gallery('before')
+    act(() => {
+      navigation.push('/post')
+      unmount()
+    })
+    act(() => navigation.go(-1))
+    gallery('after')
+    expect(screen.getByAltText('after')).toBeInTheDocument()
+    expect(screen.queryByAltText('before')).not.toBeInTheDocument()
     uninstallFakeNavigation()
   })
 })

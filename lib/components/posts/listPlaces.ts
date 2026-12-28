@@ -9,8 +9,9 @@ import { removeOriginalStatus, updateMatchingStatus } from './statusArray'
 
 // Where the reader was in a list of posts, kept while they are on another page
 // so Back or Forward brings the same posts and position back
-// (`useListPlace.ts` has the hooks lists use). In memory
-// only: a reload, a profile switch and a sign-out all load a new document.
+// (`useListPlace.ts` has the hooks lists use). In memory only, for a while, and
+// for one viewer: a reload loses them, and a profile switch or a sign-out drops
+// them, as not every switch loads a new document.
 
 export interface ListPlaceFeed {
   statuses: Status[]
@@ -37,10 +38,36 @@ export interface ListPlace<T> extends ListPlaceContent<T> {
   scroll: ListPlaceScroll
 }
 
+interface StoredPlace extends ListPlace<unknown> {
+  savedAt: number
+}
+
+/** A list left longer ago than this is read from the server again. */
+export const MAX_PLACE_AGE_MS = 30 * 60 * 1000
 const MAX_PLACES = 10
 const MAX_STATUSES = 1000
 
-const places = new Map<string, ListPlace<unknown>>()
+const places = new Map<string, StoredPlace>()
+
+/** Told of every change to a post, for a list still on screen. */
+export type ListChangeListener = (statusId: string, patch: StatusPatch) => void
+const listeners = new Set<ListChangeListener>()
+
+let generation = 0
+
+/**
+ * Moves on each time the kept lists are forgotten. A list on screen then holds
+ * posts from before that change, so it must not save them when it is left.
+ */
+export const getListPlaceGeneration = () => generation
+
+/** Returns what stops it. */
+export const listenToListChanges = (listener: ListChangeListener) => {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
 const getPlaceKey = (entryKey: string, listKey: string) =>
   `${entryKey} ${listKey}`
@@ -56,7 +83,7 @@ export const saveListPlace = (
 ) => {
   const key = getPlaceKey(entryKey, listKey)
   places.delete(key)
-  places.set(key, place)
+  places.set(key, { ...place, savedAt: Date.now() })
   let total = [...places.values()].reduce(
     (sum, item) => sum + countStatuses(item),
     0
@@ -69,14 +96,17 @@ export const saveListPlace = (
   }
 }
 
-/** The place, unless another profile (or nobody) was looking then. */
+/** The place, unless it is old or another profile (or nobody) was looking. */
 export const readListPlace = <T>(
   entryKey: string,
   listKey: string,
   viewerId: string | null
 ): ListPlace<T> | null => {
   const place = places.get(getPlaceKey(entryKey, listKey))
-  return place?.viewerId === viewerId ? (place as ListPlace<T>) : null
+  return place?.viewerId === viewerId &&
+    Date.now() - place.savedAt <= MAX_PLACE_AGE_MS
+    ? (place as ListPlace<unknown> as ListPlace<T>)
+    : null
 }
 
 export const dropListPlace = (entryKey: string, listKey: string) => {
@@ -99,31 +129,44 @@ export const getFeedCursorAfter = (
     : cursor
 }
 
-const updatePlaces = (statusId: string, patch: StatusPatch) => {
-  for (const [key, place] of places) {
-    const feeds: ListPlace<unknown>['feeds'] = {}
-    let isStranded = false
-    for (const [name, feed] of Object.entries(place.feeds)) {
-      const statuses = patch
-        ? updateMatchingStatus(feed.statuses, statusId, patch)
-        : removeOriginalStatus(feed.statuses, statusId)
-      const cursor = getFeedCursorAfter(feed, statuses)
-      feeds[name] = { statuses, cursor }
-      if (feed.cursor && !cursor) isStranded = true
-    }
-    // Nothing left to page on from: that list starts over.
-    if (isStranded) {
-      places.delete(key)
-      continue
-    }
-    places.set(key, {
-      ...place,
-      feeds,
-      attachments: patch
-        ? place.attachments
-        : place.attachments?.filter((item) => item.statusId !== statusId)
-    })
+/**
+ * The list after a change to one of its posts. Null when nothing is left to
+ * page on from: that list starts over.
+ */
+export const patchListContent = <C extends ListPlaceContent<unknown>>(
+  content: C,
+  statusId: string,
+  patch: StatusPatch
+): C | null => {
+  const feeds: ListPlaceContent<unknown>['feeds'] = {}
+  for (const [name, feed] of Object.entries(content.feeds)) {
+    const statuses = patch
+      ? updateMatchingStatus(feed.statuses, statusId, patch)
+      : removeOriginalStatus(feed.statuses, statusId)
+    const cursor = getFeedCursorAfter(feed, statuses)
+    if (feed.cursor && !cursor) return null
+    feeds[name] = { statuses, cursor }
+  }
+  return {
+    ...content,
+    feeds,
+    attachments: patch
+      ? content.attachments
+      : content.attachments?.filter((item) => item.statusId !== statusId)
   }
 }
 
-connectListPlaces({ update: updatePlaces, forget: () => places.clear() })
+connectListPlaces({
+  update: (statusId, patch) => {
+    for (const [key, place] of places) {
+      const next = patchListContent(place, statusId, patch)
+      if (next) places.set(key, next)
+      else places.delete(key)
+    }
+    for (const listener of listeners) listener(statusId, patch)
+  },
+  forget: () => {
+    generation += 1
+    places.clear()
+  }
+})

@@ -14,6 +14,10 @@ import {
   votePoll
 } from '@/lib/client'
 import { forgetListPlaces } from '@/lib/client/listPlaceChanges'
+import {
+  installFakeNavigation,
+  uninstallFakeNavigation
+} from '@/lib/testing/fakeNavigation'
 import { createListedStatus } from '@/lib/testing/statusRows'
 import type { ActorProfile } from '@/lib/types/domain/actor'
 import {
@@ -31,6 +35,7 @@ import { RepostButton } from './actions/repost-button'
 import { useBookmarkState } from './actions/useBookmarkState'
 import { readListPlace, saveListPlace } from './listPlaces'
 import { Poll } from './poll'
+import { useKeepListPlace, useRestoredListPlace } from './useListPlace'
 import { useReactionState } from './useReactionState'
 
 // What the viewer does to a post on its own page reaches the lists kept for
@@ -73,6 +78,21 @@ const click = (name: RegExp | string) =>
   act(async () => {
     fireEvent.click(screen.getByRole('button', { name }))
   })
+
+const createPoll = () =>
+  ({
+    ...post,
+    type: StatusType.enum.Poll,
+    pollType: 'oneOf',
+    endAt: Date.now() + 60_000,
+    choices: ['Yes', 'No'].map((title) => ({
+      statusId: post.id,
+      title,
+      totalVotes: 0,
+      createdAt: 0,
+      updatedAt: 0
+    }))
+  }) as unknown as StatusPoll
 
 describe('lists kept for Back', () => {
   beforeEach(() => {
@@ -178,19 +198,7 @@ describe('lists kept for Back', () => {
   })
 
   it('follow a vote', async () => {
-    const poll = {
-      ...post,
-      type: StatusType.enum.Poll,
-      pollType: 'oneOf',
-      endAt: Date.now() + 60_000,
-      choices: ['Yes', 'No'].map((title) => ({
-        statusId: post.id,
-        title,
-        totalVotes: 0,
-        createdAt: 0,
-        updatedAt: 0
-      }))
-    } as unknown as StatusPoll
+    const poll = createPoll()
     keep(poll)
     vi.mocked(votePoll).mockResolvedValue(undefined as never)
     render(
@@ -203,5 +211,95 @@ describe('lists kept for Back', () => {
       ownVotes: [1],
       choices: [{ totalVotes: 0 }, { totalVotes: 1 }]
     })
+  })
+})
+
+// The repost button and the poll keep what they changed to themselves, so a
+// list that saved its own posts as they are would bring the old ones back.
+describe('a list left after a change made in it', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    forgetListPlaces()
+    window.scrollTo = vi.fn()
+  })
+
+  afterEach(() => {
+    cleanup()
+    uninstallFakeNavigation()
+    vi.useRealTimers()
+  })
+
+  const List: FC<{ statuses: Status[] }> = ({ statuses }) => {
+    const restored = useRestoredListPlace<null>('list', viewer.id)
+    const feed = restored?.feeds.main ?? {
+      statuses,
+      cursor: statuses.at(-1)?.id ?? null
+    }
+    useKeepListPlace({
+      listKey: 'list',
+      viewerId: viewer.id,
+      getContent: () => ({ feeds: { main: feed }, state: null })
+    })
+    return feed.statuses.map((status) => (
+      <div key={status.id} data-testid={status.id}>
+        <RepostButton currentActor={viewer} status={status} />
+        {status.type === StatusType.enum.Poll ? (
+          <Poll
+            status={status}
+            currentTime={Date.now()}
+            currentActorId={viewer.id}
+          />
+        ) : null}
+      </div>
+    ))
+  }
+
+  /** Changes the list, opens a post from it and comes back. */
+  const changeAndReturn = async (
+    statuses: Status[],
+    change: () => Promise<void>
+  ) => {
+    const navigation = installFakeNavigation('/list')
+    const { unmount } = render(<List statuses={statuses} />)
+    await change()
+    act(() => {
+      navigation.push('/post')
+      unmount()
+    })
+    act(() => navigation.go(-1))
+    render(<List statuses={statuses} />)
+  }
+
+  it('shows a repost made in it', async () => {
+    vi.mocked(repostStatus).mockResolvedValue({ statusId: 'repost-1' })
+    await changeAndReturn([post], () => click('Repost'))
+    expect(
+      screen.getByRole('button', { name: 'Undo repost, 1 repost' })
+    ).not.toBeNull()
+  })
+
+  it('shows a vote made in it', async () => {
+    vi.mocked(votePoll).mockResolvedValue(undefined as never)
+    await changeAndReturn([createPoll()], async () => {
+      fireEvent.click(screen.getByRole('radio', { name: 'No' }))
+      await click('Vote')
+    })
+    expect(screen.queryByRole('button', { name: 'Vote' })).toBeNull()
+    expect(screen.queryByRole('radio')).toBeNull()
+  })
+
+  it('leaves out the row of a repost undone in it', async () => {
+    vi.mocked(undoRepostStatus).mockResolvedValue({ statusId: post.id })
+    const row: StatusAnnounce = {
+      ...createListedStatus('row'),
+      id: 'repost-1',
+      type: StatusType.enum.Announce,
+      originalStatus: { ...post, actorAnnounceStatusId: 'repost-1' }
+    }
+    // The row is last, where Load more continues from.
+    await changeAndReturn([other, row], () => click(/^Undo repost/))
+    expect(screen.getByTestId(other.id)).not.toBeNull()
+    expect(screen.queryByTestId('repost-1')).toBeNull()
   })
 })

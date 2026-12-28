@@ -7,6 +7,7 @@ import type { Attachment } from '@/lib/types/domain/attachment'
 
 import {
   type ListPlace,
+  MAX_PLACE_AGE_MS,
   dropListPlace,
   readListPlace,
   saveListPlace
@@ -52,6 +53,22 @@ describe('list places', () => {
       readListPlace('e1', 'list', 'https://local.example/users/other')
     ).toBeNull()
     expect(readListPlace('e1', 'list', null)).toBeNull()
+  })
+
+  it('ignores a place left more than half an hour ago', () => {
+    vi.useFakeTimers()
+    try {
+      saveListPlace('e1', 'list', place(['a']))
+      vi.advanceTimersByTime(MAX_PLACE_AGE_MS)
+      expect(texts('e1')).toEqual(['a'])
+      // A change to one of its posts does not make it newer.
+      updateListPlaces('https://local.example/statuses/a', (target) => target)
+      vi.advanceTimersByTime(1)
+      expect(texts('e1')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(MAX_PLACE_AGE_MS).toBe(30 * 60 * 1000)
   })
 
   it('keeps the newest places within its bounds', () => {

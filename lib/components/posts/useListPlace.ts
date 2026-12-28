@@ -1,10 +1,15 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
+import type { StatusPatch } from '@/lib/client/listPlaceChanges'
+
 import {
   type ListPlace,
   type ListPlaceContent,
   type ListPlaceScroll,
   dropListPlace,
+  getListPlaceGeneration,
+  listenToListChanges,
+  patchListContent,
   readListPlace,
   saveListPlace
 } from './listPlaces'
@@ -125,6 +130,11 @@ interface UseKeepListPlaceParams<T> {
   viewerId: string | null
   /** The list as it is now; null while it has nothing worth keeping. */
   getContent: () => ListPlaceContent<T> | null
+  /**
+   * `getListPlaceGeneration()` from when the page opened, for a list that is
+   * first shown later (a tab) with posts the page came with.
+   */
+  generation?: number
 }
 
 /**
@@ -135,9 +145,34 @@ interface UseKeepListPlaceParams<T> {
  */
 export const useKeepListPlace = <T>(params: UseKeepListPlaceParams<T>) => {
   const paramsRef = useRef(params)
+  // The generation the list on screen was read in.
+  const [firstGeneration] = useState(
+    () => params.generation ?? getListPlaceGeneration()
+  )
+  const readInRef = useRef({
+    listKey: params.listKey,
+    generation: firstGeneration
+  })
   useLayoutEffect(() => {
     paramsRef.current = params
+    // Narrowed to something else in place: that is a new read.
+    if (readInRef.current.listKey !== params.listKey) {
+      readInRef.current = {
+        listKey: params.listKey,
+        generation: getListPlaceGeneration()
+      }
+    }
   })
+  // Some buttons keep what they changed (a repost, a vote) to themselves, so
+  // the list's own posts lack it: it is applied when they are saved.
+  const changesRef = useRef<Array<[statusId: string, patch: StatusPatch]>>([])
+  useLayoutEffect(
+    () =>
+      listenToListChanges((statusId, patch) => {
+        changesRef.current.push([statusId, patch])
+      }),
+    []
+  )
   // The entry this list is showing. Not always the current one: after a Back
   // the browser moves on first and this list leaves a moment later.
   const entryKeyRef = useRef<string | null>(null)
@@ -146,7 +181,15 @@ export const useKeepListPlace = <T>(params: UseKeepListPlaceParams<T>) => {
   const keepPlace = useCallback(() => {
     const { listKey, viewerId, getContent } = paramsRef.current
     const entryKey = entryKeyRef.current
-    const content = entryKey ? getContent() : null
+    // Forgotten since: these rows may show what the viewer just hid.
+    if (readInRef.current.generation !== getListPlaceGeneration()) return
+    const content =
+      entryKey &&
+      changesRef.current.reduce<ListPlaceContent<T> | null>(
+        (current, [statusId, patch]) =>
+          current && patchListContent(current, statusId, patch),
+        getContent()
+      )
     if (!entryKey || !content) return
     saveListPlace(entryKey, listKey, {
       ...content,

@@ -106,6 +106,33 @@ describe('SearchPageClient on Back', () => {
     )
   })
 
+  it('searches again after someone was hidden from the results', async () => {
+    const { unmount } = await loadTwoPages()
+    act(() => forgetListPlaces())
+    searchMock.mockResolvedValueOnce(page('river', 0))
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'river' }
+    })
+    fireEvent.submit(screen.getByRole('search'))
+    await screen.findByText('Delete river0')
+
+    // The next search was read since, so it is kept.
+    act(() => {
+      navigation.push('/post')
+      unmount()
+    })
+    act(() => navigation.go(-1))
+    const back = render(element())
+    expect(getRowTexts()[0]).toBe('river0')
+    expect(searchMock).toHaveBeenCalledTimes(3)
+
+    searchMock.mockResolvedValueOnce(page('lake', 0))
+    act(() => navigation.go(-1))
+    back.rerender(element())
+    await screen.findByText('Delete lake0')
+    expect(searchMock).toHaveBeenCalledTimes(4)
+  })
+
   it('goes back from one search to the one before it', async () => {
     const { rerender } = await loadTwoPages()
     searchMock.mockResolvedValueOnce(page('river', 0))

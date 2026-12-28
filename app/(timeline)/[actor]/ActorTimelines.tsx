@@ -28,6 +28,7 @@ import {
 import { LoadMoreButton } from '@/lib/components/load-more-button/load-more-button'
 import { PostListSkeleton } from '@/lib/components/posts/PostListSkeleton'
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
+import { getListPlaceGeneration } from '@/lib/components/posts/listPlaces'
 import { Posts } from '@/lib/components/posts/posts'
 import {
   removeOriginalStatus,
@@ -290,6 +291,8 @@ export const ActorTimelines: FC<Props> = ({
     place.listKey,
     place.viewerId
   )
+  // The Media tab opens later, with media this page came with.
+  const [placeGeneration] = useState(getListPlaceGeneration)
   const [currentStatuses, setCurrentStatuses] = useState<Status[]>(
     restored?.feeds.main.statuses ?? statuses
   )
@@ -994,6 +997,7 @@ export const ActorTimelines: FC<Props> = ({
             <ActorMediaGallery
               actorId={actorId}
               viewerId={currentActor?.id}
+              placeGeneration={placeGeneration}
               initialAttachments={attachments}
               statuses={currentStatuses}
               isPixelfed={isPixelfed}
@@ -1040,6 +1044,7 @@ export const ActorTimelines: FC<Props> = ({
             actorId={mediaActorId ?? actorId}
             network={network === 'all' ? network : undefined}
             viewerId={currentActor?.id}
+            placeGeneration={placeGeneration}
             initialAttachments={mediaAttachments}
             statuses={currentStatuses}
             isPixelfed={false}

@@ -101,6 +101,24 @@ describe('HashtagTimeline on Back', () => {
     })
   })
 
+  it('reads the list again after someone was hidden from it', async () => {
+    getPage.mockResolvedValueOnce({
+      statuses: [two, three],
+      nextMaxStatusId: three.id
+    })
+    const { unmount } = renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await screen.findByText('Delete 3')
+    act(() => forgetListPlaces())
+    act(() => {
+      navigation.push('/post')
+      unmount()
+    })
+    act(() => navigation.go(-1))
+    renderPage()
+    expect(getRowTexts()).toEqual(['1'])
+  })
+
   it('starts from the first page from a link, and for another hashtag', async () => {
     await loadTwoPagesAndOpenPost()
     const linked = renderPage()
