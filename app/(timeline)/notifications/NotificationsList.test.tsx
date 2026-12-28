@@ -2,7 +2,14 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within
+} from '@testing-library/react'
 
 import {
   createMockNote,
@@ -14,6 +21,9 @@ import type { Mastodon } from '@/lib/types/activitypub'
 import type { Status } from '@/lib/types/domain/status'
 
 import { NotificationsList } from './NotificationsList'
+import { UnreadMarksProvider } from './UnreadMarks'
+import { MarkAllReadButton } from './components/MarkAllReadButton'
+import { getNotificationIds } from './notificationIds'
 
 const mockRefresh = vi.fn()
 vi.mock('next/navigation', () => ({
@@ -88,14 +98,44 @@ const scrollIntoView = (...ids: string[]) =>
     )
   })
 
-const renderList = (notifications: ReturnType<typeof makeNotification>[]) =>
-  render(
-    <NotificationsList
-      notifications={notifications}
-      host="llun.test"
-      currentTime={currentTime}
-    />
+// The page as the server renders it for these rows: the marks, Mark all read
+// and the list. Rendering it again is what a refresh, a filter tab or another
+// page does, since Next.js keeps the page mounted for all three.
+const pageOf = (notifications: ReturnType<typeof makeNotification>[]) => {
+  const unreadIds = notifications
+    .filter((notification) => !notification.isRead)
+    .flatMap(getNotificationIds)
+  return (
+    <UnreadMarksProvider unreadIds={unreadIds}>
+      <MarkAllReadButton
+        rowIds={notifications.map(getNotificationIds)}
+        unreadIds={unreadIds}
+      />
+      <NotificationsList
+        notifications={notifications}
+        host="llun.test"
+        currentTime={currentTime}
+      />
+    </UnreadMarksProvider>
   )
+}
+
+const renderList = (notifications: ReturnType<typeof makeNotification>[]) =>
+  render(pageOf(notifications))
+
+// The rows a reader sees as new: the tint and rule, and the word for a screen
+// reader, which must always agree.
+const markedRows = () => {
+  const rows = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-notification-id]')
+  )
+  const labelled = rows.filter((row) => within(row).queryByText('Unread'))
+  expect(rows.filter((row) => row.matches('.border-l-primary'))).toEqual(
+    labelled
+  )
+  return labelled.map((row) => row.dataset.notificationId)
+}
+const markAllRead = () => screen.getByRole('button', { name: 'Mark all read' })
 
 describe('NotificationsList', () => {
   beforeEach(() => {
@@ -127,14 +167,10 @@ describe('NotificationsList', () => {
     })
     render(
       <PostModerationProvider actorId="https://llun.test/users/me">
-        <NotificationsList
-          notifications={[
-            makeNotification('n-hidden', { type: 'mention', status: hidden }),
-            makeNotification('n-own', { type: 'like', status: own })
-          ]}
-          host="llun.test"
-          currentTime={currentTime}
-        />
+        {pageOf([
+          makeNotification('n-hidden', { type: 'mention', status: hidden }),
+          makeNotification('n-own', { type: 'like', status: own })
+        ])}
       </PostModerationProvider>
     )
 
@@ -157,14 +193,10 @@ describe('NotificationsList', () => {
     ).toEqual(['n-unread'])
   })
 
-  it('marks a row read after it scrolls into view and refreshes the badge', async () => {
+  it('tells the server a row was read after it scrolls into view and refreshes the badge', async () => {
     renderList([makeNotification('n1')])
-    expect(screen.getByText('Unread')).toBeInTheDocument()
 
     scrollIntoView('n1')
-
-    // Locally flagged as read straight away, before the request goes out.
-    expect(screen.queryByText('Unread')).not.toBeInTheDocument()
     expect(mockMarkNotificationsRead).not.toHaveBeenCalled()
 
     // Pin the 1000 ms debounce on both sides of its boundary.
@@ -176,6 +208,160 @@ describe('NotificationsList', () => {
       notificationIds: ['n1']
     })
     expect(mockRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a row marked unread after it is seen and the server has it read', async () => {
+    const { rerender } = renderList([
+      makeNotification('n1'),
+      makeNotification('n-read', { isRead: true })
+    ])
+    expect(markedRows()).toEqual(['n1'])
+
+    scrollIntoView('n1')
+    expect(markedRows()).toEqual(['n1'])
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+
+    // What that refresh brings back.
+    rerender(
+      pageOf([
+        makeNotification('n1', { isRead: true }),
+        makeNotification('n-read', { isRead: true })
+      ])
+    )
+    expect(markedRows()).toEqual(['n1'])
+  })
+
+  it('starts over when the reader leaves the page and comes back', async () => {
+    const { unmount } = renderList([makeNotification('n1')])
+    scrollIntoView('n1')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    unmount()
+
+    renderList([makeNotification('n1', { isRead: true })])
+
+    expect(markedRows()).toEqual([])
+  })
+
+  it('marks what a refresh brings in beside the rows already marked, and sends only that', async () => {
+    const { rerender } = renderList([makeNotification('n1')])
+    scrollIntoView('n1')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+
+    rerender(
+      pageOf([
+        makeNotification('n2'),
+        makeNotification('n1', { isRead: true }),
+        makeNotification('n0', { isRead: true })
+      ])
+    )
+    expect(markedRows()).toEqual(['n2', 'n1'])
+
+    scrollIntoView('n2')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(mockMarkNotificationsRead).toHaveBeenLastCalledWith({
+      notificationIds: ['n2']
+    })
+    expect(markedRows()).toEqual(['n2', 'n1'])
+  })
+
+  it('keeps the mark when a grouped row comes back under a newer id', () => {
+    const { rerender } = renderList([
+      makeNotification('g1', { groupedIds: ['g1', 'g0'], groupedCount: 2 })
+    ])
+
+    rerender(
+      pageOf([
+        makeNotification('g2', {
+          isRead: true,
+          groupedIds: ['g2', 'g1', 'g0'],
+          groupedCount: 3
+        })
+      ])
+    )
+
+    expect(markedRows()).toEqual(['g2'])
+  })
+
+  it('keeps the marks across the filter tabs and pages, an empty one included', () => {
+    const { rerender } = renderList([
+      makeNotification('n-mention'),
+      makeNotification('n-follow')
+    ])
+
+    // Mentions shows one of them again, now read, and one All had not loaded.
+    rerender(
+      pageOf([
+        makeNotification('n-mention', { isRead: true }),
+        makeNotification('n-older-mention')
+      ])
+    )
+    expect(markedRows()).toEqual(['n-mention', 'n-older-mention'])
+
+    rerender(
+      <UnreadMarksProvider unreadIds={[]}>
+        <p>No mentions or replies yet.</p>
+      </UnreadMarksProvider>
+    )
+    rerender(
+      pageOf([
+        makeNotification('n-mention', { isRead: true }),
+        makeNotification('n-follow', { isRead: true })
+      ])
+    )
+    expect(markedRows()).toEqual(['n-mention', 'n-follow'])
+  })
+
+  it('takes every mark off at once when Mark all read is pressed', async () => {
+    const { rerender } = renderList([
+      makeNotification('n1'),
+      makeNotification('n2')
+    ])
+    let finish: (didMark: boolean) => void = () => {}
+    mockMarkNotificationsRead.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (finish = resolve))
+    )
+
+    fireEvent.click(markAllRead())
+
+    // Before the server answers, and through a render that still says unread.
+    expect(markedRows()).toEqual([])
+    rerender(pageOf([makeNotification('n1'), makeNotification('n2')]))
+    expect(markedRows()).toEqual([])
+    expect(mockMarkNotificationsRead).toHaveBeenCalledExactlyOnceWith({
+      notificationIds: ['n1', 'n2']
+    })
+    await act(async () => finish(true))
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    expect(markedRows()).toEqual([])
+  })
+
+  it('takes the marks off without a request when the server already has every row read', () => {
+    const { rerender } = renderList([makeNotification('n1')])
+    rerender(pageOf([makeNotification('n1', { isRead: true })]))
+    expect(markedRows()).toEqual(['n1'])
+    expect(markAllRead()).toBeEnabled()
+
+    fireEvent.click(markAllRead())
+
+    expect(markedRows()).toEqual([])
+    expect(markAllRead()).toBeDisabled()
+    expect(mockMarkNotificationsRead).not.toHaveBeenCalled()
+  })
+
+  it('puts back the marks of the rows still unread when Mark all read fails', async () => {
+    const { rerender } = renderList([
+      makeNotification('n1'),
+      makeNotification('n2')
+    ])
+    rerender(
+      pageOf([makeNotification('n1', { isRead: true }), makeNotification('n2')])
+    )
+    mockMarkNotificationsRead.mockResolvedValueOnce(false)
+
+    await act(async () => fireEvent.click(markAllRead()))
+
+    expect(markedRows()).toEqual(['n2'])
   })
 
   it('batches rows that scroll into view within the debounce window into one request', async () => {
