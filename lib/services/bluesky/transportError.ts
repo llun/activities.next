@@ -17,6 +17,17 @@ const isUnresolvedHostError = (error: unknown): boolean =>
   !('syscall' in error) &&
   (error.code === 'ENOTFOUND' || error.code === 'EAI_AGAIN')
 
+// The OAuth client wraps what the fetch threw, more than once while it restores a
+// session, and keeps it as `cause`.
+const MAX_CAUSES = 5
+
+const isUnreachableError = (error: unknown, depth = 0): boolean =>
+  isBlueskyTransportError(error) ||
+  isUnresolvedHostError(error) ||
+  (error instanceof Error &&
+    depth < MAX_CAUSES &&
+    isUnreachableError(error.cause, depth + 1))
+
 /**
  * The 502 a route answers when a Bluesky server could not be reached, or null
  * for any other error. An address safeRemoteFetch refuses and an answer that
@@ -26,9 +37,7 @@ const isUnresolvedHostError = (error: unknown): boolean =>
 export const blueskyUnreachableFailure = (
   error: unknown
 ): { status: 502; error: string } | null => {
-  if (!isBlueskyTransportError(error) && !isUnresolvedHostError(error)) {
-    return null
-  }
+  if (!isUnreachableError(error)) return null
   logger.warn({
     message: 'Could not reach Bluesky for a change',
     err: toLoggableError(error)

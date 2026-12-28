@@ -53,7 +53,13 @@ describe('blueskyActionFailure', () => {
       // As resolveHostWithDeadline throws it.
       ...['ENOTFOUND', 'EAI_AGAIN'].map((code) =>
         Object.assign(new Error('Unable to resolve remote host'), { code })
-      )
+      ),
+      // As the OAuth client wraps it, for a request and while it restores a
+      // session.
+      new Error('Connection error', { cause: reset }),
+      new Error('Failed to resolve', {
+        cause: new Error('Connection error', { cause: timeout })
+      })
     ]) {
       const failure = {
         status: 502,
@@ -73,6 +79,12 @@ describe('blueskyActionFailure', () => {
         syscall: 'getaddrinfo'
       }),
       new SafeRemoteFetchError('Unsafe address', 'ERR_UNSAFE_REMOTE_URL'),
+      new Error('Connection error', {
+        cause: new SafeRemoteFetchError(
+          'Unsafe address',
+          'ERR_UNSAFE_REMOTE_URL'
+        )
+      }),
       new BlueskyUnexpectedAnswerError('com.atproto.repo.createRecord')
     ]) {
       expect(blueskyActionFailure(error, options)).toBeNull()
@@ -99,11 +111,14 @@ describe('isRetryableBlueskyWriteError', () => {
     ).toBe(expected)
   })
 
-  it('never retries an address safeRemoteFetch refused', () => {
-    expect(
-      isRetryableBlueskyWriteError(
-        new SafeRemoteFetchError('Unsafe address', 'ERR_UNSAFE_REMOTE_URL')
-      )
-    ).toBe(false)
+  it('never retries a refused address or an error the OAuth client wrapped', () => {
+    for (const error of [
+      new SafeRemoteFetchError('Unsafe address', 'ERR_UNSAFE_REMOTE_URL'),
+      new Error('Connection error', {
+        cause: Object.assign(new Error('x'), { name: 'RemoteTransportError' })
+      })
+    ]) {
+      expect(isRetryableBlueskyWriteError(error)).toBe(false)
+    }
   })
 })
