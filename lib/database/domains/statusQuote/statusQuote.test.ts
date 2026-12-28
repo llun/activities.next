@@ -8,6 +8,7 @@ import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { Database } from '@/lib/database/types'
 import { seedDatabase } from '@/lib/stub/database'
 import { ACTOR1_ID } from '@/lib/stub/seed/actor1'
+import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
 import { QuoteState, StatusNote } from '@/lib/types/domain/status'
 import { ACTIVITY_STREAM_PUBLIC } from '@/lib/utils/activitystream'
 
@@ -35,7 +36,11 @@ describe('StatusQuoteDatabase', () => {
 
     const createStatus = async (
       name: string,
-      actorId = ACTOR1_ID
+      actorId = ACTOR1_ID,
+      { to, cc }: { to: string[]; cc: string[] } = {
+        to: [ACTIVITY_STREAM_PUBLIC],
+        cc: []
+      }
     ): Promise<StatusNote> => {
       const statusId = uniqueId(name)
       return (await database.createNote({
@@ -43,8 +48,8 @@ describe('StatusQuoteDatabase', () => {
         url: statusId,
         actorId,
         text: `Quote ${name}`,
-        to: [ACTIVITY_STREAM_PUBLIC],
-        cc: []
+        to,
+        cc
       })) as StatusNote
     }
 
@@ -277,18 +282,28 @@ describe('StatusQuoteDatabase', () => {
       expect([...ids].sort()).toEqual([...accepted].sort())
     })
 
-    it('counts only the accepted quotes of each status', async () => {
+    it('counts only the accepted public and unlisted quotes of each status', async () => {
       const quotedTwice = uniqueId('count-two')
-      const onlyPending = uniqueId('count-pending')
-      for (const [quotedStatusId, state] of [
-        [quotedTwice, 'accepted'],
-        [quotedTwice, 'accepted'],
-        [quotedTwice, 'pending'],
-        [quotedTwice, 'revoked'],
-        [onlyPending, 'pending']
+      const onlyUncounted = uniqueId('count-none')
+      const followers = `${ACTOR1_ID}/followers`
+      const open = { to: [ACTIVITY_STREAM_PUBLIC], cc: [followers] }
+      const unlisted = { to: [followers], cc: [ACTIVITY_STREAM_PUBLIC] }
+      const followersOnly = { to: [followers], cc: [] }
+      const direct = { to: [ACTOR2_ID], cc: [] }
+      for (const [quotedStatusId, state, audience] of [
+        [quotedTwice, 'accepted', open],
+        [quotedTwice, 'accepted', unlisted],
+        [quotedTwice, 'accepted', followersOnly],
+        [quotedTwice, 'accepted', direct],
+        [quotedTwice, 'pending', open],
+        [quotedTwice, 'revoked', open],
+        [onlyUncounted, 'pending', open],
+        [onlyUncounted, 'accepted', followersOnly],
+        [onlyUncounted, 'accepted', direct]
       ] as const) {
+        const { id } = await createStatus('count', ACTOR1_ID, audience)
         await database.createStatusQuote({
-          statusId: uniqueId('count-quoting'),
+          statusId: id,
           quotedStatusId,
           state
         })
@@ -296,7 +311,7 @@ describe('StatusQuoteDatabase', () => {
 
       await expect(
         database.getStatusQuotesCounts({
-          statusIds: [quotedTwice, quotedTwice, onlyPending]
+          statusIds: [quotedTwice, quotedTwice, onlyUncounted]
         })
       ).resolves.toEqual({ [quotedTwice]: 2 })
       await expect(

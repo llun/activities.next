@@ -706,18 +706,34 @@ describe('getMastodonStatus', () => {
       const other = (await database.getStatus({
         statusId: reactedStatusId
       })) as Status
-      for (const [name, state] of [
-        ['accepted', 'accepted'],
-        ['pending', 'pending']
+      for (const [name, state, to] of [
+        ['accepted', 'accepted', ACTIVITY_STREAM_PUBLIC],
+        ['pending', 'pending', ACTIVITY_STREAM_PUBLIC],
+        ['followers-only', 'accepted', `${ACTOR2_ID}/followers`],
+        ['direct', 'accepted', ACTOR1_ID]
       ] as const) {
+        const statusId = `${ACTOR2_ID}/statuses/quotes-count-${name}`
+        await database.createNote({
+          id: statusId,
+          url: statusId,
+          actorId: ACTOR2_ID,
+          text: name,
+          to: [to],
+          cc: []
+        })
         await database.createStatusQuote({
-          statusId: `${ACTOR2_ID}/statuses/quotes-count-${name}`,
+          statusId,
           quotedStatusId: quoted.id,
           state
         })
       }
 
-      expect((await getMastodonStatus(database, quoted))?.quotes_count).toBe(1)
+      // The same number for a visitor, the quoted author and the quoting one.
+      for (const viewer of [undefined, ACTOR1_ID, ACTOR2_ID]) {
+        expect(
+          (await getMastodonStatus(database, quoted, viewer))?.quotes_count
+        ).toBe(1)
+      }
 
       const getStatusQuotesCounts = vi.spyOn(database, 'getStatusQuotesCounts')
       const page = await getMastodonStatuses(database, [quoted, other])

@@ -72,7 +72,8 @@ export interface StatusQuoteDatabase {
   ): Promise<StatusQuoteRecord | null>
   // Ids of statuses quoting `quotedStatusId`, newest first, for GET /:id/quotes.
   getQuotingStatusIds(params: GetQuotingStatusIdsParams): Promise<string[]>
-  // Accepted quotes per quoted status; a status without any has no entry.
+  // Accepted public and unlisted quotes per quoted status; a status without any
+  // has no entry.
   getStatusQuotesCounts(
     params: GetStatusQuotesCountsParams
   ): Promise<Record<string, number>>
