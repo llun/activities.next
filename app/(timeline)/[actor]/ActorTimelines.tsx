@@ -39,6 +39,7 @@ import {
   mergeTimelineContext
 } from '@/lib/components/posts/timelineContext'
 import { ProfileTabStrip } from '@/lib/components/profile/ProfileTabStrip'
+import { RssLink } from '@/lib/components/rss-link'
 import { Alert } from '@/lib/components/surface/Alert'
 import { EmptyState } from '@/lib/components/surface/EmptyState'
 import { SectionSkeleton } from '@/lib/components/surface/SectionSkeleton'
@@ -164,6 +165,8 @@ interface Props {
    * tab is offered at all (it lists the actor's public fitness posts).
    */
   hasFitnessData?: boolean
+  /** The Fitness tab as an RSS feed, linked at its top. */
+  fitnessFeedUrl?: string | null
   /**
    * Gallery views the viewer may open. The Gallery tab is offered whenever this
    * is non-empty.
@@ -251,6 +254,7 @@ export const ActorTimelines: FC<Props> = ({
   currentActor,
   isCurrentUser = false,
   hasFitnessData = false,
+  fitnessFeedUrl,
   gallerySubviews = NO_GALLERY_SUBVIEWS,
   tabVisibility = SHOW_ALL_PROFILE_TABS,
   handle,
@@ -947,16 +951,21 @@ export const ActorTimelines: FC<Props> = ({
 
       {effectiveActiveTab === 'fitness' && showFitnessTab && (
         <div className="space-y-4">
-          {isCurrentUser && (
-            <div className="flex justify-end">
-              <Button variant="outline" asChild>
-                <Link href="/fitness">
-                  <Activity className="size-4" aria-hidden="true" />
-                  Fitness dashboard
-                </Link>
-              </Button>
+          {isCurrentUser || fitnessFeedUrl ? (
+            <div className="flex justify-end gap-2">
+              {isCurrentUser ? (
+                <Button variant="outline" asChild>
+                  <Link href="/fitness">
+                    <Activity className="size-4" aria-hidden="true" />
+                    Fitness dashboard
+                  </Link>
+                </Button>
+              ) : null}
+              {fitnessFeedUrl ? (
+                <RssLink href={fitnessFeedUrl} label="Fitness RSS feed" />
+              ) : null}
             </div>
-          )}
+          ) : null}
           {renderFeed(fitnessStatuses, noFitness)}
         </div>
       )}

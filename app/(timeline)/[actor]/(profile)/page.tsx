@@ -20,7 +20,6 @@ import { ProfileCover } from '@/app/(timeline)/[actor]/ProfileCover'
 import { ProfileHeaderImage } from '@/app/(timeline)/[actor]/ProfileHeaderImage'
 import { ProfileMovedBanner } from '@/app/(timeline)/[actor]/ProfileMovedBanner'
 import { ProfileRelationshipActions } from '@/app/(timeline)/[actor]/ProfileRelationshipActions'
-import { ProfileRssLink } from '@/app/(timeline)/[actor]/ProfileRssLink'
 import { getActorFromUsernameCached } from '@/app/(timeline)/[actor]/[status]/resolveStatusFromPath'
 import { getProfileData } from '@/app/(timeline)/[actor]/getProfileData'
 import { getNonLocalActorRedirectTarget } from '@/app/(timeline)/[actor]/resolveActorRedirect'
@@ -34,6 +33,7 @@ import {
   ProfileHeaderBlock,
   getInitials
 } from '@/lib/components/profile/ProfileHeaderBlock'
+import { RssLink } from '@/lib/components/rss-link'
 import { StatCell } from '@/lib/components/surface/StatCell'
 import { StatStrip } from '@/lib/components/surface/StatStrip'
 import { Button } from '@/lib/components/ui/button'
@@ -70,7 +70,7 @@ import { sanitizeHtmlWithEmojis } from '@/lib/utils/text/processStatusText'
 
 import { getLocalSignIn } from './localSignIn'
 import { getProfileDialogName } from './profileDialogName'
-import { getProfileFeedUrl } from './profileFeed'
+import { getProfileFeedUrl, getProfileFitnessFeedUrl } from './profileFeed'
 
 interface Props {
   params: Promise<{ actor: string }>
@@ -149,8 +149,13 @@ export const generateMetadata = async ({
 
   // A local profile with a public feed announces it, the way Mastodon's
   // profile pages do, so a reader given the page finds the feed.
-  const feedUrl =
-    parts.length === 2 ? await getProfileFeedUrl(parts[0], parts[1]) : null
+  const [feedUrl, fitnessFeedUrl] =
+    parts.length === 2
+      ? await Promise.all([
+          getProfileFeedUrl(parts[0], parts[1]),
+          getProfileFitnessFeedUrl(parts[0], parts[1])
+        ])
+      : [null, null]
   const localProfileMetadata = await getLocalProfileMetadata(parts)
   return {
     title: decodedActorHandle,
@@ -160,7 +165,15 @@ export const generateMetadata = async ({
           alternates: {
             types: {
               'application/rss+xml': [
-                { url: feedUrl, title: `${decodedActorHandle} (RSS)` }
+                { url: feedUrl, title: `${decodedActorHandle} (RSS)` },
+                ...(fitnessFeedUrl
+                  ? [
+                      {
+                        url: fitnessFeedUrl,
+                        title: `${decodedActorHandle} fitness (RSS)`
+                      }
+                    ]
+                  : [])
               ]
             }
           }
@@ -530,11 +543,15 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
     isInternalAccount && !onBluesky
       ? await getProfileFeedUrl(actorUsername, actorDomain)
       : null
+  const fitnessFeedUrl =
+    feedUrl && hasFitnessData
+      ? await getProfileFitnessFeedUrl(actorUsername, actorDomain)
+      : null
 
   // On your own profile the feed link ends the button row. On someone else's
   // it is in the ⋯ menu for a signed-in viewer and ends the row for a
   // signed-out one (ProfileRelationshipActions).
-  const rssLink = feedUrl ? <ProfileRssLink href={feedUrl} /> : null
+  const rssLink = feedUrl ? <RssLink href={feedUrl} /> : null
 
   const relationshipActions = isCurrentUser ? (
     <div className="flex shrink-0 gap-2">
@@ -585,6 +602,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
         ) : undefined
       }
       feedUrl={feedUrl}
+      fitnessFeedUrl={fitnessFeedUrl}
       viewerActorId={currentActor?.id}
     />
   )
@@ -762,6 +780,7 @@ const Page: FC<Props> = async ({ params, searchParams }) => {
         isMediaService={Boolean(isMediaService ?? isMediaOnly)}
         isMediaOnly={Boolean(isMediaOnly ?? isMediaService)}
         hasFitnessData={hasFitnessData}
+        fitnessFeedUrl={fitnessFeedUrl}
         gallerySubviews={gallerySubviews}
         tabVisibility={tabVisibility}
         handle={profileHandle}

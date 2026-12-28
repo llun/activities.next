@@ -27,7 +27,8 @@ vi.mock('@/lib/config', () => ({
 // The feed lookup reads the database's actor row, which this suite does not
 // mock: no profile here has a feed.
 vi.mock('@/app/(timeline)/[actor]/(profile)/profileFeed', () => ({
-  getProfileFeedUrl: async () => null
+  getProfileFeedUrl: async () => null,
+  getProfileFitnessFeedUrl: async () => null
 }))
 
 vi.mock('@/app/(timeline)/[actor]/(profile)/localSignIn', () => ({

@@ -76,7 +76,8 @@ describe('/tags/[tag]', () => {
     expect(element.props).toMatchObject({
       tag,
       postCount: 3,
-      isFollowing: true
+      isFollowing: true,
+      feedUrl: `https://llun.test/tags/${encodeURIComponent(tag)}.rss`
     })
     expect(database.getStatusesByHashtag).toHaveBeenCalledWith(
       expect.objectContaining({ hashtag: tag })

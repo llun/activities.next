@@ -31,7 +31,7 @@ The features Activity.next ships today. Most lines link to the documentation tha
 - ✅ **Featured hashtags** — Feature hashtags on your profile and manage them in the Featured hashtags section of Edit profile ([Mastodon API](mastodon-api-compatibility.md#intentional-divergences))
 - ✅ **Status translation** — Translate posts into your language via DeepL, Gemini, or an OpenAI-compatible backend ([Environment Variables](environment-variables.md#translation))
 - ✅ **Public & logged-out pages** — Logged-out landing page plus publicly viewable profile and status pages, with design-system error pages (404/500) ([Mastodon API](mastodon-api-compatibility.md#publicly-readable-status-ids))
-- ✅ **RSS feeds** — Mastodon-style RSS 2.0 feeds of a local profile's public posts (`/@user.rss`), its fitness activities (`/@user/fitness.rss`) and a hashtag's local public posts (`/tags/tag.rss`), announced in the page head and in the profile header (an RSS button for a signed-out visitor and on your own profile, an item in the ⋯ menu otherwise) ([Mastodon API](mastodon-api-compatibility.md#agents-who-may-see-an-actor-s-statuses))
+- ✅ **RSS feeds** — Mastodon-style RSS 2.0 feeds of a local profile's public posts (`/@user.rss`), its fitness activities (`/@user/fitness.rss`) and a hashtag's local public posts (`/tags/tag.rss`), announced in the page head and linked from the profile header (an RSS button for a signed-out visitor and on your own profile, an item in the ⋯ menu otherwise), the profile's Fitness tab and the tag page's header ([Mastodon API](mastodon-api-compatibility.md#agents-who-may-see-an-actor-s-statuses))
 
 ### Authentication & OAuth
 

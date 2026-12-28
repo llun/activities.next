@@ -129,10 +129,25 @@ describe('ProfileMoreMenu', () => {
     expect(within(menu).getAllByRole('separator')).toHaveLength(2)
     expect(
       within(menu).getByRole('menuitem', { name: /Hide reposts/ })
-    ).toHaveAccessibleDescription('Posts Mira Okafor writes still show in Timeline')
+    ).toHaveAccessibleDescription(
+      'Posts Mira Okafor writes still show in Timeline'
+    )
     expect(
       within(menu).getByRole('menuitem', { name: 'RSS feed' })
     ).toHaveAttribute('href', 'https://remote.example/@mira.rss')
+  })
+
+  it('lists the fitness feed under the RSS feed', async () => {
+    const fitnessFeedUrl = 'https://remote.example/@mira/fitness.rss'
+    renderMenu({ fitnessFeedUrl })
+    const menu = await openMenu()
+    expect(itemNames(menu).slice(1, 3)).toEqual([
+      'RSS feed',
+      'Fitness RSS feed'
+    ])
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Fitness RSS feed' })
+    ).toHaveAttribute('href', fitnessFeedUrl)
   })
 
   it('offers Hide reposts only while following', async () => {

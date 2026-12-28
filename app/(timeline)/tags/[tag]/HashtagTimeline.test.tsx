@@ -170,6 +170,7 @@ const statuses = [createStatus('status-1')]
 
 const baseProps = {
   tag: 'fediverse',
+  feedUrl: 'https://llun.social/tags/fediverse.rss',
   host: 'llun.social',
   statuses,
   postCount: 1,
@@ -198,6 +199,14 @@ describe('HashtagTimeline', () => {
     expect(feed).toHaveAttribute('data-prioritize-first-media', 'true')
     expect(feed).toHaveAttribute('data-show-actions', showActions)
     expect(feed).toHaveAttribute('data-read-only-stats', readOnlyStats)
+  })
+
+  it('links the RSS feed in the heading', () => {
+    render(<HashtagTimeline {...baseProps} />)
+    expect(screen.getByRole('link', { name: 'RSS feed' })).toHaveAttribute(
+      'href',
+      'https://llun.social/tags/fediverse.rss'
+    )
   })
 
   describe('status updates and engagement sync', () => {

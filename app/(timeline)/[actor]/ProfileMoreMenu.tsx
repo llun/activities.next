@@ -43,6 +43,8 @@ interface Props {
   relationship: MastodonRelationship
   /** The profile's RSS feed, when it has one. */
   feedUrl?: string | null
+  /** Its fitness activities as a feed, when it shows any to everyone. */
+  fitnessFeedUrl?: string | null
   /** Hide/Show reposts: only for a follow this server keeps the setting of. */
   canHideReposts: boolean
   /** The account's own server, when another one: the report offers a copy. */
@@ -67,6 +69,7 @@ export const ProfileMoreMenu: FC<Props> = ({
   targetName,
   relationship,
   feedUrl,
+  fitnessFeedUrl,
   canHideReposts,
   reportForwardDomain,
   viewerActorId,
@@ -173,7 +176,17 @@ export const ProfileMoreMenu: FC<Props> = ({
               </a>
             </DropdownMenuItem>
           ) : null}
-          {showReposts || feedUrl ? <DropdownMenuSeparator /> : null}
+          {fitnessFeedUrl ? (
+            <DropdownMenuItem asChild>
+              <a href={fitnessFeedUrl} type="application/rss+xml">
+                <Rss className="size-4" />
+                Fitness RSS feed
+              </a>
+            </DropdownMenuItem>
+          ) : null}
+          {showReposts || feedUrl || fitnessFeedUrl ? (
+            <DropdownMenuSeparator />
+          ) : null}
           {blocked ? null : relationship.muting ? (
             <DropdownMenuItem onSelect={() => void onUnmute()}>
               <VolumeX className="size-4" />
