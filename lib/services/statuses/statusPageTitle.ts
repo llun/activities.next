@@ -24,7 +24,7 @@ export const getFirstWords = (text: string): string => {
     characters[room.length] === ' ' ? room.length : room.lastIndexOf(' ')
   const cut =
     lastSpace > MAX_TITLE_WORDS_LENGTH / 2 ? room.slice(0, lastSpace) : room
-  return `${cut.join('').replace(/[\s,.;:\u200d–—-]+$/u, '')}…`
+  return `${cut.join('').replace(/(?:[\s,.;:–—-]|\u200d)+$/u, '')}…`
 }
 
 const withoutEmojiCodes = (text: string) =>
