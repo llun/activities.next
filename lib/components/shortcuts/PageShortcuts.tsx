@@ -1,6 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import { usePathname } from 'next/navigation'
 import { FC, useEffect, useState } from 'react'
 
 import { LazyChunkBoundary } from '@/lib/components/posts/lazy-chunk-boundary'
@@ -29,14 +30,29 @@ export const PageShortcuts: FC<Props> = ({ onNewPost }) => {
   // undefined until the first `?`, so the dialog is not loaded before it.
   const [helpOpen, setHelpOpen] = useState<boolean>()
 
+  const pathname = usePathname()
+  // Back and Forward still work under a dialog: it closes with its page.
+  useEffect(() => setHelpOpen((open) => open && false), [pathname])
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const shortcut = getPageShortcut(event)
       if (!shortcut) return
       if (shortcut === 'new-post' || shortcut === 'help') {
         event.preventDefault()
-        if (shortcut === 'help') setHelpOpen(true)
-        else onNewPost()
+        if (shortcut === 'new-post') return onNewPost()
+        const { pathname: page } = window.location
+        const openHelp = () => {
+          // The first press waits for the code, as below.
+          if (
+            page === window.location.pathname &&
+            !isKeyboardTaken(document.activeElement)
+          ) {
+            setHelpOpen(true)
+          }
+        }
+        // When the code does not load, the boundary below says so.
+        import('./ShortcutsDialog').then(openHelp, openHelp)
         return
       }
       if (!document.querySelector(POST_ROW_SELECTOR)) return

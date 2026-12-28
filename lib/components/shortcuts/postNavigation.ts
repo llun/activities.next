@@ -166,6 +166,18 @@ const findOwn = (row: HTMLElement, selector: string) =>
     (element) => element.closest(POST_ROW_SELECTOR) === row
   )
 
+/**
+ * The text of the row's post, or its content warning when it has one. In a
+ * combined thread only the first post counts, never a later part or a reply
+ * tucked under it: each of those is a `data-open-row` of its own.
+ */
+const findText = (row: HTMLElement) => {
+  const text = findOwn(row, '[data-content-warning], .markdown-content')
+  if (!text || !row.matches('[data-combined-post]')) return text
+  const firstPost = row.querySelector('[data-open-row]')
+  return text.closest('[data-open-row]') === firstPost ? text : undefined
+}
+
 // A click in the blank part of a row that can take focus gives it the focus.
 // The reader did not ask for that row, so Enter must not leave the page. Only
 // clicks inside a row count: one in the list of shortcuts gives the focus back
@@ -196,13 +208,16 @@ const prepareRow = (row: HTMLElement) => {
   const { postLabel } = row.dataset
   if (postLabel) row.setAttribute('aria-label', postLabel)
   if (!row.hasAttribute('aria-label')) {
-    const name = findOwn(row, OPEN_POST_SELECTOR) ?? findOwn(row, 'time')
+    const name =
+      findOwn(row, OPEN_POST_SELECTOR) ??
+      findOwn(row, 'time') ??
+      // The line in place of a post the reader's settings hide.
+      findOwn(row, '[data-hidden-post]')
     if (name) row.setAttribute('aria-labelledby', getElementId(name))
-    // One line in place of a post the reader's settings hide.
-    else row.setAttribute('aria-label', row.textContent.trim())
   }
-  const text = findOwn(row, '.markdown-content')
+  const text = findText(row)
   if (text) row.setAttribute('aria-describedby', getElementId(text))
+  else row.removeAttribute('aria-describedby')
 }
 
 const scrollToRow = (row: HTMLElement) => {

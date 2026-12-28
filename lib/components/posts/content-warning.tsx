@@ -68,7 +68,10 @@ export const ContentWarning: FC<Props> = ({
       >
         <div className="flex min-w-0 items-center gap-2">
           <AlertTriangle className="size-4 shrink-0 text-muted-foreground" />
-          <span className="break-words text-sm font-medium">
+          <span
+            data-content-warning=""
+            className="break-words text-sm font-medium"
+          >
             Sensitive content — <CustomEmojiText text={summary} tags={tags} />
             {labeledBy ? (
               <span className="font-normal text-muted-foreground">

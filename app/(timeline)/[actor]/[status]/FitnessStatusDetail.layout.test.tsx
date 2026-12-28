@@ -41,7 +41,10 @@ vi.mock('@/lib/utils/maplibre', () => ({
 
 vi.mock('next/navigation', async () => {
   const { mockPush, mockRefresh } = await import('./FitnessStatusDetail.mocks')
-  return { useRouter: () => ({ refresh: mockRefresh, push: mockPush }) }
+  return {
+    useRouter: () => ({ refresh: mockRefresh, push: mockPush }),
+    usePathname: () => '/'
+  }
 })
 
 vi.mock('@/lib/utils/getStatusDetailPathClient', () => ({

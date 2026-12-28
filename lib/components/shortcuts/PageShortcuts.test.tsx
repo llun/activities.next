@@ -6,6 +6,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { PageShortcuts } from './PageShortcuts'
 
+let mockPathname = '/'
+vi.mock('next/navigation', () => ({ usePathname: () => mockPathname }))
+
 const HEADER_HEIGHT = 60
 const SCREEN_HEIGHT = 800
 
@@ -298,6 +301,34 @@ describe('PageShortcuts', () => {
     })
     expect(field).toHaveFocus()
     field.remove()
+  })
+
+  it('does not open the list over a field that took the focus while it loaded', async () => {
+    renderPage(rows('a'))
+    const field = document.createElement('input')
+    document.body.append(field)
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: '?', shiftKey: true })
+      field.focus()
+      await import('./ShortcutsDialog')
+    })
+    // Long enough for the dialog to have drawn.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(field).toHaveFocus()
+    field.remove()
+  })
+
+  it('closes the list when the page changes under it', async () => {
+    const page = renderPage(rows('a'))
+    await press('?', { shiftKey: true })
+    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
+    mockPathname = '/another-page'
+    page.update(rows('a'))
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    mockPathname = '/'
   })
 
   it('lists the shortcuts with ? and gives the focus back to the post', async () => {

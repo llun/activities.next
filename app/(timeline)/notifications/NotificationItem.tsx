@@ -73,6 +73,8 @@ interface Props {
   observeElement: (element: HTMLElement | null) => void
 }
 
+const UNAVAILABLE = 'This notification is no longer available.'
+
 export const NotificationItem = ({
   notification,
   host,
@@ -111,9 +113,7 @@ export const NotificationItem = ({
   // Line 1 (the notification text), the per-kind body below it, and the
   // whole-row link to the subject post (when there is one).
   let line1: ReactNode = (
-    <span className="text-muted-foreground">
-      This notification is no longer available.
-    </span>
+    <span className="text-muted-foreground">{UNAVAILABLE}</span>
   )
   let body: ReactNode = null
   // The whole-row overlay's href. Usually the subject post, but a `plain` row
@@ -374,19 +374,19 @@ export const NotificationItem = ({
   // service" for a row whose visible text is just the verb. Its overlay is also
   // the row's only focusable element, so that label is all assistive tech gets.
   const overlayLabel =
-    cfg?.kind === 'poll'
-      ? notification.sourceActorId === notification.actorId
-        ? OWN_POLL_ENDED_VERB
-        : cfg.verb
-      : cfg?.kind === 'report' && account && notification.adminReport
-        ? `${account.display_name || account.username} reported ${notification.adminReport.targetHandle}`
-        : cfg?.kind === 'reply_failed'
-          ? failedBlueskyWriteVerb(notification.failedBlueskyReply, cfg.verb)
-          : cfg?.kind === 'plain' || cfg?.kind === 'edit_not_shown'
-            ? cfg.verb
-            : cfg && account
-              ? `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`
-              : 'Open notification'
+    !cfg || !account
+      ? UNAVAILABLE
+      : cfg.kind === 'poll'
+        ? notification.sourceActorId === notification.actorId
+          ? OWN_POLL_ENDED_VERB
+          : cfg.verb
+        : cfg.kind === 'report' && notification.adminReport
+          ? `${account.display_name || account.username} reported ${notification.adminReport.targetHandle}`
+          : cfg.kind === 'reply_failed'
+            ? failedBlueskyWriteVerb(notification.failedBlueskyReply, cfg.verb)
+            : cfg.kind === 'plain' || cfg.kind === 'edit_not_shown'
+              ? cfg.verb
+              : `${getGroupedName(account.display_name || account.username, notification.groupedCount)} ${cfg.verb}`
 
   return (
     <div

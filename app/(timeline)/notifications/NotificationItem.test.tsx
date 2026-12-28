@@ -13,7 +13,8 @@ import { StatusNote, StatusType } from '@/lib/types/domain/status'
 import { NotificationItem } from './NotificationItem'
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() })
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => '/notifications'
 }))
 
 const currentTime = new Date('2026-05-10T09:19:26.175Z').getTime()
@@ -923,6 +924,18 @@ describe('NotificationItem', () => {
     // What Enter opens.
     expect(row?.querySelector('[data-open-post]')).toHaveAccessibleName(
       'Ride liked your post'
+    )
+  })
+
+  it('is announced as gone when its account is', async () => {
+    renderNotificationItemWithOptions(
+      { id: 'notification-gone', type: 'like', account: null },
+      { isRead: false }
+    )
+    const { row } = await stopAndPressEnter()
+    expect(row).toHaveTextContent('This notification is no longer available.')
+    expect(row).toHaveAccessibleName(
+      'Unread: This notification is no longer available.'
     )
   })
 

@@ -9,7 +9,8 @@ import {
   BASE_TIME,
   createMockAnnounce,
   createMockNote,
-  mockAlice
+  mockAlice,
+  mockBob
 } from '@/lib/components/posts/__fixtures__/timeline-context'
 import { CombinedPostListItem } from '@/lib/components/posts/combined-post-list-item'
 import { SelfThreadRun } from '@/lib/components/posts/self-thread-run'
@@ -91,6 +92,70 @@ describe('post rows as stops for j and k', () => {
       { stops: 1, name: /^Thread by Alice Smith, 2 posts$/, opens: first.id }
     )
     expect(row).toHaveAccessibleDescription('Text of first')
+  })
+
+  it.each([
+    ['a content warning', 'Spoilers', 'Sensitive content — Spoilers'],
+    ['no warning', null, 'Text of first']
+  ])(
+    'a combined thread whose first post has %s, never by a reply or a later part',
+    async (_, summary, description) => {
+      render(
+        <CombinedPostListItem
+          {...runProps}
+          parts={[
+            {
+              status: { ...first, summary },
+              insets: [makePart('inset')]
+            },
+            { status: second, insets: [] }
+          ]}
+          rowIds={[first.id, second.id]}
+          onShowSeparate={vi.fn()}
+        />
+      )
+      const { row } = await stopAndPressEnter()
+      expect(row).toHaveAccessibleDescription(description)
+    }
+  )
+
+  it('a single post behind a content warning', async () => {
+    render(
+      <StatusThread
+        host={host}
+        status={{ ...first, summary: 'Spoilers' }}
+        currentTime={currentTime}
+      />
+    )
+    const { row } = await stopAndPressEnter()
+    expect(row).toHaveAccessibleDescription('Sensitive content — Spoilers')
+  })
+
+  it('a hidden reply the thread line joins, by its own line only', async () => {
+    const reply = {
+      ...second,
+      reply: first.id,
+      actor: mockBob,
+      actorId: mockBob.id
+    }
+    const answer = {
+      ...makePart('answer'),
+      reply: reply.id,
+      blueskyLabels: [{ val: '!hide', src: 'moderation' as const }]
+    }
+    render(
+      <PostModerationProvider actorId="https://activities.local/users/carol">
+        <StatusThread
+          host={host}
+          status={first}
+          descendants={[reply, answer]}
+          currentTime={currentTime}
+        />
+      </PostModerationProvider>
+    )
+    const { row } = await stopAndPressEnter(3)
+    expect(row).toHaveTextContent('Replying to')
+    expect(row).toHaveAccessibleName('Reply hidden by your Bluesky settings')
   })
 
   it('a later part of a self thread', async () => {
