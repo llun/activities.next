@@ -521,6 +521,10 @@ describe('(timeline) Layout', () => {
 
     await renderLayout()
 
+    // Counted up to the same limit as the refresh, so the two always agree.
+    expect(mockGetNotificationsCount).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyUnread: true, limit: 1000 })
+    )
     const provider = screen.getByTestId('unread-count')
     expect(provider).toContainElement(screen.getByTestId('sidebar'))
     expect(provider).toContainElement(screen.getByTestId('mobile-nav'))

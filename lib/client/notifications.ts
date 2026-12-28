@@ -1,3 +1,4 @@
+import { MAX_UNREAD_COUNT } from '@/lib/services/notifications/unreadCountLimit'
 import { EXPECTED_ACTOR_HEADER } from '@/lib/services/statuses/expectedActor'
 
 import { throwApiError } from './http'
@@ -38,7 +39,7 @@ export const getUnreadNotificationsCount = async ({
   signal
 }: GetUnreadNotificationsCountParams): Promise<number> => {
   const response = await fetch(
-    '/api/v1/notifications/unread_count?limit=1000',
+    `/api/v1/notifications/unread_count?limit=${MAX_UNREAD_COUNT}`,
     {
       cache: 'no-store',
       headers: { [EXPECTED_ACTOR_HEADER]: expectedActorId },

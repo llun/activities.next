@@ -4,6 +4,7 @@ import { getDatabase } from '@/lib/database'
 import { OAuthGuardAnyScope } from '@/lib/services/guards/OAuthGuard'
 import { resolveActorIdParam } from '@/lib/services/mastodon/resolveClientId'
 import { mastodonTypesToInternal } from '@/lib/services/notifications/notificationTypeMapping'
+import { MAX_UNREAD_COUNT } from '@/lib/services/notifications/unreadCountLimit'
 import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { expectedActorMismatchResponse } from '@/lib/services/statuses/expectedActorMismatch'
 import { Scope } from '@/lib/types/database/operations'
@@ -19,7 +20,7 @@ import { traceApiRoute } from '@/lib/utils/traceApiRoute'
 
 const CORS_HEADERS = [HttpMethod.enum.OPTIONS, HttpMethod.enum.GET]
 const DEFAULT_LIMIT = 100
-const MAX_LIMIT = 1000
+const MAX_LIMIT = MAX_UNREAD_COUNT
 const ARRAY_QUERY_PARAMS = new Set(['types', 'exclude_types'])
 
 export const OPTIONS = defaultOptions(CORS_HEADERS)

@@ -31,6 +31,7 @@ import { PLAN_LIMITS } from '@/lib/services/billing/plans'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 import { getVisitedFeatures } from '@/lib/services/domains/visitedFeatures'
 import { capToPlan } from '@/lib/services/medias/uploadSizeLimit'
+import { MAX_UNREAD_COUNT } from '@/lib/services/notifications/unreadCountLimit'
 import { notificationExcludeTypesFor } from '@/lib/services/notifications/viewerNotificationTypes'
 import { getResolvedServerSettings } from '@/lib/services/serverSettings'
 import { getActorProfile } from '@/lib/types/domain/actor'
@@ -181,7 +182,8 @@ const Layout: FC<LayoutProps> = async ({ children }) => {
       database.getNotificationsCount({
         actorId: actor.id,
         onlyUnread: true,
-        excludeTypes: notificationExcludeTypesFor(actor)
+        excludeTypes: notificationExcludeTypesFor(actor),
+        limit: MAX_UNREAD_COUNT
       }),
       isAdmin ? database.countOpenReports({ limit: 100 }) : 0,
       database.getLists({ actorId: actor.id }),
