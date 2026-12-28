@@ -168,13 +168,14 @@ import {
   addPollChoice,
   createChoices,
   createDefaultState,
-  fillDefaults,
+  followDefaults,
   getPostVisibility,
   loadExtension,
   removeFitnessFile,
   removePollChoice,
   resetExtension,
   setAttachments,
+  setAudience,
   setBlueskyCrosspost,
   setContentWarning,
   setContentWarningVisibility,
@@ -218,6 +219,10 @@ const MediaDetailsDialog = dynamic(
 // composer, the rest wait their turn.
 const MAX_CONCURRENT_SUGGESTIONS = 2
 const POSTING_DEFAULTS_MAX_AGE_MS = 60_000
+const getUnknownPostingDefaults = (): PostingDefaults => ({
+  language: getPostingLanguage(null),
+  sensitive: false
+})
 
 interface Props {
   host: string
@@ -636,19 +641,21 @@ export const PostBox: FC<Props> = ({
   // for good when that fails. Never assume Public or "Anyone" for them: an
   // unset choice is left out of the request, and the server applies the
   // setting.
-  const [postingDefaults, setPostingDefaults] = useState<PostingDefaults>({
-    language: getPostingLanguage(null),
-    sensitive: false
-  })
+  const [postingDefaults, setPostingDefaults] = useState(
+    getUnknownPostingDefaults
+  )
   // The same, for a reset that runs after a send's awaits.
   const postingDefaultsRef = useRef(postingDefaults)
-  // The ones the empty composer last opened with.
-  const openedWithRef = useRef(postingDefaults)
   // When they were last asked for, and which request is the latest.
   const defaultsReadAtRef = useRef(0)
   const defaultsReadRef = useRef(0)
-  // The author picked who sees or quotes this post.
-  const audiencePickedRef = useRef(false)
+  // The author picked who sees this post, or who can quote it.
+  const audiencePickedRef = useRef<{
+    visibility?: boolean
+    quotePolicy?: boolean
+  }>({})
+  // A workout was attached to this post, if only for a while.
+  const hadWorkoutRef = useRef(false)
 
   // On-device draft. The pre-fill a reply starts with is not the author's
   // text, so it alone never makes a draft.
@@ -779,28 +786,19 @@ export const PostBox: FC<Props> = ({
       setPostingDefaults(defaults)
     }
     // Who sees or quotes a post is unknown again until the answer: the old
-    // values may be wider than what is saved now, or another profile's.
+    // values may be wider than what is saved now.
     const { language, sensitive } = postingDefaultsRef.current
     apply({ language, sensitive })
     void getPostingDefaults().then((defaults) => {
       if (read !== defaultsReadRef.current) return
       // A failed read says nothing about the others: keep what was known.
       apply(defaults.visibility ? defaults : { language, sensitive })
-      // A post already sent, or tried, without them must go out the same
-      // again: a change would give the retry a new Idempotency-Key.
-      if (submitInFlightRef.current || submitIdempotencyRef.current) return
-      // Only what is still unset: a reopened draft keeps what it was written
-      // with, and an edit shows the edited post's own.
-      dispatch(
-        fillDefaults({
-          visibility: defaults.visibility,
-          quoteApprovalPolicy: defaults.quotePolicy
-        })
-      )
     })
   }
 
   useEffect(() => {
+    // Another profile's defaults are not this one's.
+    postingDefaultsRef.current = getUnknownPostingDefaults()
     readPostingDefaults()
     const unsubscribe = onPostingDefaultsChanged(readPostingDefaults)
     return () => {
@@ -819,9 +817,9 @@ export const PostBox: FC<Props> = ({
     }
   }, [isVisible])
 
-  // An empty composer follows the defaults as they change. Any other keeps
-  // what it shows until its next reset.
-  const isPristine =
+  // The audience the author did not pick follows the defaults as they change:
+  // see `followDefaults`.
+  const isEmpty =
     !isPosting &&
     !draft &&
     !replyStatus &&
@@ -832,23 +830,41 @@ export const PostBox: FC<Props> = ({
     postExtension.attachments.length === 0 &&
     !postExtension.poll.showing &&
     !postExtension.fitnessFile
+  const hasWorkout = Boolean(postExtension.fitnessFile)
   useEffect(() => {
-    if (
-      !isPristine ||
-      audiencePickedRef.current ||
-      openedWithRef.current === postingDefaults
-    ) {
-      return
-    }
-    openedWithRef.current = postingDefaults
-    dispatch(
-      loadExtension({
-        ...postExtensionRef.current,
+    if (hasWorkout) hadWorkoutRef.current = true
+    // A post already sent, or tried, must go out the same again: a change
+    // would give the retry a new Idempotency-Key.
+    if (submitInFlightRef.current || submitIdempotencyRef.current) return
+    const extension = postExtensionRef.current
+    const { visibility, quoteApprovalPolicy } = followDefaults(
+      extension,
+      {
         visibility: postingDefaults.visibility,
         quoteApprovalPolicy: postingDefaults.quotePolicy
-      })
+      },
+      { isEmpty, hadWorkout: hadWorkoutRef.current }
     )
-  }, [isPristine, postingDefaults])
+    // A reply has the audience of the post it answers, an edit the post's own.
+    const isFixed = Boolean(replyStatus || editStatus)
+    const picked = audiencePickedRef.current
+    const audience = {
+      visibility:
+        extension.visibility && (isFixed || isBlueskyOnly || picked.visibility)
+          ? extension.visibility
+          : visibility,
+      quoteApprovalPolicy:
+        extension.quoteApprovalPolicy && (isFixed || picked.quotePolicy)
+          ? extension.quoteApprovalPolicy
+          : quoteApprovalPolicy
+    }
+    if (
+      audience.visibility !== extension.visibility ||
+      audience.quoteApprovalPolicy !== extension.quoteApprovalPolicy
+    ) {
+      dispatch(setAudience(audience))
+    }
+  }, [postingDefaults, isEmpty, hasWorkout])
 
   // Quote and poll are mutually exclusive (a quote post cannot carry a poll).
   // If a poll is open when a quote is started, close it so the poll create
@@ -1471,8 +1487,8 @@ export const PostBox: FC<Props> = ({
       visibility: getOpeningVisibility(),
       quoteApprovalPolicy: postingDefaultsRef.current.quotePolicy
     }
-    audiencePickedRef.current = false
-    openedWithRef.current = postingDefaultsRef.current
+    audiencePickedRef.current = {}
+    hadWorkoutRef.current = false
     postExtensionRef.current = { ...createDefaultState(), ...opening }
     dispatch(resetExtension(opening))
   }
@@ -1699,6 +1715,7 @@ export const PostBox: FC<Props> = ({
           pollType: poll.pollType,
           replyStatusId: replyStatus?.id,
           visibility: postVisibility,
+          quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
           blueskyCrosspost,
           language: postExtension.language,
           sensitive: postExtension.sensitive
@@ -1718,6 +1735,7 @@ export const PostBox: FC<Props> = ({
           pollType: poll.pollType,
           replyStatus,
           visibility: postVisibility,
+          quoteApprovalPolicy: postExtension.quoteApprovalPolicy,
           // The author's own picks only: an unset one is the Settings default,
           // which the server applies, so the key's fingerprint does not move
           // when the defaults finish loading.
@@ -2534,6 +2552,11 @@ export const PostBox: FC<Props> = ({
             }
           : createDefaultState().poll
       }
+      // What the draft names counts as picked.
+      audiencePickedRef.current = {
+        visibility: Boolean(seed.visibility),
+        quotePolicy: Boolean(seed.quoteApprovalPolicy)
+      }
       postExtensionRef.current = nextExtension
       dispatch(loadExtension(nextExtension))
       setFileNames(names)
@@ -3174,12 +3197,12 @@ export const PostBox: FC<Props> = ({
                 }
                 visibility={postVisibility}
                 onVisibilityChange={(visibility) => {
-                  audiencePickedRef.current = true
+                  audiencePickedRef.current.visibility = true
                   dispatch(setVisibility(visibility))
                 }}
                 quotePolicy={postExtension.quoteApprovalPolicy}
                 onQuotePolicyChange={(policy) => {
-                  audiencePickedRef.current = true
+                  audiencePickedRef.current.quotePolicy = true
                   dispatch(setQuoteApprovalPolicy(policy))
                 }}
                 className="max-md:h-10"

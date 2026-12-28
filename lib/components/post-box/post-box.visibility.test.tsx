@@ -26,6 +26,7 @@ import {
   createNoteMock,
   createPollMock,
   editStatus,
+  openPostOptions,
   profile,
   resetEditMediaMocks
 } from './post-box.testUtils'
@@ -167,7 +168,10 @@ describe('PostBox posting privacy', () => {
 
     await waitFor(() =>
       expect(createPollMock).toHaveBeenCalledWith(
-        expect.objectContaining({ visibility: 'public' })
+        expect.objectContaining({
+          visibility: 'public',
+          quoteApprovalPolicy: 'nobody'
+        })
       )
     )
     await waitFor(() =>
@@ -338,29 +342,129 @@ describe('PostBox posting privacy', () => {
       expect(sent.quoteApprovalPolicy).toBeUndefined()
     })
 
-    it('a composer with text keeps what it shows, and the next post follows', async () => {
+    it('a composer with text follows a narrower one at once', async () => {
       await open()
       type('half written')
       await save('private', 'nobody')
 
-      expect(chip()).toHaveAccessibleName('Set visibility, current: Public')
       expect(await send('written')).toMatchObject({
-        visibility: 'public',
-        quoteApprovalPolicy: 'public'
-      })
-      expect(await send('next')).toMatchObject({
         visibility: 'private',
         quoteApprovalPolicy: 'nobody'
       })
     })
 
-    it('a composer emptied by hand follows', async () => {
+    it('a composer with text follows a wider one once it is emptied', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValue(
+        defaults('private', 'nobody')
+      )
       await open()
       type('half written')
-      await save('private')
-      type('')
+      await save('public', 'public')
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Followers, No one can quote'
+      )
 
-      await waitFor(() => expect(chip()).toHaveTextContent('Followers'))
+      type('')
+      await waitFor(() =>
+        expect(chip()).toHaveAccessibleName('Set visibility, current: Public')
+      )
+    })
+
+    it('a composer with text takes a wider one for the next post', async () => {
+      vi.mocked(getPostingDefaults).mockResolvedValue(defaults('private'))
+      await open()
+      type('half written')
+      await save('public')
+
+      expect((await send('written')).visibility).toBe('private')
+      expect((await send('next')).visibility).toBe('public')
+    })
+
+    it('an empty quote follows a narrower one and not a wider one', async () => {
+      await open({ quotedStatus: target('public') })
+      await save('private', 'nobody')
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Followers, No one can quote'
+      )
+
+      await save('public', 'public')
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Followers, No one can quote'
+      )
+    })
+
+    it('an edit without text never follows', async () => {
+      await open({
+        editStatus: { ...target('private'), text: '' } as typeof editStatus
+      })
+      const shown = chip().getAttribute('aria-label')
+      expect(chip()).toHaveTextContent('Followers')
+
+      await save('unlisted', 'public')
+      expect(chip()).toHaveAccessibleName(shown!)
+      await save('direct', 'nobody')
+      expect(chip()).toHaveAccessibleName(shown!)
+    })
+
+    it('follows for who can quote when only the visibility was picked', async () => {
+      await open()
+      type('half written')
+      await pick(/^unlisted/i)
+      await save('private', 'nobody')
+
+      expect(chip()).toHaveAccessibleName(
+        'Set visibility, current: Unlisted, No one can quote'
+      )
+    })
+
+    it('an empty composer follows again after a pick was sent', async () => {
+      await open()
+      await pick(/^unlisted/i)
+      await send('picked')
+      await save('private')
+
+      expect(chip()).toHaveTextContent('Followers')
+    })
+
+    it('a workout keeps the post for followers at most, also once removed', async () => {
+      const { container } = await open()
+      attachWorkout(container)
+      await save('unlisted')
+      expect(chip()).toHaveTextContent('Followers')
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Remove selected fitness file' })
+      )
+      await waitFor(() => expect(screen.queryByText('run.gpx')).toBeNull())
+      expect(chip()).toHaveTextContent('Followers')
+      await save('public')
+      expect(chip()).toHaveTextContent('Followers')
+
+      await save('direct')
+      expect(chip()).toHaveTextContent('Direct')
+    })
+
+    it('a workout removed before the answer leaves the post for followers', async () => {
+      const loading = createDeferred<PostingDefaults>()
+      vi.mocked(getPostingDefaults).mockReturnValue(loading.promise)
+      const { container } = await open()
+      attachWorkout(container)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Remove selected fitness file' })
+      )
+      await act(async () => loading.resolve(defaults('public')))
+
+      expect(chip()).toHaveTextContent('Followers')
+    })
+
+    it('leaves a failed post alone when it is cleared and typed again', async () => {
+      await open()
+      createNoteMock.mockRejectedValueOnce(new Error('connection lost'))
+      const first = await send('once')
+      type('')
+      await save('private', 'nobody')
+
+      expect(await send('once')).toEqual(first)
     })
 
     it('never replaces a pick, even one that matched the old setting', async () => {
@@ -431,6 +535,31 @@ describe('PostBox posting privacy', () => {
 
     await act(async () => loading.resolve(defaults('private')))
     expect(chip()).toHaveTextContent('Followers')
+  })
+
+  it('never shows the language or sensitive flag of another profile', async () => {
+    vi.mocked(getPostingDefaults).mockResolvedValueOnce({
+      ...defaults('public'),
+      language: 'de',
+      sensitive: true
+    })
+    const { rerender } = render(composer())
+    await waitFor(() => expect(chip()).toHaveTextContent('Public'))
+
+    vi.mocked(getPostingDefaults).mockResolvedValue({
+      language: 'en',
+      sensitive: false
+    })
+    rerender(composer({ profile: { ...profile, id: `${profile.id}-other` } }))
+    await act(async () => {})
+
+    await openPostOptions()
+    expect(
+      screen.getByRole('menuitem', { name: 'Language: English' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('menuitemcheckbox', { name: 'Sensitive media' })
+    ).toHaveAttribute('aria-checked', 'false')
   })
 
   describe('replies, quotes and edits', () => {

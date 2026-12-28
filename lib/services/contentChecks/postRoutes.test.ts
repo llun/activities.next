@@ -254,7 +254,11 @@ describe('content checks of posts', () => {
   ])('keeps a %s back and asks a moderator', async (_, extra) => {
     checkServices.text = 'hold'
     const before = await countStatuses()
-    const { status, body } = await send({ status: 'Threat', ...extra })
+    const { status, body } = await send({
+      status: 'Threat',
+      quote_approval_policy: 'nobody',
+      ...extra
+    })
     expect(status).toBe(422)
     expect(body.error).toBe(
       'Your post is saved, but a moderator has to look at it before it goes out. Reason: violence.'
@@ -285,7 +289,8 @@ describe('content checks of posts', () => {
       database.getStatus({ statusId: published!.statusId! })
     ).resolves.toMatchObject({
       actorId: actor.id,
-      text: expect.stringContaining('Threat')
+      text: expect.stringContaining('Threat'),
+      quoteApprovalPolicy: 'nobody'
     })
     // A second delivery of the job makes no second post.
     await process(published!)

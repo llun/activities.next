@@ -7,6 +7,7 @@ import {
 import type { PostBoxAttachment } from '@/lib/types/domain/attachment'
 import type { QuoteApprovalPolicy } from '@/lib/types/domain/status'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
+import { VISIBILITY_ORDER } from '@/lib/utils/visibilityText'
 
 import { Choice } from './poll-choices'
 
@@ -145,13 +146,12 @@ export const setVisibility = (visibility: MastodonVisibility) => ({
 })
 type ActionSetVisibility = ReturnType<typeof setVisibility>
 
-// The author's Posting privacy and "Who can quote", once they are known: fills
-// in the choices nobody has made yet and never replaces one.
-export const fillDefaults = (defaults: OpeningChoices) => ({
-  type: 'fillDefaults' as const,
-  defaults
+// What `followDefaults` worked out.
+export const setAudience = (audience: OpeningChoices) => ({
+  type: 'setAudience' as const,
+  audience
 })
-type ActionFillDefaults = ReturnType<typeof fillDefaults>
+type ActionSetAudience = ReturnType<typeof setAudience>
 
 export const setQuoteApprovalPolicy = (
   quoteApprovalPolicy: QuoteApprovalPolicy
@@ -218,7 +218,7 @@ type Actions =
   | ActionUpdateAttachment
   | ActionRemoveAttachment
   | ActionSetVisibility
-  | ActionFillDefaults
+  | ActionSetAudience
   | ActionSetQuoteApprovalPolicy
   | ActionSetBlueskyCrosspost
   | ActionSetLanguage
@@ -279,6 +279,53 @@ export const getPostVisibility = ({
   MastodonVisibility | undefined =>
   visibility ?? (fitnessFile ? 'private' : undefined)
 
+const QUOTE_POLICY_ORDER: QuoteApprovalPolicy[] = [
+  'public',
+  'followers',
+  'nobody'
+]
+
+const followDefault = <T>(
+  widestFirst: T[],
+  current: T | undefined,
+  next: T | undefined,
+  mayWiden: boolean
+) =>
+  current === undefined ||
+  mayWiden ||
+  (next !== undefined &&
+    widestFirst.indexOf(next) > widestFirst.indexOf(current))
+    ? next
+    : current
+
+/**
+ * The audience of a post nobody has picked one for, after the author's defaults
+ * changed: an unset choice takes its default, any other only a narrower one. An
+ * empty composer (`isEmpty`) also follows a wider or an unknown default. A
+ * workout keeps the post for followers at most, also once it is removed
+ * (`hadWorkout`): only the author widens it then.
+ */
+export const followDefaults = (
+  state: StatusExtension,
+  defaults: OpeningChoices,
+  { isEmpty, hadWorkout }: { isEmpty: boolean; hadWorkout: boolean }
+): OpeningChoices => ({
+  visibility: followDefault(
+    VISIBILITY_ORDER,
+    state.visibility,
+    defaults.visibility && state.fitnessFile
+      ? getFitnessVisibility(defaults.visibility)
+      : defaults.visibility,
+    isEmpty && !hadWorkout
+  ),
+  quoteApprovalPolicy: followDefault(
+    QUOTE_POLICY_ORDER,
+    state.quoteApprovalPolicy,
+    defaults.quoteApprovalPolicy,
+    isEmpty
+  )
+})
+
 export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
   state,
   action
@@ -333,6 +380,7 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
       return {
         ...state,
         attachments: [],
+        visibility: getPostVisibility(state),
         fitnessFile: action.visible ? undefined : state.fitnessFile,
         poll: {
           ...state.poll,
@@ -446,17 +494,8 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
         visibility: action.visibility
       }
     }
-    case 'fillDefaults': {
-      const { visibility, quoteApprovalPolicy } = action.defaults
-      return {
-        ...state,
-        visibility:
-          state.visibility ??
-          (visibility && state.fitnessFile
-            ? getFitnessVisibility(visibility)
-            : visibility),
-        quoteApprovalPolicy: state.quoteApprovalPolicy ?? quoteApprovalPolicy
-      }
+    case 'setAudience': {
+      return { ...state, ...action.audience }
     }
     case 'setQuoteApprovalPolicy': {
       return {
@@ -511,8 +550,10 @@ export const statusExtensionReducer: Reducer<StatusExtension, Actions> = (
       }
     }
     case 'removeFitnessFile': {
+      // Still for followers at most: only the author widens a post's audience.
       return {
         ...state,
+        visibility: getPostVisibility(state),
         fitnessFile: undefined
       }
     }

@@ -21,7 +21,7 @@ import { queuePostAlert } from '@/lib/services/notifications/queuePostAlert'
 import { canActorReadStatus } from '@/lib/services/statusAccess'
 import { addStatusToTimelines } from '@/lib/services/timelines'
 import { Actor, getMention } from '@/lib/types/domain/actor'
-import { Status } from '@/lib/types/domain/status'
+import { QuoteApprovalPolicy, Status } from '@/lib/types/domain/status'
 import { getLocalStatusId } from '@/lib/utils/activitypubId'
 import { MastodonVisibility } from '@/lib/utils/getVisibility'
 import { generatePublicId } from '@/lib/utils/publicId'
@@ -43,6 +43,8 @@ interface CreatePollFromUserInputParams {
   visibility?: MastodonVisibility
   sensitive?: boolean
   language?: string | null
+  // Who may quote the poll, resolved by the caller as for a note.
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   // The registered OAuth client (Mastodon "application") that authored the
   // status, when created via an app token. Omitted for web-session creates.
   application?: { name: string; website: string | null }
@@ -67,6 +69,7 @@ export const createPollFromUserInput = async ({
   visibility,
   sensitive = false,
   language: requestedLanguage = null,
+  quoteApprovalPolicy,
   application,
   createdAt,
   idempotency,
@@ -191,6 +194,7 @@ export const createPollFromUserInput = async ({
         // the flag is persisted and federated copies inherit it (Admin moderation).
         sensitive: sensitive || Boolean(currentActor.sensitizedAt),
         language,
+        quoteApprovalPolicy,
         applicationName: application?.name ?? null,
         applicationWebsite: application?.website ?? null,
         createdAt,

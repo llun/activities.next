@@ -748,6 +748,8 @@ export interface CreatePollParams {
   replyStatus?: Status
   inReplyToId?: string
   visibility?: MastodonVisibility
+  /** Omit to take the author's "Who can quote". */
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   language?: string | null
   /** Mastodon `sensitive`; omit to take the author's Settings default. */
   sensitive?: boolean
@@ -768,6 +770,7 @@ export const createPoll = async ({
   replyStatus,
   inReplyToId,
   visibility,
+  quoteApprovalPolicy,
   language,
   sensitive,
   blueskyCrosspost,
@@ -801,6 +804,9 @@ export const createPoll = async ({
       ...(contentWarning !== undefined ? { spoiler_text: contentWarning } : {}),
       ...(resolvedReplyId ? { in_reply_to_id: resolvedReplyId } : {}),
       ...(visibility ? { visibility } : {}),
+      ...(quoteApprovalPolicy
+        ? { quote_approval_policy: quoteApprovalPolicy }
+        : {}),
       ...(language ? { language } : {}),
       ...(sensitive !== undefined ? { sensitive } : {}),
       ...(blueskyCrosspost !== undefined

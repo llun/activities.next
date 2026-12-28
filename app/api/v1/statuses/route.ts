@@ -992,7 +992,10 @@ export const POST = traceApiRoute(
 
         let status
         if (note.poll) {
-          const decision = await decide({ mediaIds: [] })
+          // Who may quote it, as for a note (resolveQuoteForCreate).
+          const quoteApprovalPolicy =
+            note.quote_approval_policy ?? actorSettings?.defaultQuotePolicy
+          const decision = await decide({ mediaIds: [], quoteApprovalPolicy })
           if (decision.action === 'hold') return heldResponse(decision.post)
           status = await createPollFromUserInput({
             text: note.status,
@@ -1003,6 +1006,7 @@ export const POST = traceApiRoute(
             endAt: Date.now() + note.poll.expires_in * 1000,
             pollType: note.poll.multiple ? 'anyOf' : 'oneOf',
             hideTotals: note.poll.hide_totals,
+            quoteApprovalPolicy,
             visibility,
             sensitive: decision.sensitive,
             language: note.language ?? null,

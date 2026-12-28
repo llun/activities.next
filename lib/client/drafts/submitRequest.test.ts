@@ -277,10 +277,11 @@ describe('buildSubmitRequest', () => {
           durationInSeconds: 1800,
           pollType: 'oneOf',
           replyStatus: target('r1'),
-          visibility: 'public'
+          visibility: 'public',
+          quoteApprovalPolicy: 'public'
         },
         fingerprint:
-          '{"type":"poll","message":"Hello","contentWarning":"CW","choices":["a","b"],"durationInSeconds":1800,"pollType":"oneOf","replyStatusId":"r1","visibility":"public"}'
+          '{"type":"poll","message":"Hello","contentWarning":"CW","choices":["a","b"],"durationInSeconds":1800,"pollType":"oneOf","replyStatusId":"r1","visibility":"public","quoteApprovalPolicy":"public"}'
       })
     })
 

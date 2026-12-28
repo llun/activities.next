@@ -162,7 +162,7 @@ export const updateNote = async (
     // Preserve the existing flags unless the caller explicitly overrides them.
     sensitive: sensitive === undefined ? status.sensitive : sensitive,
     language: language === undefined ? status.language : language
-    // The markers are added under the row lock below.
+    // The markers and the quote policy are added under the row lock below.
   }
   const searchStatus: StatusSearchRow = {
     id: status.id,
@@ -184,6 +184,10 @@ export const updateNote = async (
     )
     for (const marker of CONTENT_MARKERS) {
       if (existingContent?.[marker]) content[marker] = true
+    }
+    // An edit never changes who may quote the post.
+    if (existingContent?.quoteApprovalPolicy) {
+      content.quoteApprovalPolicy = existingContent.quoteApprovalPolicy
     }
     const statusContent = JSON.stringify(content)
     searchStatus.content = statusContent
@@ -619,7 +623,12 @@ export const updatePoll = async (
       pollType: pollType ?? data.pollType,
       hideTotals:
         hideTotals === undefined ? (data.hideTotals ?? false) : hideTotals,
-      remoteUpdatedAt: remoteUpdatedAt ?? data.remoteUpdatedAt
+      remoteUpdatedAt: remoteUpdatedAt ?? data.remoteUpdatedAt,
+      // The blob is rebuilt here: neither an edit nor a new tally changes who
+      // may quote the poll.
+      ...(data.quoteApprovalPolicy
+        ? { quoteApprovalPolicy: data.quoteApprovalPolicy }
+        : {})
     }
     const statusContent = JSON.stringify(content)
     const searchStatus: StatusSearchRow = {

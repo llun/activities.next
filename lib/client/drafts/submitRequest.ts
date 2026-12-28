@@ -16,7 +16,8 @@ import type { DraftAttachment, DraftRecord } from './types'
 // and its order (insertion order is the serialization order). The golden
 // strings in submitRequest.test.ts pin them. `blueskyCrosspost`, and on the
 // post box `language` and `sensitive`, are appended only when set, so a
-// fingerprint without them keeps its old shape.
+// fingerprint without them keeps its old shape. An unset `visibility` or
+// `quoteApprovalPolicy` is left out by JSON.stringify.
 
 const withBlueskyCrosspost = (blueskyCrosspost?: boolean) =>
   blueskyCrosspost === undefined ? {} : { blueskyCrosspost }
@@ -61,6 +62,7 @@ export const postBoxPollFingerprint = (f: {
   pollType: 'oneOf' | 'anyOf'
   replyStatusId?: string | null
   visibility?: MastodonVisibility
+  quoteApprovalPolicy?: QuoteApprovalPolicy
   blueskyCrosspost?: boolean
   language?: string
   sensitive?: boolean
@@ -74,6 +76,7 @@ export const postBoxPollFingerprint = (f: {
     pollType: f.pollType,
     replyStatusId: f.replyStatusId ?? null,
     visibility: f.visibility,
+    quoteApprovalPolicy: f.quoteApprovalPolicy,
     ...withBlueskyCrosspost(f.blueskyCrosspost),
     ...withPostOptions(f)
   })
@@ -142,6 +145,7 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
         pollType,
         replyStatus: draft.replyTo,
         visibility: draft.visibility,
+        quoteApprovalPolicy: draft.quoteApprovalPolicy,
         ...withPostOptions(draft),
         blueskyCrosspost: draft.blueskyCrosspost
       },
@@ -153,6 +157,7 @@ export const buildSubmitRequest = (draft: DraftRecord): SubmitRequest => {
         pollType,
         replyStatusId,
         visibility: draft.visibility,
+        quoteApprovalPolicy: draft.quoteApprovalPolicy,
         blueskyCrosspost: draft.blueskyCrosspost,
         language: draft.language,
         sensitive: draft.sensitive

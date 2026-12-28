@@ -3636,6 +3636,52 @@ describe('POST /api/v1/statuses', () => {
     }
   )
 
+  describe('who can quote a new post', () => {
+    const create = async (body: Record<string, unknown>) => {
+      const response = await POST(
+        new NextRequest('https://llun.test/api/v1/statuses', {
+          method: 'POST',
+          body: JSON.stringify({ status: 'Who can quote this?', ...body }),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://llun.test'
+          }
+        }),
+        { params: Promise.resolve({}) }
+      )
+      expect(response.status).toBe(200)
+      return (await response.json()).quote_approval.automatic
+    }
+
+    afterEach(async () => {
+      await database.updateActor({
+        actorId: ACTOR1_ID,
+        defaultQuotePolicy: 'public'
+      })
+    })
+
+    it.each([
+      ['note', {}],
+      ['poll', { poll: { options: ['a', 'b'], expires_in: 3600 } }]
+    ])(
+      'is what was asked for, else the author’s default, for a %s',
+      async (_, body) => {
+        await expect(
+          create({ ...body, quote_approval_policy: 'nobody' })
+        ).resolves.toEqual([])
+
+        await database.updateActor({
+          actorId: ACTOR1_ID,
+          defaultQuotePolicy: 'nobody'
+        })
+        await expect(create(body)).resolves.toEqual([])
+        await expect(
+          create({ ...body, quote_approval_policy: 'followers' })
+        ).resolves.toEqual(['followers'])
+      }
+    )
+  })
+
   it('accepts fitness_file_id and quote_approval_policy extensions on POST /api/v1/statuses', async () => {
     const fitnessFile = await database.createFitnessFile({
       actorId: ACTOR1_ID,

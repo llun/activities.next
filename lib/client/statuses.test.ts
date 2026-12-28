@@ -1023,7 +1023,7 @@ describe('client statuses module', () => {
       ).rejects.toThrow(expectedMessage)
     })
 
-    it('sends reply, language and visibility fields in the request body', async () => {
+    it('sends reply, language, visibility and quote policy fields in the request body', async () => {
       fetchMock.mockResponse('', { status: 200 })
 
       await createPoll({
@@ -1033,13 +1033,15 @@ describe('client statuses module', () => {
         inReplyToId: 'explicit-reply',
         replyStatus: { id: 'fallback-reply' } as never,
         language: 'th',
-        visibility: 'unlisted'
+        visibility: 'unlisted',
+        quoteApprovalPolicy: 'nobody'
       })
       expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
         status: 'Which?',
         in_reply_to_id: 'explicit-reply',
         language: 'th',
         visibility: 'unlisted',
+        quote_approval_policy: 'nobody',
         poll: { options: ['A', 'B'], expires_in: 300 }
       })
 

@@ -47,23 +47,6 @@ export const publishPostDraft = async ({
     blueskyCrosspost: draft.blueskyCrosspost,
     database
   }
-  if (draft.poll) {
-    const { options, expiresIn, multiple, hideTotals } = draft.poll
-    return createPollFromUserInput({
-      ...shared,
-      replyStatusId: draft.replyStatusId,
-      choices: options,
-      endAt: Date.now() + expiresIn * 1000,
-      pollType: multiple ? 'anyOf' : 'oneOf',
-      hideTotals
-    })
-  }
-  const attachments = await getAttachmentsFromMediaIds(
-    database,
-    actor,
-    draft.mediaIds
-  )
-  if (!attachments) return null
   // The author of the quoted post may have changed who sees or quotes it.
   const quote = await resolveQuoteForCreate({
     database,
@@ -72,12 +55,31 @@ export const publishPostDraft = async ({
     requestedPolicy: draft.quoteApprovalPolicy
   })
   if (!quote.ok) return null
+  // The draft's own, else the author's default (a scheduled post keeps none).
+  const { quoteApprovalPolicy } = quote
+  if (draft.poll) {
+    const { options, expiresIn, multiple, hideTotals } = draft.poll
+    return createPollFromUserInput({
+      ...shared,
+      replyStatusId: draft.replyStatusId,
+      choices: options,
+      endAt: Date.now() + expiresIn * 1000,
+      pollType: multiple ? 'anyOf' : 'oneOf',
+      hideTotals,
+      quoteApprovalPolicy
+    })
+  }
+  const attachments = await getAttachmentsFromMediaIds(
+    database,
+    actor,
+    draft.mediaIds
+  )
+  if (!attachments) return null
   return createNoteFromUserInput({
     ...shared,
     replyNoteId: draft.replyStatusId,
     quotedStatusId: quote.quotedStatusId,
-    // The draft's own, else the author's default (a scheduled post keeps none).
-    quoteApprovalPolicy: quote.quoteApprovalPolicy,
+    quoteApprovalPolicy,
     attachments,
     fitnessFileId: draft.fitnessFileId,
     requiresPassedMedia
