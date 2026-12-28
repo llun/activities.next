@@ -564,6 +564,7 @@ Fitness maintenance scripts live in `scripts/`:
 - `scripts/fitness/retrigerStravaActivities.ts`
 - `scripts/fitness/runImportStravaActivity.ts`
 - `scripts/fitness/listStravaWebhooks.ts`
+- `scripts/maintenance/describeStravaPhotos.ts` — describes photos older Strava imports attached with the activity's name; a dry run by default (see [Describing Old Strava Photos](maintenance.md#describing-old-strava-photos))
 
 Every recovery script prints the resolved database target on start — check it is
 your production host, since `.env.local` shadows `.env.production` even under
