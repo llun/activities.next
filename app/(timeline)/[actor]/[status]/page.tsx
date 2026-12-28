@@ -66,6 +66,7 @@ import {
   getLocalAttachmentMediaPath,
   getPublicLocalStatusPreviewContext,
   getServerFilterVerdictForPublicStatus,
+  isPublicLocalPreviewActor,
   selectPreviewAttachment
 } from '@/lib/services/statuses/statusPreview'
 import {
@@ -194,33 +195,52 @@ const getAuthorCanonicalUrl = (
   return `${getAuthorBaseUrl(actualStatus, baseUrl)}/${getActorMentionPathSegment(actualStatus.actor)}`
 }
 
-// The title of another server's public post, or of a boost across servers, under
-// the rules a local post's preview applies: nothing of it for a post a server
-// filter hides or a suspended author, and no text of a sensitive one.
-const getRemoteStatusTitle = async (
+interface RemoteStatusPreview {
+  title: string | null
+  /** Whether the description may carry the post's text or content warning. */
+  showsText: boolean
+}
+
+// What the tags may say of another server's public post, or of a boost across
+// servers, under the rules a local post's preview applies: nothing of a post a
+// server filter hides or whose author or booster may not be shown, and only the
+// content warning of a sensitive one. Fails closed: the neutral tags stay.
+const getRemoteStatusPreview = async (
   database: NonNullable<ReturnType<typeof getDatabase>>,
   status: Status,
   host: string
-): Promise<string | null> => {
+): Promise<RemoteStatusPreview> => {
+  const nothing = { title: null, showsText: false }
   const actualStatus = getOriginalStatus(status)
+  const isBoost = status.type === StatusType.enum.Announce
   try {
-    const [author, verdict] = await Promise.all([
+    const [author, booster, verdict] = await Promise.all([
       database.getActorFromId({ id: actualStatus.actorId }),
+      isBoost ? database.getActorFromId({ id: status.actorId }) : null,
       getServerFilterVerdictForPublicStatus(database, status)
     ])
-    if (!author || author.suspendedAt || verdict.hidden) return null
-    return getStatusPageTitle({
-      status: actualStatus,
-      author,
-      host,
-      isSensitive:
-        Boolean(actualStatus.sensitive) ||
-        Boolean(author.sensitizedAt) ||
-        verdict.blurred
-    })
+    if (!author || author.suspendedAt || verdict.hidden) return nothing
+    if (actualStatus.isLocalActor && !isPublicLocalPreviewActor(author)) {
+      return nothing
+    }
+    if (isBoost && status.isLocalActor && !isPublicLocalPreviewActor(booster)) {
+      return nothing
+    }
+    const isSensitive =
+      Boolean(actualStatus.sensitive) ||
+      Boolean(author.sensitizedAt) ||
+      verdict.blurred
+    return {
+      title: getStatusPageTitle({
+        status: actualStatus,
+        author,
+        host,
+        isSensitive
+      }),
+      showsText: !isSensitive || Boolean(actualStatus.summary?.trim())
+    }
   } catch {
-    // Best-effort, like the description: the neutral title stays.
-    return null
+    return nothing
   }
 }
 
@@ -324,11 +344,10 @@ export const generateMetadata = async ({
           resolved.status.isLocalActor && actualStatus?.isLocalActor
         )
 
-        if (!isLocalPost) {
-          title =
-            (await getRemoteStatusTitle(database, resolved.status, baseHost)) ??
-            title
-        }
+        const remotePreview = isLocalPost
+          ? null
+          : await getRemoteStatusPreview(database, resolved.status, baseHost)
+        title = remotePreview?.title ?? title
 
         if (isLocalPost) {
           const preview = await getPublicLocalStatusPreviewContext(
@@ -449,7 +468,10 @@ export const generateMetadata = async ({
           canonicalUrl = resolvedCanonical.canonicalUrl
           shouldNoIndex = resolvedCanonical.isRemote
 
-          if (actualStatus.type === StatusType.enum.Note) {
+          if (
+            remotePreview?.showsText &&
+            actualStatus.type === StatusType.enum.Note
+          ) {
             const text = actualStatus.summary || actualStatus.text
             if (text) {
               const cleanText = htmlToPlainText(text)

@@ -314,6 +314,38 @@ describe('public species page', () => {
       return () => database.deleteStatus({ statusId })
     }
 
+    it.each([
+      {
+        description: 'suspended',
+        set: (on: boolean) =>
+          database.setActorSuspended({
+            actorId: matrix.ownerId,
+            suspended: on
+          })
+      },
+      {
+        description: 'disabled',
+        set: async (on: boolean) => {
+          const actor = await database.getActorFromId({ id: matrix.ownerId })
+          await database.setAccountDisabled({
+            accountId: actor!.account!.id,
+            disabled: on
+          })
+        }
+      }
+    ])('has no card for a $description owner', async ({ set }) => {
+      await set(true)
+      const result = await generateMetadata(params('alcedo-atthis'))
+      await set(false)
+      expect(result).toEqual({
+        title: 'Species',
+        robots: { index: false, follow: false }
+      })
+      expect(
+        (await generateMetadata(params('alcedo-atthis'))).openGraph
+      ).toBeDefined()
+    })
+
     it('names, describes and pictures the species as a visitor sees it', async () => {
       const metadata = await generateMetadata(params('alcedo-atthis'))
       const title = metadata.title as string

@@ -27,6 +27,7 @@ import { loadGalleryOwner } from '@/lib/services/gallery/loadGalleryOwner'
 import { resolveGalleryAudience } from '@/lib/services/gallery/resolveGalleryAccount'
 import { toSubjectHashtag } from '@/lib/services/gallery/subjectHashtags'
 import { resolveOptionalSessionActor } from '@/lib/services/guards/sessionActor'
+import { isPublicLocalPreviewActor } from '@/lib/services/statuses/statusPreview'
 import type { Actor } from '@/lib/types/domain/actor'
 
 import { PublicSpeciesView } from './PublicSpeciesView'
@@ -160,7 +161,8 @@ const UNAVAILABLE_SPECIES_METADATA: Metadata = {
 }
 
 // The link preview is computed for the logged-out audience only, whoever is
-// asking. A species a logged-out visitor cannot open has no card at all; a
+// asking, and only for an owner any link preview may show. A species a
+// logged-out visitor cannot open has no card at all; a
 // visitor who can (a follower, the owner) still gets its name in the tab.
 export const generateMetadata = async ({
   params
@@ -169,7 +171,9 @@ export const generateMetadata = async ({
   if (!database) return UNAVAILABLE_SPECIES_METADATA
   const { name } = await params
   const lookup = await loadSpeciesFromParams(database, params)
-  if (!lookup) return UNAVAILABLE_SPECIES_METADATA
+  if (!lookup || !isPublicLocalPreviewActor(lookup.owner)) {
+    return UNAVAILABLE_SPECIES_METADATA
+  }
   const { owner, lifeListPublic } = lookup
   const ownerName = profileName(owner)
   const share = lifeListPublic
