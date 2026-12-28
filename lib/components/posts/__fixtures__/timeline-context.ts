@@ -323,6 +323,7 @@ export const createMockMastodonStatus = (
     reblogs_count: rest.reblogs_count ?? 0,
     favourites_count: rest.favourites_count ?? 0,
     replies_count: rest.replies_count ?? 0,
+    quotes_count: rest.quotes_count ?? 0,
     url: rest.url ?? id,
     in_reply_to_id: rest.in_reply_to_id ?? null,
     in_reply_to_account_id: rest.in_reply_to_account_id ?? null,
