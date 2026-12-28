@@ -104,9 +104,6 @@ const JobData = z.object({
   preferRicherPrimary: z.boolean().optional().default(false),
   // A provider may replace its own earlier revision without changing the post.
   replacePrimaryFileId: z.string().optional(),
-  // A retry of a primary provider file must keep the generated-map pointer
-  // until the processing job can replace or remove the previous attachment.
-  preserveExistingMapOnRetry: z.boolean().optional().default(false),
   // Revisions must not create a replacement post if the owner deleted the
   // original while an import was in flight.
   expectedExistingStatusId: z.string().optional(),
@@ -502,7 +499,6 @@ export const importFitnessFiles = async (
     postAtImportTime,
     preferRicherPrimary,
     replacePrimaryFileId,
-    preserveExistingMapOnRetry,
     expectedExistingStatusId,
     matchExistingPosts
   } = JobData.parse(data)
@@ -607,15 +603,15 @@ export const importFitnessFiles = async (
         buffer
       })
 
-      const keepPreviousMap =
-        preserveExistingMapOnRetry &&
-        fitnessFile.isPrimary &&
-        Boolean(fitnessFile.statusId) &&
-        Boolean(fitnessFile.mapImagePath || fitnessFile.mapImageEmailPath)
-      if (!keepPreviousMap) {
+      // The pointer is the only way to find a post's route map again, and that
+      // map can show a route the owner has since hidden. So it stays until the
+      // map is gone: processFitnessFileJob replaces or removes the primary's,
+      // and Regenerate maps removes one that a secondary still points at.
+      const isOnPost = Boolean(fitnessFile.statusId)
+      const keepEmailMap = isOnPost && fitnessFile.isPrimary
+      if (!keepEmailMap) {
         // A non-primary target will not reach the processing job, so it must
-        // release any email-map copy when reparsed. The opt-in primary retry
-        // leaves both pointers intact for processFitnessFileJob to replace.
+        // release any email-map copy when reparsed.
         await deleteEmailMapImage({
           database,
           fitnessFileId: fitnessFile.id,
@@ -636,13 +632,8 @@ export const importFitnessFiles = async (
         maxHeartRate: activityData.maxHeartRate ?? null,
         totalWorkKj: activityData.totalWorkKj ?? null,
         elevationSeries: activityData.elevationSeries ?? null,
-        ...(keepPreviousMap
-          ? {}
-          : {
-              hasMapData: false,
-              mapImagePath: null,
-              mapImageEmailPath: null
-            }),
+        ...(isOnPost ? {} : { hasMapData: false, mapImagePath: null }),
+        ...(keepEmailMap ? {} : { mapImageEmailPath: null }),
         // The map is being redone from scratch, so a reason recorded for the
         // previous one is stale. Left behind it would keep the status looking
         // retriable forever — including on a file that ends up non-primary

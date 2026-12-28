@@ -360,11 +360,12 @@ describe('importFitnessFilesJob', () => {
     publishMock.mockResolvedValue(undefined)
     const groups = await importWithActivity(
       promoted!.id,
-      'wahoo-map-retry-again',
-      { preserveExistingMapOnRetry: true }
+      'wahoo-map-retry-again'
     )
 
     const afterRetry = await database.getFitnessFile({ id: promoted!.id })
+    // A failed render then says that the old map is still shown.
+    expect(afterRetry?.hasMapData).toBe(true)
     expect(afterRetry?.mapImagePath).toBe(
       'medias/2026-07-26/wahoo-map-retry.webp'
     )
@@ -381,6 +382,42 @@ describe('importFitnessFilesJob', () => {
       })
     )
     expect(publishMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a second recording pointing at its stray map, so that Regenerate maps finds it', async () => {
+    const primary = await createFitnessFile(
+      'fit',
+      'fitness/stray-map-primary.fit',
+      'batch-stray-map'
+    )
+    const secondary = await createFitnessFile(
+      'fit',
+      'fitness/stray-map-secondary.fit',
+      'batch-stray-map'
+    )
+    await importWithActivity(primary!.id, 'stray-map-primary')
+    await importWithActivity(secondary!.id, 'stray-map-secondary', {
+      overlapFitnessFileIds: [primary!.id]
+    })
+    await database.updateFitnessFileActivityData(secondary!.id, {
+      hasMapData: true,
+      mapImagePath: 'medias/2026-07-26/stray-map.webp',
+      mapImageEmailPath: 'medias/2026-07-26/stray-map.jpg'
+    })
+
+    await importWithActivity(secondary!.id, 'stray-map-again', {
+      overlapFitnessFileIds: [primary!.id]
+    })
+
+    const file = await database.getFitnessFile({ id: secondary!.id })
+    expect(file?.isPrimary).toBe(false)
+    expect(file?.mapImagePath).toBe('medias/2026-07-26/stray-map.webp')
+    // No processing job runs for it, so its email copy goes now.
+    expect(file?.mapImageEmailPath).toBeUndefined()
+    expect(mockDeleteMediaFile).toHaveBeenCalledWith(
+      database,
+      'medias/2026-07-26/stray-map.jpg'
+    )
   })
 
   it('picks the longest outdoor file as primary when multiple outdoor cycling files are merged', async () => {

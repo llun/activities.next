@@ -51,7 +51,6 @@ export const createImportFileHelpers = (
       publishSendNote?: boolean
       preferRicherPrimary?: boolean
       replacePrimaryFileId?: string
-      preserveExistingMapOnRetry?: boolean
     } = {}
   ) => {
     mockParseFitnessFile.mockResolvedValueOnce(routedActivity)

@@ -2,6 +2,7 @@ import sharp from 'sharp'
 
 import { getConfig } from '@/lib/config'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
+import { importFitnessFiles } from '@/lib/jobs/importFitnessFilesJob'
 import {
   PROCESS_FITNESS_FILE_JOB_NAME,
   SEND_NOTE_JOB_NAME,
@@ -715,6 +716,48 @@ describe('processFitnessFileJob', () => {
         // Nothing is left to take away.
         await run('job-map-hidden-third', ids, reprocess)
         expect(getUpdates(ids.statusId)).toHaveLength(1)
+      })
+
+      it.each([
+        { kind: 'replaces the map', name: 'shown', hidden: false },
+        {
+          kind: 'removes the map of a route hidden since',
+          name: 'gone',
+          hidden: true
+        }
+      ])('$kind when the file is imported again', async ({ name, hidden }) => {
+        const ids = await createStatusWithFitnessFile({ text: 'Morning run' })
+        mockSaveMedia
+          .mockResolvedValueOnce(await storeMapMedia(`medias/${name}-1.webp`))
+          .mockResolvedValueOnce(await storeMapMedia(`medias/${name}-2.webp`))
+        await run(`job-map-reimport-${name}`, ids)
+
+        if (hidden) {
+          mockParseFitnessFile.mockResolvedValue({
+            ...defaultActivityData,
+            coordinates: [],
+            trackPoints: []
+          })
+        }
+        const [group] = await importFitnessFiles(
+          database,
+          {
+            actorId: actor.id,
+            batchId: `reimport-${name}`,
+            fitnessFileIds: [ids.fitnessFileId]
+          },
+          { deferProcessJobPublishes: true }
+        )
+        expect(group.statusId).toBe(ids.statusId)
+        await processFitnessFileJob(database, group.processJob!)
+
+        const status = await database.getStatus({ statusId: ids.statusId })
+        if (status?.type !== StatusType.enum.Note) fail('Expected a note')
+        expect(status.attachments.map(({ url }) => url)).toEqual(
+          hidden ? [] : [expect.stringContaining(`${name}-2.webp`)]
+        )
+        expect(getUpdates(ids.statusId)).toHaveLength(1)
+        await expectOneEditWithoutMedia(ids.statusId)
       })
 
       it('queues the Update when a retry adds the map a live post was missing', async () => {
