@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { inTransaction } from '@/lib/database/kysely'
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import type { Database } from '@/lib/database/types'
 import { seedDatabase } from '@/lib/stub/database'
@@ -11,6 +12,7 @@ import { ACTOR2_ID } from '@/lib/stub/seed/actor2'
 
 import {
   describePhotos,
+  isNameVisible,
   isOldApiName,
   isOldArchiveName,
   parseArgs,
@@ -71,6 +73,18 @@ describe('the names imports wrote', () => {
   })
 })
 
+describe('isNameVisible', () => {
+  it.each([
+    ['Evening loop', '🏃 Evening loop 5 km', true],
+    ['Tom & me', 'With Tom & me', true],
+    ['Al', 'Also ran', false],
+    ['Evening loop', '', false],
+    ['<br>', 'Anything', false]
+  ])('%j in %j is %s', (name, text, expected) => {
+    expect(isNameVisible(name, [text])).toBe(expected)
+  })
+})
+
 describe('describePhotos', () => {
   let testDatabase: ReturnType<typeof createTestDatabase>
   let database: Database
@@ -86,7 +100,10 @@ describe('describePhotos', () => {
     fileName,
     description = null,
     batch = null,
-    activityType = 'run'
+    activityType = 'run',
+    text = description ?? key,
+    title = null,
+    hasMedia = true
   }: {
     key: string
     actorId?: string
@@ -95,6 +112,11 @@ describe('describePhotos', () => {
     description?: string | null
     batch?: string | null
     activityType?: string | null
+    /** What the post says: the activity's name unless a test takes it out. */
+    text?: string
+    /** The activity's own title, shown when the post says nothing. */
+    title?: string | null
+    hasMedia?: boolean
   }) => {
     const statusId = `${actorId}/statuses/${key}`
     await database.createNote({
@@ -103,7 +125,7 @@ describe('describePhotos', () => {
       actorId,
       to: ['https://www.w3.org/ns/activitystreams#Public'],
       cc: [],
-      text: key
+      text
     })
     const now = new Date()
     await db()
@@ -120,6 +142,7 @@ describe('describePhotos', () => {
         processingStatus: 'completed',
         isPrimary: true,
         activityType,
+        description: title,
         importBatchId: batch,
         createdAt: now,
         updatedAt: now
@@ -148,6 +171,9 @@ describe('describePhotos', () => {
       name,
       mediaId: `${media.id}`
     })
+    if (!hasMedia) {
+      await db().deleteFrom('medias').where('id', '=', media.id).execute()
+    }
   }
 
   const names = async () =>
@@ -251,6 +277,8 @@ describe('describePhotos', () => {
     expect(summary).toEqual({
       fromApi: 3,
       fromArchive: 1,
+      nameNotShownFromApi: 0,
+      nameNotShownFromArchive: 0,
       left: 1,
       changed: 0
     })
@@ -289,6 +317,91 @@ describe('describePhotos', () => {
     expect(
       await db().selectFrom('queue_jobs').selectAll().execute()
     ).toHaveLength(0)
+  })
+
+  it('uses a name only where the post already shows it', async () => {
+    const seed = (
+      key: string,
+      values: Partial<Parameters<typeof seedPhoto>[0]>
+    ) =>
+      seedPhoto({
+        key,
+        name: `Strava photo ${key}`,
+        fileName: `strava-9-${key}.jpg`,
+        description: 'Home to the clinic',
+        text: '🏃 Run\n5 km in 30m',
+        ...values
+      })
+    const archive = { name: 'IMG_9.jpg', fileName: 'IMG_9.jpg', batch: ARCHIVE }
+    await seed('gone', {})
+    await seed('gone-archive', archive)
+    // The title is on the file, but the post shows its own text instead.
+    await seed('hidden-title', { ...archive, title: 'Home to the clinic' })
+    await seed('titled', { ...archive, text: '', title: 'Home to the clinic' })
+
+    const summary = await describePhotos({
+      db: db(),
+      options: { apply: true, saveTo },
+      log
+    })
+
+    expect(summary).toMatchObject({
+      fromApi: 4,
+      fromArchive: 4,
+      nameNotShownFromApi: 1,
+      nameNotShownFromArchive: 2
+    })
+    expect(await names()).toEqual({
+      ...after,
+      gone: 'Photo from a run',
+      'gone-archive': 'Photo from a run',
+      'hidden-title': 'Photo from a run',
+      titled: 'Home to the clinic'
+    })
+    expect(log).toHaveBeenCalledWith(
+      "Photos from Strava imports:  4 (1 by sport: the post does not show the activity's name)"
+    )
+  })
+
+  it('counts a photo without a media row, but not another server’s', async () => {
+    await seedPhoto({
+      key: 'rowless',
+      name: 'Strava photo p6',
+      fileName: 'strava-1-p6.jpg',
+      hasMedia: false
+    })
+    const remoteId = 'https://other.test/users/runner'
+    const statusId = `${remoteId}/statuses/1`
+    await database.createNote({
+      id: statusId,
+      url: statusId,
+      actorId: remoteId,
+      to: ['https://www.w3.org/ns/activitystreams#Public'],
+      cc: [],
+      text: 'Run'
+    })
+    await database.createAttachment({
+      actorId: remoteId,
+      statusId,
+      mediaType: 'image/jpeg',
+      url: 'https://other.test/p7.jpg',
+      name: 'Strava photo p7'
+    })
+
+    const summary = await describePhotos({
+      db: db(),
+      options: { apply: false },
+      log
+    })
+    expect(summary.left).toBe(2)
+  })
+
+  it('joins a transaction that is already open', async () => {
+    const summary = await inTransaction(db(), (trx) =>
+      describePhotos({ db: trx, options: { apply: true, saveTo }, log })
+    )
+    expect(summary.changed).toBe(4)
+    expect(await names()).toEqual(after)
   })
 
   it('finds nothing more to do the second time', async () => {
@@ -340,6 +453,19 @@ describe('describePhotos', () => {
 
     expect(await undo(true)).toEqual({ saved: 4, changed: 3 })
     expect(await names()).toEqual({ ...before, archive: 'Me at the top' })
+  })
+
+  it('ignores a last line that was cut off while saving', async () => {
+    await describePhotos({ db: db(), options: { apply: true, saveTo }, log })
+    await fs.appendFile(saveTo, '{"attachmentId":"a","oldT')
+    expect(
+      await undoDescriptions({
+        db: db(),
+        options: { apply: true, undo: saveTo },
+        log
+      })
+    ).toEqual({ saved: 4, changed: 4 })
+    expect(await names()).toEqual(before)
   })
 
   it('changes nothing from a damaged file', async () => {

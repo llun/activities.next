@@ -1,7 +1,9 @@
 #!/usr/bin/env -S node scripts/run.cjs
 /**
  * Gives photos that older Strava imports attached the description new ones get:
- * the activity's name, or its sport when it had none ("Photo from a run").
+ * the activity's name, or its sport when it had none ("Photo from a run"). A
+ * name is used only where readers can see it with the post already: the owner
+ * may have edited it out, or the import withheld it.
  * Until then an import wrote `Strava photo <id>`, and an archive import the
  * photo's file name.
  *
@@ -40,10 +42,15 @@ import { z } from 'zod'
 
 import { getConfig } from '@/lib/config'
 import { indexStatusSearchDocumentsByIds } from '@/lib/database/domains/search/statuses'
-import type { Db } from '@/lib/database/kysely'
+import { type Db, inTransaction } from '@/lib/database/kysely'
+import { isLocalActor } from '@/lib/database/kysely/visibility/localActor'
 import { openScriptDatabase } from '@/lib/database/scriptDatabase'
+import { parseStatusContent } from '@/lib/database/utils/parseStatusContent'
+import { buildKeywordMatcher } from '@/lib/services/filters/applyFilters'
 import { getActivityPhotoDescription } from '@/lib/services/fitness-files/activityPhotoDescription'
+import { getActivityTitle } from '@/lib/services/fitness-files/activityTitle'
 import { getStravaArchiveImportBatchId } from '@/lib/services/strava/archiveImport'
+import { htmlToPlainText } from '@/lib/utils/text/htmlToPlainText'
 
 import { printDatabaseBanner } from '../fitness/describeConnection'
 
@@ -125,11 +132,12 @@ const archiveStatusIds = (db: Db) =>
     .where('statusId', 'is not', null)
 
 // One keyset page of photos whose text may be an import's, by attachment id.
-// The exact match is made in JS, on the stored file name.
+// The exact match is made in JS, on the stored file name. A photo without a
+// media row is only counted, and only here: other servers name theirs so too.
 const selectCandidates = (db: Db, afterId: string, actorId?: string) =>
   db
     .selectFrom('attachments')
-    .innerJoin('medias', 'medias.id', 'attachments.mediaId')
+    .leftJoin('medias', 'medias.id', 'attachments.mediaId')
     .select((eb) => [
       'attachments.id',
       'attachments.statusId',
@@ -143,6 +151,16 @@ const selectCandidates = (db: Db, afterId: string, actorId?: string) =>
     .where('attachments.isRouteMap', '=', false)
     .where((eb) =>
       eb.or([
+        eb('medias.id', 'is not', null),
+        eb(
+          'attachments.actorId',
+          'in',
+          eb.selectFrom('actors').select('actors.id').where(isLocalActor)
+        )
+      ])
+    )
+    .where((eb) =>
+      eb.or([
         eb('attachments.name', 'like', 'Strava photo %'),
         eb('attachments.statusId', 'in', archiveStatusIds(db))
       ])
@@ -154,15 +172,63 @@ const selectCandidates = (db: Db, afterId: string, actorId?: string) =>
     .limit(BATCH_SIZE)
     .execute()
 
-const getSportByStatusId = async (db: Db, statusIds: string[]) => {
-  if (statusIds.length === 0) return new Map<string, string | null>()
-  const files = await db
-    .selectFrom('fitness_files')
-    .select(['statusId', 'activityType'])
-    .where('statusId', 'in', statusIds)
-    .where('isPrimary', '=', true)
+type PostActivity = {
+  activityType: string | null
+  /** What readers see of the activity's words: the post's text and its title. */
+  visibleTexts: string[]
+}
+
+const getActivityByStatusId = async (db: Db, statusIds: string[]) => {
+  if (statusIds.length === 0) return new Map<string, PostActivity>()
+  const rows = await db
+    .selectFrom('statuses')
+    .leftJoin('fitness_files', (join) =>
+      join
+        .onRef('fitness_files.statusId', '=', 'statuses.id')
+        .on('fitness_files.isPrimary', '=', true)
+    )
+    .select([
+      'statuses.id',
+      'statuses.content',
+      'fitness_files.activityType',
+      'fitness_files.description',
+      'fitness_files.fileName',
+      'fitness_files.deletedAt'
+    ])
+    .where('statuses.id', 'in', statusIds)
     .execute()
-  return new Map(files.map((file) => [file.statusId!, file.activityType]))
+  // A live file last, so that it is the one kept beside a deleted one.
+  rows.sort((a, b) => Number(!a.deletedAt) - Number(!b.deletedAt))
+  return new Map(
+    rows.map((row): [string, PostActivity] => {
+      const content = parseStatusContent(row.content)
+      const read = (value: unknown) => (typeof value === 'string' ? value : '')
+      const postText =
+        typeof content === 'string' ? content : read(content?.text)
+      const title = getActivityTitle({
+        postSummary: typeof content === 'string' ? '' : read(content?.summary),
+        postText,
+        // A deleted file is not on the post any more.
+        description: row.deletedAt ? null : row.description,
+        fileName: ''
+      })
+      return [
+        row.id,
+        {
+          activityType: row.activityType,
+          visibleTexts: [htmlToPlainText(postText), title]
+        }
+      ]
+    })
+  )
+}
+
+/** Whether one of the texts has this name in it, as whole words. */
+export const isNameVisible = (name: string, texts: string[]): boolean => {
+  const plainName = htmlToPlainText(name).trim()
+  if (!plainName) return false
+  const matcher = buildKeywordMatcher(plainName, true)
+  return texts.some((text) => matcher.test(text))
 }
 
 // Sets each photo's description, only where it still reads `from`, and
@@ -171,7 +237,7 @@ const rewrite = async (
   db: Db,
   changes: { attachmentId: string; from: string; to: string }[]
 ): Promise<number> => {
-  const changed = await db.transaction().execute(async (trx) => {
+  const changed = await inTransaction(db, async (trx) => {
     const ids: string[] = []
     for (const { attachmentId, from, to } of changes) {
       const result = await trx
@@ -208,7 +274,10 @@ const logExamples = (log: Log, examples: { from: string; to: string }[]) => {
 export interface DescribeSummary {
   fromApi: number
   fromArchive: number
-  /** `Strava photo <id>` on a photo without its Strava file name. */
+  /** Of those, the ones whose post does not show the activity's name. */
+  nameNotShownFromApi: number
+  nameNotShownFromArchive: number
+  /** `Strava photo <id>` without its Strava file name, or without a media row. */
   left: number
   changed: number
   savedTo?: string
@@ -226,6 +295,8 @@ export const describePhotos = async ({
   const summary: DescribeSummary = {
     fromApi: 0,
     fromArchive: 0,
+    nameNotShownFromApi: 0,
+    nameNotShownFromArchive: 0,
     left: 0,
     changed: 0
   }
@@ -283,20 +354,26 @@ export const describePhotos = async ({
         if (/^Strava photo \S+$/.test(name)) summary.left += 1
         return []
       })
-      const sports = await getSportByStatusId(db, [
+      const activities = await getActivityByStatusId(db, [
         ...new Set(matches.flatMap(({ statusId }) => statusId ?? []))
       ])
       const changes = matches.flatMap((row): Change[] => {
+        const activity = activities.get(row.statusId!)
+        const name = row.description?.trim()
+        const hasName = !!name && !UNNAMED_DESCRIPTIONS.includes(name)
+        const isShown =
+          hasName && isNameVisible(name, activity?.visibleTexts ?? [])
         const newText = getActivityPhotoDescription({
-          activityName:
-            row.description && UNNAMED_DESCRIPTIONS.includes(row.description)
-              ? null
-              : row.description,
-          activityType: sports.get(row.statusId!)
+          activityName: isShown ? name : null,
+          activityType: activity?.activityType
         })
         if (newText === row.name) return []
         if (row.isArchive) summary.fromArchive += 1
         else summary.fromApi += 1
+        if (hasName && !isShown) {
+          if (row.isArchive) summary.nameNotShownFromArchive += 1
+          else summary.nameNotShownFromApi += 1
+        }
         return [
           {
             attachmentId: row.id,
@@ -329,8 +406,14 @@ export const describePhotos = async ({
     await file?.close()
   }
 
-  log(`Photos from Strava imports:  ${summary.fromApi}`)
-  log(`Photos from Strava archives: ${summary.fromArchive}`)
+  const notShown = (count: number) =>
+    `(${count} by sport: the post does not show the activity's name)`
+  log(
+    `Photos from Strava imports:  ${summary.fromApi} ${notShown(summary.nameNotShownFromApi)}`
+  )
+  log(
+    `Photos from Strava archives: ${summary.fromArchive} ${notShown(summary.nameNotShownFromArchive)}`
+  )
   log(`Left, no Strava file name:   ${summary.left}`)
   if (examples.length > 0) log('Examples:')
   logExamples(log, examples)
@@ -352,10 +435,18 @@ export const undoDescriptions = async ({
   log?: Log
 }): Promise<{ saved: number; changed: number }> => {
   // Read whole before anything is written, so a damaged file changes nothing.
-  const saved = (await fs.readFile(options.undo, 'utf8'))
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => SavedChange.parse(JSON.parse(line)))
+  const lines = (await fs.readFile(options.undo, 'utf8')).split('\n')
+  const saved = lines.flatMap((line, index) => {
+    if (line.trim() === '') return []
+    try {
+      return [SavedChange.parse(JSON.parse(line))]
+    } catch (error) {
+      // Every line ends in a newline, so a last one without is where a run
+      // stopped while saving, before it changed what the line names.
+      if (index === lines.length - 1) return []
+      throw error
+    }
+  })
   let changed = 0
   if (options.apply) {
     for (let i = 0; i < saved.length; i += BATCH_SIZE) {
