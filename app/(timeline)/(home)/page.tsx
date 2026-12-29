@@ -24,7 +24,8 @@ import { noteBlueskyHomeOpened } from '@/lib/services/bluesky/homeOpened'
 import { blueskyActorId } from '@/lib/services/bluesky/records'
 import {
   getDomainDisplayName,
-  getDomainOwnName
+  getDomainOwnName,
+  getDomainShortName
 } from '@/lib/services/domains/domainDisplayName'
 import { getVisitedDomainIdentity } from '@/lib/services/domains/domainIdentity'
 import { getVisitedLocalDomainScope } from '@/lib/services/domains/localScope'
@@ -80,15 +81,18 @@ const getHasFitness = async (database: Database | null) => {
   return (await getVisitedFeatures(features)).fitness
 }
 
-/** The timeline for a member; the domain itself for everyone else. */
+/**
+ * The domain's short name for a member, since a browser fills in a bookmark's
+ * name from the title; the domain's card for everyone else.
+ */
 export const generateMetadata = async (): Promise<Metadata> => {
   const database = getDatabase()
   const actor =
     database &&
     (await getActorFromSession(database, await getServerAuthSession()))
-  if (actor) return { title: 'Timeline' }
-
   const identity = await getVisitedDomainIdentity()
+  if (actor) return { title: { absolute: getDomainShortName(identity) } }
+
   const hasFitness = await getHasFitness(database)
   return buildLandingMetadata({
     name: getDomainDisplayName(identity),

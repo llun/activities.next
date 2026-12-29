@@ -297,11 +297,18 @@ describe('(timeline)/(home) page', () => {
         ...identity
       } as unknown as Awaited<ReturnType<typeof getVisitedDomainIdentity>>)
 
-    it('is Timeline for a member, with no card', async () => {
-      visit({})
-      mockGetActorFromSession.mockResolvedValue(mockActor)
-      expect(await generateMetadata()).toEqual({ title: 'Timeline' })
-    })
+    it.each([
+      ['its name when that is short', {}, 'Run Club'],
+      ['its shortened name', { name: 'Activities.next' }, 'Activities'],
+      ['its short name', { shortName: 'Runs' }, 'Runs']
+    ])(
+      'is only the domain for a member, with no card: %s',
+      async (_, identity, title) => {
+        visit(identity)
+        mockGetActorFromSession.mockResolvedValue(mockActor)
+        expect(await generateMetadata()).toEqual({ title: { absolute: title } })
+      }
+    )
 
     it('is the domain itself signed out', async () => {
       visit({})

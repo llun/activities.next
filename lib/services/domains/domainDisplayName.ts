@@ -47,9 +47,9 @@ const MIN_LABEL_LENGTH = 4
 
 /**
  * The label under the installed app's icon (the web app manifest's
- * `short_name` and `apple-mobile-web-app-title`): the server's short name, or
- * the display name, cut at a dot or a space when it is too long. A name with no
- * such break is used in full. Lengths count code points.
+ * `short_name` and `apple-mobile-web-app-title`) and the title of the home page
+ * a member bookmarks: the server's short name, or the display name, cut at a
+ * dot or a space when it is too long. A name with no such break is used in full. Lengths count code points.
  */
 export const getDomainShortName = (
   identity: Pick<DomainIdentity, 'name' | 'shortName' | 'domain'>

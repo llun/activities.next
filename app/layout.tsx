@@ -61,14 +61,15 @@ const icons: Metadata['icons'] = {
   ]
 }
 
-// Pages set only their own name ("Timeline", "Notifications") and the
+// Pages set only their own name ("Notifications", "Settings") and the
 // template appends the name of the domain the page is visited on (Admin ›
 // Served domains, else Admin › Server settings), so a narrow tab leads with the page. Safari
 // trims a leading site name from tab titles, so the old "Activities.next: App"
 // on the home shell showed as a bare "App". Reading the visited host makes
 // every page request-time, which they already were (see `yarn build`'s route
 // table); the server settings and domain identity caches keep most of them
-// off the database.
+// off the database. The member's home page and `/app` opt out: their title is
+// the short name alone, which a browser suggests for a bookmark.
 // Next fills the template with `template.replace(/%s/g, pageTitle)` and has no
 // escape for a literal `%s`, so a name such as "100%s Club" would swallow the
 // page title. A zero-width space between the two characters keeps it visibly
