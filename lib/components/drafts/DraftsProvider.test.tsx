@@ -466,7 +466,8 @@ describe('DraftsProvider', () => {
           screen.getByRole('button', { name: 'Dismiss notification' })
         )
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-        expect(isAppSwitchHeld()).toBe(false)
+        // The send queue's opening check holds it briefly too.
+        await waitFor(() => expect(isAppSwitchHeld()).toBe(false))
         expect(await screen.findByRole('status')).toHaveTextContent(
           'Saved to Drafts'
         )
