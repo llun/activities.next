@@ -1,0 +1,21 @@
+docs/architecture.md
+  s_91f2c950d8e190::t_f39026392dce64 1746
+lib/services/domains/domainDisplayName.ts
+  s_91f2c950d8e190::t_972846f761bf5f 52-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aeb72ea8ae451fa03b69f23fa6deab0211e09435",
+  "prompts": {},
+  "sessions": {
+    "s_91f2c950d8e190": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "683ec14a-4f49-497d-9596-23addeac36f7",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
