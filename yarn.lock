@@ -2911,17 +2911,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@radix-ui/react-switch@npm:^1.4.4":
-  version: 1.4.4
-  resolution: "@radix-ui/react-switch@npm:1.4.4"
+"@radix-ui/react-switch@npm:^1.4.8":
+  version: 1.4.8
+  resolution: "@radix-ui/react-switch@npm:1.4.8"
   dependencies:
     "@radix-ui/react-compose-refs": "npm:1.1.7"
     "@radix-ui/react-context": "npm:1.3.2"
-    "@radix-ui/react-primitive": "npm:2.2.3"
-    "@radix-ui/react-use-controllable-state": "npm:1.3.3"
+    "@radix-ui/react-primitive": "npm:2.2.6"
+    "@radix-ui/react-use-callback-ref": "npm:1.1.9"
+    "@radix-ui/react-use-controllable-state": "npm:1.3.6"
     "@radix-ui/react-use-is-hydrated": "npm:0.1.5"
-    "@radix-ui/react-use-size": "npm:1.1.7"
-    "@radix-ui/utils": "npm:0.0.5"
+    "@radix-ui/react-use-size": "npm:1.1.10"
+    "@radix-ui/utils": "npm:0.0.8"
   peerDependencies:
     "@types/react": "*"
     "@types/react-dom": "*"
@@ -2932,7 +2933,7 @@ __metadata:
       optional: true
     "@types/react-dom":
       optional: true
-  checksum: 10c0/dd76ece96541728acc013fce38afbc8f4e47d972f416a75326d164baac5faf5f2ed3aecc6684315d8c1055088287c5ba1f7aa573d3bff27e029c9d1ded1e93b0
+  checksum: 10c0/df7e8668e63aa817a6e9daab91d8589c4068762945519984f28feb1e63fc394478c0d0845a13f87e602e4c114dd8850655a515673bb5389efa1031057e95c759
   languageName: node
   linkType: hard
 
@@ -4380,7 +4381,7 @@ __metadata:
     "@radix-ui/react-separator": "npm:^1.2.3"
     "@radix-ui/react-slider": "npm:1.7.3"
     "@radix-ui/react-slot": "npm:^1.5.3"
-    "@radix-ui/react-switch": "npm:^1.4.4"
+    "@radix-ui/react-switch": "npm:^1.4.8"
     "@radix-ui/react-tabs": "npm:^1.2.4"
     "@radix-ui/react-toggle": "npm:^1.2.5"
     "@radix-ui/react-tooltip": "npm:^1.4.4"
