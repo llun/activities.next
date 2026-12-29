@@ -1,0 +1,19 @@
+docs/environment-variables.md
+  s_5f7e4323bc7a50::t_b5ebaadb9b0bc0 90-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "99af9ad04c6004d3872a23b25e50368d8841bdff",
+  "prompts": {},
+  "sessions": {
+    "s_5f7e4323bc7a50": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5916c61c-a94a-4617-84f5-0f697b749669",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
