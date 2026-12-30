@@ -215,6 +215,11 @@ const isDisabledAuthPath = (request: Request): boolean => {
   )
 }
 
+const AUTH_DISCOVERY_PATHS = new Set([
+  '/.well-known/openid-configuration',
+  '/.well-known/oauth-authorization-server'
+])
+
 // better-auth's own discovery documents (`/api/auth/.well-known/...`) keep
 // listing the endpoints that DISABLED_AUTH_PATHS turns off. A relying party that
 // reads its endpoints from there, such as oauth2-proxy, would call a 404 and fail
@@ -225,7 +230,7 @@ const advertiseServedEndpoints = async (
   baseURL: string
 ): Promise<Response> => {
   const path = normalizePathname(request.url, AUTH_BASE_PATH)
-  if (!path.startsWith('/.well-known/')) return response
+  if (!AUTH_DISCOVERY_PATHS.has(path)) return response
   if (request.method !== 'GET' || !response.ok) return response
 
   const metadata = (await response.json()) as Record<string, unknown>

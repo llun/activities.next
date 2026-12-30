@@ -64,7 +64,8 @@ guides that own them; this file is the fast review index.
 
 - [ ] **Fitness route heatmap pyramid** — Preserve privacy filtering, tile geometry, shared-image behavior, and renderer fallback limits. [Detailed checks](docs/fitness-file-storage.md#review-fitness-route-heatmap-pyramid).
 
-- [ ] **Auth endpoints and discovery** — An auth endpoint turned off, moved or made stricter is no longer listed as it was in either discovery document, or every sign-in through this server breaks. [Detailed checks](docs/architecture.md#agents-better-auth-plugin-guidelines).
+- [ ] **Auth endpoints and discovery** — An auth endpoint turned off, moved or made stricter is no longer listed as it was in any discovery document, or every sign-in through this server breaks. [Detailed checks](docs/architecture.md#agents-better-auth-plugin-guidelines).
+
 - [ ] **Better-auth session refresh** — Server-side session reads never slide a session; refreshes happen only inside better-auth's `/api/auth/*` handler, where the cookie is re-issued with the row. [Detailed checks](docs/architecture.md#review-better-auth-session-refresh).
 
 - [ ] **OAuth access token sliding expiry** — Every bearer guard slides a user's opaque access token forward when it accepts a request, and only then, because this server issues no refresh tokens; every path that mints one uses `OAUTH_ACCESS_TOKEN_EXPIRES_IN_SECONDS`. [Detailed checks](docs/architecture.md#review-oauth-access-token-sliding-expiry).
