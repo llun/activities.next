@@ -85,7 +85,7 @@ describe('generateMetadata', () => {
   })
 
   // Pages name only themselves; the domain's name follows, so a narrow tab
-  // still leads with the page ("Timeline · Run Club").
+  // still leads with the page ("Notifications · Run Club").
   it.each([
     {
       description: 'the primary, named in Admin › Server settings',
