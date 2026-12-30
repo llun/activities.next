@@ -337,6 +337,37 @@ describe('better-auth rate limits', () => {
     }
   )
 
+  // A relying party calls whatever discovery lists, so an endpoint turned off in
+  // DISABLED_AUTH_PATHS but still listed fails every sign-in through it.
+  it.each([
+    '/.well-known/openid-configuration',
+    '/.well-known/oauth-authorization-server'
+  ])('lists no endpoint that answers 404 in %s', async (path) => {
+    const res = await getAuthRoute(path)
+    expect(res.status).toBe(200)
+    const metadata = (await res.json()) as Record<string, unknown>
+    expect(metadata.userinfo_endpoint).toBe(`${BASE_URL}/oauth/userinfo`)
+
+    const authBaseURL = `${BASE_URL}/api/auth`
+    const paths = Object.entries(metadata)
+      .filter(([key]) => key.endsWith('_endpoint') || key === 'jwks_uri')
+      .map(([, url]) => String(url))
+      .filter((url) => url.startsWith(authBaseURL))
+      .map((url) => url.slice(authBaseURL.length))
+    expect(paths).toContain('/oauth2/token')
+
+    for (const endpoint of paths) {
+      const statuses = [
+        (await getAuthRoute(endpoint)).status,
+        (await postAuth(endpoint, {})).status
+      ]
+      expect(
+        statuses.some((status) => status !== 404),
+        `${endpoint} is listed but answers 404`
+      ).toBe(true)
+    }
+  })
+
   it('does not create rateLimit rows for unknown /api/auth/* paths while still counting real endpoints', async () => {
     const ip = '198.51.100.50'
     for (let i = 0; i < 10; i += 1) {
