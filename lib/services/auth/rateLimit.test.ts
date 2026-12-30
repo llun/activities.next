@@ -11,6 +11,10 @@ import {
   SIGN_IN_EMAIL_LIMIT,
   resetRouteRateLimitsForTests
 } from '@/lib/services/auth/routeRateLimits'
+import {
+  getOAuthAuthorizationServerMetadata,
+  getOpenIDConfiguration
+} from '@/lib/services/wellknown'
 import { logger } from '@/lib/utils/logger'
 
 const HOST = 'test.example.com'
@@ -334,6 +338,63 @@ describe('better-auth rate limits', () => {
         SELECT "key" FROM "rateLimit"
       `.execute(db)
       expect(rows.rows).toEqual([])
+    }
+  )
+
+  // A relying party calls whatever discovery lists, so an endpoint turned off in
+  // DISABLED_AUTH_PATHS but still listed fails every sign-in through it.
+  const discoveryDocuments: [string, () => Promise<object>][] = [
+    [
+      "better-auth's openid-configuration",
+      async () =>
+        (await getAuthRoute('/.well-known/openid-configuration')).json()
+    ],
+    [
+      "better-auth's oauth-authorization-server",
+      async () =>
+        (await getAuthRoute('/.well-known/oauth-authorization-server')).json()
+    ],
+    ['our openid-configuration', async () => getOpenIDConfiguration(BASE_URL)],
+    [
+      'our oauth-authorization-server',
+      async () => getOAuthAuthorizationServerMetadata(BASE_URL)
+    ]
+  ]
+  // Served by the app's own routes, which this suite does not mount.
+  const appEndpoints = [
+    '/oauth/token',
+    '/oauth/revoke',
+    '/oauth/userinfo',
+    '/api/v1/apps'
+  ].map((path) => `${BASE_URL}${path}`)
+
+  it.each(discoveryDocuments)(
+    'lists no endpoint that answers 404 in %s',
+    async (_name, readDocument) => {
+      const metadata = (await readDocument()) as Record<string, unknown>
+      expect(metadata.userinfo_endpoint).toBe(`${BASE_URL}/oauth/userinfo`)
+      expect(metadata).not.toHaveProperty('introspection_endpoint')
+
+      const authBaseURL = `${BASE_URL}/api/auth/`
+      const urls = Object.entries(metadata)
+        .filter(([key]) => key.endsWith('_endpoint') || key === 'jwks_uri')
+        .map(([, url]) => String(url))
+        .filter((url) => !appEndpoints.includes(url))
+
+      for (const url of urls) {
+        expect(url.startsWith(authBaseURL), `${url} is not a known route`).toBe(
+          true
+        )
+        const endpoint = url.slice(authBaseURL.length - 1)
+        const statuses = [
+          (await getAuthRoute(endpoint)).status,
+          (await postAuth(endpoint, {})).status
+        ]
+        expect(
+          statuses.some((status) => status !== 404),
+          `${endpoint} is listed but answers 404`
+        ).toBe(true)
+      }
     }
   )
 

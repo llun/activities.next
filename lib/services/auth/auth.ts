@@ -215,6 +215,37 @@ const isDisabledAuthPath = (request: Request): boolean => {
   )
 }
 
+const AUTH_DISCOVERY_PATHS = new Set([
+  '/.well-known/openid-configuration',
+  '/.well-known/oauth-authorization-server'
+])
+
+// better-auth's own discovery documents (`/api/auth/.well-known/...`) keep
+// listing the endpoints that DISABLED_AUTH_PATHS turns off. A relying party that
+// reads its endpoints from there, such as oauth2-proxy, would call a 404 and fail
+// every sign-in, so name the app's own userinfo and leave introspection out.
+const advertiseServedEndpoints = async (
+  request: Request,
+  response: Response,
+  baseURL: string
+): Promise<Response> => {
+  const path = normalizePathname(request.url, AUTH_BASE_PATH)
+  if (!AUTH_DISCOVERY_PATHS.has(path)) return response
+  if (request.method !== 'GET' || !response.ok) return response
+
+  const metadata = (await response.json()) as Record<string, unknown>
+  const served = Object.entries(metadata).filter(
+    ([key]) => !key.startsWith('introspection_endpoint')
+  )
+  return new Response(
+    JSON.stringify({
+      ...Object.fromEntries(served),
+      userinfo_endpoint: `${baseURL}/oauth/userinfo`
+    }),
+    { status: response.status, headers: response.headers }
+  )
+}
+
 // A predicate over the exact paths better-auth actually mounts over HTTP (core
 // and plugin endpoints, minus `disabledPaths`, server-only ones and
 // parameterised patterns such as `/callback/:id`, see the comment above).
@@ -701,7 +732,12 @@ const buildAuth = (baseURL: string, serviceName: string) => {
       }
       const trusted = withTrustedClientIpHeader(request)
       const bounded = await withBoundedBody(trusted)
-      return bounded ? baseAuth.handler(bounded) : bodyTooLargeResponse()
+      if (!bounded) return bodyTooLargeResponse()
+      return advertiseServedEndpoints(
+        request,
+        await baseAuth.handler(bounded),
+        baseURL
+      )
     }
   }
 }
