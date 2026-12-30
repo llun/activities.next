@@ -1,0 +1,25 @@
+REVIEW.md
+  s_bade4ee26ceeb3::t_d32476bb39316e 67-68
+docs/architecture.md
+  s_bade4ee26ceeb3::t_bc2339f13ff072 3717
+lib/services/auth/auth.ts
+  s_bade4ee26ceeb3::t_e5cc036482eb3d 218-222,233
+lib/services/auth/rateLimit.test.ts
+  s_bade4ee26ceeb3::t_3196760bcd8eae 14-17,346-397,399
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1a2f8e72b4c9da359206f5518487f9531c26e79c",
+  "prompts": {},
+  "sessions": {
+    "s_bade4ee26ceeb3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cd80d7d4-565f-4754-b00e-0ffff4e8abae",
+        "model": "unknown"
+      },
+      "human_author": "Maythee Anegboonlap <contact@llun.dev>"
+    }
+  }
+}
