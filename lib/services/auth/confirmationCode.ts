@@ -3,24 +3,30 @@ import crypto from 'crypto'
 import { getConfig } from '@/lib/config'
 import { timingSafeStringEqual } from '@/lib/utils/timingSafeStringEqual'
 
-// Keeps this signature from standing for anything else keyed with the same
-// server secret.
-const SIGNATURE_CONTEXT = 'confirm-account'
+const KEY_LABEL = 'activities.next account confirmation v1'
+
+// A key of its own, derived from the server secret (as `domainCheck.ts` does),
+// so nothing else this server computes with the secret is also a signature here.
+const getConfirmationKey = (): Buffer =>
+  crypto
+    .createHmac('sha256', getConfig().secretPhase)
+    .update(KEY_LABEL)
+    .digest()
 
 const signatureOf = (storedCode: string): string =>
   crypto
-    .createHmac('sha256', getConfig().secretPhase)
-    .update(`${SIGNATURE_CONTEXT}:${storedCode}`)
+    .createHmac('sha256', getConfirmationKey())
+    .update(storedCode)
     .digest('base64url')
 
 /**
  * The sign-up confirmation code as it is mailed: the code the account row
- * holds, a dot, and its HMAC-SHA256 keyed with the server secret
+ * holds, a dot, and its HMAC-SHA256 with a key derived from the server secret
  * (`secretPhase`).
  *
  * `accounts.verificationCode` stays readable because a resend mails the same
  * link again, so the stored value must not be enough to confirm the account:
- * whoever reads the database lacks the secret that signs it. Base64url has no
+ * whoever reads the database lacks the key that signs it. Base64url has no
  * dot, so the last dot always starts the signature.
  */
 export const signConfirmationCode = (storedCode: string): string =>

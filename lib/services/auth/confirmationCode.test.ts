@@ -1,3 +1,5 @@
+import crypto from 'crypto'
+
 import { getConfig } from '@/lib/config'
 
 import { readConfirmationCode, signConfirmationCode } from './confirmationCode'
@@ -35,6 +37,15 @@ describe('confirmationCode', () => {
     ['a trailing character', `${signConfirmationCode(STORED_CODE)}A`]
   ])('refuses %s', (_description, mailed) => {
     expect(readConfirmationCode(mailed)).toBeNull()
+  })
+
+  it('refuses an HMAC keyed with the server secret itself', () => {
+    const signature = crypto
+      .createHmac('sha256', getConfig().secretPhase)
+      .update(STORED_CODE)
+      .digest('base64url')
+
+    expect(readConfirmationCode(`${STORED_CODE}.${signature}`)).toBeNull()
   })
 
   it('refuses a code signed with another secret', () => {

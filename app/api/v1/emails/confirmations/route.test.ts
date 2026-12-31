@@ -843,6 +843,7 @@ describe('POST /api/v1/emails/confirmations with a Bearer token', () => {
     mockDatabase = apiDatabase
     mockGetConfig.mockReturnValue({
       host: DOMAIN,
+      secretPhase: 'test-secret-phase',
       allowEmails: [],
       allowActorDomains: [],
       email: { serviceFromAddress: 'noreply@llun.test' }

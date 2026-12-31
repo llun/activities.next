@@ -251,9 +251,9 @@ export const fallbackUrl = (url: string): EmailBlock => {
       `<p style="margin:16px 0 0;font-family:${FONT_STACK};font-size:12px;line-height:1.6;color:${TEXT_MUTED};">Or open this link in your browser:<br>` +
       // word-wrap is the Microsoft-origin property and is the only one Outlook's
       // Word engine honours; word-break covers everything else. Both are needed:
-      // a real verification link is ~98 characters (the codes are 43-char
-      // base64url), which overflows the 544px card interior as one unbreakable
-      // token.
+      // a real link is ~98 characters (a 43-char base64url code) or ~142 (the
+      // signed sign-up code), which overflows the 544px card interior as one
+      // unbreakable token.
       `<a href="${escapeHtml(safe)}" style="color:${TEXT_MUTED};text-decoration:underline;word-break:break-all;word-wrap:break-word;">${escapeHtml(safe)}</a></p>`,
     text: ''
   }
