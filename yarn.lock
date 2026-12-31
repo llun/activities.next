@@ -69,73 +69,74 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto-labs/did-resolver@npm:^0.4.0, @atproto-labs/did-resolver@npm:^0.4.1":
-  version: 0.4.1
-  resolution: "@atproto-labs/did-resolver@npm:0.4.1"
+"@atproto-labs/did-resolver@npm:^0.5.0":
+  version: 0.5.0
+  resolution: "@atproto-labs/did-resolver@npm:0.5.0"
   dependencies:
-    "@atproto-labs/fetch": "npm:^0.5.1"
+    "@atproto-labs/fetch": "npm:^0.6.0"
     "@atproto-labs/pipe": "npm:^0.2.5"
     "@atproto-labs/simple-store": "npm:^0.5.2"
     "@atproto-labs/simple-store-memory": "npm:^0.2.7"
     "@atproto/did": "npm:^0.5.7"
     zod: "npm:^3.23.8"
-  checksum: 10c0/7b3cf5c1775341503f280c316040941d727bc3b672a1b395741263cb311059193bbde4dd5739136b9fc26a321a90589faf88211659ece655519db6fd66c8f6b8
+  checksum: 10c0/8f6498a2fd19c7124a80e8a868bee44ff3e8e24d4df196bcf0e6b616348a141f0611ed2d68f6978f16ec5c9b2916d38e604b8e7519728882cb6897c88cccb3ca
   languageName: node
   linkType: hard
 
-"@atproto-labs/fetch-node@npm:^0.6.0":
-  version: 0.6.0
-  resolution: "@atproto-labs/fetch-node@npm:0.6.0"
+"@atproto-labs/fetch-node@npm:^0.7.0":
+  version: 0.7.0
+  resolution: "@atproto-labs/fetch-node@npm:0.7.0"
   dependencies:
-    "@atproto-labs/fetch": "npm:^0.5.0"
+    "@atproto-labs/fetch": "npm:^0.6.0"
     "@atproto-labs/pipe": "npm:^0.2.5"
     ipaddr.js: "npm:^2.1.0"
     undici_v6: "npm:undici@^6.29.1"
     undici_v7: "npm:undici@^7.30.1"
     undici_v8: "npm:undici@^8.12.2"
-  checksum: 10c0/9ef04fdf7fd091f37ac740c81542da1f761ed466ada528e174be9f71e6b2493c75b4978e72521004b860dec49d66de44153434425a907b3c94ed09a3c0929769
+  checksum: 10c0/e2389140f5ea6462d245a9a43cdbb6ba50ceb8c02278f39d8ef2c4205b1642f842788133c539b9eb8814162ce7a9c3740288f1314e63921d485da6f8ebed6efb
   languageName: node
   linkType: hard
 
-"@atproto-labs/fetch@npm:^0.5.0, @atproto-labs/fetch@npm:^0.5.1":
-  version: 0.5.1
-  resolution: "@atproto-labs/fetch@npm:0.5.1"
+"@atproto-labs/fetch@npm:^0.6.0":
+  version: 0.6.0
+  resolution: "@atproto-labs/fetch@npm:0.6.0"
   dependencies:
     "@atproto-labs/pipe": "npm:^0.2.5"
-  checksum: 10c0/d5fa4cc9f5184abf53a2e5054352950c5e3bee46a45955555770584e617cabd0c7b66d0309e4e9fc897b7a35de9ed7a18776e6b448d3f0f5e57fbf3b5b9df312
+  checksum: 10c0/cb7634a5990cf783c448b2fdf3692092f81424f1b1cf3ee004d3306255f9328ae27119e7027f79ee30da0abd2871bfed4aba85bef96e9661b3358f379e4c0a98
   languageName: node
   linkType: hard
 
-"@atproto-labs/handle-resolver-node@npm:^0.2.21":
-  version: 0.2.21
-  resolution: "@atproto-labs/handle-resolver-node@npm:0.2.21"
+"@atproto-labs/handle-resolver-node@npm:^0.3.0":
+  version: 0.3.0
+  resolution: "@atproto-labs/handle-resolver-node@npm:0.3.0"
   dependencies:
-    "@atproto-labs/fetch-node": "npm:^0.6.0"
-    "@atproto-labs/handle-resolver": "npm:^0.4.12"
+    "@atproto-labs/fetch-node": "npm:^0.7.0"
+    "@atproto-labs/handle-resolver": "npm:^0.5.0"
     "@atproto/did": "npm:^0.5.7"
-  checksum: 10c0/0250548281bc134ad99eb82ccf50c40a91df9d4547b4874326cc809349f7063618e760e105b155ec704f5cba9a9f98f15fe0afdd744a6a420795df737c204bfb
+  checksum: 10c0/83b006c69cae3359c9e569c24dd24d71824c9c7c602c30613646e259705017f6a5c076e8b2bd1db37998da796bf2e9d44d65819004b8eaefb4e4ee09a17d3928
   languageName: node
   linkType: hard
 
-"@atproto-labs/handle-resolver@npm:^0.4.12":
-  version: 0.4.12
-  resolution: "@atproto-labs/handle-resolver@npm:0.4.12"
+"@atproto-labs/handle-resolver@npm:^0.5.0":
+  version: 0.5.0
+  resolution: "@atproto-labs/handle-resolver@npm:0.5.0"
   dependencies:
+    "@atproto-labs/fetch": "npm:^0.6.0"
     "@atproto-labs/simple-store": "npm:^0.5.2"
     "@atproto-labs/simple-store-memory": "npm:^0.2.7"
     "@atproto/did": "npm:^0.5.7"
     zod: "npm:^3.23.8"
-  checksum: 10c0/ec16ee92bedbc4d5be757cbf05a6dfeee9168fbe438e2b38885b4e2ede339ea07515899fd41e4504ede838261fa214bdd856b4c1b7480891bdd9c88f7f0c40b8
+  checksum: 10c0/fe2222968dfcf4f8a468d04772a9561a194cfa25b001d11dcd895b4f2ec17a676201b0488e05e8dcc22dcef876cca989552bf763538e52889f53cf9eb73ea5b3
   languageName: node
   linkType: hard
 
-"@atproto-labs/identity-resolver@npm:^0.5.0, @atproto-labs/identity-resolver@npm:^0.5.1":
-  version: 0.5.1
-  resolution: "@atproto-labs/identity-resolver@npm:0.5.1"
+"@atproto-labs/identity-resolver@npm:^0.6.0":
+  version: 0.6.0
+  resolution: "@atproto-labs/identity-resolver@npm:0.6.0"
   dependencies:
-    "@atproto-labs/did-resolver": "npm:^0.4.1"
-    "@atproto-labs/handle-resolver": "npm:^0.4.12"
-  checksum: 10c0/7400b28e9c6c5f2767423d3126c36baa9e11a61d81cd507dc3057b4f5617f32028bb0a8f74c3a1afde00c55efca637926a8b2c825d68230b08ada3c11bbc6f1a
+    "@atproto-labs/did-resolver": "npm:^0.5.0"
+    "@atproto-labs/handle-resolver": "npm:^0.5.0"
+  checksum: 10c0/0e0e4bac996d2bcbefd11e45932c6bf7ae9c0e0fbf8c964a3f41d3131002185919c9c922895f015c90ce2766c497a3aac5c33d6c01aa8971223b2acabd0f1ce3
   languageName: node
   linkType: hard
 
@@ -163,40 +164,40 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto/car@npm:^0.1.1":
-  version: 0.1.1
-  resolution: "@atproto/car@npm:0.1.1"
+"@atproto/car@npm:^0.1.2":
+  version: 0.1.2
+  resolution: "@atproto/car@npm:0.1.2"
   dependencies:
-    "@atproto/lex-cbor": "npm:^0.1.12"
-    "@atproto/lex-data": "npm:^0.1.12"
+    "@atproto/lex-cbor": "npm:^0.1.13"
+    "@atproto/lex-data": "npm:^0.1.13"
     tslib: "npm:^2.8.1"
     varint: "npm:^6.0.0"
-  checksum: 10c0/343e68647fac334df0ea9931289df08f5b16aeffafa1dc982a84559c4f7be6bc63feaa041fd8434b0138f0f445d869da538e6d5d6b5a0026a0a9f14f51c76584
+  checksum: 10c0/a34ae97ed7df94a93903b4a7ce3d2296f56a04e3e9088cecf3daa5ecaa78e2b284b2cfea2c6b655d1f5208febc3c8b6325b2bc37f817102e76760d7d79a6271b
   languageName: node
   linkType: hard
 
-"@atproto/common-web@npm:^0.5.22":
-  version: 0.5.22
-  resolution: "@atproto/common-web@npm:0.5.22"
+"@atproto/common-web@npm:^0.5.23":
+  version: 0.5.23
+  resolution: "@atproto/common-web@npm:0.5.23"
   dependencies:
-    "@atproto/lex-data": "npm:^0.1.12"
-    "@atproto/lex-json": "npm:^0.2.0"
+    "@atproto/lex-data": "npm:^0.1.13"
+    "@atproto/lex-json": "npm:^0.2.1"
     "@atproto/syntax": "npm:^0.8.0"
     zod: "npm:^3.23.8"
-  checksum: 10c0/40cc65e0bc921f56dd59f530ea3adc13608a206192282f98d35a550463c4fd7501973fc04ff9e7f1314d5ac9df25fcd8674343486ec3dfe14ed2dac72243b54d
+  checksum: 10c0/22f5478d7b67f264d13d6508fc7b30145c3aae03846930dee5980c3105a1add3adf691c9ff422ca761a97c4fe057ba002c5aea0d32a86fc75619c8f7954a4b4f
   languageName: node
   linkType: hard
 
-"@atproto/common@npm:^0.8.16":
-  version: 0.8.16
-  resolution: "@atproto/common@npm:0.8.16"
+"@atproto/common@npm:^0.8.17":
+  version: 0.8.17
+  resolution: "@atproto/common@npm:0.8.17"
   dependencies:
-    "@atproto/common-web": "npm:^0.5.22"
-    "@atproto/lex-cbor": "npm:^0.1.12"
-    "@atproto/lex-data": "npm:^0.1.12"
+    "@atproto/common-web": "npm:^0.5.23"
+    "@atproto/lex-cbor": "npm:^0.1.13"
+    "@atproto/lex-data": "npm:^0.1.13"
     multiformats: "npm:^13.0.0"
     pino: "npm:^10.3.1"
-  checksum: 10c0/dcc0eecd010b0a59b174d5de99cdfb74f98dc2d16cce1d5e0df09aeaa958fd07422edf41f7c70b7dd165b4a085002b6792c64aea5e7f1252f32aae1767c6d07c
+  checksum: 10c0/ced3402b7651edeab089d076d519caf9574c96e456364442300259de1edfb8088d9ac105de10fbcfab531f7cfefbed21d1eb92fe1c004b279fa5c479da3e50fb
   languageName: node
   linkType: hard
 
@@ -220,38 +221,36 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto/jwk-jose@npm:^0.2.5":
-  version: 0.2.5
-  resolution: "@atproto/jwk-jose@npm:0.2.5"
+"@atproto/jwk-jose@npm:^0.3.0":
+  version: 0.3.0
+  resolution: "@atproto/jwk-jose@npm:0.3.0"
   dependencies:
-    "@atproto/jwk": "npm:^0.8.0"
+    "@atproto/jwk": "npm:^0.9.0"
     jose: "npm:^5.2.0"
-  checksum: 10c0/24da953079e62b8865fbabf6cbfaaebb753e9a11351a190cffb1afd9c69596dc8d9ffdcced5d739296aca02b964284b9446c49611f38e040c2ba03edcc64335d
+  checksum: 10c0/c19abdfd4c0ae38e53040e3d1d25010e5a5ec6470b3a0263ea960faef8c44779192877608cd883d12fc63f1300d55e3b485cdefd338dce12ef611bb0bd74d74b
   languageName: node
   linkType: hard
 
-"@atproto/jwk-webcrypto@npm:^0.3.5":
-  version: 0.3.5
-  resolution: "@atproto/jwk-webcrypto@npm:0.3.5"
+"@atproto/jwk-webcrypto@npm:^0.4.0":
+  version: 0.4.0
+  resolution: "@atproto/jwk-webcrypto@npm:0.4.0"
   dependencies:
-    "@atproto/jwk": "npm:^0.8.0"
-    "@atproto/jwk-jose": "npm:^0.2.5"
-    zod: "npm:^3.23.8"
-  checksum: 10c0/87d97c0973e56724bf2f306abbed667d31e1a7798a8b0042c8f253770ac427d19459682663ec64460b531ba304496986f460159513ac0e92a36fe27d049646c6
+    "@atproto/jwk": "npm:^0.9.0"
+    "@atproto/jwk-jose": "npm:^0.3.0"
+  checksum: 10c0/36332a056ba52a72d5437ff7019bcf25c42041ba8b6aaabd75607ed6a8fcf9051d740a9e627e81dfa0f51d416f520684f4972006f39e6b7d192bde9e7fb313b3
   languageName: node
   linkType: hard
 
-"@atproto/jwk@npm:^0.8.0":
-  version: 0.8.0
-  resolution: "@atproto/jwk@npm:0.8.0"
+"@atproto/jwk@npm:^0.9.0":
+  version: 0.9.0
+  resolution: "@atproto/jwk@npm:0.9.0"
   dependencies:
-    multiformats: "npm:^13.0.0"
     zod: "npm:^3.23.8"
-  checksum: 10c0/e77602482322b86e39168dc08b3151ccc7e9d100c4c537c378dd36a206166cb4fd17239a2d1f538843d2f78ede8cc3b158647f7382eacfb7204e9ef5cd3df956
+  checksum: 10c0/53f065cc7bd18e39ca75c50537545a15d0753502cc03fa808bd8571e926585f90f53a8a0dc1e4014d2c6c0cf43ce9021fe9fb5e580b827e06eff4c2052a7ce70
   languageName: node
   linkType: hard
 
-"@atproto/lex-cbor@npm:^0.1.12, @atproto/lex-cbor@npm:^0.1.13":
+"@atproto/lex-cbor@npm:^0.1.13":
   version: 0.1.13
   resolution: "@atproto/lex-cbor@npm:0.1.13"
   dependencies:
@@ -262,7 +261,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto/lex-data@npm:^0.1.12, @atproto/lex-data@npm:^0.1.13":
+"@atproto/lex-data@npm:^0.1.13":
   version: 0.1.13
   resolution: "@atproto/lex-data@npm:0.1.13"
   dependencies:
@@ -273,92 +272,94 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto/lex-json@npm:^0.2.0":
-  version: 0.2.0
-  resolution: "@atproto/lex-json@npm:0.2.0"
+"@atproto/lex-json@npm:^0.2.1":
+  version: 0.2.1
+  resolution: "@atproto/lex-json@npm:0.2.1"
   dependencies:
-    "@atproto/lex-data": "npm:^0.1.12"
+    "@atproto/lex-data": "npm:^0.1.13"
     tslib: "npm:^2.8.1"
-  checksum: 10c0/ddb43af9b266485cf14c0c7f56f6f9ab5a16f60f3d59f5e34c82917c619f4616c81dbe633fd4918dd4ffcfd6aa204c078aff6017eb6b7c0c2c2e765f86e87823
+  checksum: 10c0/c77c252da233002add11c0152b2276fd2e10f3a36522fb84b3fbd5236a1d616cbe641ab7263dfa370300c6a4ad3795d901f023194552facc1a586eed66b3baa4
   languageName: node
   linkType: hard
 
-"@atproto/lex-schema@npm:^0.4.2":
-  version: 0.4.2
-  resolution: "@atproto/lex-schema@npm:0.4.2"
+"@atproto/lex-schema@npm:^0.4.3":
+  version: 0.4.3
+  resolution: "@atproto/lex-schema@npm:0.4.3"
   dependencies:
     "@atproto/lex-data": "npm:^0.1.13"
     "@atproto/syntax": "npm:^0.8.0"
     "@standard-schema/spec": "npm:^1.1.0"
     tslib: "npm:^2.8.1"
-  checksum: 10c0/6dd88836e070e6f6f060d92aa0a2461474ac8aa919581687ce4ae7187c08711cd75eadee2e46ca0daecd0c951ef991036d884e5467603e2a7a4411c4127063f6
+  checksum: 10c0/52f21c7875e1ab7e7497f036cb0ad334cdd78b062719a110d0306939dd6a2c94bec81c5b4ed6da5bc92f60cf0ed134ce1b1e28f501b1414583c802d97ea591d3
   languageName: node
   linkType: hard
 
-"@atproto/lexicon@npm:^0.7.24":
-  version: 0.7.24
-  resolution: "@atproto/lexicon@npm:0.7.24"
+"@atproto/lexicon@npm:^0.7.25":
+  version: 0.7.25
+  resolution: "@atproto/lexicon@npm:0.7.25"
   dependencies:
-    "@atproto/common-web": "npm:^0.5.22"
-    "@atproto/lex-data": "npm:^0.1.12"
-    "@atproto/lex-json": "npm:^0.2.0"
+    "@atproto/common-web": "npm:^0.5.23"
+    "@atproto/lex-data": "npm:^0.1.13"
+    "@atproto/lex-json": "npm:^0.2.1"
     "@atproto/syntax": "npm:^0.8.0"
     multiformats: "npm:^13.0.0"
     zod: "npm:^3.23.8"
-  checksum: 10c0/5efa67f5fe345ca14e1057f2b75014359fdc130e4403523205f673ac04b551a70c646334a8036cdec31ba3d891c997c0a7452bbbc6cd67edcf81070f0f60cd68
+  checksum: 10c0/92d6f404da85a8dbdd9848005d50acf9cfbfcee176eb6b4d8706fe521909bafa56e638e5e8b2075e4a4822e841d70302f5af8a1e48832e47c84925ea66620803
   languageName: node
   linkType: hard
 
-"@atproto/oauth-client-node@npm:^0.5.25":
-  version: 0.5.25
-  resolution: "@atproto/oauth-client-node@npm:0.5.25"
+"@atproto/oauth-client-node@npm:^0.7.0":
+  version: 0.7.0
+  resolution: "@atproto/oauth-client-node@npm:0.7.0"
   dependencies:
-    "@atproto-labs/did-resolver": "npm:^0.4.0"
-    "@atproto-labs/handle-resolver-node": "npm:^0.2.21"
+    "@atproto-labs/did-resolver": "npm:^0.5.0"
+    "@atproto-labs/fetch-node": "npm:^0.7.0"
+    "@atproto-labs/handle-resolver-node": "npm:^0.3.0"
     "@atproto-labs/simple-store": "npm:^0.5.2"
     "@atproto/did": "npm:^0.5.7"
-    "@atproto/jwk": "npm:^0.8.0"
-    "@atproto/jwk-jose": "npm:^0.2.5"
-    "@atproto/jwk-webcrypto": "npm:^0.3.5"
-    "@atproto/oauth-client": "npm:^0.10.2"
-    "@atproto/oauth-types": "npm:^0.9.0"
-  checksum: 10c0/1bf8d8b0c153d78f3e92154139b22535873a45dddfe9353101c318f9ce439822d4123e627f06bd9d0c14f228a3e305081f0e9cb9d00974abcef306c2cd7dedcf
+    "@atproto/jwk": "npm:^0.9.0"
+    "@atproto/jwk-jose": "npm:^0.3.0"
+    "@atproto/jwk-webcrypto": "npm:^0.4.0"
+    "@atproto/oauth-client": "npm:^0.12.0"
+    "@atproto/oauth-types": "npm:^0.9.1"
+  checksum: 10c0/cb54da0cf2c0ca258d8b32dc4e66b41e9605e92587c908ffb546ddd03b3ed64942fffd2e39eaed671d85833c636d9d8e89879f8e563bda486d4e4fd691572132
   languageName: node
   linkType: hard
 
-"@atproto/oauth-client@npm:^0.10.2":
-  version: 0.10.2
-  resolution: "@atproto/oauth-client@npm:0.10.2"
+"@atproto/oauth-client@npm:^0.12.0":
+  version: 0.12.0
+  resolution: "@atproto/oauth-client@npm:0.12.0"
   dependencies:
-    "@atproto-labs/did-resolver": "npm:^0.4.0"
-    "@atproto-labs/fetch": "npm:^0.5.0"
-    "@atproto-labs/handle-resolver": "npm:^0.4.12"
-    "@atproto-labs/identity-resolver": "npm:^0.5.0"
+    "@atproto-labs/did-resolver": "npm:^0.5.0"
+    "@atproto-labs/fetch": "npm:^0.6.0"
+    "@atproto-labs/handle-resolver": "npm:^0.5.0"
+    "@atproto-labs/identity-resolver": "npm:^0.6.0"
     "@atproto-labs/simple-store": "npm:^0.5.2"
     "@atproto-labs/simple-store-memory": "npm:^0.2.7"
     "@atproto/did": "npm:^0.5.7"
-    "@atproto/jwk": "npm:^0.8.0"
-    "@atproto/oauth-resolver": "npm:^0.0.7"
-    "@atproto/oauth-types": "npm:^0.9.0"
-    "@atproto/xrpc": "npm:^0.8.23"
+    "@atproto/jwk": "npm:^0.9.0"
+    "@atproto/oauth-resolver": "npm:^0.1.0"
+    "@atproto/oauth-types": "npm:^0.9.1"
+    "@atproto/xrpc": "npm:^0.9.1"
     multiformats: "npm:^13.0.0"
     zod: "npm:^3.23.8"
-  checksum: 10c0/194dea513d25ab9d6688c851fcb0f404992bf015e7feb258d80fca7b6f90207fc44ccf79d6ead28d1ab734256c53687ff405d15c3fe7fdb4e1529e930fc3e6d1
+  checksum: 10c0/bdacb82cea91bf7968be6c666908fd8e07f53f3357d79ed5333b0e7d02c011e80982c4c5ace83213f3e3e39b4b08d2e0edea184f3c3561f44c094a65660cbb6f
   languageName: node
   linkType: hard
 
-"@atproto/oauth-resolver@npm:^0.0.7":
-  version: 0.0.7
-  resolution: "@atproto/oauth-resolver@npm:0.0.7"
+"@atproto/oauth-resolver@npm:^0.1.0":
+  version: 0.1.0
+  resolution: "@atproto/oauth-resolver@npm:0.1.0"
   dependencies:
-    "@atproto-labs/fetch": "npm:^0.5.0"
-    "@atproto-labs/identity-resolver": "npm:^0.5.0"
+    "@atproto-labs/fetch": "npm:^0.6.0"
+    "@atproto-labs/identity-resolver": "npm:^0.6.0"
+    "@atproto-labs/pipe": "npm:^0.2.5"
     "@atproto-labs/simple-store": "npm:^0.5.2"
     "@atproto-labs/simple-store-memory": "npm:^0.2.7"
     "@atproto/did": "npm:^0.5.7"
-    "@atproto/oauth-types": "npm:^0.9.0"
+    "@atproto/oauth-types": "npm:^0.9.1"
     zod: "npm:^3.23.8"
-  checksum: 10c0/e2f1106a3ca68f2a02acbed31eb8b63655f8eecc94f8d11bce3ecccbcda1f2430b624a6d22b41327b7d2a5387286b7afff2e16212e7d8804fdd2ffda9a68173a
+  checksum: 10c0/a5a0b977127d248ee84aafe32920cfd5df12679a7650470dd629e00d15a42e65901f2c5f0a5d7ecd9f4c9c85fa555a63daf0e383a628834358a540a4f6d8a599
   languageName: node
   linkType: hard
 
@@ -372,45 +373,45 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto/oauth-types@npm:^0.9.0":
-  version: 0.9.0
-  resolution: "@atproto/oauth-types@npm:0.9.0"
+"@atproto/oauth-types@npm:^0.9.1":
+  version: 0.9.1
+  resolution: "@atproto/oauth-types@npm:0.9.1"
   dependencies:
     "@atproto/did": "npm:^0.5.7"
-    "@atproto/jwk": "npm:^0.8.0"
+    "@atproto/jwk": "npm:^0.9.0"
     zod: "npm:^3.23.8"
-  checksum: 10c0/dc4d1f7c61bf5ecb2ef9e6f86ba3bfb0cc9e24edd287a0adbdbf962f42063c96b9d7b1fe95e27725bd9206bb2c824d71e55f549d04cc4a6ba3186065d847f49c
+  checksum: 10c0/e404fb3d77d1711f991a62b595748caf8586121242b088f81fd231342c1d9febec2f4c287d6a0d8b85536f859d18c248658264ca5302565cf1a308cf72402a98
   languageName: node
   linkType: hard
 
-"@atproto/repo@npm:^0.12.1":
-  version: 0.12.1
-  resolution: "@atproto/repo@npm:0.12.1"
+"@atproto/repo@npm:^0.13.0":
+  version: 0.13.0
+  resolution: "@atproto/repo@npm:0.13.0"
   dependencies:
-    "@atproto/car": "npm:^0.1.1"
-    "@atproto/common-web": "npm:^0.5.22"
+    "@atproto/car": "npm:^0.1.2"
+    "@atproto/common-web": "npm:^0.5.23"
     "@atproto/crypto": "npm:^0.5.9"
-    "@atproto/lex-cbor": "npm:^0.1.12"
-    "@atproto/lex-data": "npm:^0.1.12"
+    "@atproto/lex-cbor": "npm:^0.1.13"
+    "@atproto/lex-data": "npm:^0.1.13"
     "@atproto/syntax": "npm:^0.8.0"
     zod: "npm:^3.23.8"
-  checksum: 10c0/36e32ce16d767a4c70d39892a4c113561d7337ba6e235f3e83e8092e680da32865e5caa9a1d9bb768c27d0f2386a117fa2a0923f79302835a7d48c2215e92f4c
+  checksum: 10c0/8c435d25df50925971c7c0d96ee6028dfe0600b6ba6c4f938c2732ffc3ce6cc362d3392190c8a8fde1fd93644d46453b3842f17bd5ebb26c5802e25fcbab8e8f
   languageName: node
   linkType: hard
 
-"@atproto/space@npm:0.1.2":
-  version: 0.1.2
-  resolution: "@atproto/space@npm:0.1.2"
+"@atproto/space@npm:0.1.3":
+  version: 0.1.3
+  resolution: "@atproto/space@npm:0.1.3"
   dependencies:
     "@atproto/crypto": "npm:^0.5.9"
     "@atproto/lex-cbor": "npm:^0.1.13"
     "@atproto/lex-data": "npm:^0.1.13"
-    "@atproto/lex-schema": "npm:^0.4.2"
+    "@atproto/lex-schema": "npm:^0.4.3"
     "@atproto/star": "npm:^0.1.2"
     "@atproto/syntax": "npm:^0.8.0"
     "@noble/hashes": "npm:^1.6.1"
     structured-headers: "npm:^1.0.1"
-  checksum: 10c0/0c18df3dc66a7da9bd7b3c371106a7e710345983afa263db59c54ef87e314b198fcf8f5c588c1699a9c0ccd16aed8fc7a64c2fa499d510b5588ea302619e5280
+  checksum: 10c0/337176759aae6716896de153effb48ea943132b7eacb403bdea96497a825e34b1608b1656702932a788b8569e9421ab25bb606595fe7a13c0b6e24a36f36233d
   languageName: node
   linkType: hard
 
@@ -434,13 +435,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@atproto/xrpc@npm:^0.8.23":
-  version: 0.8.23
-  resolution: "@atproto/xrpc@npm:0.8.23"
+"@atproto/xrpc@npm:^0.9.1":
+  version: 0.9.1
+  resolution: "@atproto/xrpc@npm:0.9.1"
   dependencies:
-    "@atproto/lexicon": "npm:^0.7.24"
+    "@atproto/lexicon": "npm:^0.7.25"
     zod: "npm:^3.23.8"
-  checksum: 10c0/e368a5a0907e6e86d545e57a1bbdcc86ed6c8c158b0999c61da7c6f96463aebcd51fa15d58b82f2ce8dbf9c6789711b5da33cd248bce363174e79afc2690c1e8
+  checksum: 10c0/e301c55b992fdd3aef210fa6510e11e4bd41944549629aa14c1a2e840c57d3c535a533ce0559177c6f632ad9ff4c13a0721d949cfb657e4a8f0ac677ceecbd2a
   languageName: node
   linkType: hard
 
@@ -4343,20 +4344,20 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "activities.next@workspace:."
   dependencies:
-    "@atproto-labs/did-resolver": "npm:^0.4.1"
-    "@atproto-labs/identity-resolver": "npm:^0.5.1"
-    "@atproto/common": "npm:^0.8.16"
+    "@atproto-labs/did-resolver": "npm:^0.5.0"
+    "@atproto-labs/identity-resolver": "npm:^0.6.0"
+    "@atproto/common": "npm:^0.8.17"
     "@atproto/crypto": "npm:^0.5.9"
     "@atproto/did": "npm:^0.5.7"
-    "@atproto/jwk-jose": "npm:^0.2.5"
+    "@atproto/jwk-jose": "npm:^0.3.0"
     "@atproto/lex-cbor": "npm:^0.1.13"
     "@atproto/lex-data": "npm:^0.1.13"
-    "@atproto/lex-json": "npm:^0.2.0"
-    "@atproto/oauth-client-node": "npm:^0.5.25"
+    "@atproto/lex-json": "npm:^0.2.1"
+    "@atproto/oauth-client-node": "npm:^0.7.0"
     "@atproto/oauth-scopes": "npm:^0.6.0"
-    "@atproto/oauth-types": "npm:^0.9.0"
-    "@atproto/repo": "npm:^0.12.1"
-    "@atproto/space": "npm:0.1.2"
+    "@atproto/oauth-types": "npm:^0.9.1"
+    "@atproto/repo": "npm:^0.13.0"
+    "@atproto/space": "npm:0.1.3"
     "@atproto/star": "npm:0.1.2"
     "@atproto/syntax": "npm:^0.8.0"
     "@aws-sdk/client-s3": "npm:3.1197.0"
