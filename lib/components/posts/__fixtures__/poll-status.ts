@@ -41,7 +41,8 @@ export const pollStatusFixture: StatusPoll = {
   totalLikes: 0,
   totalShares: 0,
   tags: [],
-  endAt: new Date('2026-12-31T10:00:00.000Z').getTime(),
+  // The poll reads the real clock once mounted: it must not end before a test.
+  endAt: new Date('2999-12-31T10:00:00.000Z').getTime(),
   choices: [
     {
       title: 'Option A',

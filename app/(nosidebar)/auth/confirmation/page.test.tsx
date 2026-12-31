@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { getDatabase } from '@/lib/database'
 import { Database } from '@/lib/database/types'
+import { signConfirmationCode } from '@/lib/services/auth/confirmationCode'
 import { getServerAuthSession } from '@/lib/services/auth/getSession'
 
 import { confirmAccount } from './actions'
@@ -27,6 +28,10 @@ const redirectMock = vi.fn((path: string) => path)
 vi.mock('next/navigation', () => ({
   redirect: (path: string) => redirectMock(path)
 }))
+
+// The link carries the stored code signed.
+const VALID_CODE = signConfirmationCode('valid-code')
+const USED_CODE = signConfirmationCode('used-code')
 
 const aSession = { user: { email: 'rider@example.com' } } as Awaited<
   ReturnType<typeof getServerAuthSession>
@@ -51,7 +56,7 @@ describe('/auth/confirmation page', () => {
 
     render(
       await Page({
-        searchParams: Promise.resolve({ verificationCode: 'valid-code' })
+        searchParams: Promise.resolve({ verificationCode: VALID_CODE })
       })
     )
 
@@ -62,7 +67,7 @@ describe('/auth/confirmation page', () => {
     expect(confirmButton()).toHaveAttribute('type', 'submit')
     expect(
       document.querySelector('input[type="hidden"][name="verificationCode"]')
-    ).toHaveValue('valid-code')
+    ).toHaveValue(VALID_CODE)
   })
 
   it('confirms the account when the button is pressed', async () => {
@@ -70,7 +75,7 @@ describe('/auth/confirmation page', () => {
     verifyAccountMock.mockResolvedValue({ id: 'account-1' })
     render(
       await Page({
-        searchParams: Promise.resolve({ verificationCode: 'valid-code' })
+        searchParams: Promise.resolve({ verificationCode: VALID_CODE })
       })
     )
 
@@ -102,7 +107,7 @@ describe('/auth/confirmation page', () => {
     render(
       await Page({
         searchParams: Promise.resolve({
-          verificationCode: 'valid-code',
+          verificationCode: VALID_CODE,
           redirectBack: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
         })
       })
@@ -123,7 +128,7 @@ describe('/auth/confirmation page', () => {
     render(
       await Page({
         searchParams: Promise.resolve({
-          verificationCode: 'used-code',
+          verificationCode: USED_CODE,
           redirectBack: '/@ada@example.com/0198c1f2-7a3b-7c4d-8e5f-0123456789ab'
         })
       })
@@ -149,7 +154,7 @@ describe('/auth/confirmation page', () => {
       render(
         await Page({
           searchParams: Promise.resolve({
-            verificationCode: 'valid-code',
+            verificationCode: VALID_CODE,
             redirectBack
           })
         })
@@ -167,7 +172,7 @@ describe('/auth/confirmation page', () => {
     verifyAccountMock.mockResolvedValue(null)
     render(
       await Page({
-        searchParams: Promise.resolve({ verificationCode: 'used-code' })
+        searchParams: Promise.resolve({ verificationCode: USED_CODE })
       })
     )
 
@@ -196,7 +201,7 @@ describe('/auth/confirmation page', () => {
 
     render(
       await Page({
-        searchParams: Promise.resolve({ verificationCode: 'valid-code' })
+        searchParams: Promise.resolve({ verificationCode: VALID_CODE })
       })
     )
 
@@ -264,12 +269,15 @@ describe('confirmAccount', () => {
   it('reports whether the code confirmed an account', async () => {
     verifyAccountMock.mockResolvedValueOnce({ id: 'account-1' })
     await expect(
-      confirmAccount({ status: 'idle' }, form('valid-code'))
+      confirmAccount({ status: 'idle' }, form(VALID_CODE))
     ).resolves.toEqual({ status: 'verified' })
+    expect(verifyAccountMock).toHaveBeenLastCalledWith({
+      verificationCode: 'valid-code'
+    })
 
     verifyAccountMock.mockResolvedValueOnce(null)
     await expect(
-      confirmAccount({ status: 'idle' }, form('bad-code'))
+      confirmAccount({ status: 'idle' }, form(USED_CODE))
     ).resolves.toEqual({ status: 'invalid' })
   })
 
@@ -283,10 +291,19 @@ describe('confirmAccount', () => {
     expect(verifyAccountMock).not.toHaveBeenCalled()
   })
 
+  it('never looks up a code this server did not sign, the stored one included', async () => {
+    for (const code of ['valid-code', 'valid-code.not-its-signature']) {
+      await expect(
+        confirmAccount({ status: 'idle' }, form(code))
+      ).resolves.toEqual({ status: 'invalid' })
+    }
+    expect(verifyAccountMock).not.toHaveBeenCalled()
+  })
+
   it('throws when the database is not available', async () => {
     vi.mocked(getDatabase).mockReturnValue(null)
     await expect(
-      confirmAccount({ status: 'idle' }, form('valid-code'))
+      confirmAccount({ status: 'idle' }, form(VALID_CODE))
     ).rejects.toThrow('Database is not available')
   })
 })

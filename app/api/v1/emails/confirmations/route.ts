@@ -182,8 +182,8 @@ export const POST = traceApiRoute(
       //
       // `verificationCode` starts as the stored one and is reassigned only
       // inside that branch, immediately beside the write that persists it —
-      // the value sent and the value stored are the same binding, so they
-      // cannot drift apart.
+      // the value signed and sent and the value stored are the same binding,
+      // so they cannot drift apart.
       let verificationCode = account.verificationCode
       if (newEmail && newEmail !== account.email) {
         // Honor the allow-list of the domain the account signed up on (its

@@ -13,6 +13,7 @@ import { withRedirectBack } from '@/lib/utils/signInHref'
 
 export interface VerifyEmailParams {
   recipientEmail: string
+  /** The signed code (`signConfirmationCode`), not the stored one. */
   verificationCode: string
   /**
    * The domain of the account's actor, already checked to be one this server
@@ -44,8 +45,9 @@ export const buildVerifyEmail = ({
   const host = linkDomain || brandHost(brand)
   // getBaseURL()/buildBaseURL() honour the configured scheme and port, so the
   // link is correct on http/local/custom-port deployments rather than assuming
-  // https. The code is base64url, so encoding is a no-op today — it is here so
-  // a future code format cannot silently produce a broken query string.
+  // https. The code is base64url and a dot, so encoding is a no-op today — it
+  // is here so a future code format cannot silently produce a broken query
+  // string.
   const baseURL = linkDomain ? buildBaseURL(linkDomain) : getBaseURL()
   const url = `${baseURL}${withRedirectBack(
     `/auth/confirmation?verificationCode=${encodeURIComponent(verificationCode)}`,

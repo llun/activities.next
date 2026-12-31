@@ -5,6 +5,7 @@ import { resetTrustProxyIpHeadersConfigCacheForTests } from '@/lib/config/trustP
 import { createTestDatabase } from '@/lib/database/testing/createTestDatabase'
 import { createInMemoryRateLimitDatabase } from '@/lib/database/testing/inMemoryRateLimit'
 import { Database } from '@/lib/database/types'
+import { signConfirmationCode } from '@/lib/services/auth/confirmationCode'
 import {
   EMAIL_CONFIRMATION_ACCOUNT_LIMIT,
   EMAIL_CONFIRMATION_IP_LIMIT,
@@ -171,6 +172,7 @@ describe('POST /api/v1/emails/confirmations', () => {
     })
     mockGetConfig.mockReturnValue({
       host: 'llun.test',
+      secretPhase: 'test-secret-phase',
       allowEmails: [],
       allowActorDomains: [],
       email: {
@@ -253,7 +255,7 @@ describe('POST /api/v1/emails/confirmations', () => {
     const [mailArgs] = mockSendMail.mock.calls
     expect(mailArgs[0].to).toEqual([seedActor1.email])
     expect(mailArgs[0].content.text).toContain(
-      `https://llun.test/auth/confirmation?verificationCode=${PENDING_CODE}`
+      `https://llun.test/auth/confirmation?verificationCode=${signConfirmationCode(PENDING_CODE)}`
     )
     expect(mockDb.requestEmailChange).not.toHaveBeenCalled()
   })
@@ -284,6 +286,7 @@ describe('POST /api/v1/emails/confirmations', () => {
     async ({ actorDomain, expected }) => {
       mockGetConfig.mockReturnValue({
         host: 'llun.test',
+        secretPhase: 'test-secret-phase',
         trustedHosts: ['actors.example'],
         allowEmails: [],
         email: {
@@ -314,7 +317,7 @@ describe('POST /api/v1/emails/confirmations', () => {
       expect(response.status).toBe(200)
       const [mailArgs] = mockSendMail.mock.calls
       expect(mailArgs[0].content.text).toContain(
-        `${expected}?verificationCode=${PENDING_CODE}`
+        `${expected}?verificationCode=${signConfirmationCode(PENDING_CODE)}`
       )
     }
   )
@@ -346,7 +349,7 @@ describe('POST /api/v1/emails/confirmations', () => {
     const [mailArgs] = mockSendMail.mock.calls
     expect(mailArgs[0].to).toEqual(['new-email@llun.test'])
     expect(mailArgs[0].content.text).toContain(
-      `https://llun.test/auth/confirmation?verificationCode=${rotated}`
+      `https://llun.test/auth/confirmation?verificationCode=${signConfirmationCode(rotated)}`
     )
     // The superseded code must not travel with it.
     expect(mailArgs[0].content.text).not.toContain(PENDING_CODE)
@@ -365,7 +368,7 @@ describe('POST /api/v1/emails/confirmations', () => {
     expect(mockSendMail).toHaveBeenCalledTimes(1)
     const [mailArgs] = mockSendMail.mock.calls
     expect(mailArgs[0].content.text).toContain(
-      `https://llun.test/auth/confirmation?verificationCode=${PENDING_CODE}`
+      `https://llun.test/auth/confirmation?verificationCode=${signConfirmationCode(PENDING_CODE)}`
     )
   })
 
@@ -447,10 +450,10 @@ describe('POST /api/v1/emails/confirmations', () => {
     // only, and `verifyAccount` matches on the code with no binding to the
     // address it was mailed to.
     expect(mailArgs[0].content.text).toContain(
-      `https://llun.test/auth/confirmation?verificationCode=${rotated}`
+      `https://llun.test/auth/confirmation?verificationCode=${signConfirmationCode(rotated)}`
     )
     expect(mailArgs[0].content.html).toContain(
-      `https://llun.test/auth/confirmation?verificationCode=${rotated}`
+      `https://llun.test/auth/confirmation?verificationCode=${signConfirmationCode(rotated)}`
     )
     expect(mailArgs[0].content.text).not.toContain(PENDING_CODE)
   })
@@ -479,6 +482,7 @@ describe('POST /api/v1/emails/confirmations', () => {
   it('allows a new email whose case differs from the allow-list entry', async () => {
     mockGetConfig.mockReturnValue({
       host: 'llun.test',
+      secretPhase: 'test-secret-phase',
       allowActorDomains: [],
       email: { serviceFromAddress: 'noreply@llun.test' }
     })
@@ -503,6 +507,7 @@ describe('POST /api/v1/emails/confirmations', () => {
     // actor); only the requested new address is absent from it.
     mockGetConfig.mockReturnValue({
       host: 'llun.test',
+      secretPhase: 'test-secret-phase',
       allowActorDomains: [],
       email: { serviceFromAddress: 'noreply@llun.test' }
     })
@@ -707,6 +712,7 @@ describe('POST /api/v1/emails/confirmations', () => {
   it('returns 200 without sending mail when email is not configured', async () => {
     mockGetConfig.mockReturnValue({
       host: 'llun.test',
+      secretPhase: 'test-secret-phase',
       allowEmails: [],
       allowActorDomains: [],
       email: undefined
@@ -837,6 +843,7 @@ describe('POST /api/v1/emails/confirmations with a Bearer token', () => {
     mockDatabase = apiDatabase
     mockGetConfig.mockReturnValue({
       host: DOMAIN,
+      secretPhase: 'test-secret-phase',
       allowEmails: [],
       allowActorDomains: [],
       email: { serviceFromAddress: 'noreply@llun.test' }

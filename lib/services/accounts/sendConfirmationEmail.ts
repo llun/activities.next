@@ -1,5 +1,6 @@
 import { getConfig } from '@/lib/config'
 import { Database } from '@/lib/database/types'
+import { signConfirmationCode } from '@/lib/services/auth/confirmationCode'
 import { sendMail } from '@/lib/services/email'
 import { resolveMemberEmailIdentity } from '@/lib/services/email/sender'
 import { buildVerifyEmail } from '@/lib/services/email/templates/verifyEmail'
@@ -8,6 +9,7 @@ export interface SendConfirmationEmailParams {
   // Names the domain the email is for (its identity is read from it).
   database: Database
   recipient: string
+  /** The code the account row holds; the link carries it signed. */
   verificationCode: string
   /**
    * The domain of the account's actor. The link is built on it when this
@@ -46,7 +48,7 @@ export const sendConfirmationEmail = async ({
   )
   const email = buildVerifyEmail({
     recipientEmail: recipient,
-    verificationCode,
+    verificationCode: signConfirmationCode(verificationCode),
     domain,
     brand,
     returnPath
